@@ -43,12 +43,18 @@ package com.oracle.truffle.js.nodes.unary;
 import java.util.Set;
 
 import com.oracle.truffle.api.dsl.Cached;
+import com.oracle.truffle.api.dsl.Cached.Shared;
+import com.oracle.truffle.api.dsl.ImportStatic;
 import com.oracle.truffle.api.dsl.Specialization;
 import com.oracle.truffle.api.instrumentation.Tag;
+import com.oracle.truffle.api.interop.InteropLibrary;
+import com.oracle.truffle.api.library.CachedLibrary;
 import com.oracle.truffle.api.strings.TruffleString;
 import com.oracle.truffle.js.nodes.JavaScriptNode;
+import com.oracle.truffle.js.runtime.JSConfig;
 import com.oracle.truffle.js.runtime.Strings;
 
+@ImportStatic({JSConfig.class})
 public abstract class IsIdenticalStringNode extends IsIdenticalBaseNode {
 
     protected final TruffleString string;
@@ -60,11 +66,26 @@ public abstract class IsIdenticalStringNode extends IsIdenticalBaseNode {
 
     @Specialization
     protected boolean doString(TruffleString other,
-                    @Cached TruffleString.EqualNode equalsNode) {
+                    @Cached @Shared TruffleString.EqualNode equalsNode) {
         return Strings.equals(equalsNode, string, other);
     }
 
-    @Specialization(guards = "!isTruffleString(other)")
+    /*
+     * A foreign string (e.g. one another language keeps in its own representation) is compared by
+     * value, as in JSIdenticalNode.
+     */
+    @Specialization(guards = {"!isTruffleString(other)", "isForeignObject(other)"}, limit = "InteropLibraryLimit")
+    protected boolean doForeign(Object other,
+                    @CachedLibrary("other") InteropLibrary interop,
+                    @Cached TruffleString.SwitchEncodingNode switchEncodingNode,
+                    @Cached @Shared TruffleString.EqualNode equalsNode) {
+        if (interop.isString(other)) {
+            return Strings.equals(equalsNode, string, Strings.interopAsTruffleString(other, interop, switchEncodingNode));
+        }
+        return false;
+    }
+
+    @Specialization(guards = {"!isTruffleString(other)", "!isForeignObject(other)"})
     protected boolean doOther(@SuppressWarnings("unused") Object other) {
         return false;
     }

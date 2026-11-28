@@ -185,6 +185,7 @@ import com.oracle.truffle.js.runtime.builtins.asynccontext.JSAsyncContextSnapsho
 import com.oracle.truffle.js.runtime.builtins.asynccontext.JSAsyncContextVariable;
 import com.oracle.truffle.js.runtime.builtins.intl.JSCollator;
 import com.oracle.truffle.js.runtime.builtins.intl.JSDateTimeFormat;
+import com.oracle.truffle.js.runtime.builtins.intl.JSDateTimeFormatObject;
 import com.oracle.truffle.js.runtime.builtins.intl.JSDisplayNames;
 import com.oracle.truffle.js.runtime.builtins.intl.JSDurationFormat;
 import com.oracle.truffle.js.runtime.builtins.intl.JSIntl;
@@ -551,6 +552,18 @@ public class JSRealm {
     private DateFormat jsShortTimeLocalFormat;
     private DateFormat jsDateToStringFormat;
 
+    public enum DateTimeFormatCacheType {
+        DATE,
+        TIME,
+        DATE_TIME
+    }
+
+    private record DateTimeFormatCacheEntry(Object locales, JSDateTimeFormatObject formatter) {
+    }
+
+    /** Date.prototype.toLocale*String formatters with undefined options, one locale per type. */
+    private DateTimeFormatCacheEntry[] dateTimeFormatCache;
+
     public static final long NANOSECONDS_PER_MILLISECOND = 1000000;
     public static final long NANOSECONDS_PER_SECOND = 1000 * NANOSECONDS_PER_MILLISECOND;
     private SplittableRandom splittableRandom;
@@ -762,8 +775,8 @@ public class JSRealm {
         ctor = JSArrayBuffer.createConstructor(this);
         this.arrayBufferConstructor = ctor.getFunctionObject();
         this.arrayBufferPrototype = ctor.getPrototype();
-        this.typedArrayConstructors = new JSFunctionObject[TypedArray.factories(context).length];
-        this.typedArrayPrototypes = new JSDynamicObject[TypedArray.factories(context).length];
+        this.typedArrayConstructors = new JSFunctionObject[TypedArrayFactory.NUMBER_OF_ELEMENT_TYPES];
+        this.typedArrayPrototypes = new JSDynamicObject[TypedArrayFactory.NUMBER_OF_ELEMENT_TYPES];
         initializeTypedArrayConstructors();
         ctor = JSDataView.createConstructor(this);
         this.dataViewConstructor = ctor.getFunctionObject();
@@ -1126,7 +1139,10 @@ public class JSRealm {
         typedArrayConstructor = taConst.getFunctionObject();
         typedArrayPrototype = taConst.getPrototype();
 
-        for (TypedArrayFactory factory : TypedArray.factories(context)) {
+        for (TypedArrayFactory factory : TypedArray.factories()) {
+            if (!factory.isEnabled(context)) {
+                continue;
+            }
             JSConstructor constructor = JSArrayBufferView.createConstructor(this, factory, taConst);
             typedArrayConstructors[factory.getFactoryIndex()] = constructor.getFunctionObject();
             typedArrayPrototypes[factory.getFactoryIndex()] = constructor.getPrototype();
@@ -1971,7 +1987,10 @@ public class JSRealm {
         }
 
         putGlobalProperty(JSArrayBuffer.CLASS_NAME, getArrayBufferConstructor());
-        for (TypedArrayFactory factory : TypedArray.factories(context)) {
+        for (TypedArrayFactory factory : TypedArray.factories()) {
+            if (!factory.isEnabled(context)) {
+                continue;
+            }
             putGlobalProperty(factory.getName(), getArrayBufferViewConstructor(factory));
         }
         putGlobalProperty(JSDataView.CLASS_NAME, getDataViewConstructor());
@@ -2920,6 +2939,7 @@ public class JSRealm {
         if (localTimeZoneId != null) {
             localTimeZoneId = getTimeZoneFromEnv();
         }
+        dateTimeFormatCache = null;
         initTimeOffsetAndRandom();
 
         // Patch the RegExp constructor's static result properties
@@ -3670,6 +3690,26 @@ public class JSRealm {
         return foreignIteratorPrototype;
     }
 
+    public JSDateTimeFormatObject getCachedDateTimeFormat(DateTimeFormatCacheType type, Object locales, TruffleString.EqualNode equalsNode) {
+        assert locales == Undefined.instance || locales instanceof TruffleString;
+        if (dateTimeFormatCache != null) {
+            DateTimeFormatCacheEntry entry = dateTimeFormatCache[type.ordinal()];
+            if (entry != null && (entry.locales() == locales ||
+                            (entry.locales() instanceof TruffleString cachedLocale && locales instanceof TruffleString locale && Strings.equals(equalsNode, cachedLocale, locale)))) {
+                return entry.formatter();
+            }
+        }
+        return null;
+    }
+
+    public void setCachedDateTimeFormat(DateTimeFormatCacheType type, Object locales, JSDateTimeFormatObject formatter) {
+        assert locales == Undefined.instance || locales instanceof TruffleString;
+        if (dateTimeFormatCache == null) {
+            dateTimeFormatCache = new DateTimeFormatCacheEntry[DateTimeFormatCacheType.values().length];
+        }
+        dateTimeFormatCache[type.ordinal()] = new DateTimeFormatCacheEntry(locales, formatter);
+    }
+
     public DateFormat getJSDateISOFormat(double time) {
         long milliseconds = (long) time;
         if (milliseconds < -62167219200000L) {
@@ -3798,6 +3838,7 @@ public class JSRealm {
         jsShortTimeLocalFormat = null;
         jsShortDateFormat = null;
         jsShortDateLocalFormat = null;
+        dateTimeFormatCache = null;
     }
 
     /**

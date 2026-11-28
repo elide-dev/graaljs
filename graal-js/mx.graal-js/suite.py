@@ -25,7 +25,7 @@ suite = {
         {
            "name" : "regex",
            "subdir" : True,
-           "version" : "258e9f44a453191483afc6c087679ac738c5e26c",
+           "version" : "21655854c70be9e5e9f5ffe7e977db4a456eb140",
            "urls" : [
                 {"url" : "https://github.com/elide-dev/graal.git", "kind" : "git"},
             ]

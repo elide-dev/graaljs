@@ -83,6 +83,28 @@ public class ForeignBoxedObjectTest {
         }
     }
 
+    /**
+     * A foreign string is identical to a JS string with the same contents, as a foreign number is
+     * to a JS number (elide-dev/graal#252: strings from GraalPy C extensions).
+     */
+    @Test
+    public void testForeignBoxedStringIdentity() {
+        try (Context context = JSTest.newContextBuilder().build()) {
+            context.getBindings("js").putMember("obj", ForeignBoxedObject.createNew("foo"));
+            context.getBindings("js").putMember("other", ForeignBoxedObject.createNew("foo"));
+            assertTrue(context.eval(ID, "obj === 'foo'").asBoolean());
+            assertTrue(context.eval(ID, "'foo' === obj").asBoolean());
+            assertFalse(context.eval(ID, "obj === 'bar'").asBoolean());
+            assertTrue(context.eval(ID, "obj !== 'bar'").asBoolean());
+            assertTrue(context.eval(ID, "var s = 'fo' + 'o'.repeat(1); obj === s && s === obj").asBoolean());
+            assertTrue(context.eval(ID, "obj === other").asBoolean());
+            assertFalse(context.eval(ID, "obj === 42").asBoolean());
+            assertEquals("hit", context.eval(ID, "switch (obj) { case 'foo': 'hit'; break; default: 'miss'; }").asString());
+            // Repeated execution, so the specializations stay stable.
+            assertTrue(context.eval(ID, "(function f(x) { let r = true; for (let i = 0; i < 1000; i++) { r = r && x === 'foo'; } return r; })(obj)").asBoolean());
+        }
+    }
+
     @Test
     public void testForeignBoxedNumber() {
         try (Context context = JSTest.newContextBuilder().option(JSContextOptions.LOCALE_NAME, "en").build()) {

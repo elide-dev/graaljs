@@ -67,6 +67,7 @@ import com.oracle.truffle.js.nodes.unary.IsNullNode;
 import com.oracle.truffle.js.runtime.BigInt;
 import com.oracle.truffle.js.runtime.JSConfig;
 import com.oracle.truffle.js.runtime.JSRuntime;
+import com.oracle.truffle.js.runtime.Strings;
 import com.oracle.truffle.js.runtime.Symbol;
 import com.oracle.truffle.js.runtime.objects.JSObject;
 import com.oracle.truffle.js.runtime.objects.Undefined;
@@ -242,7 +243,7 @@ public abstract class JSIdenticalNode extends JSCompareNode {
         return false;
     }
 
-    @Specialization(guards = {"isString(a) != isString(b)"})
+    @Specialization(guards = {"isString(a) != isString(b)", "!isForeignObjectOrNumber(a)", "!isForeignObjectOrNumber(b)"})
     public static boolean doStringNotString(Object a, Object b) {
         assert (a != null) && (b != null);
         return false;
@@ -260,9 +261,19 @@ public abstract class JSIdenticalNode extends JSCompareNode {
                     @Bind("isForeignObjectOrNumber(b)") boolean isBForeign,
                     @Bind("type()") int type,
                     @CachedLibrary("a") InteropLibrary aInterop,
-                    @CachedLibrary("b") InteropLibrary bInterop) {
+                    @CachedLibrary("b") InteropLibrary bInterop,
+                    @Cached TruffleString.SwitchEncodingNode switchEncodingNode,
+                    @Cached TruffleString.EqualNode equalNode) {
         if (aInterop.isNumber(a) && bInterop.isNumber(b)) {
             return doForeignNumber(a, b, aInterop, bInterop, isAForeign, isBForeign, type);
+        }
+        if (aInterop.isString(a) && bInterop.isString(b)) {
+            /*
+             * Like foreign numbers, foreign strings (e.g. strings that another language keeps in its
+             * own representation) are compared by value, as typeof reports them as strings.
+             */
+            return equalNode.execute(Strings.interopAsTruffleString(a, aInterop, switchEncodingNode), Strings.interopAsTruffleString(b, bInterop, switchEncodingNode),
+                            TruffleString.Encoding.UTF_16);
         }
         return aInterop.isIdentical(a, b, bInterop) || (aInterop.isNull(a) && bInterop.isNull(b));
     }

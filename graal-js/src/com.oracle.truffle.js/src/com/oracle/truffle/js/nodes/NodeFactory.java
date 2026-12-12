@@ -87,7 +87,6 @@ import com.oracle.truffle.js.nodes.access.IteratorCompleteUnaryNode;
 import com.oracle.truffle.js.nodes.access.IteratorGetNextValueNode;
 import com.oracle.truffle.js.nodes.access.IteratorIsDoneNode;
 import com.oracle.truffle.js.nodes.access.IteratorNextUnaryNode;
-import com.oracle.truffle.js.nodes.access.IteratorSetDoneNode;
 import com.oracle.truffle.js.nodes.access.IteratorToArrayNode;
 import com.oracle.truffle.js.nodes.access.IteratorValueNode;
 import com.oracle.truffle.js.nodes.access.JSConstantNode;
@@ -406,7 +405,7 @@ public class NodeFactory {
             case INSTANCEOF:
                 return InstanceofNode.create(context, left, right);
             case IN:
-                return InNode.create(context, left, right);
+                return InNode.create(left, right);
             case DUAL:
                 return DualNode.create(left, right);
             case INCREMENT:
@@ -666,6 +665,10 @@ public class NodeFactory {
         return GlobalPropertyNode.createLexicalGlobal(context, name, hasTemporalDeadZone);
     }
 
+    public WritePropertyNode createWriteLexicalGlobal(TruffleString name, JavaScriptNode rhs, boolean hasTemporalDeadZone, JSContext context, boolean required) {
+        return WritePropertyNode.createLexicalGlobal(context, name, rhs, hasTemporalDeadZone, required);
+    }
+
     public JavaScriptNode createGlobalScope(JSContext context) {
         return GlobalScopeNode.create(context);
     }
@@ -740,9 +743,9 @@ public class NodeFactory {
     }
 
     public JavaScriptNode createFunctionCall(@SuppressWarnings("unused") JSContext context, JavaScriptNode expression, JavaScriptNode[] arguments) {
-        if (expression instanceof PropertyNode || expression instanceof ReadElementNode || expression instanceof WithVarWrapperNode || expression instanceof PrivateFieldGetNode ||
-                        expression instanceof OptionalChainNode.ShortCircuitTargetableNode || expression instanceof OptionalChainNode.OptionalTargetableNode) {
-            assert !(expression instanceof PropertyNode) || ((PropertyNode) expression).isMethod();
+        JavaScriptNode reference = unwrapOptionalCallReference(expression);
+        if (reference instanceof PropertyNode || reference instanceof ReadElementNode || reference instanceof WithVarWrapperNode || reference instanceof PrivateFieldGetNode) {
+            assert !(reference instanceof PropertyNode) || ((PropertyNode) reference).isMethod();
             return JSFunctionCallNode.createInvoke((JSTargetableNode) expression, arguments, false, false);
         } else if (expression instanceof JSTargetableWrapperNode) {
             JavaScriptNode function = ((JSTargetableWrapperNode) expression).getDelegate();
@@ -758,6 +761,23 @@ public class NodeFactory {
                 ((GlobalScopeVarWrapperNode) function).setMethod();
             }
             return JSFunctionCallNode.createCall(function, target, arguments, false, false);
+        }
+    }
+
+    /**
+     * Optional wrappers preserve the call receiver of the underlying reference. Being targetable
+     * only describes how a lookup is evaluated; it does not imply that its target is a receiver.
+     */
+    private static JavaScriptNode unwrapOptionalCallReference(JavaScriptNode expression) {
+        JavaScriptNode reference = expression;
+        while (true) {
+            if (reference instanceof OptionalChainNode.ShortCircuitTargetableNode shortCircuit) {
+                reference = shortCircuit.getExpressionNode();
+            } else if (reference instanceof OptionalChainNode.OptionalTargetableNode optional) {
+                reference = optional.getDelegateNode();
+            } else {
+                return reference;
+            }
         }
     }
 
@@ -1140,10 +1160,6 @@ public class NodeFactory {
 
     public JavaScriptNode createIteratorGetNextValue(JSContext context, JavaScriptNode iterator, JavaScriptNode doneNode, boolean setDoneOnError, boolean readValue) {
         return IteratorGetNextValueNode.create(context, iterator, doneNode, setDoneOnError, readValue);
-    }
-
-    public JavaScriptNode createIteratorSetDone(JavaScriptNode iterator, JavaScriptNode isDone) {
-        return IteratorSetDoneNode.create(iterator, isDone);
     }
 
     public JavaScriptNode createIteratorIsDone(JavaScriptNode iterator) {

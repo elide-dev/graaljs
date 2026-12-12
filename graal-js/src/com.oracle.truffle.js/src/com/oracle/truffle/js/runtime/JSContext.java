@@ -905,6 +905,7 @@ public class JSContext {
         return regExpStaticResultUnusedAssumption;
     }
 
+    @Idempotent
     public final Assumption getGlobalObjectPristineAssumption() {
         return globalObjectPristineAssumption;
     }

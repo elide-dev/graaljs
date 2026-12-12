@@ -192,8 +192,11 @@ import com.oracle.truffle.js.runtime.objects.Undefined;
 import com.oracle.truffle.js.runtime.util.InternalSlotId;
 import com.oracle.truffle.js.runtime.util.Pair;
 
+/**
+ * Translates a JS parse tree into executable AST nodes.
+ */
 @SuppressWarnings("try")
-abstract class GraalJSTranslator extends com.oracle.js.parser.ir.visitor.TranslatorNodeVisitor<LexicalContext, JavaScriptNode> {
+final class GraalJSTranslator extends com.oracle.js.parser.ir.visitor.TranslatorNodeVisitor<LexicalContext, JavaScriptNode> implements Translator {
 
     public static final TruffleString SUPER_CALLED_TWICE = Strings.constant("super() called twice");
     public static final TruffleString UNSUPPORTED_REFERENCE_TO_SUPER = Strings.constant("Unsupported reference to 'super'");
@@ -240,7 +243,7 @@ abstract class GraalJSTranslator extends com.oracle.js.parser.ir.visitor.Transla
         }
     }
 
-    protected GraalJSTranslator(LexicalContext lc, NodeFactory factory, JSContext context, Source source, List<String> argumentNames, int prologLength, Environment environment,
+    GraalJSTranslator(LexicalContext lc, NodeFactory factory, JSContext context, Source source, List<String> argumentNames, int prologLength, Environment environment,
                     boolean isParentStrict, ScriptOrModule scriptOrModule) {
         super(lc);
         this.context = context;
@@ -254,7 +257,11 @@ abstract class GraalJSTranslator extends com.oracle.js.parser.ir.visitor.Transla
         this.activeScriptOrModule = scriptOrModule;
     }
 
-    protected final JavaScriptNode transform(com.oracle.js.parser.ir.Node node) {
+    GraalJSTranslator(NodeFactory factory, JSContext context, Source source, int prologLength, Environment environment, boolean isParentStrict, ScriptOrModule scriptOrModule) {
+        this(new LexicalContext(), factory, context, source, null, prologLength, environment, isParentStrict, scriptOrModule);
+    }
+
+    protected JavaScriptNode transform(com.oracle.js.parser.ir.Node node) {
         if (node != null) {
             return node.accept(this);
         }
@@ -327,11 +334,14 @@ abstract class GraalJSTranslator extends com.oracle.js.parser.ir.visitor.Transla
         }
     }
 
-    protected final JavaScriptNode transformFunction(FunctionNode functionNode) {
+    @Override
+    public JavaScriptNode transformFunction(FunctionNode functionNode) {
         return transform(functionNode);
     }
 
-    protected abstract GraalJSTranslator newTranslator(Environment env, LexicalContext savedLC);
+    protected GraalJSTranslator newTranslator(Environment env, LexicalContext savedLC) {
+        return new GraalJSTranslator(savedLC.copy(), factory, context, source, argumentNames, prologLength, env, false, activeScriptOrModule);
+    }
 
     // ---
 
@@ -2994,14 +3004,14 @@ abstract class GraalJSTranslator extends com.oracle.js.parser.ir.visitor.Transla
         TruffleString ident = identNode.getNameTS();
         VarRef scopeVar = findScopeVarCheckTDZ(ident, initializationAssignment);
 
-        // if scopeVar is const, the assignment will never succeed and is only there to perform
-        // the temporal dead zone check and throw a ReferenceError instead of a TypeError
+        // An uninitialized const binding must throw ReferenceError instead of TypeError.
         boolean constAssignment = !initializationAssignment && scopeVar.isConst();
 
         if (binaryOp == null) {
             assert assignedValue != null;
             if (constAssignment) {
-                rhs = checkMutableBinding(rhs, scopeVar.getName());
+                JavaScriptNode tdzCheck = scopeVar.createTDZCheckNode();
+                rhs = factory.createWriteConstantVariable(rhs, true, scopeVar.getName(), tdzCheck);
             }
             return scopeVar.createWriteNode(rhs);
         } else {

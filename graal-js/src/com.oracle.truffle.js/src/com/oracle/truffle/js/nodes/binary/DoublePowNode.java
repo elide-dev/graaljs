@@ -1,5 +1,5 @@
 /*
- * Copyright (c) 2019, 2020, Oracle and/or its affiliates. All rights reserved.
+ * Copyright (c) 2026, Oracle and/or its affiliates. All rights reserved.
  * DO NOT ALTER OR REMOVE COPYRIGHT NOTICES OR THIS FILE HEADER.
  *
  * The Universal Permissive License (UPL), Version 1.0
@@ -38,40 +38,53 @@
  * OUT OF OR IN CONNECTION WITH THE SOFTWARE OR THE USE OR OTHER DEALINGS IN THE
  * SOFTWARE.
  */
-package com.oracle.truffle.js.nodes.access;
+package com.oracle.truffle.js.nodes.binary;
 
-import java.util.Set;
-
-import com.oracle.truffle.api.dsl.Executed;
+import com.oracle.truffle.api.dsl.Cached;
+import com.oracle.truffle.api.dsl.GenerateCached;
+import com.oracle.truffle.api.dsl.GenerateInline;
 import com.oracle.truffle.api.dsl.Specialization;
-import com.oracle.truffle.api.instrumentation.Tag;
-import com.oracle.truffle.js.nodes.JavaScriptNode;
-import com.oracle.truffle.js.runtime.objects.IteratorRecord;
+import com.oracle.truffle.api.nodes.Node;
+import com.oracle.truffle.api.profiles.InlinedBranchProfile;
+import com.oracle.truffle.js.nodes.JavaScriptBaseNode;
 
-/**
- * Sets the [[Done]] field of an IteratorRecord.
- */
-public abstract class IteratorSetDoneNode extends JavaScriptNode {
-    @Child @Executed JavaScriptNode iteratorNode;
-    @Child @Executed JavaScriptNode isDoneNode;
+@GenerateInline
+@GenerateCached(false)
+public abstract class DoublePowNode extends JavaScriptBaseNode {
 
-    protected IteratorSetDoneNode(JavaScriptNode iteratorNode, JavaScriptNode isDoneNode) {
-        this.iteratorNode = iteratorNode;
-        this.isDoneNode = isDoneNode;
-    }
-
-    public static IteratorSetDoneNode create(JavaScriptNode iteratorNode, JavaScriptNode isDoneNode) {
-        return IteratorSetDoneNodeGen.create(iteratorNode, isDoneNode);
-    }
+    public abstract double execute(Node node, double a, double b);
 
     @Specialization
-    protected static boolean doIteratorStep(IteratorRecord iteratorRecord, boolean isDone) {
-        iteratorRecord.setDone(isDone);
-        return isDone;
-    }
-
-    @Override
-    protected JavaScriptNode copyUninitialized(Set<Class<? extends Tag>> materializedTags) {
-        return create(cloneUninitialized(iteratorNode, materializedTags), cloneUninitialized(isDoneNode, materializedTags));
+    protected static double doPow(Node node, double a, double b,
+                    @Cached InlinedBranchProfile square,
+                    @Cached InlinedBranchProfile squareRoot,
+                    @Cached InlinedBranchProfile negativeInfinity,
+                    @Cached InlinedBranchProfile zeroExponent,
+                    @Cached InlinedBranchProfile identity,
+                    @Cached InlinedBranchProfile reciprocal,
+                    @Cached InlinedBranchProfile fallback) {
+        if (b == 2.0) {
+            square.enter(node);
+            return a * a;
+        } else if (b == 0.5) {
+            if (a == Double.NEGATIVE_INFINITY) {
+                negativeInfinity.enter(node);
+                return Double.POSITIVE_INFINITY;
+            }
+            squareRoot.enter(node);
+            // Adding +0.0 ensures (-0.0) ** 0.5 returns +0.0.
+            return Math.sqrt(a + 0.0);
+        } else if (b == 0.0) {
+            zeroExponent.enter(node);
+            return 1.0;
+        } else if (b == 1.0) {
+            identity.enter(node);
+            return a;
+        } else if (b == -1.0) {
+            reciprocal.enter(node);
+            return 1.0 / a;
+        }
+        fallback.enter(node);
+        return Math.pow(a, b);
     }
 }

@@ -6,3 +6,8 @@
 docs/site/_site
 docs/site/.jekyll-cache
 docs/site/.jekyll-metadata
+
+# Local Bazel credentials and remote execution diagnostics
+/user.bazelrc
+bazel-remote-grpc.log
+execution_log.binpb.zst

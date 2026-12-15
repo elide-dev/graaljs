@@ -5,6 +5,45 @@ This document describes how to build and run GraalVM JavaScript.
 Building yourself should only be necessary if you are contributing to GraalVM JavaScript or you want to try out the latest features.
 The average user will prefer the pre-built binaries as part of [GraalVM](http://www.graalvm.org/downloads/) or the GraalVM JavaScript JAR files published to Maven (see [blog post](https://medium.com/graalvm/graalvms-javascript-engine-on-jdk11-with-high-performance-3e79f968a819)).
 
+### Build GraalJS With Bazel on Elide 25.7
+
+Use Git, Python 3.12 or later, and [mise](https://mise.jdx.dev/) or Bazelisk 1.30.0.
+From the repository root, build GraalJS and run the direct and indirect eval smoke tests.
+
+```shell
+mise install
+mise exec -- bazel build //graal/graaljs:build
+mise exec -- bazel test //graal/graaljs:test
+```
+
+You can also use `bazelisk` directly with the same arguments.
+Both commands select [Banda with TruffleStar Preview 4](https://github.com/elide-dev/banda/releases/tag/v9.3.3-trufflestar.4).
+The launcher downloads pinned GraalVM and [rules_mx](https://github.com/elide-dev/rules_mx) sources and generates targets from your working tree, including local edits.
+Set `GRAAL_SOURCE` to test against a local GraalVM checkout.
+Set `BAZEL_OUTPUT_USER_ROOT` to choose a cache directory with room for the toolchains and generated files.
+Use `mx` for the full suite gates.
+
+**All [GraalVM BuildBuddy](https://graalvm.buildbuddy.io) builds are public.**
+Anyone with the link can view build output, metadata, profiles, and execution logs.
+Keep private values out of action arguments and environments.
+Use `GRAAL_BAZEL_REMOTE=off` for private work.
+
+Without a project key, builds run locally.
+To enable BuildBuddy, set `GRAAL_BUILDBUDDY_API_KEY` or point Git at a private file containing `common --remote_header=x-buildbuddy-api-key=<project-key>`.
+
+```shell
+git config --local graal.buildbuddyConfig /path/to/your/bazelrc
+```
+
+Linux x86-64 builds use up to 32 concurrent actions on shared executors.
+Other platforms use the remote cache with local execution.
+To override automatic selection, set `GRAAL_BAZEL_REMOTE` to `rbe`, `cache`, or `off`.
+The 25.7 workflow requires `rbe` and the `GRAAL_BUILDBUDDY_API_KEY` repository secret.
+
+Use `bazelisk build --config=download //graal/graaljs:build` to download top-level outputs and `bazelisk info bazel-bin` to locate them.
+The cached workspace shown by `bazelisk info workspace` contains _bazel-remote-grpc.log_ and _execution_log.binpb.zst_.
+Treat these files as sensitive and keep them out of Git.
+
 ### Prerequisites
 
 * Python 3.8+ (required by `mx`)

@@ -1647,6 +1647,7 @@ public final class StringPrototypeBuiltins extends JSBuiltinsContainer.SwitchEnu
                 for (int i = 0; i < len; i++) {
                     appendLen(sb, thisStr, i, 1);
                     appendSubstitution(sb, thisStr, replaceValue, searchValue, i + 1, this, node, dollarProfile);
+                    TruffleSafepoint.poll(this);
                 }
                 return builderToString(sb);
             }
@@ -1659,6 +1660,7 @@ public final class StringPrototypeBuiltins extends JSBuiltinsContainer.SwitchEnu
                     break;
                 }
                 position = nextPosition + Strings.length(searchValue);
+                TruffleSafepoint.poll(this);
             }
             return builderToString(sb);
         }
@@ -1721,6 +1723,7 @@ public final class StringPrototypeBuiltins extends JSBuiltinsContainer.SwitchEnu
                         appendLen(sb, thisStr, position, 1);
                     }
                     ++position;
+                    TruffleSafepoint.poll(this);
                 }
                 return builderToString(sb);
             }
@@ -1731,6 +1734,7 @@ public final class StringPrototypeBuiltins extends JSBuiltinsContainer.SwitchEnu
                     break;
                 }
                 position = nextPosition + Strings.length(searchString);
+                TruffleSafepoint.poll(this);
             }
             return builderToString(sb);
         }

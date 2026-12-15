@@ -3445,16 +3445,15 @@ public final class TemporalUtil {
                 Object eraYear = JSObject.get(fields, ERA_YEAR);
                 boolean eraSet = (era != Undefined.instance);
                 boolean eraYearSet = (eraYear != Undefined.instance);
-                if (eraYearSet && cal instanceof IslamicCalendar && Strings.equals(IntlUtil.BH, (TruffleString) era)) {
-                    eraYear = 1 - ((Number) eraYear).intValue();
-                    JSObject.set(fields, ERA_YEAR, eraYear);
-                }
-
                 if (eraSet != eraYearSet) {
                     throw Errors.createTypeError("Both era and eraYear should be set (or none of them).");
                 } else {
                     Object year = JSObject.get(fields, YEAR);
                     if (eraSet) { // both era and eraYear set
+                        if (cal instanceof IslamicCalendar && Strings.equals(IntlUtil.BH, (TruffleString) era)) {
+                            eraYear = 1 - ((Number) eraYear).intValue();
+                            JSObject.set(fields, ERA_YEAR, eraYear);
+                        }
                         Integer canonicalEra = IntlUtil.canonicalizeEraInCalendar(cal, (TruffleString) era);
                         if (canonicalEra == null) {
                             throw Errors.createRangeError("Invalid era");

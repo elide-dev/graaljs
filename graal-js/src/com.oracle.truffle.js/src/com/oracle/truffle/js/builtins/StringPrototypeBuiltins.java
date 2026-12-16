@@ -1078,15 +1078,25 @@ public final class StringPrototypeBuiltins extends JSBuiltinsContainer.SwitchEnu
 
             private static Object[] regularSplitIntl(Node node, TruffleString input, int limit, TruffleString separator, int endParam, JSStringSplitNode parent,
                             InlinedBranchProfile growBranch) {
-                SimpleArrayList<Object> splits = SimpleArrayList.create(limit);
-                int start = 0;
-                int end = endParam;
+                TruffleString first = parent.substring(input, 0, endParam);
+                if (limit == 1) {
+                    return new Object[]{first};
+                }
+                int separatorLength = Strings.length(separator);
+                int start = endParam + separatorLength;
+                int end = parent.indexOf(input, separator, start);
+                if (end == -1) {
+                    return new Object[]{first, parent.substring(input, start)};
+                }
+                // Each remaining match consumes at least separatorLength code units.
+                SimpleArrayList<Object> splits = SimpleArrayList.create(Math.min(limit, 2L + (Strings.length(input) - start) / separatorLength));
+                splits.add(first, node, growBranch);
                 while (end != -1) {
                     splits.add(parent.substring(input, start, end - start), node, growBranch);
                     if (splits.size() == limit) {
                         return splits.toArray();
                     }
-                    start = end + Strings.length(separator);
+                    start = end + separatorLength;
                     end = parent.indexOf(input, separator, start);
                 }
                 splits.add(parent.substring(input, start), node, growBranch);
@@ -2079,8 +2089,36 @@ public final class StringPrototypeBuiltins extends JSBuiltinsContainer.SwitchEnu
             return (byte) (c & ~0x20);
         }
 
+        private static TruffleString trySimpleUpperCase(TruffleString str, TruffleString.ReadCharUTF16Node readChar, TruffleString.FromCharArrayUTF16Node fromChars) {
+            int length = Strings.length(str);
+            char[] result = null;
+            for (int i = 0; i < length; i++) {
+                char c = Strings.charAt(readChar, str, i);
+                // Latin-1 except micro sign, sharp s and y with diaeresis. Box drawing,
+                // geometric shapes, miscellaneous symbols and dingbats have no case.
+                if (c == 0xb5 || c == 0xdf || (c >= 0xff && (c < 0x2500 || c > 0x27bf))) {
+                    return null;
+                }
+                if (isLowerCaseAscii(c) || (c >= 0xe0 && c <= 0xfe && c != 0xf7)) {
+                    if (result == null) {
+                        result = new char[length];
+                        for (int j = 0; j < i; j++) {
+                            result[j] = Strings.charAt(readChar, str, j);
+                        }
+                    }
+                    c -= 0x20;
+                }
+                if (result != null) {
+                    result[i] = c;
+                }
+            }
+            return result == null ? str : Strings.fromCharArray(fromChars, result);
+        }
+
         @Specialization
         protected final Object toUpperCaseString(TruffleString thisStr,
+                        @Cached TruffleString.ReadCharUTF16Node readChar,
+                        @Cached TruffleString.FromCharArrayUTF16Node fromChars,
                         @Cached TruffleString.CodeRangeEqualsNode codeRangeEquals,
                         @Cached TruffleString.ByteIndexOfCodePointSetNode indexOfCodePointSet,
                         @Cached TruffleString.SwitchEncodingNode switchEncodingNode,
@@ -2105,6 +2143,11 @@ public final class StringPrototypeBuiltins extends JSBuiltinsContainer.SwitchEnu
                         }
                     }
                     return switchEncodingNode.execute(fromByteArrayNode.execute(buf, TruffleString.Encoding.US_ASCII, false), TruffleString.Encoding.UTF_16);
+                }
+            } else if (!locale && Strings.length(thisStr) <= 32) {
+                TruffleString result = trySimpleUpperCase(thisStr, readChar, fromChars);
+                if (result != null) {
+                    return result;
                 }
             }
             return toUpperCaseJava(thisStr, fromJavaString, toJavaString);

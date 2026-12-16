@@ -93,3 +93,14 @@ assertSameContent([1, 2], events);
 assertSame("a;3", join("a", () => 3));
 assertSame("\ud800;\udc00", join("\ud800", () => "\udc00"));
 assertSame("abc;def", join("abc", () => "def"));
+for (const count of [4, 5, 32]) {
+    const words = Array.from({length: count}, (_, i) => "word" + i);
+    const map = new Map(words.map((k, i) => [k, i]));
+    const set = new Set(words);
+    for (let i = 0; i < count; i++) {
+        const word = ["wo", "rd", String(i)].join("");
+        assertSame(i, map.get(word));
+        assertTrue(set.has(word));
+        assertFalse(set.has(word + "!"));
+    }
+}

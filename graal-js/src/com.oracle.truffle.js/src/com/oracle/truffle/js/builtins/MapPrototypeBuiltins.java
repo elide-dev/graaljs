@@ -56,6 +56,7 @@ import com.oracle.truffle.api.interop.UnsupportedMessageException;
 import com.oracle.truffle.api.interop.UnsupportedTypeException;
 import com.oracle.truffle.api.library.CachedLibrary;
 import com.oracle.truffle.api.profiles.InlinedBranchProfile;
+import com.oracle.truffle.api.strings.TruffleString;
 import com.oracle.truffle.js.builtins.MapPrototypeBuiltinsFactory.CreateMapIteratorNodeGen;
 import com.oracle.truffle.js.builtins.MapPrototypeBuiltinsFactory.JSMapClearNodeGen;
 import com.oracle.truffle.js.builtins.MapPrototypeBuiltinsFactory.JSMapDeleteNodeGen;
@@ -304,7 +305,12 @@ public final class MapPrototypeBuiltins extends JSBuiltinsContainer.SwitchEnum<M
         }
 
         @Specialization
-        protected Object doMap(JSMapObject thisObj, Object key) {
+        protected Object doMap(JSMapObject thisObj, Object key,
+                        @Cached TruffleString.EqualNode equalNode,
+                        @Cached TruffleString.HashCodeNode hashNode) {
+            if (key instanceof TruffleString string) {
+                return thisObj.getString(string, Undefined.instance, equalNode, hashNode);
+            }
             if (key instanceof Integer intKey) {
                 return thisObj.getInt(intKey, Undefined.instance);
             }

@@ -367,6 +367,19 @@ public final class JSHashMap {
         return capacity;
     }
 
+    public Object getStringOrDefault(TruffleString key, Object defaultValue, TruffleString.EqualNode equalNode, TruffleString.HashCodeNode hashNode) {
+        if (table != null) {
+            return getOrDefault(key, hashNode.execute(key, TruffleString.Encoding.UTF_16), defaultValue);
+        }
+        // At most four entries. Avoid hashing the input and crossing a boundary for a short scan.
+        for (Node node = head; node != null; node = node.nextInOrder) {
+            if (node.key instanceof TruffleString stored && (key == stored || equalNode.execute(key, stored, TruffleString.Encoding.UTF_16))) {
+                return node.value;
+            }
+        }
+        return defaultValue;
+    }
+
     // Integer keys are already normalized. Keep the lookup primitive across the boundary.
     @TruffleBoundary
     public Object getIntOrDefault(int key, Object defaultValue) {
@@ -406,9 +419,6 @@ public final class JSHashMap {
     private static boolean compareKeys(Object key, Object entryKey) {
         if (key == entryKey) {
             return true;
-        }
-        if (key instanceof TruffleString && entryKey instanceof TruffleString) {
-            return key.equals(entryKey);
         }
         if (JSRuntime.isForeignObject(key) || JSRuntime.isForeignObject(entryKey)) {
             InteropLibrary keyInterop = InteropLibrary.getUncached(key);

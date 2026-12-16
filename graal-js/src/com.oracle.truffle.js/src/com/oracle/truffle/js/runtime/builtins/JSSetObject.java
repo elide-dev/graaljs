@@ -71,6 +71,10 @@ public final class JSSetObject extends JSNonProxyObject {
         return map.size();
     }
 
+    public boolean hasString(TruffleString key, TruffleString.EqualNode equalNode, TruffleString.HashCodeNode hashNode) {
+        return map.getStringOrDefault(key, null, equalNode, hashNode) != null;
+    }
+
     public boolean hasInt(int key) {
         return map.getIntOrDefault(key, null) != null;
     }

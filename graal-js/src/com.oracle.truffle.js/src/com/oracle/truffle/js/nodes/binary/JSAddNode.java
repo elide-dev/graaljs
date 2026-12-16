@@ -61,6 +61,7 @@ import com.oracle.truffle.api.strings.TruffleStringBuilder;
 import com.oracle.truffle.js.lang.JavaScriptLanguage;
 import com.oracle.truffle.js.nodes.JavaScriptNode;
 import com.oracle.truffle.js.nodes.access.JSConstantNode;
+import com.oracle.truffle.js.nodes.access.JSConstantNode.JSConstantBigIntNode;
 import com.oracle.truffle.js.nodes.access.JSConstantNode.JSConstantDoubleNode;
 import com.oracle.truffle.js.nodes.access.JSConstantNode.JSConstantIntegerNode;
 import com.oracle.truffle.js.nodes.access.JSConstantNode.JSConstantStringNode;
@@ -84,6 +85,9 @@ public abstract class JSAddNode extends JSBinaryNode {
 
     public static JavaScriptNode create(JavaScriptNode left, JavaScriptNode right, boolean truncate) {
         if (JSConfig.UseSuperOperations) {
+            if (!truncate && left instanceof JSMultiplyNode && right instanceof JSConstantBigIntNode) {
+                return new MultiplyAddBigIntNode(left, right);
+            }
             if (!truncate && left instanceof JSAddNode prefix && prefix.getRight() instanceof JSConstantStringNode) {
                 return new AddWithSeparatorNode(prefix, right);
             }
@@ -103,6 +107,34 @@ public abstract class JSAddNode extends JSBinaryNode {
             }
         }
         return createUnoptimized(left, right, truncate);
+    }
+
+    /** Only a literal addend can be read before the multiplication without side effects. */
+    @NodeInfo(shortName = "+")
+    private static final class MultiplyAddBigIntNode extends JSBinaryNode {
+        @Child private JSAddNode add = JSAddNode.createUnoptimized();
+
+        MultiplyAddBigIntNode(JavaScriptNode left, JavaScriptNode right) {
+            super(left, right);
+        }
+
+        @Override
+        public Object execute(VirtualFrame frame) {
+            if (leftNode instanceof JSMultiplyNode product && rightNode instanceof JSConstantBigIntNode literal) {
+                Object lhs = product.getLeft().execute(frame);
+                Object rhs = product.getRight().execute(frame);
+                if (lhs instanceof BigInt a && rhs instanceof BigInt b) {
+                    return a.multiplyAdd(b, literal.executeBigInt(frame));
+                }
+                return add.execute(product.execute(lhs, rhs), literal.execute(frame));
+            }
+            return add.execute(leftNode.execute(frame), rightNode.execute(frame));
+        }
+
+        @Override
+        protected JavaScriptNode copyUninitialized(Set<Class<? extends Tag>> materializedTags) {
+            return new MultiplyAddBigIntNode(cloneUninitialized(leftNode, materializedTags), cloneUninitialized(rightNode, materializedTags));
+        }
     }
 
     /** Preserve the two original operations for instrumentation and observable conversions. */

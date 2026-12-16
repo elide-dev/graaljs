@@ -15,25 +15,19 @@ function hex(code, digits) {
     return code.toString(16).padStart(digits, "0");
 }
 
+// Avoid repeatedly invalidating the reference loop as each rare escape first appears.
+const escapes = Object.assign(Object.create(null), {
+    8: "\\b", 9: "\\t", 10: "\\n", 12: "\\f", 13: "\\r", 34: '\\"', 92: "\\\\"
+});
+
 // QuoteJSONString, one code unit at a time.
 function quote(string) {
     let result = '"';
     for (let i = 0; i < string.length; i++) {
         const code = string.charCodeAt(i);
-        if (code === 0x08) {
-            result += "\\b";
-        } else if (code === 0x09) {
-            result += "\\t";
-        } else if (code === 0x0a) {
-            result += "\\n";
-        } else if (code === 0x0c) {
-            result += "\\f";
-        } else if (code === 0x0d) {
-            result += "\\r";
-        } else if (code === 0x22) {
-            result += '\\"';
-        } else if (code === 0x5c) {
-            result += "\\\\";
+        const escape = escapes[code];
+        if (escape !== undefined) {
+            result += escape;
         } else if (code < 0x20) {
             result += "\\u" + hex(code, 4);
         } else if (code >= 0xd800 && code <= 0xdbff) {

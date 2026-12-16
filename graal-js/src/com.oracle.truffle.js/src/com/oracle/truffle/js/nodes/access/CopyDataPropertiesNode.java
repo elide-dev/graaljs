@@ -43,6 +43,7 @@ package com.oracle.truffle.js.nodes.access;
 import java.util.List;
 
 import com.oracle.truffle.api.CompilerAsserts;
+import com.oracle.truffle.api.CompilerDirectives.TruffleBoundary;
 import com.oracle.truffle.api.HostCompilerDirectives.InliningCutoff;
 import com.oracle.truffle.api.dsl.Cached;
 import com.oracle.truffle.api.dsl.Cached.Shared;
@@ -55,6 +56,8 @@ import com.oracle.truffle.api.interop.StopIterationException;
 import com.oracle.truffle.api.interop.UnknownIdentifierException;
 import com.oracle.truffle.api.interop.UnsupportedMessageException;
 import com.oracle.truffle.api.library.CachedLibrary;
+import com.oracle.truffle.api.nodes.ExplodeLoop;
+import com.oracle.truffle.api.object.Shape;
 import com.oracle.truffle.api.strings.TruffleString;
 import com.oracle.truffle.js.builtins.helper.ListGetNode;
 import com.oracle.truffle.js.builtins.helper.ListSizeNode;
@@ -67,9 +70,12 @@ import com.oracle.truffle.js.runtime.JSConfig;
 import com.oracle.truffle.js.runtime.JSContext;
 import com.oracle.truffle.js.runtime.JSRuntime;
 import com.oracle.truffle.js.runtime.Strings;
+import com.oracle.truffle.js.runtime.builtins.JSOrdinary;
 import com.oracle.truffle.js.runtime.interop.JSInteropUtil;
 import com.oracle.truffle.js.runtime.objects.JSDynamicObject;
 import com.oracle.truffle.js.runtime.objects.JSObject;
+import com.oracle.truffle.js.runtime.objects.JSProperty;
+import com.oracle.truffle.js.runtime.objects.JSShape;
 import com.oracle.truffle.js.runtime.objects.PropertyDescriptor;
 import com.oracle.truffle.js.runtime.util.JSClassProfile;
 
@@ -103,6 +109,60 @@ public abstract class CopyDataPropertiesNode extends JavaScriptBaseNode {
     @SuppressWarnings("unused")
     @Specialization(guards = "isNullOrUndefined(value)")
     protected static JSDynamicObject doNullOrUndefined(JSDynamicObject target, Object value, Object[] excludedKeys, boolean withExcludedKeys, Object[] excludedValues, boolean withExcludedValues) {
+        return target;
+    }
+
+    @TruffleBoundary
+    static Object[] plainKeys(Shape shape) {
+        if (!JSConfig.FastOwnKeys || shape.getPropertyCount() > 8) {
+            return null;
+        }
+        var keys = JSShape.getPropertyKeyList(shape, true, true);
+        for (Object key : keys) {
+            var property = shape.getProperty(key);
+            if (!JSProperty.isEnumerable(property) || !JSProperty.isData(property) || JSProperty.isDataSpecial(property)) {
+                return null;
+            }
+        }
+        return keys.toArray();
+    }
+
+    static boolean ordinary(JSDynamicObject object) {
+        return JSOrdinary.isJSOrdinaryObject(object);
+    }
+
+    static final class PlainCopyNode extends JavaScriptBaseNode {
+        @Children private final PropertyGetNode[] reads;
+        @Children private final CreateDataPropertyNode[] writes;
+
+        PlainCopyNode(JSContext context, Object[] keys) {
+            reads = new PropertyGetNode[keys.length];
+            writes = new CreateDataPropertyNode[keys.length];
+            for (int i = 0; i < keys.length; i++) {
+                reads[i] = PropertyGetNode.create(keys[i], context);
+                writes[i] = CreateDataPropertyNode.create(context, keys[i]);
+            }
+        }
+
+        @ExplodeLoop
+        void copy(JSDynamicObject target, JSObject source) {
+            for (int i = 0; i < reads.length; i++) {
+                writes[i].executeVoid(target, reads[i].getValue(source));
+            }
+        }
+    }
+
+    static PlainCopyNode createCopy(JSContext context, Object[] keys) {
+        return new PlainCopyNode(context, keys);
+    }
+
+    @SuppressWarnings("unused")
+    @Specialization(guards = {"!withExcludedKeys", "!withExcludedValues", "ordinary(target)", "ordinary(source)", "source.getShape() == shape", "keys != null"}, limit = "3")
+    protected static JSDynamicObject copyPlain(JSDynamicObject target, JSObject source, Object[] excludedKeys, boolean withExcludedKeys, Object[] excludedValues, boolean withExcludedValues,
+                    @Cached("source.getShape()") Shape shape,
+                    @Cached(value = "plainKeys(shape)", dimensions = 1) Object[] keys,
+                    @Cached("createCopy(context, keys)") PlainCopyNode copyNode) {
+        copyNode.copy(target, source);
         return target;
     }
 

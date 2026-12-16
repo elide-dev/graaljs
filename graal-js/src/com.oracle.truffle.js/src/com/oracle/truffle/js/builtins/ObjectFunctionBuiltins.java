@@ -67,6 +67,7 @@ import com.oracle.truffle.api.object.DynamicObject;
 import com.oracle.truffle.api.profiles.ConditionProfile;
 import com.oracle.truffle.api.profiles.InlinedBranchProfile;
 import com.oracle.truffle.api.profiles.InlinedConditionProfile;
+import com.oracle.truffle.api.object.Shape;
 import com.oracle.truffle.api.strings.TruffleString;
 import com.oracle.truffle.js.builtins.ObjectFunctionBuiltinsFactory.ObjectAssignNodeGen;
 import com.oracle.truffle.js.builtins.ObjectFunctionBuiltinsFactory.ObjectCreateNodeGen;
@@ -852,6 +853,22 @@ public final class ObjectFunctionBuiltins extends JSBuiltinsContainer.SwitchEnum
                 return JSArray.createConstant(getContext(), realm, keyList.toArray());
             }
             return JSArray.createEmptyChecked(getContext(), realm, 0);
+        }
+
+        static boolean ordinaryKeys(JSDynamicObject object) {
+            return JSConfig.FastOwnKeys && JSOrdinary.isJSOrdinaryObject(object);
+        }
+
+        // Constant array storage is copied on the first write. Each call still gets a new array.
+        @Specialization(guards = {"ordinaryKeys(obj)", "obj.getShape() == shape"}, limit = "3")
+        protected JSDynamicObject keysOrdinary(JSObject obj,
+                        @Cached("obj.getShape()") Shape shape,
+                        @Cached(value = "keyArray(shape)", dimensions = 1) Object[] keys) {
+            return JSArray.createConstant(getContext(), getRealm(), keys);
+        }
+
+        static Object[] keyArray(Shape shape) {
+            return JSShape.getEnumerablePropertyNames(shape).toArray();
         }
 
         @Specialization(guards = "isJSDynamicObject(thisObj)")

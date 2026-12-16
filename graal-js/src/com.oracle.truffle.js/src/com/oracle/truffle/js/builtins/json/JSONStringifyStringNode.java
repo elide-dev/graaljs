@@ -510,7 +510,7 @@ public abstract class JSONStringifyStringNode extends JavaScriptBaseNode {
     }
 
     private static void checkCycle(JSONData data, Object value) {
-        if (data.stack.contains(value)) {
+        if (data.contains(value)) {
             throw Errors.createTypeError("Converting circular structure to JSON");
         }
     }

@@ -124,6 +124,7 @@ import com.oracle.truffle.js.builtins.commonjs.NpmCompatibleESModuleLoader;
 import com.oracle.truffle.js.builtins.foreign.ForeignIterablePrototypeBuiltins;
 import com.oracle.truffle.js.builtins.foreign.ForeignIteratorPrototypeBuiltins;
 import com.oracle.truffle.js.builtins.json.JSON;
+import com.oracle.truffle.js.builtins.json.TruffleJSONParser;
 import com.oracle.truffle.js.builtins.temporal.TemporalNowBuiltins;
 import com.oracle.truffle.js.builtins.testing.PolyglotInternalBuiltins;
 import com.oracle.truffle.js.builtins.testing.RealmFunctionBuiltins;
@@ -601,6 +602,24 @@ public class JSRealm {
     public static final long NANOSECONDS_PER_SECOND = 1000 * NANOSECONDS_PER_MILLISECOND;
     private SplittableRandom splittableRandom;
     private long nanoToZeroTimeOffset;
+    private TruffleJSONParser jsonParser;
+
+    @TruffleBoundary
+    public Object parseJSON(TruffleString input) {
+        // Loan the parser only while this realm owns it. A nested parse gets a separate parser.
+        TruffleJSONParser parser = jsonParser;
+        jsonParser = null;
+        if (parser == null) {
+            parser = new TruffleJSONParser(getContext());
+        }
+        try {
+            return parser.parse(input, this);
+        } finally {
+            // parse clears the input reference even on a syntax error.
+            jsonParser = parser;
+        }
+    }
+
     private JSClock clock;
     private static final ThreadLocal<JSClock> INITIAL_CLOCK = new ThreadLocal<>();
     private long nanoTimeOrigin;

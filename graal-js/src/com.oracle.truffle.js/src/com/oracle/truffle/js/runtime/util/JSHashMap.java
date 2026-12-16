@@ -41,6 +41,7 @@
 package com.oracle.truffle.js.runtime.util;
 
 import com.oracle.truffle.api.CompilerDirectives.TruffleBoundary;
+import com.oracle.truffle.api.strings.TruffleString;
 import com.oracle.truffle.api.interop.InteropLibrary;
 import com.oracle.truffle.js.runtime.Errors;
 import com.oracle.truffle.js.runtime.JSRuntime;
@@ -405,6 +406,9 @@ public final class JSHashMap {
     private static boolean compareKeys(Object key, Object entryKey) {
         if (key == entryKey) {
             return true;
+        }
+        if (key instanceof TruffleString string && entryKey instanceof TruffleString other) {
+            return string.equals(other);
         }
         if (JSRuntime.isForeignObject(key) || JSRuntime.isForeignObject(entryKey)) {
             InteropLibrary keyInterop = InteropLibrary.getUncached(key);

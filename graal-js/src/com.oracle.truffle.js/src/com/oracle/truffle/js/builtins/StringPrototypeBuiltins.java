@@ -2650,7 +2650,7 @@ public final class StringPrototypeBuiltins extends JSBuiltinsContainer.SwitchEnu
      * Implementation of the String.prototype.slice() method as specified by ECMAScript 5.1 in
      * 15.5.4.13.
      */
-    public abstract static class JSStringSliceNode extends JSStringOperation {
+    public abstract static class JSStringSliceNode extends JSStringOperation implements JSBuiltinNode.Inlineable {
 
         @Child private TruffleString.SubstringByteIndexNode substringNode = TruffleString.SubstringByteIndexNode.create();
 
@@ -2658,7 +2658,47 @@ public final class StringPrototypeBuiltins extends JSBuiltinsContainer.SwitchEnu
             super(context, builtin);
         }
 
-        @Specialization
+        /** Retain only a short copied result, never the source or a view of its backing array. */
+        @TruffleBoundary
+        protected static TruffleString copySlice(TruffleString str, int start, int length) {
+            char[] chars = new char[length];
+            for (int i = 0; i < length; i++) {
+                chars[i] = Strings.charAt(str, start + i);
+            }
+            return Strings.fromCharArray(TruffleString.FromCharArrayUTF16Node.getUncached(), chars);
+        }
+
+        protected static boolean shortRange(TruffleString str, int start, int length) {
+            return start >= 0 && length > 0 && length <= 16 && start <= Strings.length(str) - length;
+        }
+
+        protected static boolean sameSlice(TruffleString str, int start, int length, TruffleString result, TruffleString.RegionEqualByteIndexNode equals) {
+            return Strings.length(result) == length && Strings.regionEquals(equals, str, start, result, 0, length);
+        }
+
+        protected static int span(int start, int end) {
+            return end - start;
+        }
+
+        protected static int remaining(TruffleString str, int start) {
+            return Strings.length(str) - start;
+        }
+
+        @Specialization(guards = {"shortRange(str, start, span(start, end))", "sameSlice(str, start, span(start, end), result, equals)"}, limit = "2")
+        protected Object sliceShort(TruffleString str, int start, int end,
+                        @Cached("copySlice(str, start, span(start, end))") TruffleString result,
+                        @Cached @Shared TruffleString.RegionEqualByteIndexNode equals) {
+            return result;
+        }
+
+        @Specialization(guards = {"isUndefined(end)", "shortRange(str, start, remaining(str, start))", "sameSlice(str, start, remaining(str, start), result, equals)"}, limit = "2")
+        protected Object sliceShortTail(TruffleString str, int start, Object end,
+                        @Cached("copySlice(str, start, remaining(str, start))") TruffleString result,
+                        @Cached @Shared TruffleString.RegionEqualByteIndexNode equals) {
+            return result;
+        }
+
+        @Specialization(replaces = "sliceShort")
         protected Object sliceStringIntInt(TruffleString thisObj, int start, int end,
                         @Cached @Shared InlinedConditionProfile offsetProfile1,
                         @Cached @Shared InlinedConditionProfile offsetProfile2,
@@ -2683,7 +2723,7 @@ public final class StringPrototypeBuiltins extends JSBuiltinsContainer.SwitchEnu
                             offsetProfile1, offsetProfile2, canReturnEmpty);
         }
 
-        @Specialization(guards = "isUndefined(end)")
+        @Specialization(guards = "isUndefined(end)", replaces = "sliceShortTail")
         protected Object sliceStringIntUndefined(TruffleString str, int start, @SuppressWarnings("unused") Object end,
                         @Cached @Shared InlinedConditionProfile offsetProfile1,
                         @Cached @Shared InlinedConditionProfile canReturnEmpty) {
@@ -2715,6 +2755,48 @@ public final class StringPrototypeBuiltins extends JSBuiltinsContainer.SwitchEnu
                 return Strings.substring(getContext(), substringNode, s, begin, (int) iend - begin);
             } else {
                 return Strings.EMPTY_STRING;
+            }
+        }
+
+        @Override
+        public Inlined createInlined() {
+            return JSStringSliceNodeGen.InlinedNodeGen.create(getContext(), getBuiltin(), getArguments());
+        }
+
+        public abstract static class Inlined extends JSStringSliceNode implements JSBuiltinNode.Inlined {
+            public Inlined(JSContext context, JSBuiltin builtin) {
+                super(context, builtin);
+            }
+
+            @Override
+            @Specialization(guards = "!isString(thisObj)", replaces = "sliceStringIntInt")
+            protected Object sliceObjectIntInt(Object thisObj, int start, int end,
+                            @Cached @Shared InlinedConditionProfile offsetProfile1,
+                            @Cached @Shared InlinedConditionProfile offsetProfile2,
+                            @Cached @Shared InlinedConditionProfile canReturnEmpty) {
+                throw rewriteToCall();
+            }
+
+            @Override
+            @Specialization(replaces = {"sliceStringIntInt", "sliceObjectIntInt", "sliceStringIntUndefined"})
+            protected Object sliceGeneric(Object thisObj, Object start, Object end,
+                            @Cached @Shared InlinedConditionProfile isUndefined,
+                            @Cached @Shared InlinedConditionProfile canReturnEmpty,
+                            @Cached @Shared InlinedConditionProfile offsetProfile1,
+                            @Cached @Shared InlinedConditionProfile offsetProfile2) {
+                throw rewriteToCall();
+            }
+
+            protected abstract Object executeWithArguments(Object receiver, Object start, Object end);
+
+            @Override
+            public Object callInlined(Object[] arguments) {
+                int count = JSArguments.getUserArgumentCount(arguments);
+                if (count == 0) {
+                    throw rewriteToCall();
+                }
+                return executeWithArguments(JSArguments.getThisObject(arguments), JSArguments.getUserArgument(arguments, 0),
+                                count > 1 ? JSArguments.getUserArgument(arguments, 1) : Undefined.instance);
             }
         }
     }

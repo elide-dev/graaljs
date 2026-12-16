@@ -184,14 +184,14 @@ public final class JSONBuiltins extends JSBuiltinsContainer.SwitchEnum<JSONBuilt
 
         @Specialization(guards = "isUndefined(reviver)")
         protected Object parseString(TruffleString text, @SuppressWarnings("unused") Object reviver) {
-            return parseIntl(text, Mode.WithoutReviver, getRealm());
+            return getRealm().parseJSON(text);
         }
 
         @Specialization(guards = "!isCallable.executeBoolean(reviver)", replaces = "parseString")
         protected Object parseUnfiltered(Object text, @SuppressWarnings("unused") Object reviver,
                         @Cached @Shared @SuppressWarnings("unused") IsCallableNode isCallable,
                         @Cached @Shared JSToStringNode toStringNode) {
-            return parseIntl(toStringNode.executeString(text), Mode.WithoutReviver, getRealm());
+            return getRealm().parseJSON(toStringNode.executeString(text));
         }
 
         @Specialization(guards = "isCallable.executeBoolean(reviver)")

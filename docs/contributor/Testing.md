@@ -63,6 +63,22 @@ This should result in a passing result as well (e.g. `OK (435 tests)`).
 Consider contributing your own unittests when working on GraalJS.
 
 
+### Test the Elide embedder clock
+
+From a built `graal-js` suite, run `mx unittest JSClockTest` for the JVM checks.
+To test restoration with the matching Elide GraalVM distribution, run the following commands on Linux or macOS.
+The test requires a preinitialized JavaScript context and fails if the engine creates a fresh one instead.
+
+```bash
+out=$(mktemp -d)
+cp=$(mx classpath GRAALJS truffle:TRUFFLE_RUNTIME JUNIT)
+javac -cp "$cp" -d "$out" src/com.oracle.truffle.js.test/src/com/oracle/truffle/js/test/interop/JSClockTest.java
+native-image -Ob -Dpolyglot.image-build-time.PreinitializeContexts=js,regex \
+    -Dpolyglot.image-build-time.PreinitializeAllowExperimentalOptions=true \
+    -Dpolyglot.js.temporal=true -cp "$cp:$out" com.oracle.truffle.js.test.interop.JSClockTest "$out/clock-test"
+"$out/clock-test"
+```
+
 # Testing GraalNode.js
 
 Before running tests, make sure you have finished rebuilding the suite.

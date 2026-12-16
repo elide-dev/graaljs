@@ -30,6 +30,31 @@ context.eval("js", jsSourceCode);
 
 See the [Guide to Embedding Languages](https://www.graalvm.org/reference-manual/embed-languages/) on how to interact with a guest language such as JavaScript from a Java host application.
 
+### Control guest time in the Elide fork
+
+Implement `com.oracle.truffle.js.api.JSClock` from `org.graalvm.js:js-language` and use its `createContext` method to build and initialize the context.
+The following example advances time by two seconds between guest turns.
+
+```java
+var elapsed = new java.util.concurrent.atomic.AtomicLong();
+var clock = new com.oracle.truffle.js.api.JSClock() {
+    public long epochNanos() { return 1_700_000_000_000_000_000L + elapsed.get(); }
+    public long monotonicNanos() { return elapsed.get(); }
+};
+try (Context context = clock.createContext(Context.newBuilder("js").option("js.performance", "true"))) {
+    context.eval("js", "Date.now()"); // 1700000000000
+    elapsed.addAndGet(2_000_000_000L);
+    context.eval("js", "performance.now()"); // 2000
+}
+```
+
+The wall clock supplies nanoseconds since the Unix epoch for `Date`, `Intl.DateTimeFormat`, and `Temporal.Now` when enabled.
+The monotonic clock can start at any value and must never move backwards.
+Each realm samples both clocks at initialization or restoration to establish its performance origin.
+The `js.timer-resolution` option still applies.
+Host timeouts, scheduling, and randomness remain independent of guest time.
+Contexts created with the regular builder continue to use system clocks.
+
 ## ScriptEngine (JSR 223)
 
 JavaScript running on a GraalVM JDK is fully compatible with JSR 223 and supports the `ScriptEngine API`.

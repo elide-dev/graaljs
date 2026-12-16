@@ -1,0 +1,155 @@
+/*
+ * Copyright (c) 2026, 2026, Oracle and/or its affiliates. All rights reserved.
+ * DO NOT ALTER OR REMOVE COPYRIGHT NOTICES OR THIS FILE HEADER.
+ *
+ * The Universal Permissive License (UPL), Version 1.0
+ *
+ * Subject to the condition set forth below, permission is hereby granted to any
+ * person obtaining a copy of this software, associated documentation and/or
+ * data (collectively the "Software"), free of charge and under any and all
+ * copyright rights in the Software, and any and all patent rights owned or
+ * freely licensable by each licensor hereunder covering either (i) the
+ * unmodified Software as contributed to or provided by such licensor, or (ii)
+ * the Larger Works (as defined below), to deal in both
+ *
+ * (a) the Software, and
+ *
+ * (b) any piece of software and/or hardware listed in the lrgrwrks.txt file if
+ * one is included with the Software each a "Larger Work" to which the Software
+ * is contributed by such licensors),
+ *
+ * without restriction, including without limitation the rights to copy, create
+ * derivative works of, display, perform, and distribute the Software and make,
+ * use, sell, offer for sale, import, export, have made, and have sold the
+ * Software and the Larger Work(s), and to sublicense the foregoing rights on
+ * either these or other terms.
+ *
+ * This license is subject to the following condition:
+ *
+ * The above copyright notice and either this complete permission notice or at a
+ * minimum a reference to the UPL must be included in all copies or substantial
+ * portions of the Software.
+ *
+ * THE SOFTWARE IS PROVIDED "AS IS", WITHOUT WARRANTY OF ANY KIND, EXPRESS OR
+ * IMPLIED, INCLUDING BUT NOT LIMITED TO THE WARRANTIES OF MERCHANTABILITY,
+ * FITNESS FOR A PARTICULAR PURPOSE AND NONINFRINGEMENT. IN NO EVENT SHALL THE
+ * AUTHORS OR COPYRIGHT HOLDERS BE LIABLE FOR ANY CLAIM, DAMAGES OR OTHER
+ * LIABILITY, WHETHER IN AN ACTION OF CONTRACT, TORT OR OTHERWISE, ARISING FROM,
+ * OUT OF OR IN CONNECTION WITH THE SOFTWARE OR THE USE OR OTHER DEALINGS IN THE
+ * SOFTWARE.
+ */
+package com.oracle.truffle.js.test.interop;
+
+import static org.junit.Assert.assertEquals;
+import static org.junit.Assert.assertTrue;
+
+import java.time.ZoneOffset;
+
+import org.graalvm.polyglot.Context;
+import org.graalvm.polyglot.Engine;
+import org.graalvm.polyglot.Value;
+import org.junit.Test;
+
+import com.oracle.truffle.js.api.JSClock;
+
+public class JSClockTest {
+    private static final class Clock implements JSClock {
+        private long epoch;
+        private long ticks;
+
+        Clock(long epoch, long ticks) {
+            this.epoch = epoch;
+            this.ticks = ticks;
+        }
+
+        @Override
+        public long epochNanos() {
+            return epoch;
+        }
+
+        @Override
+        public long monotonicNanos() {
+            return ticks;
+        }
+    }
+
+    private static Context.Builder builder(Engine engine) {
+        return Context.newBuilder("js").option("js.performance", "true").engine(engine).timeZone(ZoneOffset.UTC).allowExperimentalOptions(true).option("js.temporal", "true");
+    }
+
+    private static Value probe(Context context) {
+        return context.eval("js", """
+                        const now = Date.now;
+                        const fmt = new Intl.DateTimeFormat('en-US', {timeZone:'UTC', timeStyle:'medium'});
+                        (ms, elapsed, origin) => {
+                          for (let i = 0; i < 10; i++) {
+                            if (now() !== ms || +new Date() !== ms || Date() !== new Date(ms).toString() ||
+                                fmt.format() !== fmt.format(ms) || Temporal.Now.instant().epochMilliseconds !== ms ||
+                                performance.now() !== elapsed || performance.timeOrigin !== origin ||
+                                +new Date(123) !== 123 || new Date().getTimezoneOffset() !== 0) return false;
+                          }
+                          return true;
+                        }
+                        """);
+    }
+
+    /**
+     * Native Image entry point. Require restoration so a fresh realm cannot mask a patch failure.
+     */
+    public static void main(String[] args) {
+        Clock clock = new Clock(10000000000L, 7000000000L);
+        Context.Builder config = Context.newBuilder("js").allowExperimentalOptions(true).timeZone(ZoneOffset.UTC);
+        config.option("js.temporal", "true").option("js.performance", "true").option("engine.RequirePreinitializedContext", "true");
+        try (Context restored = clock.createContext(config)) {
+            Value sample = probe(restored);
+            assertTrue(sample.execute(10000, 0, 10000).asBoolean());
+            clock.epoch += 2000000000L;
+            clock.ticks += 2000000000L;
+            assertTrue(sample.execute(12000, 2000, 10000).asBoolean());
+        }
+        new JSClockTest().isolatedTime();
+    }
+
+    @Test
+    public void isolatedTime() {
+        Clock first = new Clock(10000000000L, 7000000000L);
+        Clock second = new Clock(20000000000L, -1000000000L);
+        try (Engine engine = Engine.newBuilder().allowExperimentalOptions(true).build();
+                        Context a = first.createContext(builder(engine));
+                        Context b = second.createContext(builder(engine));
+                        Context system = builder(engine).build()) {
+            Value sampleA = probe(a);
+            Value sampleB = probe(b);
+            assertTrue(sampleA.execute(10000, 0, 10000).asBoolean());
+            assertTrue(sampleB.execute(20000, 0, 20000).asBoolean());
+            first.epoch += 2000000000L;
+            first.ticks += 2000000000L;
+            assertTrue(sampleA.execute(12000, 2000, 10000).asBoolean());
+            assertTrue(sampleB.execute(20000, 0, 20000).asBoolean());
+            long before = System.currentTimeMillis();
+            long now = system.eval("js", "Date.now()").asLong();
+            assertTrue(now >= before && now <= System.currentTimeMillis());
+        }
+    }
+
+    @Test
+    public void failedBuildDoesNotLeakClock() {
+        Clock clock = new Clock(0, 0);
+        org.junit.Assert.assertThrows(IllegalArgumentException.class, () -> clock.createContext(Context.newBuilder("js").option("js.unknown-option", "true")));
+        try (Context system = Context.create("js")) {
+            assertTrue(system.eval("js", "Date.now()").asLong() > 0);
+        }
+    }
+
+    @Test
+    public void independentResolution() {
+        Clock clock = new Clock(-1, 999);
+        try (Context context = clock.createContext(Context.newBuilder("js").option("js.performance", "true").option("js.timer-resolution", "2000000"))) {
+            assertEquals(-2, context.eval("js", "Date.now()").asLong());
+            clock.ticks += 3999999;
+            assertEquals(2, context.eval("js", "performance.now()").asLong());
+            assertEquals(-2, context.eval("js", "performance.timeOrigin").asLong());
+            assertEquals(-2, context.eval("js", "Date.now()").asLong());
+        }
+    }
+}

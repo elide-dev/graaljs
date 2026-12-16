@@ -64,6 +64,7 @@ import java.util.WeakHashMap;
 import org.graalvm.collections.Pair;
 import org.graalvm.home.HomeFinder;
 import org.graalvm.options.OptionValues;
+import org.graalvm.polyglot.Context;
 import org.graalvm.shadowed.com.ibm.icu.text.DateFormat;
 import org.graalvm.shadowed.com.ibm.icu.text.SimpleDateFormat;
 import org.graalvm.shadowed.com.ibm.icu.text.TimeZoneFormat;
@@ -94,6 +95,7 @@ import com.oracle.truffle.api.object.Shape;
 import com.oracle.truffle.api.profiles.InlinedBranchProfile;
 import com.oracle.truffle.api.source.Source;
 import com.oracle.truffle.api.strings.TruffleString;
+import com.oracle.truffle.js.api.JSClock;
 import com.oracle.truffle.js.builtins.AbstractModuleSourcePrototype;
 import com.oracle.truffle.js.builtins.AsyncIteratorPrototypeBuiltins;
 import com.oracle.truffle.js.builtins.AsyncIteratorHelperPrototypeBuiltins;
@@ -599,6 +601,8 @@ public class JSRealm {
     public static final long NANOSECONDS_PER_SECOND = 1000 * NANOSECONDS_PER_MILLISECOND;
     private SplittableRandom splittableRandom;
     private long nanoToZeroTimeOffset;
+    private JSClock clock;
+    private static final ThreadLocal<JSClock> INITIAL_CLOCK = new ThreadLocal<>();
     private long nanoTimeOrigin;
 
     /**
@@ -3304,8 +3308,8 @@ public class JSRealm {
     }
 
     @TruffleBoundary
-    private static long getNanoTime() {
-        return System.nanoTime();
+    private long getNanoTime() {
+        return clock == null ? System.nanoTime() : clock.monotonicNanos();
     }
 
     /**
@@ -3313,9 +3317,16 @@ public class JSRealm {
      * time, to be in the same range as ECMAScript's `Date.now()`.
      */
     public long nanoTimeWallClock() {
+        return updateResolution(readEpochNanos());
+    }
+
+    @TruffleBoundary
+    private long readEpochNanos() {
+        if (clock != null) {
+            return clock.epochNanos();
+        }
         Instant instant = Instant.now();
-        long ns = instant.getEpochSecond() * NANOSECONDS_PER_SECOND + instant.getNano();
-        return updateResolution(ns);
+        return instant.getEpochSecond() * NANOSECONDS_PER_SECOND + instant.getNano();
     }
 
     public long nanoTimeOrigin() {
@@ -3423,6 +3434,28 @@ public class JSRealm {
         return getEnv().getTimeZone();
     }
 
+    public static Context createContextWithClock(Context.Builder builder, JSClock clock) {
+        // A restored realm is patched during build(), a fresh one during initialize().
+        JSClock previous = INITIAL_CLOCK.get();
+        INITIAL_CLOCK.set(Objects.requireNonNull(clock));
+        try {
+            Context context = builder.build();
+            try {
+                context.initialize(JavaScriptLanguage.ID);
+                return context;
+            } catch (RuntimeException | Error e) {
+                context.close();
+                throw e;
+            }
+        } finally {
+            if (previous == null) {
+                INITIAL_CLOCK.remove();
+            } else {
+                INITIAL_CLOCK.set(previous);
+            }
+        }
+    }
+
     private void initTimeOffsetAndRandom() {
         assert !getEnv().isPreInitialization();
 
@@ -3430,7 +3463,11 @@ public class JSRealm {
             secureRandom = CryptoBuiltins.getSecureRandomInstance();
         }
         splittableRandom = new SplittableRandom();
-        nanoToZeroTimeOffset = -System.nanoTime();
+        clock = parentRealm == null ? INITIAL_CLOCK.get() : parentRealm.clock;
+        if (parentRealm == null) {
+            INITIAL_CLOCK.remove();
+        }
+        nanoToZeroTimeOffset = -getNanoTime();
         nanoTimeOrigin = nanoTimeWallClock();
     }
 

@@ -83,10 +83,6 @@ public final class JSMapObject extends JSNonProxyObject {
         return map.getOrDefault(key, hashCode, defaultValue);
     }
 
-    public Object getString(TruffleString key, Object defaultValue, TruffleString.EqualNode equalNode, TruffleString.HashCodeNode hashNode) {
-        return map.getStringOrDefault(key, defaultValue, equalNode, hashNode);
-    }
-
     public Object getInt(int key, Object defaultValue) {
         return map.getIntOrDefault(key, defaultValue);
     }

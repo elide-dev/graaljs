@@ -45,7 +45,6 @@ import com.oracle.truffle.api.dsl.Cached;
 import com.oracle.truffle.api.dsl.Cached.Shared;
 import com.oracle.truffle.api.dsl.Specialization;
 import com.oracle.truffle.api.profiles.InlinedBranchProfile;
-import com.oracle.truffle.api.strings.TruffleString;
 import com.oracle.truffle.js.builtins.SetPrototypeBuiltinsFactory.CreateSetIteratorNodeGen;
 import com.oracle.truffle.js.builtins.SetPrototypeBuiltinsFactory.JSSetAddNodeGen;
 import com.oracle.truffle.js.builtins.SetPrototypeBuiltinsFactory.JSSetClearNodeGen;
@@ -305,12 +304,7 @@ public final class SetPrototypeBuiltins extends JSBuiltinsContainer.SwitchEnum<S
         }
 
         @Specialization
-        protected boolean has(JSSetObject thisObj, Object key,
-                        @Cached TruffleString.EqualNode equalNode,
-                        @Cached TruffleString.HashCodeNode hashNode) {
-            if (key instanceof TruffleString string) {
-                return thisObj.hasString(string, equalNode, hashNode);
-            }
+        protected boolean has(JSSetObject thisObj, Object key) {
             if (key instanceof Integer intKey) {
                 return thisObj.hasInt(intKey);
             }

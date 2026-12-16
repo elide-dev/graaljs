@@ -123,6 +123,7 @@ import com.oracle.truffle.js.nodes.access.IsRegExpNode;
 import com.oracle.truffle.js.nodes.access.PropertyGetNode;
 import com.oracle.truffle.js.nodes.access.PropertySetNode;
 import com.oracle.truffle.js.nodes.access.RequireObjectCoercibleNode;
+import com.oracle.truffle.js.nodes.binary.JSConcatStringsNode;
 import com.oracle.truffle.js.nodes.cast.JSToIntegerAsIntNode;
 import com.oracle.truffle.js.nodes.cast.JSToNumberNode;
 import com.oracle.truffle.js.nodes.cast.JSToRegExpNode;
@@ -1199,12 +1200,19 @@ public final class StringPrototypeBuiltins extends JSBuiltinsContainer.SwitchEnu
 
         @Specialization
         protected Object concat(Object thisObj, Object[] args,
+                        @Cached JSConcatStringsNode concatNode,
                         @Cached JSToStringNode toString2Node,
                         @Cached TruffleStringBuilder.AppendStringNode appendStringNode,
                         @Cached TruffleStringBuilder.ToStringNode sbToStringNode) {
             requireObjectCoercible(thisObj);
+            TruffleString first = toString(thisObj);
+            if (args.length == 0) {
+                return first;
+            } else if (args.length == 1) {
+                return concatNode.executeTString(first, toString2Node.executeString(args[0]));
+            }
             var sb = stringBuilderProfile.newStringBuilder();
-            stringBuilderProfile.append(appendStringNode, sb, toString(thisObj));
+            stringBuilderProfile.append(appendStringNode, sb, first);
             for (Object o : args) {
                 stringBuilderProfile.append(appendStringNode, sb, toString2Node.executeString(o));
                 TruffleSafepoint.poll(this);

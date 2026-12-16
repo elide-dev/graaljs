@@ -50,12 +50,15 @@ import com.oracle.truffle.api.dsl.Cached;
 import com.oracle.truffle.api.dsl.Cached.Shared;
 import com.oracle.truffle.api.dsl.GenerateCached;
 import com.oracle.truffle.api.dsl.Specialization;
+import com.oracle.truffle.api.frame.VirtualFrame;
 import com.oracle.truffle.api.instrumentation.Tag;
 import com.oracle.truffle.api.nodes.Node;
 import com.oracle.truffle.api.nodes.NodeInfo;
 import com.oracle.truffle.api.profiles.InlinedBranchProfile;
 import com.oracle.truffle.api.profiles.InlinedConditionProfile;
 import com.oracle.truffle.api.strings.TruffleString;
+import com.oracle.truffle.api.strings.TruffleStringBuilder;
+import com.oracle.truffle.js.lang.JavaScriptLanguage;
 import com.oracle.truffle.js.nodes.JavaScriptNode;
 import com.oracle.truffle.js.nodes.access.JSConstantNode;
 import com.oracle.truffle.js.nodes.access.JSConstantNode.JSConstantDoubleNode;
@@ -81,6 +84,9 @@ public abstract class JSAddNode extends JSBinaryNode {
 
     public static JavaScriptNode create(JavaScriptNode left, JavaScriptNode right, boolean truncate) {
         if (JSConfig.UseSuperOperations) {
+            if (!truncate && left instanceof JSAddNode prefix && prefix.getRight() instanceof JSConstantStringNode) {
+                return new AddWithSeparatorNode(prefix, right);
+            }
             if (left instanceof JSConstantIntegerNode && right instanceof JSConstantIntegerNode) {
                 int leftValue = ((JSConstantIntegerNode) left).executeInt(null);
                 int rightValue = ((JSConstantIntegerNode) right).executeInt(null);
@@ -97,6 +103,47 @@ public abstract class JSAddNode extends JSBinaryNode {
             }
         }
         return createUnoptimized(left, right, truncate);
+    }
+
+    /** Preserve the two original operations for instrumentation and observable conversions. */
+    @NodeInfo(shortName = "+")
+    private static final class AddWithSeparatorNode extends JSBinaryNode {
+        @Child private JSAddNode add = JSAddNode.createUnoptimized();
+        @Child private TruffleStringBuilder.AppendStringNode append = TruffleStringBuilder.AppendStringNode.create();
+        @Child private TruffleStringBuilder.ToStringNode finish = TruffleStringBuilder.ToStringNode.create();
+
+        AddWithSeparatorNode(JavaScriptNode left, JavaScriptNode right) {
+            super(left, right);
+        }
+
+        @Override
+        public Object execute(VirtualFrame frame) {
+            if (leftNode instanceof JSAddNode prefix && prefix.getRight() instanceof JSConstantStringNode separator) {
+                Object first = prefix.getLeft().execute(frame);
+                TruffleString middle = (TruffleString) separator.execute(frame);
+                int limit = Math.min(64, JavaScriptLanguage.getCurrentLanguage().getJSContext().getStringLengthLimit());
+                if (first instanceof TruffleString a && Strings.length(a) <= limit - Strings.length(middle)) {
+                    // Only a side-effect-free string addition can be deferred past the last operand.
+                    Object last = rightNode.execute(frame);
+                    int prefixLength = Strings.length(a) + Strings.length(middle);
+                    if (last instanceof TruffleString b && Strings.length(b) <= limit - prefixLength) {
+                        var builder = Strings.builderCreate(prefixLength + Strings.length(b));
+                        Strings.builderAppend(append, builder, a);
+                        Strings.builderAppend(append, builder, middle);
+                        Strings.builderAppend(append, builder, b);
+                        return Strings.builderToString(finish, builder);
+                    }
+                    return add.execute(prefix.execute(first, middle), last);
+                }
+                return add.execute(prefix.execute(first, middle), rightNode.execute(frame));
+            }
+            return add.execute(leftNode.execute(frame), rightNode.execute(frame));
+        }
+
+        @Override
+        protected JavaScriptNode copyUninitialized(Set<Class<? extends Tag>> materializedTags) {
+            return new AddWithSeparatorNode(cloneUninitialized(leftNode, materializedTags), cloneUninitialized(rightNode, materializedTags));
+        }
     }
 
     public static JavaScriptNode create(JavaScriptNode left, JavaScriptNode right) {

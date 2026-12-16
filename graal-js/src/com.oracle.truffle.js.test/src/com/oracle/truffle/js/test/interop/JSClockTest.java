@@ -142,6 +142,18 @@ public class JSClockTest {
     }
 
     @Test
+    public void workerClock() {
+        Clock clock = new Clock(12000000000L, 1000000L);
+        Context.Builder config = Context.newBuilder("js").allowCreateThread(true).allowExperimentalOptions(true).option("js.worker", "true").option("js.performance", "true");
+        try (Context context = clock.createContext(config)) {
+            assertEquals("12000,12000,0", context.eval("js", """
+                            new Worker("postMessage([Date.now(), performance.timeOrigin, performance.now()].join(','))",
+                                       {type:'string'}).getMessage()
+                            """).asString());
+        }
+    }
+
+    @Test
     public void independentResolution() {
         Clock clock = new Clock(-1, 999);
         try (Context context = clock.createContext(Context.newBuilder("js").option("js.performance", "true").option("js.timer-resolution", "2000000"))) {

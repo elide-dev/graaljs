@@ -67,6 +67,7 @@ import com.oracle.truffle.js.runtime.objects.JSDynamicObject;
 import com.oracle.truffle.js.runtime.objects.JSObject;
 import com.oracle.truffle.js.runtime.objects.JSObjectUtil;
 import com.oracle.truffle.js.runtime.objects.JSShape;
+import com.oracle.truffle.js.runtime.util.ZoneRulesBasedTimeZone;
 
 public final class JSDate extends JSNonProxy implements JSConstructorFactory.Default.WithFunctions, PrototypeSupplier {
 
@@ -382,7 +383,7 @@ public final class JSDate extends JSNonProxy implements JSConstructorFactory.Def
     }
 
     private static int getOffset(TimeZone timeZone, long t, boolean isUTC) {
-        int rawOffset = timeZone.getRawOffset();
+        int rawOffset = timeZone instanceof ZoneRulesBasedTimeZone zone ? zone.getStandardOffset(t) : timeZone.getRawOffset();
         long date = isUTC ? (t + rawOffset) : t; // now in local standard millis
 
         int[] fields = new int[6];

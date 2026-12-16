@@ -3456,6 +3456,15 @@ public class JSRealm {
         }
     }
 
+    /** Workers initialize independent realms, but share the embedder's source of time. */
+    public TruffleContext createAgentContext() {
+        var builder = getEnv().newInnerContextBuilder().inheritAllAccess(true);
+        if (clock != null) {
+            builder.config(JSClock.class.getName(), clock);
+        }
+        return builder.build();
+    }
+
     private void initTimeOffsetAndRandom() {
         assert !getEnv().isPreInitialization();
 
@@ -3465,7 +3474,11 @@ public class JSRealm {
         splittableRandom = new SplittableRandom();
         clock = parentRealm == null ? INITIAL_CLOCK.get() : parentRealm.clock;
         if (parentRealm == null) {
-            INITIAL_CLOCK.remove();
+            if (getEnv().getConfig().get(JSClock.class.getName()) instanceof JSClock inherited) {
+                clock = inherited;
+            } else {
+                INITIAL_CLOCK.remove();
+            }
         }
         nanoToZeroTimeOffset = -getNanoTime();
         nanoTimeOrigin = nanoTimeWallClock();

@@ -103,7 +103,7 @@ public class DebugJSAgent extends JSAgent {
     public void startNewAgent(String sourceText) {
         final Source agentSource = Source.newBuilder(JavaScriptLanguage.ID, sourceText, "agent").build();
         final TruffleLanguage.Env env = JavaScriptLanguage.getCurrentEnv();
-        final TruffleContext agentContext = env.newInnerContextBuilder().inheritAllAccess(true).build();
+        final TruffleContext agentContext = JavaScriptLanguage.getCurrentJSRealm().createAgentContext();
         final CountDownLatch barrier = new CountDownLatch(1);
 
         agentContext.initializePublic(null, JavaScriptLanguage.ID);

@@ -56,6 +56,8 @@ import java.time.zone.ZoneRules;
 import java.util.Date;
 import java.util.List;
 
+import com.oracle.truffle.js.runtime.JSRealm;
+
 /**
  * Implementation of ICU4J {@code TimeZone} that takes time-zone data from the provided
  * {@code ZoneRules} object (instead of ICU4J tzdb-related data files).
@@ -92,7 +94,11 @@ public class ZoneRulesBasedTimeZone extends BasicTimeZone {
 
     @Override
     public int getRawOffset() {
-        return toMillis(rules.getStandardOffset(Instant.now()));
+        return getStandardOffset(JSRealm.get(null).currentTimeMillis());
+    }
+
+    public int getStandardOffset(long millis) {
+        return toMillis(rules.getStandardOffset(Instant.ofEpochMilli(millis)));
     }
 
     @Override

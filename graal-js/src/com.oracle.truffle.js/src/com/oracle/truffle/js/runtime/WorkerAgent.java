@@ -46,7 +46,6 @@ import java.util.concurrent.LinkedBlockingQueue;
 import com.oracle.truffle.api.CallTarget;
 import com.oracle.truffle.api.CompilerDirectives.TruffleBoundary;
 import com.oracle.truffle.api.TruffleContext;
-import com.oracle.truffle.api.TruffleLanguage;
 import com.oracle.truffle.api.exception.AbstractTruffleException;
 import com.oracle.truffle.api.frame.VirtualFrame;
 import com.oracle.truffle.api.interop.ExceptionType;
@@ -84,9 +83,7 @@ public final class WorkerAgent extends JSAgent {
     public WorkerAgent() {
         super(true);
         JSRealm realm = JavaScriptLanguage.getCurrentJSRealm();
-        TruffleLanguage.Env parentEnv = realm.getEnv();
-        TruffleContext truffleContext = parentEnv.newInnerContextBuilder().inheritAllAccess(true).build();
-        this.workerContext = truffleContext;
+        this.workerContext = realm.createAgentContext();
     }
 
     @Override

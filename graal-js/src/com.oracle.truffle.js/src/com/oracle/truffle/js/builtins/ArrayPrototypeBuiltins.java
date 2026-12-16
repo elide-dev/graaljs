@@ -171,6 +171,8 @@ import com.oracle.truffle.js.runtime.Symbol;
 import com.oracle.truffle.js.runtime.array.ScriptArray;
 import com.oracle.truffle.js.runtime.array.SparseArray;
 import com.oracle.truffle.js.runtime.array.TypedArray;
+import com.oracle.truffle.js.runtime.array.dyn.ConstantIntArray;
+import com.oracle.truffle.js.runtime.array.dyn.ZeroBasedIntArray;
 import com.oracle.truffle.js.runtime.builtins.BuiltinEnum;
 import com.oracle.truffle.js.runtime.builtins.JSArray;
 import com.oracle.truffle.js.runtime.builtins.JSArrayBufferView;
@@ -573,11 +575,15 @@ public final class ArrayPrototypeBuiltins extends JSBuiltinsContainer.SwitchEnum
          * ES6, 9.4.2.3 ArraySpeciesCreate(originalArray, length).
          */
         protected final Object arraySpeciesCreate(Object originalArray, long length) {
+            return arraySpeciesCreate(originalArray, length, 0);
+        }
+
+        protected final Object arraySpeciesCreate(Object originalArray, long length, int intCapacity) {
             if (arraySpeciesCreate == null) {
                 CompilerDirectives.transferToInterpreterAndInvalidate();
                 arraySpeciesCreate = insert(ArraySpeciesCreateNode.create());
             }
-            return arraySpeciesCreate.execute(originalArray, length);
+            return arraySpeciesCreate.execute(originalArray, length, intCapacity);
         }
 
         protected Object construct(Object constructor, Object... userArgs) {
@@ -2229,7 +2235,14 @@ public final class ArrayPrototypeBuiltins extends JSBuiltinsContainer.SwitchEnum
             if (isTypedArrayImplementation) {
                 resultArray = JSArray.createEmpty(getContext(), getRealm(), 0);
             } else {
-                resultArray = getArraySpeciesConstructorNode().arraySpeciesCreate(thisJSObj, 0);
+                int capacity = 0;
+                if (length > 8 && length <= 64 && thisJSObj instanceof JSArrayObject array) {
+                    ScriptArray type = arrayGetArrayType(array);
+                    if (type instanceof ZeroBasedIntArray || type instanceof ConstantIntArray) {
+                        capacity = ((int) length + 1) / 2;
+                    }
+                }
+                resultArray = getArraySpeciesConstructorNode().arraySpeciesCreate(thisJSObj, 0, capacity);
             }
             forEachIndexCall(thisJSObj, callbackFn, thisArg, 0, length, new FilterState(resultArray, 0));
 

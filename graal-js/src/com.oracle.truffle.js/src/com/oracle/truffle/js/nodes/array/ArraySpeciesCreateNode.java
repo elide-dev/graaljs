@@ -59,6 +59,8 @@ import com.oracle.truffle.js.runtime.JSContext;
 import com.oracle.truffle.js.runtime.JSRealm;
 import com.oracle.truffle.js.runtime.JSRuntime;
 import com.oracle.truffle.js.runtime.Symbol;
+import com.oracle.truffle.js.runtime.array.dyn.ZeroBasedIntArray;
+import com.oracle.truffle.js.runtime.builtins.JSArray;
 import com.oracle.truffle.js.runtime.builtins.JSFunction;
 import com.oracle.truffle.js.runtime.builtins.JSFunctionObject;
 import com.oracle.truffle.js.runtime.objects.JSObject;
@@ -73,10 +75,14 @@ import com.oracle.truffle.js.runtime.objects.Undefined;
 @ImportStatic({JSObject.class, Symbol.class})
 public abstract class ArraySpeciesCreateNode extends JavaScriptBaseNode {
 
-    public abstract Object execute(Object originalArray, long length);
+    public final Object execute(Object originalArray, long length) {
+        return execute(originalArray, length, 0);
+    }
+
+    public abstract Object execute(Object originalArray, long length, int intCapacity);
 
     @Specialization
-    static Object doArraySpeciesCreate(Object originalArray, long length,
+    static Object doArraySpeciesCreate(Object originalArray, long length, int intCapacity,
                     @Bind Node node,
                     @Cached(parameters = {"CONSTRUCTOR", "getJSContext()"}) PropertyGetNode getConstructorNode,
                     @Cached(parameters = {"SYMBOL_SPECIES", "getJSContext()"}) PropertyGetNode getSpeciesNode,
@@ -114,6 +120,11 @@ public abstract class ArraySpeciesCreateNode extends JavaScriptBaseNode {
                 ctor = getSpeciesNode.getValue(ctor);
                 ctor = ctor == Null.instance ? Undefined.instance : ctor;
             }
+        }
+        if (intCapacity > 0 && (ctor == Undefined.instance || ctor == JSRealm.get(node).getArrayConstructor())) {
+            // Only the intrinsic constructor can reserve storage without observable side effects.
+            assert length == 0;
+            return JSArray.create(JSContext.get(node), JSRealm.get(node), ZeroBasedIntArray.createZeroBasedIntArray(), new int[intCapacity], 0, 0);
         }
         if (arraySpeciesEmpty.profile(node, ctor == Undefined.instance)) {
             return arrayCreateNode.execute(length);

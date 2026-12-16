@@ -369,10 +369,21 @@ public final class BigInt implements Comparable<BigInt>, TruffleObject {
 
     @TruffleBoundary
     public BigInt shiftLeft(int b) {
-        if (b <= 0 && value.bitLength() < 64) {
-            return valueOf(value.longValue() >> (b <= -63 ? 63 : -b));
-        }
         return new BigInt(value.shiftLeft(b));
+    }
+
+    /** A nonnegative shift count can saturate without converting it to a negative BigInt. */
+    @TruffleBoundary
+    public BigInt shiftRightNonNegative(BigInt count) {
+        assert count.value.signum() >= 0;
+        if (count.value.bitLength() > 31) {
+            return value.signum() < 0 ? NEGATIVE_ONE : ZERO;
+        }
+        int shift = count.value.intValue();
+        if (value.bitLength() < 64) {
+            return valueOf(value.longValue() >> Math.min(63, shift));
+        }
+        return new BigInt(value.shiftRight(shift));
     }
 
     @TruffleBoundary

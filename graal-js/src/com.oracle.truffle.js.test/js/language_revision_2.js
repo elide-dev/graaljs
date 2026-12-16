@@ -104,3 +104,7 @@ for (const count of [4, 5, 32]) {
         assertFalse(set.has(word + "!"));
     }
 }
+assertSame(-1n, -(1n << 125n) >> (1n << 64n));
+assertSame(0n, (1n << 125n) >> (1n << 64n));
+assertSame(64n, 4n >> -4n);
+assertSame(-2n, -3n >> 1n);

@@ -305,6 +305,9 @@ public final class SetPrototypeBuiltins extends JSBuiltinsContainer.SwitchEnum<S
 
         @Specialization
         protected boolean has(JSSetObject thisObj, Object key) {
+            if (key instanceof Integer intKey) {
+                return thisObj.hasInt(intKey);
+            }
             Object normalizedKey = normalize(key);
             int hashCode = hashCode(normalizedKey);
             return thisObj.has(normalizedKey, hashCode);

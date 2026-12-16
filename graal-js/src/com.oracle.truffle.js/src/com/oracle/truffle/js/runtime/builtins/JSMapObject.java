@@ -83,6 +83,10 @@ public final class JSMapObject extends JSNonProxyObject {
         return map.getOrDefault(key, hashCode, defaultValue);
     }
 
+    public Object getInt(int key, Object defaultValue) {
+        return map.getIntOrDefault(key, defaultValue);
+    }
+
     public boolean has(Object key, int hashCode) {
         return map.has(key, hashCode);
     }

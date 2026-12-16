@@ -305,6 +305,9 @@ public final class MapPrototypeBuiltins extends JSBuiltinsContainer.SwitchEnum<M
 
         @Specialization
         protected Object doMap(JSMapObject thisObj, Object key) {
+            if (key instanceof Integer intKey) {
+                return thisObj.getInt(intKey, Undefined.instance);
+            }
             Object normalizedKey = normalize(key);
             int hashCode = hashCode(normalizedKey);
             return thisObj.getOrDefault(normalizedKey, hashCode, Undefined.instance);

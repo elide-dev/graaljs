@@ -42,6 +42,7 @@ package com.oracle.truffle.js.runtime.util;
 
 import com.oracle.truffle.api.CompilerDirectives.TruffleBoundary;
 import com.oracle.truffle.api.interop.InteropLibrary;
+import com.oracle.truffle.api.strings.TruffleString;
 import com.oracle.truffle.js.runtime.Errors;
 import com.oracle.truffle.js.runtime.JSRuntime;
 
@@ -366,6 +367,21 @@ public final class JSHashMap {
         return capacity;
     }
 
+    // Integer keys are already normalized. Keep the lookup primitive across the boundary.
+    @TruffleBoundary
+    public Object getIntOrDefault(int key, Object defaultValue) {
+        int hash = mixHash(Integer.hashCode(key));
+        boolean linear = table == null;
+        Node node = linear ? head : table[hash & (table.length - 1)];
+        while (node != null) {
+            if (node.hash == hash && node.key instanceof Integer stored && stored == key) {
+                return node.value;
+            }
+            node = linear ? node.nextInOrder : node.nextInBucket;
+        }
+        return defaultValue;
+    }
+
     private Node find(Object key, int hash) {
         if (table == null) {
             return findLinear(key, hash);
@@ -390,6 +406,9 @@ public final class JSHashMap {
     private static boolean compareKeys(Object key, Object entryKey) {
         if (key == entryKey) {
             return true;
+        }
+        if (key instanceof TruffleString && entryKey instanceof TruffleString) {
+            return key.equals(entryKey);
         }
         if (JSRuntime.isForeignObject(key) || JSRuntime.isForeignObject(entryKey)) {
             InteropLibrary keyInterop = InteropLibrary.getUncached(key);

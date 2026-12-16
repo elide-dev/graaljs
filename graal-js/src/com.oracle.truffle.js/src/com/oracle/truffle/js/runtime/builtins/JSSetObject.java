@@ -71,6 +71,10 @@ public final class JSSetObject extends JSNonProxyObject {
         return map.size();
     }
 
+    public boolean hasInt(int key) {
+        return map.getIntOrDefault(key, null) != null;
+    }
+
     public boolean has(Object key, int hashCode) {
         return map.has(key, hashCode);
     }

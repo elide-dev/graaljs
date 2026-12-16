@@ -71,6 +71,21 @@ public final class BigInt implements Comparable<BigInt>, TruffleObject {
 
     private static final BigInteger TWO64 = BigInteger.ONE.shiftLeft(64);
 
+    private static final int CACHE_LIMIT = 512;
+    private static final BigInt[] SMALL = new BigInt[2 * CACHE_LIMIT];
+
+    static {
+        for (int i = -CACHE_LIMIT; i < CACHE_LIMIT; i++) {
+            SMALL[i + CACHE_LIMIT] = switch (i) {
+                case -1 -> NEGATIVE_ONE;
+                case 0 -> ZERO;
+                case 1 -> ONE;
+                case 2 -> TWO;
+                default -> new BigInt(BigInteger.valueOf(i));
+            };
+        }
+    }
+
     public BigInt(BigInteger v) {
         this(v, false);
     }
@@ -103,6 +118,9 @@ public final class BigInt implements Comparable<BigInt>, TruffleObject {
 
     @TruffleBoundary
     public static BigInt valueOf(long i) {
+        if (i >= -CACHE_LIMIT && i < CACHE_LIMIT) {
+            return SMALL[(int) i + CACHE_LIMIT];
+        }
         return new BigInt(BigInteger.valueOf(i));
     }
 
@@ -234,6 +252,9 @@ public final class BigInt implements Comparable<BigInt>, TruffleObject {
 
     @TruffleBoundary
     public BigInt add(BigInt b) {
+        if (value.bitLength() < 32 && b.value.bitLength() < 32) {
+            return valueOf(value.longValue() + b.value.longValue());
+        }
         return new BigInt(value.add(b.value));
     }
 
@@ -264,6 +285,9 @@ public final class BigInt implements Comparable<BigInt>, TruffleObject {
 
     @TruffleBoundary
     public BigInt negate() {
+        if (value.bitLength() < 63) {
+            return valueOf(-value.longValue());
+        }
         return new BigInt(value.negate());
     }
 
@@ -321,6 +345,9 @@ public final class BigInt implements Comparable<BigInt>, TruffleObject {
 
     @TruffleBoundary
     public BigInt multiply(BigInt b) {
+        if (value.bitLength() < 32 && b.value.bitLength() < 32) {
+            return valueOf(value.longValue() * b.value.longValue());
+        }
         return new BigInt(value.multiply(b.value));
     }
 
@@ -342,6 +369,9 @@ public final class BigInt implements Comparable<BigInt>, TruffleObject {
 
     @TruffleBoundary
     public BigInt shiftLeft(int b) {
+        if (b <= 0 && value.bitLength() < 64) {
+            return valueOf(value.longValue() >> (b <= -63 ? 63 : -b));
+        }
         return new BigInt(value.shiftLeft(b));
     }
 

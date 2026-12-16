@@ -78,7 +78,7 @@ public final class ReplaceStringParser<T> {
 
         @Override
         public void literal(Void node, int start, int end) {
-            tokens.add(new LiteralToken(start, end));
+            tokens.add(new Token(Token.Kind.literal, start, end, 0, null));
         }
 
         @Override
@@ -98,12 +98,12 @@ public final class ReplaceStringParser<T> {
 
         @Override
         public void captureGroup(Void node, int groupNumber, int literalStart, int literalEnd) {
-            tokens.add(new CaptureGroupToken(groupNumber, literalStart, literalEnd));
+            tokens.add(new Token(Token.Kind.captureGroup, literalStart, literalEnd, groupNumber, null));
         }
 
         @Override
         public void namedCaptureGroup(Void node, TruffleString groupName) {
-            tokens.add(new NamedCaptureGroupToken(groupName));
+            tokens.add(new Token(Token.Kind.namedCaptureGroup, 0, 0, 0, groupName));
         }
 
         @Override
@@ -112,7 +112,9 @@ public final class ReplaceStringParser<T> {
         }
     }
 
-    public static class Token {
+    // Keep the representation final. Loading a new subclass while compiling a cold replace
+    // call invalidates the compiler's leaf-type dependency during code installation.
+    public static final class Token {
 
         public enum Kind {
             literal,
@@ -125,74 +127,25 @@ public final class ReplaceStringParser<T> {
 
         private final Kind kind;
 
-        public Token(Kind kind) {
-            this.kind = kind;
-        }
-
-        public Kind getKind() {
-            return kind;
-        }
-    }
-
-    public static class LiteralToken extends Token {
-
         private final int start;
         private final int end;
+        private final int groupNumber;
+        private final TruffleString groupName;
 
-        public LiteralToken(int start, int end) {
-            super(Kind.literal);
+        private Token(Kind kind) {
+            this(kind, 0, 0, 0, null);
+        }
+
+        private Token(Kind kind, int start, int end, int groupNumber, TruffleString groupName) {
+            this.kind = kind;
             this.start = start;
             this.end = end;
-        }
-
-        public int getStart() {
-            return start;
-        }
-
-        public int getEnd() {
-            return end;
-        }
-    }
-
-    public static class CaptureGroupToken extends Token {
-
-        private final int groupNumber;
-        private final int literalStart;
-        private final int literalEnd;
-
-        public CaptureGroupToken(int groupNumber, int literalStart, int literalEnd) {
-            super(Kind.captureGroup);
             this.groupNumber = groupNumber;
-            this.literalStart = literalStart;
-            this.literalEnd = literalEnd;
-        }
-
-        public int getGroupNumber() {
-            return groupNumber;
-        }
-
-        public int getLiteralStart() {
-            return literalStart;
-        }
-
-        public int getLiteralEnd() {
-            return literalEnd;
+            this.groupName = groupName;
         }
     }
 
-    public static class NamedCaptureGroupToken extends Token {
-
-        private final TruffleString groupNameStr;
-
-        public NamedCaptureGroupToken(TruffleString groupName) {
-            super(Kind.namedCaptureGroup);
-            this.groupNameStr = groupName;
-        }
-
-        public TruffleString getGroupName() {
-            return groupNameStr;
-        }
-    }
+    private static final Token[] EMPTY = new Token[0];
 
     private final TruffleString replaceStr;
     private final int maxGroupNumber; // exclusive
@@ -213,6 +166,9 @@ public final class ReplaceStringParser<T> {
 
     @TruffleBoundary
     public static Token[] parse(JSContext context, TruffleString replaceStr, int maxGroupNumber, boolean parseNamedCaptureGroups) {
+        if (Strings.length(replaceStr) == 0) {
+            return EMPTY;
+        }
         TokenConsumer consumer = new TokenConsumer();
         new ReplaceStringParser<Void>(replaceStr, maxGroupNumber, parseNamedCaptureGroups).process(consumer, null, null, InlinedBranchProfile.getUncached(), context);
         return consumer.getResult();
@@ -220,9 +176,9 @@ public final class ReplaceStringParser<T> {
 
     public static <T, R> R processParsed(Token[] tokens, Consumer<T, R> consumer, T node) {
         for (Token t : tokens) {
-            switch (t.getKind()) {
+            switch (t.kind) {
                 case literal:
-                    consumer.literal(node, ((LiteralToken) t).getStart(), ((LiteralToken) t).getEnd());
+                    consumer.literal(node, t.start, t.end);
                     break;
                 case match:
                     consumer.match(node);
@@ -234,10 +190,10 @@ public final class ReplaceStringParser<T> {
                     consumer.matchTail(node);
                     break;
                 case captureGroup:
-                    consumer.captureGroup(node, ((CaptureGroupToken) t).getGroupNumber(), ((CaptureGroupToken) t).getLiteralStart(), ((CaptureGroupToken) t).getLiteralEnd());
+                    consumer.captureGroup(node, t.groupNumber, t.start, t.end);
                     break;
                 case namedCaptureGroup:
-                    consumer.namedCaptureGroup(node, ((NamedCaptureGroupToken) t).getGroupName());
+                    consumer.namedCaptureGroup(node, t.groupName);
                     break;
             }
         }

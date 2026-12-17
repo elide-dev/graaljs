@@ -46,6 +46,7 @@ import static org.junit.Assert.assertSame;
 import static org.junit.Assert.assertTrue;
 
 import java.lang.reflect.Field;
+import java.time.ZoneId;
 import java.time.ZoneOffset;
 import java.util.SplittableRandom;
 import java.util.concurrent.atomic.AtomicLong;
@@ -252,6 +253,31 @@ public class JSClockTest {
                             new Worker("postMessage([Date.now(), performance.timeOrigin, performance.now()].join(','))",
                                        {type:'string'}).getMessage()
                             """).asString());
+        }
+    }
+
+    @Test
+    public void skippedLocalDay() {
+        for (String zoneRules : new String[]{"false", "true"}) {
+            Context.Builder config = Context.newBuilder("js").allowExperimentalOptions(true).option("js.zone-rules-based-time-zones", zoneRules).timeZone(ZoneId.of("Pacific/Apia"));
+            try (Context context = new Clock(0, 0).createContext(config)) {
+                // The date line moved from UTC-10 to UTC+14, skipping December 30 entirely.
+                assertEquals("2011-12-30T22:00:00.000Z", context.eval("js", "new Date(2011, 11, 30, 12).toISOString()").asString());
+                assertEquals(31, context.eval("js", "new Date('2011-12-30T12:00:00').getDate()").asInt());
+            }
+        }
+    }
+
+    @Test
+    public void repeatedLocalHour() {
+        for (String zoneRules : new String[]{"false", "true"}) {
+            Context.Builder config = Context.newBuilder("js").allowExperimentalOptions(true).option("js.zone-rules-based-time-zones", zoneRules).timeZone(ZoneId.of("Europe/Moscow"));
+            try (Context context = new Clock(0, 0).createContext(config)) {
+                // Both instants read 01:30 locally. The constructor must choose the earlier one.
+                assertEquals("2014-10-25T21:30:00.000Z", context.eval("js", "new Date(2014, 9, 26, 1, 30).toISOString()").asString());
+                assertEquals(-240, context.eval("js", "new Date('2014-10-25T21:30:00Z').getTimezoneOffset()").asInt());
+                assertEquals(-180, context.eval("js", "new Date('2014-10-25T22:30:00Z').getTimezoneOffset()").asInt());
+            }
         }
     }
 

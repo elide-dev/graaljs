@@ -60,6 +60,7 @@ import java.util.Objects;
 import java.util.Random;
 import java.util.SplittableRandom;
 import java.util.WeakHashMap;
+import java.util.function.LongSupplier;
 
 import org.graalvm.collections.Pair;
 import org.graalvm.home.HomeFinder;
@@ -620,8 +621,11 @@ public class JSRealm {
         }
     }
 
-    private JSClock clock;
-    private static final ThreadLocal<JSClock> INITIAL_CLOCK = new ThreadLocal<>();
+    private record RealmSources(JSClock clock, LongSupplier randomSeeds) {
+    }
+
+    private static final ThreadLocal<RealmSources> INITIAL_SOURCES = new ThreadLocal<>();
+    private RealmSources sources;
     private long nanoTimeOrigin;
 
     /**
@@ -3328,7 +3332,7 @@ public class JSRealm {
 
     @TruffleBoundary
     private long getNanoTime() {
-        return clock == null ? System.nanoTime() : clock.monotonicNanos();
+        return sources == null ? System.nanoTime() : sources.clock().monotonicNanos();
     }
 
     /**
@@ -3341,8 +3345,8 @@ public class JSRealm {
 
     @TruffleBoundary
     private long readEpochNanos() {
-        if (clock != null) {
-            return clock.epochNanos();
+        if (sources != null) {
+            return sources.clock().epochNanos();
         }
         Instant instant = Instant.now();
         return instant.getEpochSecond() * NANOSECONDS_PER_SECOND + instant.getNano();
@@ -3454,9 +3458,13 @@ public class JSRealm {
     }
 
     public static Context createContextWithClock(Context.Builder builder, JSClock clock) {
+        return createContextWithClock(builder, clock, null);
+    }
+
+    public static Context createContextWithClock(Context.Builder builder, JSClock clock, LongSupplier randomSeeds) {
         // A restored realm is patched during build(), a fresh one during initialize().
-        JSClock previous = INITIAL_CLOCK.get();
-        INITIAL_CLOCK.set(Objects.requireNonNull(clock));
+        RealmSources previous = INITIAL_SOURCES.get();
+        INITIAL_SOURCES.set(new RealmSources(Objects.requireNonNull(clock), randomSeeds));
         try {
             Context context = builder.build();
             try {
@@ -3468,18 +3476,18 @@ public class JSRealm {
             }
         } finally {
             if (previous == null) {
-                INITIAL_CLOCK.remove();
+                INITIAL_SOURCES.remove();
             } else {
-                INITIAL_CLOCK.set(previous);
+                INITIAL_SOURCES.set(previous);
             }
         }
     }
 
-    /** Workers initialize independent realms, but share the embedder's source of time. */
+    /** Workers initialize independent realms with the embedder's clock and seed source. */
     public TruffleContext createAgentContext() {
         var builder = getEnv().newInnerContextBuilder().inheritAllAccess(true);
-        if (clock != null) {
-            builder.config(JSClock.class.getName(), clock);
+        if (sources != null) {
+            builder.config(RealmSources.class.getName(), sources);
         }
         return builder.build();
     }
@@ -3490,15 +3498,16 @@ public class JSRealm {
         if (getContextOptions().isCrypto()) {
             secureRandom = CryptoBuiltins.getSecureRandomInstance();
         }
-        splittableRandom = new SplittableRandom();
-        clock = parentRealm == null ? INITIAL_CLOCK.get() : parentRealm.clock;
-        if (parentRealm == null) {
-            if (getEnv().getConfig().get(JSClock.class.getName()) instanceof JSClock inherited) {
-                clock = inherited;
-            } else {
-                INITIAL_CLOCK.remove();
-            }
+        if (parentRealm != null) {
+            sources = parentRealm.sources;
+        } else if (getEnv().getConfig().get(RealmSources.class.getName()) instanceof RealmSources inherited) {
+            sources = inherited;
+        } else {
+            sources = INITIAL_SOURCES.get();
+            INITIAL_SOURCES.remove();
         }
+        LongSupplier randomSeeds = sources == null ? null : sources.randomSeeds();
+        splittableRandom = randomSeeds == null ? new SplittableRandom() : new SplittableRandom(randomSeeds.getAsLong());
         nanoToZeroTimeOffset = -getNanoTime();
         nanoTimeOrigin = nanoTimeWallClock();
     }

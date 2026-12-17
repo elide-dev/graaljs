@@ -55,6 +55,20 @@ The `js.timer-resolution` option still applies.
 Host timeouts, scheduling, and randomness remain independent of guest time.
 Contexts created with the regular builder continue to use system clocks.
 
+To reproduce `Math.random()` during debugging, pass a thread-safe `LongSupplier` to `createContext`.
+Each realm requests one seed at initialization or restoration, including child realms and workers.
+Each then draws from its own generator without further calls to the supplier.
+
+```java
+var seeds = new java.util.concurrent.atomic.AtomicLong(42);
+try (Context context = clock.createContext(Context.newBuilder("js"), seeds::getAndIncrement)) {
+    context.eval("js", "Math.random()");
+}
+```
+
+To repeat a run, reset the seed sequence and create realms in the same order.
+The supplier leaves cryptographic randomness unchanged.
+
 ## ScriptEngine (JSR 223)
 
 JavaScript running on a GraalVM JDK is fully compatible with JSR 223 and supports the `ScriptEngine API`.

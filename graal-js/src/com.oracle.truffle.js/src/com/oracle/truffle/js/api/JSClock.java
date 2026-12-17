@@ -40,6 +40,9 @@
  */
 package com.oracle.truffle.js.api;
 
+import java.util.Objects;
+import java.util.function.LongSupplier;
+
 import org.graalvm.polyglot.Context;
 
 import com.oracle.truffle.js.runtime.JSRealm;
@@ -63,5 +66,15 @@ public interface JSClock {
      */
     default Context createContext(Context.Builder builder) {
         return JSRealm.createContextWithClock(builder, this);
+    }
+
+    /**
+     * Like {@link #createContext(Context.Builder)}, with a seed source for {@code Math.random()}.
+     * Each realm, including a restored realm, child realm or worker, requests one seed when it
+     * initializes and draws from its own generator thereafter. The supplier must be thread-safe
+     * and must not reenter JavaScript. Cryptographic randomness is unaffected.
+     */
+    default Context createContext(Context.Builder builder, LongSupplier randomSeeds) {
+        return JSRealm.createContextWithClock(builder, this, Objects.requireNonNull(randomSeeds));
     }
 }

@@ -44,6 +44,8 @@ import static org.junit.Assert.assertEquals;
 import static org.junit.Assert.assertTrue;
 
 import java.time.ZoneOffset;
+import java.util.SplittableRandom;
+import java.util.concurrent.atomic.AtomicLong;
 
 import org.graalvm.polyglot.Context;
 import org.graalvm.polyglot.Engine;
@@ -100,7 +102,10 @@ public class JSClockTest {
         Clock clock = new Clock(10000000000L, 7000000000L);
         Context.Builder config = Context.newBuilder("js").allowExperimentalOptions(true).timeZone(ZoneOffset.UTC);
         config.option("js.temporal", "true").option("js.performance", "true").option("engine.RequirePreinitializedContext", "true");
-        try (Context restored = clock.createContext(config)) {
+        AtomicLong seeds = new AtomicLong(42);
+        try (Context restored = clock.createContext(config, seeds::getAndIncrement)) {
+            assertEquals(43, seeds.get());
+            assertEquals(new SplittableRandom(42).nextDouble(), restored.eval("js", "Math.random()").asDouble(), 0);
             Value sample = probe(restored);
             assertTrue(sample.execute(10000, 0, 10000).asBoolean());
             clock.epoch += 2000000000L;
@@ -135,9 +140,51 @@ public class JSClockTest {
     @Test
     public void failedBuildDoesNotLeakClock() {
         Clock clock = new Clock(0, 0);
-        org.junit.Assert.assertThrows(IllegalArgumentException.class, () -> clock.createContext(Context.newBuilder("js").option("js.unknown-option", "true")));
+        AtomicLong seeds = new AtomicLong();
+        Context.Builder invalid = Context.newBuilder("js").option("js.unknown-option", "true");
+        org.junit.Assert.assertThrows(IllegalArgumentException.class, () -> clock.createContext(invalid, seeds::getAndIncrement));
         try (Context system = Context.create("js")) {
             assertTrue(system.eval("js", "Date.now()").asLong() > 0);
+            assertEquals(0, seeds.get());
+        }
+    }
+
+    @Test
+    public void seededRandomPerRealm() {
+        Clock clock = new Clock(0, 0);
+        AtomicLong seeds = new AtomicLong(42);
+        try (Engine engine = Engine.newBuilder().allowExperimentalOptions(true).build()) {
+            Context.Builder config = builder(engine).option("js.v8-realm-builtin", "true");
+            try (Context first = clock.createContext(config, seeds::getAndIncrement);
+                            Context replay = clock.createContext(config, () -> 42);
+                            Context unseeded = clock.createContext(config)) {
+                assertEquals(43, seeds.get());
+                first.eval("js", "const child = Realm.create()");
+                assertEquals(44, seeds.get());
+                SplittableRandom parent = new SplittableRandom(42);
+                SplittableRandom child = new SplittableRandom(43);
+                for (int i = 0; i < 10; i++) {
+                    double expected = parent.nextDouble();
+                    assertEquals(expected, first.eval("js", "Math.random()").asDouble(), 0);
+                    assertEquals(expected, replay.eval("js", "Math.random()").asDouble(), 0);
+                    assertEquals(child.nextDouble(), first.eval("js", "Realm.eval(child, 'Math.random()')").asDouble(), 0);
+                }
+                assertTrue(unseeded.eval("js", "Math.random()").isNumber());
+                assertEquals(44, seeds.get());
+            }
+        }
+    }
+
+    @Test
+    public void seededWorker() {
+        Clock clock = new Clock(0, 0);
+        AtomicLong seeds = new AtomicLong();
+        Context.Builder config = Context.newBuilder("js").allowCreateThread(true).allowExperimentalOptions(true).option("js.worker", "true");
+        try (Context context = clock.createContext(config, seeds::getAndIncrement)) {
+            Value result = context.eval("js", "new Worker('postMessage(Math.random())', {type:'string'}).getMessage()");
+            assertEquals(new SplittableRandom(1).nextDouble(), result.asDouble(), 0);
+            assertEquals(new SplittableRandom(0).nextDouble(), context.eval("js", "Math.random()").asDouble(), 0);
+            assertEquals(2, seeds.get());
         }
     }
 

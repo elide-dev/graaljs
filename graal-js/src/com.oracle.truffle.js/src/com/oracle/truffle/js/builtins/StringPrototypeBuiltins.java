@@ -146,6 +146,7 @@ import com.oracle.truffle.js.runtime.JSRealm;
 import com.oracle.truffle.js.runtime.JSRuntime;
 import com.oracle.truffle.js.runtime.Strings;
 import com.oracle.truffle.js.runtime.Symbol;
+import com.oracle.truffle.js.runtime.array.ByteArrayAccess;
 import com.oracle.truffle.js.runtime.builtins.BuiltinEnum;
 import com.oracle.truffle.js.runtime.builtins.JSArray;
 import com.oracle.truffle.js.runtime.builtins.JSFunction;
@@ -1088,6 +1089,9 @@ public final class StringPrototypeBuiltins extends JSBuiltinsContainer.SwitchEnu
                 int end = parent.indexOf(input, separator, start);
                 if (end == -1) {
                     return new Object[]{first, parent.substring(input, start)};
+                }
+                if (limit == 2) {
+                    return new Object[]{first, parent.substring(input, start, end - start)};
                 }
                 // Each remaining match consumes at least separatorLength code units.
                 SimpleArrayList<Object> splits = SimpleArrayList.create(Math.min(limit, 2L + (Strings.length(input) - start) / separatorLength));
@@ -2097,9 +2101,18 @@ public final class StringPrototypeBuiltins extends JSBuiltinsContainer.SwitchEnu
             return (byte) (c & ~0x20);
         }
 
-        private static TruffleString trySimpleUpperCase(TruffleString str, TruffleString.ReadCharUTF16Node readChar, TruffleString.FromCharArrayUTF16Node fromChars) {
+        private static void writeChar(byte[] result, boolean latin1, int index, char c) {
+            if (latin1) {
+                result[index] = (byte) c;
+            } else {
+                ByteArrayAccess.nativeOrder().putInt16(result, index << 1, c);
+            }
+        }
+
+        private static TruffleString trySimpleUpperCase(TruffleString str, boolean latin1, TruffleString.ReadCharUTF16Node readChar,
+                        TruffleString.FromByteArrayNode fromBytes, TruffleString.SwitchEncodingNode switchEncoding) {
             int length = Strings.length(str);
-            char[] result = null;
+            byte[] result = null;
             for (int i = 0; i < length; i++) {
                 char c = Strings.charAt(readChar, str, i);
                 // Latin-1 except micro sign, sharp s and y with diaeresis. Box drawing,
@@ -2109,24 +2122,29 @@ public final class StringPrototypeBuiltins extends JSBuiltinsContainer.SwitchEnu
                 }
                 if (isLowerCaseAscii(c) || (c >= 0xe0 && c <= 0xfe && c != 0xf7)) {
                     if (result == null) {
-                        result = new char[length];
+                        // All accepted mappings preserve the input width. Transfer the
+                        // completed buffer directly to the resulting string.
+                        result = new byte[latin1 ? length : length * 2];
                         for (int j = 0; j < i; j++) {
-                            result[j] = Strings.charAt(readChar, str, j);
+                            writeChar(result, latin1, j, Strings.charAt(readChar, str, j));
                         }
                     }
                     c -= 0x20;
                 }
                 if (result != null) {
-                    result[i] = c;
+                    writeChar(result, latin1, i, c);
                 }
             }
-            return result == null ? str : Strings.fromCharArray(fromChars, result);
+            if (result == null) {
+                return str;
+            }
+            TruffleString.Encoding encoding = latin1 ? TruffleString.Encoding.ISO_8859_1 : TruffleString.Encoding.UTF_16;
+            return switchEncoding.execute(fromBytes.execute(result, encoding, false), TruffleString.Encoding.UTF_16);
         }
 
         @Specialization
         protected final Object toUpperCaseString(TruffleString thisStr,
                         @Cached TruffleString.ReadCharUTF16Node readChar,
-                        @Cached TruffleString.FromCharArrayUTF16Node fromChars,
                         @Cached TruffleString.CodeRangeEqualsNode codeRangeEquals,
                         @Cached TruffleString.ByteIndexOfCodePointSetNode indexOfCodePointSet,
                         @Cached TruffleString.SwitchEncodingNode switchEncodingNode,
@@ -2153,7 +2171,7 @@ public final class StringPrototypeBuiltins extends JSBuiltinsContainer.SwitchEnu
                     return switchEncodingNode.execute(fromByteArrayNode.execute(buf, TruffleString.Encoding.US_ASCII, false), TruffleString.Encoding.UTF_16);
                 }
             } else if (!locale && Strings.length(thisStr) <= 32) {
-                TruffleString result = trySimpleUpperCase(thisStr, readChar, fromChars);
+                TruffleString result = trySimpleUpperCase(thisStr, codeRangeEquals.execute(thisStr, CodeRange.LATIN_1), readChar, fromByteArrayNode, switchEncodingNode);
                 if (result != null) {
                     return result;
                 }

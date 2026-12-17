@@ -382,6 +382,25 @@ public final class JSHashMap {
         return defaultValue;
     }
 
+    @TruffleBoundary
+    public Object getDoubleOrDefault(double key, Object defaultValue) {
+        // Mirror JSCollectionsNormalizeNode.normalizeDouble, including both signed zeros.
+        if (JSRuntime.doubleIsRepresentableAsInt(key, true)) {
+            return getIntOrDefault((int) key, defaultValue);
+        }
+        // Double.hashCode and doubleToLongBits canonicalize all NaN payloads.
+        int hash = mixHash(Double.hashCode(key));
+        boolean linear = table == null;
+        Node node = linear ? head : table[hash & (table.length - 1)];
+        while (node != null) {
+            if (node.hash == hash && node.key instanceof Double stored && Double.doubleToLongBits(stored) == Double.doubleToLongBits(key)) {
+                return node.value;
+            }
+            node = linear ? node.nextInOrder : node.nextInBucket;
+        }
+        return defaultValue;
+    }
+
     private Node find(Object key, int hash) {
         if (table == null) {
             return findLinear(key, hash);

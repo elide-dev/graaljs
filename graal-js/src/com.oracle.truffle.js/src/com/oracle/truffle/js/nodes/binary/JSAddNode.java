@@ -88,7 +88,9 @@ public abstract class JSAddNode extends JSBinaryNode {
             if (!truncate && left instanceof JSMultiplyNode && right instanceof JSConstantBigIntNode) {
                 return new MultiplyAddBigIntNode(left, right);
             }
-            if (!truncate && left instanceof JSAddNode prefix && prefix.getRight() instanceof JSConstantStringNode) {
+            // The builder saves allocations on the JVM. In Native Image, ordinary concatenation
+            // is faster for short literal joins, especially when the last operand widens to UTF-16.
+            if (!JSConfig.SubstrateVM && !truncate && left instanceof JSAddNode prefix && prefix.getRight() instanceof JSConstantStringNode) {
                 return new AddWithSeparatorNode(prefix, right);
             }
             if (left instanceof JSConstantIntegerNode && right instanceof JSConstantIntegerNode) {

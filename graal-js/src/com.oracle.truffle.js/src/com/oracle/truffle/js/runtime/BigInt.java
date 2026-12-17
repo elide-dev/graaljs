@@ -101,9 +101,13 @@ public final class BigInt implements Comparable<BigInt>, TruffleObject {
     }
 
     private BigInt(long v) {
-        foreign = false;
-        wide = null;
-        compact = v;
+        this(v, null);
+    }
+
+    private BigInt(long compact, BigInteger wide) {
+        this.foreign = false;
+        this.compact = compact;
+        this.wide = wide;
     }
 
     @TruffleBoundary
@@ -612,14 +616,12 @@ public final class BigInt implements Comparable<BigInt>, TruffleObject {
     }
 
     public BigInt clearForeign() {
-        return setForeign(false);
-    }
-
-    private BigInt setForeign(boolean foreign) {
-        if (this.foreign == foreign) {
+        if (!foreign) {
             return this;
         }
-        return new BigInt(bigIntegerValue(), foreign);
+        // Preserve the representation chosen at the interop boundary. Reclassifying the
+        // magnitude would bring BigInteger.bitLength() into Truffle runtime compilation.
+        return wide == null ? valueOf(compact) : new BigInt(compact, wide);
     }
 
     @TruffleBoundary(allowInlining = true)

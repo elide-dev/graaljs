@@ -1,5 +1,5 @@
 /*
- * Copyright (c) 2019, 2023, Oracle and/or its affiliates. All rights reserved.
+ * Copyright (c) 2019, 2026, Oracle and/or its affiliates. All rights reserved.
  * DO NOT ALTER OR REMOVE COPYRIGHT NOTICES OR THIS FILE HEADER.
  *
  * The Universal Permissive License (UPL), Version 1.0
@@ -42,6 +42,7 @@ package com.oracle.truffle.js.test.interop;
 
 import static org.junit.Assert.assertEquals;
 import static org.junit.Assert.assertFalse;
+import static org.junit.Assert.assertSame;
 import static org.junit.Assert.assertTrue;
 
 import java.math.BigInteger;
@@ -213,6 +214,30 @@ public class BigIntTest {
 
             value = context.eval(JavaScriptLanguage.ID, "-(2n**1100n)");
             assertFalse(value.fitsInDouble());
+        }
+    }
+
+    @Test
+    public void testClearForeignAtSignedLongBoundaries() {
+        BigInteger min = BigInteger.valueOf(Long.MIN_VALUE);
+        BigInteger max = BigInteger.valueOf(Long.MAX_VALUE);
+        try (Context context = JSTest.newContextBuilder().build()) {
+            Value convert = context.eval(JavaScriptLanguage.ID, "value => BigInt(value)");
+            for (BigInteger value : List.of(BigInteger.ZERO, min, max, min.subtract(BigInteger.ONE), max.add(BigInteger.ONE))) {
+                BigInt foreign = BigInt.fromForeignBigInteger(value);
+                BigInt local = foreign.clearForeign();
+                assertTrue(foreign.isForeign());
+                assertFalse(local.isForeign());
+                assertSame(local, local.clearForeign());
+                assertEquals(value, local.bigIntegerValue());
+                assertEquals(value.bitLength() < Long.SIZE, local.fitsInLong());
+                if (!local.fitsInLong()) {
+                    assertSame(value, local.bigIntegerValue());
+                }
+                Value converted = convert.execute(new ForeignBigInteger(value));
+                assertTrue(isJSBigInt(converted));
+                assertEquals(value, converted.asBigInteger());
+            }
         }
     }
 

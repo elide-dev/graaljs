@@ -1,5 +1,5 @@
 /*
- * Copyright (c) 2020, 2024, Oracle and/or its affiliates. All rights reserved.
+ * Copyright (c) 2020, 2026, Oracle and/or its affiliates. All rights reserved.
  * DO NOT ALTER OR REMOVE COPYRIGHT NOTICES OR THIS FILE HEADER.
  *
  * The Universal Permissive License (UPL), Version 1.0
@@ -41,7 +41,9 @@
 package com.oracle.truffle.js.runtime.builtins;
 
 import com.oracle.truffle.api.CompilerDirectives.TruffleBoundary;
+import com.oracle.truffle.api.nodes.Node;
 import com.oracle.truffle.api.object.Shape;
+import com.oracle.truffle.api.profiles.InlinedBranchProfile;
 import com.oracle.truffle.api.strings.TruffleString;
 import com.oracle.truffle.js.runtime.JSRuntime;
 import com.oracle.truffle.js.runtime.Strings;
@@ -55,8 +57,12 @@ public final class JSPromiseObject extends JSNonProxyObject {
     private int promiseState;
     private boolean promiseIsHandled;
     private Object promiseResult;
-    private SimpleArrayList<PromiseReactionRecord> promiseFulfillReactions;
-    private SimpleArrayList<PromiseReactionRecord> promiseRejectReactions;
+
+    // Pending slots hold EMPTY_REACTIONS, a single PromiseReactionRecord, or a live list.
+    // Clearing the slots on settlement releases both handlers and restores the null getters.
+    private static final Object EMPTY_REACTIONS = new Object();
+    private Object promiseFulfillReactions;
+    private Object promiseRejectReactions;
 
     protected JSPromiseObject(Shape shape, JSDynamicObject proto, int promiseState) {
         super(shape, proto);
@@ -87,17 +93,60 @@ public final class JSPromiseObject extends JSNonProxyObject {
         this.promiseResult = promiseResult;
     }
 
+    public void allocatePromiseReactions() {
+        promiseFulfillReactions = EMPTY_REACTIONS;
+        promiseRejectReactions = EMPTY_REACTIONS;
+    }
+
+    public void addPromiseReactions(PromiseReactionRecord fulfill, PromiseReactionRecord reject, Node node, InlinedBranchProfile growProfile) {
+        assert JSPromise.isPending(this);
+        if (promiseFulfillReactions == EMPTY_REACTIONS && promiseRejectReactions == EMPTY_REACTIONS) {
+            promiseFulfillReactions = fulfill;
+            promiseRejectReactions = reject;
+        } else {
+            getPromiseFulfillReactions().add(fulfill, node, growProfile);
+            getPromiseRejectReactions().add(reject, node, growProfile);
+        }
+    }
+
+    // Embedders may append to either list independently. Once exposed, keep that list live.
     public SimpleArrayList<PromiseReactionRecord> getPromiseFulfillReactions() {
-        return promiseFulfillReactions;
+        var list = asReactionList(promiseFulfillReactions);
+        promiseFulfillReactions = list;
+        return list;
     }
 
     public SimpleArrayList<PromiseReactionRecord> getPromiseRejectReactions() {
-        return promiseRejectReactions;
+        var list = asReactionList(promiseRejectReactions);
+        promiseRejectReactions = list;
+        return list;
     }
 
-    public void allocatePromiseReactions() {
-        promiseFulfillReactions = new SimpleArrayList<>();
-        promiseRejectReactions = new SimpleArrayList<>();
+    @SuppressWarnings("unchecked")
+    private static SimpleArrayList<PromiseReactionRecord> asReactionList(Object reactions) {
+        if (reactions == EMPTY_REACTIONS) {
+            return new SimpleArrayList<>();
+        } else if (reactions instanceof PromiseReactionRecord first) {
+            var list = new SimpleArrayList<PromiseReactionRecord>();
+            list.addUnchecked(first);
+            return list;
+        }
+        return (SimpleArrayList<PromiseReactionRecord>) reactions;
+    }
+
+    public PromiseReactionRecord getSingleFulfillReaction() {
+        if (promiseFulfillReactions instanceof PromiseReactionRecord single) {
+            return single;
+        } else if (promiseFulfillReactions instanceof SimpleArrayList<?> list && list.size() == 1) {
+            return (PromiseReactionRecord) list.get(0);
+        }
+        return null;
+    }
+
+    public Object takePromiseReactions(boolean fulfill) {
+        Object reactions = fulfill ? promiseFulfillReactions : promiseRejectReactions;
+        clearPromiseReactions();
+        return reactions == EMPTY_REACTIONS ? null : reactions;
     }
 
     public void clearPromiseReactions() {

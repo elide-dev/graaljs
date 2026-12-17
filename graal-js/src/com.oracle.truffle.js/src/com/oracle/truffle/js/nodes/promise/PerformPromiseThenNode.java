@@ -100,20 +100,21 @@ public abstract class PerformPromiseThenNode extends JavaScriptBaseNode {
         assert resultCapability != null || (onFulfilledHandler != null && onRejectedHandler != null);
         AsyncContext asyncContextMapping = agent.getAsyncContextMapping();
         Object embedderData = agent.getContinuationPreservedEmbedderData();
-        PromiseReactionRecord fulfillReaction = PromiseReactionRecord.create(resultCapability, onFulfilledHandler, true, asyncContextMapping, embedderData);
-        PromiseReactionRecord rejectReaction = PromiseReactionRecord.create(resultCapability, onRejectedHandler, false, asyncContextMapping, embedderData);
 
         int promiseState = JSPromise.getPromiseState(promise);
         if (pendingProf.profile(this, promiseState == JSPromise.PENDING)) {
-            promise.getPromiseFulfillReactions().add(fulfillReaction, this, growProfile);
-            promise.getPromiseRejectReactions().add(rejectReaction, this, growProfile);
+            PromiseReactionRecord fulfillReaction = PromiseReactionRecord.create(resultCapability, onFulfilledHandler, true, asyncContextMapping, embedderData);
+            PromiseReactionRecord rejectReaction = PromiseReactionRecord.create(resultCapability, onRejectedHandler, false, asyncContextMapping, embedderData);
+            promise.addPromiseReactions(fulfillReaction, rejectReaction, this, growProfile);
         } else if (fulfilledProf.profile(this, promiseState == JSPromise.FULFILLED)) {
+            PromiseReactionRecord fulfillReaction = PromiseReactionRecord.create(resultCapability, onFulfilledHandler, true, asyncContextMapping, embedderData);
             Object value = promise.getPromiseResult();
             assert value != null;
             JSFunctionObject job = promiseReactionJobNode.execute(fulfillReaction, value);
             context.enqueuePromiseJob(realm, job);
         } else {
             assert promiseState == JSPromise.REJECTED;
+            PromiseReactionRecord rejectReaction = PromiseReactionRecord.create(resultCapability, onRejectedHandler, false, asyncContextMapping, embedderData);
             Object reason = promise.getPromiseResult();
             assert reason != null;
             if (unhandledProf.profile(this, !promise.isHandled())) {

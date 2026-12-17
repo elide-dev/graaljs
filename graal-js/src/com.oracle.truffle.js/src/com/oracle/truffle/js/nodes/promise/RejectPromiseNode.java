@@ -74,9 +74,8 @@ public class RejectPromiseNode extends JavaScriptBaseNode {
             materializeLazyStackTrace((JSErrorObject) reason);
         }
 
-        var reactions = promise.getPromiseRejectReactions();
         promise.setPromiseResult(reason);
-        promise.clearPromiseReactions();
+        var reactions = promise.takePromiseReactions(false);
         JSPromise.setPromiseState(promise, JSPromise.REJECTED);
         if (unhandledProf.profile(!promise.isHandled())) {
             context.notifyPromiseRejectionTracker(promise, JSPromise.REJECTION_TRACKER_OPERATION_REJECT, reason, JSAgent.get(this));

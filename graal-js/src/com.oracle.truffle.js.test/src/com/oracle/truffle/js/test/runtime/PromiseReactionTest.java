@@ -1,0 +1,202 @@
+/*
+ * Copyright (c) 2026, 2026, Oracle and/or its affiliates. All rights reserved.
+ * DO NOT ALTER OR REMOVE COPYRIGHT NOTICES OR THIS FILE HEADER.
+ *
+ * The Universal Permissive License (UPL), Version 1.0
+ *
+ * Subject to the condition set forth below, permission is hereby granted to any
+ * person obtaining a copy of this software, associated documentation and/or
+ * data (collectively the "Software"), free of charge and under any and all
+ * copyright rights in the Software, and any and all patent rights owned or
+ * freely licensable by each licensor hereunder covering either (i) the
+ * unmodified Software as contributed to or provided by such licensor, or (ii)
+ * the Larger Works (as defined below), to deal in both
+ *
+ * (a) the Software, and
+ *
+ * (b) any piece of software and/or hardware listed in the lrgrwrks.txt file if
+ * one is included with the Software each a "Larger Work" to which the Software
+ * is contributed by such licensors),
+ *
+ * without restriction, including without limitation the rights to copy, create
+ * derivative works of, display, perform, and distribute the Software and make,
+ * use, sell, offer for sale, import, export, have made, and have sold the
+ * Software and the Larger Work(s), and to sublicense the foregoing rights on
+ * either these or other terms.
+ *
+ * This license is subject to the following condition:
+ *
+ * The above copyright notice and either this complete permission notice or at a
+ * minimum a reference to the UPL must be included in all copies or substantial
+ * portions of the Software.
+ *
+ * THE SOFTWARE IS PROVIDED "AS IS", WITHOUT WARRANTY OF ANY KIND, EXPRESS OR
+ * IMPLIED, INCLUDING BUT NOT LIMITED TO THE WARRANTIES OF MERCHANTABILITY,
+ * FITNESS FOR A PARTICULAR PURPOSE AND NONINFRINGEMENT. IN NO EVENT SHALL THE
+ * AUTHORS OR COPYRIGHT HOLDERS BE LIABLE FOR ANY CLAIM, DAMAGES OR OTHER
+ * LIABILITY, WHETHER IN AN ACTION OF CONTRACT, TORT OR OTHERWISE, ARISING FROM,
+ * OUT OF OR IN CONNECTION WITH THE SOFTWARE OR THE USE OR OTHER DEALINGS IN THE
+ * SOFTWARE.
+ */
+package com.oracle.truffle.js.test.runtime;
+
+import static com.oracle.truffle.js.lang.JavaScriptLanguage.ID;
+import static org.junit.Assert.assertEquals;
+import static org.junit.Assert.assertNull;
+import static org.junit.Assert.assertSame;
+
+import java.util.ArrayList;
+import java.util.List;
+
+import org.graalvm.polyglot.Context;
+import org.graalvm.polyglot.proxy.ProxyExecutable;
+import org.junit.Test;
+
+import com.oracle.truffle.js.lang.JavaScriptLanguage;
+import com.oracle.truffle.js.runtime.JSAgent;
+import com.oracle.truffle.js.runtime.JSContextOptions;
+import com.oracle.truffle.js.runtime.Strings;
+import com.oracle.truffle.js.runtime.builtins.JSPromiseObject;
+import com.oracle.truffle.js.runtime.objects.PromiseReactionRecord;
+import com.oracle.truffle.js.runtime.objects.Undefined;
+import com.oracle.truffle.js.test.JSTest;
+import com.oracle.truffle.js.test.TestHelper;
+
+public class PromiseReactionTest {
+    @Test
+    public void testPendingAndSettledOrder() {
+        try (Context context = JSTest.newContextBuilder().build()) {
+            context.eval(ID, """
+                            const log = [];
+                            for (const reject of [false, true]) {
+                                let settle;
+                                const p = new Promise((yes, no) => { settle = reject ? no : yes; });
+                                const observe = i => p.then(x => log.push(x + i), e => log.push(e - i));
+                                for (let i = 0; i < 10; i++) observe(i);
+                                Promise.resolve().then(() => log.push('before'));
+                                settle(reject ? -10 : 10);
+                                Promise.resolve().then(() => log.push('after'));
+                                observe(10);
+                                log.push('sync');
+                            }
+                            """);
+            assertEquals("sync,sync,before,10,11,12,13,14,15,16,17,18,19,after,20,before,-10,-11,-12,-13,-14,-15,-16,-17,-18,-19,after,-20",
+                            context.eval(ID, "log.join(',')").asString());
+        }
+    }
+
+    @Test
+    public void testAwaitAndForwarding() {
+        try (Context context = JSTest.newContextBuilder().build()) {
+            context.eval(ID, """
+                            const log = [];
+                            async function observe(p) {
+                                try { log.push(await p); } catch (e) { log.push('caught ' + e); }
+                            }
+                            observe(Promise.resolve(1));
+                            observe(Promise.reject(2));
+                            observe(Promise.resolve(3).then(null, 42));
+                            observe(Promise.reject(4).then(42, null));
+                            observe(Promise.resolve(5).then(x => { throw x; }));
+                            observe(Promise.reject(6).then(null, x => x + 1));
+                            log.push('sync');
+                            """);
+            assertEquals("sync,1,caught 2,3,caught 4,caught 5,7", context.eval(ID, "log.join(',')").asString());
+        }
+    }
+
+    @Test
+    public void testSpeciesAndThenable() {
+        try (Context context = JSTest.newContextBuilder().build()) {
+            context.eval(ID, """
+                            const log = [];
+                            class Custom extends Promise {
+                                static get [Symbol.species]() { log.push('species'); return Promise; }
+                            }
+                            const p = Custom.resolve(1).then(x => ({
+                                get then() {
+                                    log.push('getter');
+                                    return resolve => { log.push('then'); resolve(x + 1); };
+                                }
+                            }));
+                            log.push(p.constructor === Promise);
+                            p.then(x => log.push(x));
+                            Promise.resolve().then(() => log.push('tick'));
+                            """);
+            assertEquals("species,true,getter,tick,then,2", context.eval(ID, "log.join(',')").asString());
+        }
+    }
+
+    @Test
+    public void testLiveHostReactionLists() {
+        try (TestHelper helper = new TestHelper()) {
+            helper.runVoid("""
+                            var log = [], reject, fail;
+                            var a = new Promise((_, no) => { reject = no; });
+                            var b = new Promise((_, no) => { fail = no; });
+                            var handler = e => log.push('host' + e);
+                            b.catch(e => log.push('early' + e));
+                            """);
+            JSAgent agent = helper.getRealm().getAgent();
+            for (String name : List.of("a", "b")) {
+                JSPromiseObject promise = (JSPromiseObject) helper.getBinding(Strings.fromJavaString(name));
+                var rejections = promise.getPromiseRejectReactions();
+                int previousSize = rejections.size();
+                var handler = agent.hostMakeJobCallback(helper.getBinding(Strings.constant("handler")));
+                rejections.addUncached(PromiseReactionRecord.create(null, handler, false, agent.getAsyncContextMapping(), Undefined.instance));
+                helper.runVoid(name + ".catch(e => log.push('late' + e));");
+                assertSame(rejections, promise.getPromiseRejectReactions());
+                assertEquals(previousSize + 2, rejections.size());
+                assertEquals(previousSize + 1, promise.getPromiseFulfillReactions().size());
+                helper.runVoid(name.equals("a") ? "reject(1)" : "fail(2)");
+                assertNull(promise.getPromiseFulfillReactions());
+                assertNull(promise.getPromiseRejectReactions());
+            }
+            assertEquals("host1,late1,early2,host2,late2", helper.run("log.join(',')"));
+        }
+    }
+
+    @Test
+    public void testRegistrationContext() {
+        try (Context context = JSTest.newContextBuilder().option(JSContextOptions.ASYNC_CONTEXT_NAME, "true").build()) {
+            JSAgent agent = new JSAgent(false) {
+                private Object data = Undefined.instance;
+
+                @Override
+                public void wake() {
+                    throw new AssertionError();
+                }
+
+                @Override
+                public Object getContinuationPreservedEmbedderData() {
+                    return data;
+                }
+
+                @Override
+                public void setContinuationPreservedEmbedderData(Object value) {
+                    data = value;
+                }
+            };
+            JavaScriptLanguage.getJSRealm(context).setAgent(agent);
+            List<String> results = new ArrayList<>();
+            context.getBindings(ID).putMember("record", (ProxyExecutable) args -> {
+                results.add(args[0].asString() + "/" + agent.getContinuationPreservedEmbedderData());
+                return null;
+            });
+            context.eval(ID, """
+                            let settle;
+                            const p = new Promise(resolve => { settle = resolve; });
+                            const v = new AsyncContext.Variable();
+                            const observe = name => v.run(name, () => p.then(() => record(v.get())));
+                            """);
+            agent.setContinuationPreservedEmbedderData("first");
+            context.eval(ID, "observe('A')");
+            agent.setContinuationPreservedEmbedderData("second");
+            context.eval(ID, "observe('B')");
+            agent.setContinuationPreservedEmbedderData("current");
+            context.eval(ID, "settle('C'); p.then(record);");
+            assertEquals(List.of("A/first", "B/second", "C/current"), results);
+            assertEquals("current", agent.getContinuationPreservedEmbedderData());
+        }
+    }
+}

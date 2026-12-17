@@ -386,9 +386,8 @@ public abstract class AbstractAwaitNode extends JavaScriptNode implements Resuma
 
             if (currPromise instanceof JSPromiseObject currPromiseObj && JSPromise.isPending(currPromiseObj)) {
                 // only pending promises have reactions
-                var fulfillReactions = currPromiseObj.getPromiseFulfillReactions();
-                if (fulfillReactions != null && fulfillReactions.size() == 1) {
-                    PromiseReactionRecord reaction = fulfillReactions.get(0);
+                PromiseReactionRecord reaction = currPromiseObj.getSingleFulfillReaction();
+                if (reaction != null) {
                     JobCallback handler = reaction.getHandler();
                     if (handler != null && handler.callback() instanceof JSFunctionObject handlerFunction) {
                         RootNode rootNode = ((RootCallTarget) JSFunction.getCallTarget(handlerFunction)).getRootNode();

@@ -65,12 +65,19 @@ public class TriggerPromiseReactionsNode extends JavaScriptBaseNode {
      * EnqueueJob("PromiseJobs", PromiseReactionJob, << reaction, argument >>).
      */
     public Object execute(Object reactions, Object argument) {
-        SimpleArrayList<?> list = (SimpleArrayList<?>) reactions;
-        for (int i = 0; i < list.size(); i++) {
-            PromiseReactionRecord reaction = (PromiseReactionRecord) list.get(i);
-            JSFunctionObject job = promiseReactionJob.execute(reaction, argument);
-            context.enqueuePromiseJob(getRealm(), job);
+        if (reactions instanceof PromiseReactionRecord reaction) {
+            enqueue(reaction, argument);
+        } else if (reactions != null) {
+            SimpleArrayList<?> list = (SimpleArrayList<?>) reactions;
+            for (int i = 0; i < list.size(); i++) {
+                enqueue((PromiseReactionRecord) list.get(i), argument);
+            }
         }
         return Undefined.instance;
+    }
+
+    private void enqueue(PromiseReactionRecord reaction, Object argument) {
+        JSFunctionObject job = promiseReactionJob.execute(reaction, argument);
+        context.enqueuePromiseJob(getRealm(), job);
     }
 }

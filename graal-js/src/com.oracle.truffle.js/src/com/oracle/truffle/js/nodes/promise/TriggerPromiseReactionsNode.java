@@ -40,6 +40,7 @@
  */
 package com.oracle.truffle.js.nodes.promise;
 
+import com.oracle.truffle.api.profiles.BranchProfile;
 import com.oracle.truffle.js.nodes.JavaScriptBaseNode;
 import com.oracle.truffle.js.runtime.JSContext;
 import com.oracle.truffle.js.runtime.builtins.JSFunctionObject;
@@ -49,6 +50,8 @@ import com.oracle.truffle.js.runtime.util.SimpleArrayList;
 
 public class TriggerPromiseReactionsNode extends JavaScriptBaseNode {
     private final JSContext context;
+    private final BranchProfile singleReaction = BranchProfile.create();
+    private final BranchProfile reactionList = BranchProfile.create();
     @Child private PromiseReactionJobNode promiseReactionJob;
 
     protected TriggerPromiseReactionsNode(JSContext context) {
@@ -66,8 +69,10 @@ public class TriggerPromiseReactionsNode extends JavaScriptBaseNode {
      */
     public Object execute(Object reactions, Object argument) {
         if (reactions instanceof PromiseReactionRecord reaction) {
+            singleReaction.enter();
             enqueue(reaction, argument);
         } else if (reactions != null) {
+            reactionList.enter();
             SimpleArrayList<?> list = (SimpleArrayList<?>) reactions;
             for (int i = 0; i < list.size(); i++) {
                 enqueue((PromiseReactionRecord) list.get(i), argument);

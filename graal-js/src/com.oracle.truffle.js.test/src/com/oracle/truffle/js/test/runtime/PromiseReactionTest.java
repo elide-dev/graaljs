@@ -86,6 +86,26 @@ public class PromiseReactionTest {
     }
 
     @Test
+    public void testChangingListenerCountsAtOneSite() {
+        try (Context context = JSTest.newContextBuilder().build()) {
+            context.eval(ID, """
+                            const log = [];
+                            function notify(count) {
+                                let resolve;
+                                const source = new Promise(done => { resolve = done; });
+                                for (let i = 0; i < count; ++i) {
+                                    source.then(value => log.push(value + i));
+                                }
+                                resolve(count * 10);
+                            }
+                            for (const count of [1, 0, 3, 1, 0, 2]) notify(count);
+                            log.push('sync');
+                            """);
+            assertEquals("sync,10,30,31,32,10,20,21", context.eval(ID, "log.join(',')").asString());
+        }
+    }
+
+    @Test
     public void testAwaitAndForwarding() {
         try (Context context = JSTest.newContextBuilder().build()) {
             context.eval(ID, """

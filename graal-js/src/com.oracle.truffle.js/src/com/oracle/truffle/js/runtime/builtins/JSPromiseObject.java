@@ -98,15 +98,22 @@ public final class JSPromiseObject extends JSNonProxyObject {
         promiseRejectReactions = EMPTY_REACTIONS;
     }
 
-    public void addPromiseReactions(PromiseReactionRecord fulfill, PromiseReactionRecord reject, Node node, InlinedBranchProfile growProfile) {
+    public void addPromiseReactions(PromiseReactionRecord fulfill, PromiseReactionRecord reject, Node node, InlinedBranchProfile additionalReactions) {
         assert JSPromise.isPending(this);
         if (promiseFulfillReactions == EMPTY_REACTIONS && promiseRejectReactions == EMPTY_REACTIONS) {
             promiseFulfillReactions = fulfill;
             promiseRejectReactions = reject;
         } else {
-            getPromiseFulfillReactions().add(fulfill, node, growProfile);
-            getPromiseRejectReactions().add(reject, node, growProfile);
+            additionalReactions.enter(node);
+            appendToReactionLists(fulfill, reject);
         }
+    }
+
+    // Keep promotion and growth out of the partial evaluation of each await and then site.
+    @TruffleBoundary
+    private void appendToReactionLists(PromiseReactionRecord fulfill, PromiseReactionRecord reject) {
+        getPromiseFulfillReactions().addUncached(fulfill);
+        getPromiseRejectReactions().addUncached(reject);
     }
 
     // Embedders may append to either list independently. Once exposed, keep that list live.

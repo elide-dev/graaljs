@@ -91,7 +91,7 @@ public abstract class PerformPromiseThenNode extends JavaScriptBaseNode {
                     @Cached InlinedConditionProfile pendingProf,
                     @Cached InlinedConditionProfile fulfilledProf,
                     @Cached InlinedConditionProfile unhandledProf,
-                    @Cached InlinedBranchProfile growProfile) {
+                    @Cached InlinedBranchProfile additionalReactions) {
         JSRealm realm = getRealm();
         JSContext context = getJSContext();
         JSAgent agent = realm.getAgent();
@@ -105,7 +105,7 @@ public abstract class PerformPromiseThenNode extends JavaScriptBaseNode {
         if (pendingProf.profile(this, promiseState == JSPromise.PENDING)) {
             PromiseReactionRecord fulfillReaction = PromiseReactionRecord.create(resultCapability, onFulfilledHandler, true, asyncContextMapping, embedderData);
             PromiseReactionRecord rejectReaction = PromiseReactionRecord.create(resultCapability, onRejectedHandler, false, asyncContextMapping, embedderData);
-            promise.addPromiseReactions(fulfillReaction, rejectReaction, this, growProfile);
+            promise.addPromiseReactions(fulfillReaction, rejectReaction, this, additionalReactions);
         } else if (fulfilledProf.profile(this, promiseState == JSPromise.FULFILLED)) {
             PromiseReactionRecord fulfillReaction = PromiseReactionRecord.create(resultCapability, onFulfilledHandler, true, asyncContextMapping, embedderData);
             Object value = promise.getPromiseResult();

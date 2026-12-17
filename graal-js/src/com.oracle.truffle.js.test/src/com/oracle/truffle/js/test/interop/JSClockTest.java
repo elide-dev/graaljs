@@ -41,8 +41,11 @@
 package com.oracle.truffle.js.test.interop;
 
 import static org.junit.Assert.assertEquals;
+import static org.junit.Assert.assertNull;
+import static org.junit.Assert.assertSame;
 import static org.junit.Assert.assertTrue;
 
+import java.lang.reflect.Field;
 import java.time.ZoneOffset;
 import java.util.SplittableRandom;
 import java.util.concurrent.atomic.AtomicLong;
@@ -53,6 +56,7 @@ import org.graalvm.polyglot.Value;
 import org.junit.Test;
 
 import com.oracle.truffle.js.api.JSClock;
+import com.oracle.truffle.js.runtime.JSRealm;
 
 public class JSClockTest {
     private static final class Clock implements JSClock {
@@ -171,6 +175,57 @@ public class JSClockTest {
                 }
                 assertTrue(unseeded.eval("js", "Math.random()").isNumber());
                 assertEquals(44, seeds.get());
+            }
+        }
+    }
+
+    @Test
+    public void seededStreamResumesFromOneWord() throws ReflectiveOperationException {
+        Field generator = JSRealm.class.getDeclaredField("splittableRandom");
+        Field state = JSRealm.class.getDeclaredField("seededRandomState");
+        generator.setAccessible(true);
+        state.setAccessible(true);
+        Clock clock = new Clock(0, 0);
+        try (Engine engine = Engine.newBuilder().allowExperimentalOptions(true).build()) {
+            for (long seed : new long[]{0, -1, Long.MIN_VALUE, Long.MAX_VALUE}) {
+                SplittableRandom expected = new SplittableRandom(seed);
+                long checkpoint;
+                try (Context context = clock.createContext(builder(engine), () -> seed)) {
+                    context.enter();
+                    try {
+                        JSRealm realm = JSRealm.get(null);
+                        Value random = context.eval("js", "Math.random");
+                        for (int i = 0; i < 1024; i++) {
+                            assertEquals(expected.nextDouble(), random.execute().asDouble(), 0);
+                        }
+                        assertNull(generator.get(realm));
+                        checkpoint = state.getLong(realm);
+                    } finally {
+                        context.leave();
+                    }
+                }
+                try (Context resumed = clock.createContext(builder(engine), () -> checkpoint)) {
+                    assertEquals(expected.nextDouble(), resumed.eval("js", "Math.random()").asDouble(), 0);
+                }
+            }
+        }
+    }
+
+    @Test
+    public void explicitGeneratorSharesTheGuestStream() {
+        Clock clock = new Clock(0, 0);
+        SplittableRandom expected = new SplittableRandom(42);
+        try (Context context = clock.createContext(Context.newBuilder("js"), () -> 42)) {
+            context.enter();
+            try {
+                JSRealm realm = JSRealm.get(null);
+                assertEquals(expected.nextDouble(), context.eval("js", "Math.random()").asDouble(), 0);
+                SplittableRandom generator = realm.getSplittableRandom();
+                assertEquals(expected.nextDouble(), generator.nextDouble(), 0);
+                assertEquals(expected.nextDouble(), context.eval("js", "Math.random()").asDouble(), 0);
+                assertSame(generator, realm.getSplittableRandom());
+            } finally {
+                context.leave();
             }
         }
     }

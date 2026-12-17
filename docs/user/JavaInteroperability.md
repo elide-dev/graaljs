@@ -67,6 +67,9 @@ try (Context context = clock.createContext(Context.newBuilder("js"), seeds::getA
 ```
 
 To repeat a run, reset the seed sequence and create realms in the same order.
+The seeded stream matches Java's `SplittableRandom(seed).nextDouble()` sequence.
+The realm stores its current position in one 64-bit field, so a checkpoint that preserves the realm also preserves the next draw.
+Calling the internal `JSRealm.getSplittableRandom()` accessor materializes a Java generator and prevents this compact representation.
 The supplier leaves cryptographic randomness unchanged.
 
 ## ScriptEngine (JSR 223)

@@ -602,6 +602,7 @@ public class JSRealm {
     public static final long NANOSECONDS_PER_MILLISECOND = 1000000;
     public static final long NANOSECONDS_PER_SECOND = 1000 * NANOSECONDS_PER_MILLISECOND;
     private SplittableRandom splittableRandom;
+    private long seededRandomState;
     private long nanoToZeroTimeOffset;
     private TruffleJSONParser jsonParser;
 
@@ -3507,7 +3508,12 @@ public class JSRealm {
             INITIAL_SOURCES.remove();
         }
         LongSupplier randomSeeds = sources == null ? null : sources.randomSeeds();
-        splittableRandom = randomSeeds == null ? new SplittableRandom() : new SplittableRandom(randomSeeds.getAsLong());
+        if (randomSeeds == null) {
+            splittableRandom = new SplittableRandom();
+        } else {
+            splittableRandom = null;
+            seededRandomState = randomSeeds.getAsLong();
+        }
         nanoToZeroTimeOffset = -getNanoTime();
         nanoTimeOrigin = nanoTimeWallClock();
     }
@@ -3516,8 +3522,29 @@ public class JSRealm {
         return (SecureRandom) secureRandom;
     }
 
+    /**
+     * Materialize the generator only if a caller explicitly requests it. Subsequent JavaScript
+     * draws must share the same generator with that caller.
+     */
     public final SplittableRandom getSplittableRandom() {
+        if (splittableRandom == null) {
+            splittableRandom = new SplittableRandom(seededRandomState);
+        }
         return splittableRandom;
+    }
+
+    public final double nextRandomDouble() {
+        if (splittableRandom != null) {
+            return splittableRandom.nextDouble();
+        }
+        // Keep the seeded stream in the realm as one checkpointable word. SplitMix64 with a
+        // fixed increment and the upper 53 bits matches new SplittableRandom(seed).nextDouble().
+        seededRandomState += 0x9e3779b97f4a7c15L;
+        long bits = seededRandomState;
+        bits = (bits ^ (bits >>> 30)) * 0xbf58476d1ce4e5b9L;
+        bits = (bits ^ (bits >>> 27)) * 0x94d049bb133111ebL;
+        bits ^= bits >>> 31;
+        return (bits >>> 11) * 0x1.0p-53;
     }
 
     public JSRealm getParent() {

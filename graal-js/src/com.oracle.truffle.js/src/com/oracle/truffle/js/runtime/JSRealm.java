@@ -3501,11 +3501,15 @@ public class JSRealm {
         }
         if (parentRealm != null) {
             sources = parentRealm.sources;
-        } else if (getEnv().getConfig().get(RealmSources.class.getName()) instanceof RealmSources inherited) {
-            sources = inherited;
         } else {
-            sources = INITIAL_SOURCES.get();
-            INITIAL_SOURCES.remove();
+            // Truffle leaves the config null for an inner context built without config entries.
+            Map<String, Object> config = getEnv().getConfig();
+            if (config != null && config.get(RealmSources.class.getName()) instanceof RealmSources inherited) {
+                sources = inherited;
+            } else {
+                sources = INITIAL_SOURCES.get();
+                INITIAL_SOURCES.remove();
+            }
         }
         LongSupplier randomSeeds = sources == null ? null : sources.randomSeeds();
         if (randomSeeds == null) {

@@ -232,6 +232,19 @@ public class JSClockTest {
     }
 
     @Test
+    public void workerWithoutEmbedderSources() {
+        Context.Builder config = Context.newBuilder("js").allowCreateThread(true).allowExperimentalOptions(true).option("js.worker", "true");
+        try (Context context = config.build()) {
+            Value result = context.eval("js", """
+                            new Worker("postMessage([Date.now(), Math.random()])", {type:'string'}).getMessage()
+                            """);
+            assertTrue(result.getArrayElement(0).asLong() > 0);
+            double random = result.getArrayElement(1).asDouble();
+            assertTrue(random >= 0 && random < 1);
+        }
+    }
+
+    @Test
     public void seededWorker() {
         Clock clock = new Clock(0, 0);
         AtomicLong seeds = new AtomicLong();

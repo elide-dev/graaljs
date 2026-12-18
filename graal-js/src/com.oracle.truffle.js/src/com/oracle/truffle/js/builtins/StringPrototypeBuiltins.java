@@ -1401,7 +1401,14 @@ public final class StringPrototypeBuiltins extends JSBuiltinsContainer.SwitchEnu
                 appendSubstitution(sb, input, replaceString, searchString, pos, this, node, dollarProfile);
             }
             append(sb, input, pos + Strings.length(searchString), Strings.length(input));
+            checkResultLength(Strings.builderLength(sb));
             return builderToString(sb);
+        }
+
+        private void checkResultLength(long length) {
+            if (length > getContext().getStringLengthLimit()) {
+                throw Errors.createRangeErrorInvalidStringLength(this);
+            }
         }
 
         private Object builtinReplaceString(TruffleString searchString, TruffleString replaceString, Object o, ReplaceStringParser.Token[] parsedReplaceParam, InlinedBranchProfile dollarProfile,
@@ -1411,14 +1418,27 @@ public final class StringPrototypeBuiltins extends JSBuiltinsContainer.SwitchEnu
             if (replaceNecessaryProfile.profile(pos < 0)) {
                 return input;
             }
-            var sb = Strings.builderCreate();
+            boolean literal = parsedReplaceParam != null && ReplaceStringParser.isLiteral(parsedReplaceParam, replaceString);
+            TruffleStringBuilderUTF16 sb;
+            if (literal) {
+                long length = (long) Strings.length(input) - Strings.length(searchString) + Strings.length(replaceString);
+                checkResultLength(length);
+                sb = Strings.builderCreate((int) length);
+            } else {
+                sb = Strings.builderCreate();
+            }
             append(sb, input, 0, pos);
-            if (parsedReplaceParam == null) {
+            if (literal) {
+                append(sb, replaceString);
+            } else if (parsedReplaceParam == null) {
                 appendSubstitution(sb, input, replaceString, searchString, pos, this, node, dollarProfile);
             } else {
                 ReplaceStringParser.processParsed(parsedReplaceParam, new ReplaceStringConsumer(sb, input, replaceString, searchString, pos), this);
             }
             append(sb, input, pos + Strings.length(searchString), Strings.length(input));
+            if (!literal) {
+                checkResultLength(Strings.builderLength(sb));
+            }
             return builderToString(sb);
         }
 

@@ -174,6 +174,11 @@ public final class ReplaceStringParser<T> {
         return consumer.getResult();
     }
 
+    public static boolean isLiteral(Token[] tokens, TruffleString replacement) {
+        // A single literal token can also be an escaped dollar, covering only part of the input.
+        return tokens.length == 0 || (tokens.length == 1 && tokens[0].kind == Token.Kind.literal && tokens[0].start == 0 && tokens[0].end == Strings.length(replacement));
+    }
+
     public static <T, R> R processParsed(Token[] tokens, Consumer<T, R> consumer, T node) {
         for (Token t : tokens) {
             switch (t.kind) {

@@ -92,6 +92,46 @@ public class StringPrototypeTest {
     }
 
     @Test
+    public void testLiteralReplaceLength() {
+        try (Context context = JSTest.newContextBuilder().option(JSContextOptions.STRING_LENGTH_LIMIT_NAME, "32").build()) {
+            assertTrue(context.eval(JavaScriptLanguage.ID, """
+                            const base = "a".repeat(30), face = String.fromCodePoint(0x1F600);
+                            const replace = (s, needle) => s.replace(needle, face);
+                            const exact = replace(base + ":", ":") === base + face;
+                            const miss = replace(base + "aa", ":") === base + "aa";
+                            const empty = replace(base, "") === face + base;
+                            let threw = false;
+                            try { replace(base + "a", ""); } catch (e) { threw = e instanceof RangeError; }
+                            const dynamic = r => base.replace("", r);
+                            const first = dynamic("x") === "x" + base;
+                            let tooLong = 0;
+                            for (const r of ["abc", "$'", () => "abc"]) {
+                                try { dynamic(r); } catch (e) { if (e instanceof RangeError) tooLong++; }
+                            }
+                            exact && miss && empty && threw && first && tooLong === 3;
+                            """).asBoolean());
+        }
+    }
+
+    @Test
+    public void testReplaceLiteralAndSubstitutions() {
+        assertTrue(testIntl("""
+                        const s = "12345678&abcdefgh";
+                        const replace = r => s.replace("&", r);
+                        const first = replace(";") === "12345678;abcdefgh";
+                        const trace = [];
+                        const coerce = value => ({toString() { trace.push(value); return value; }});
+                        const result = String.prototype.replace.call(coerce("abc"), coerce("b"), coerce("-"));
+                        first && replace("") === "12345678abcdefgh" &&
+                            "abc".replace("b", "$$") === "a$c" && "abc".replace("b", "$&") === "abc" &&
+                            "abc".replace("b", "$`/$'") === "aa/cc" && "abc".replace("b", "$x") === "a$xc" &&
+                            "abc".replace("b", (m, i, str) => str[i] + m) === "abbc" &&
+                            s.replace({ [Symbol.replace]() { return 42; } }, ";") === 42 &&
+                            result === "a-c" && trace.join() === "abc,b,-";
+                        """));
+    }
+
+    @Test
     public void testReplaceAllRedefinedFlags() {
         try (Context context = JSTest.newContextBuilder().option(JSContextOptions.ECMASCRIPT_VERSION_NAME, String.valueOf(2021)).build()) {
             // Checks that String.prototype.replaceAll does not refuse the regexp

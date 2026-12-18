@@ -57,7 +57,6 @@ import com.oracle.truffle.api.object.DynamicObject;
 import com.oracle.truffle.api.object.HiddenKey;
 import com.oracle.truffle.api.object.Property;
 import com.oracle.truffle.api.object.Shape;
-import com.oracle.truffle.api.strings.TruffleString;
 import com.oracle.truffle.js.runtime.Errors;
 import com.oracle.truffle.js.runtime.JSArguments;
 import com.oracle.truffle.js.runtime.JSConfig;
@@ -80,8 +79,9 @@ import com.oracle.truffle.js.runtime.objects.Undefined;
 import com.oracle.truffle.js.runtime.util.DefinePropertyUtil;
 
 /**
- * This is a variant of {@link JSOrdinary} that stores its contents as a HashMap of properties
- * (excepts hidden properties, incl. prototype).
+ * A variant of {@link JSOrdinary} with an insertion-ordered map of property descriptors. A null
+ * descriptor reserves the position of a property stored in the shape, so lookups fall through to
+ * the ordinary shape operations. Hidden properties stay in the shape only.
  */
 public final class JSDictionary extends JSNonProxy {
 
@@ -129,13 +129,21 @@ public final class JSDictionary extends JSNonProxy {
     @Override
     public List<Object> getOwnPropertyKeys(JSDynamicObject thisObj, boolean strings, boolean symbols) {
         assert isJSDictionaryObject(thisObj);
-        List<Object> keys = ordinaryOwnPropertyKeysSlow(thisObj, strings, symbols);
-        for (Object key : getHashMap(thisObj).getKeys()) {
-            assert JSRuntime.isPropertyKey(key);
-            if ((!symbols && key instanceof Symbol) || (!strings && key instanceof TruffleString)) {
-                continue;
+        EconomicMap<Object, PropertyDescriptor> hashMap = getHashMap(thisObj);
+        List<Object> keys = new ArrayList<>(strings ? hashMap.size() : 0);
+        // Include any keys installed directly on the shape without an entry in the dictionary.
+        if (thisObj.getShape().getPropertyCount() != 0) {
+            for (Object key : thisObj.getShape().getKeyList()) {
+                if ((key instanceof Symbol ? symbols : strings) && !hashMap.containsKey(key)) {
+                    keys.add(key);
+                }
             }
-            keys.add(key);
+        }
+        for (Object key : hashMap.getKeys()) {
+            assert JSRuntime.isPropertyKey(key);
+            if (key instanceof Symbol ? symbols : strings) {
+                keys.add(key);
+            }
         }
         keys.sort(JSRuntime::comparePropertyKeys);
         return keys;
@@ -147,17 +155,18 @@ public final class JSDictionary extends JSNonProxy {
         assert JSRuntime.isPropertyKey(key);
         EconomicMap<Object, PropertyDescriptor> hashMap = getHashMap(thisObj);
         PropertyDescriptor desc = hashMap.get(key);
-        if (desc != null) {
-            if (!desc.getConfigurable()) {
-                if (isStrict) {
-                    throw Errors.createTypeErrorStrictDeleteProperty(key, thisObj);
-                }
+        if (desc == null) {
+            if (!super.delete(thisObj, key, isStrict, resultWhenNotPresent)) {
                 return false;
             }
-            hashMap.removeKey(key);
-            return true;
+        } else if (!desc.getConfigurable()) {
+            if (isStrict) {
+                throw Errors.createTypeErrorStrictDeleteProperty(key, thisObj);
+            }
+            return false;
         }
-        return super.delete(thisObj, key, isStrict, resultWhenNotPresent);
+        hashMap.removeKey(key);
+        return true;
     }
 
     @Override
@@ -369,6 +378,13 @@ public final class JSDictionary extends JSNonProxy {
         return (EconomicMap<Object, PropertyDescriptor>) JSDynamicObject.getOrNull(obj, HASHMAP_PROPERTY_NAME);
     }
 
+    public static void registerShapeProperty(JSDynamicObject obj, Object key) {
+        assert JSRuntime.isPropertyKey(key);
+        if (isJSDictionaryObject(obj)) {
+            getHashMap(obj).put(key, null);
+        }
+    }
+
     public static void makeDictionaryObject(JSDynamicObject obj, String reason) {
         CompilerAsserts.neverPartOfCompilation();
         assert JSConfig.DictionaryObject;
@@ -391,7 +407,7 @@ public final class JSDictionary extends JSNonProxy {
         for (Property prop : allProperties) {
             Object key = prop.getKey();
             Object value = Properties.getOrDefaultUncached(obj, key, null);
-            assert value != null;
+            assert value != null || key instanceof HiddenKey : key;
             archive.add(value);
         }
 
@@ -402,20 +418,23 @@ public final class JSDictionary extends JSNonProxy {
             DynamicObject.SetShapeFlagsNode.getUncached().execute(obj, newFlags);
         }
 
-        EconomicMap<Object, PropertyDescriptor> hashMap = EconomicMap.create();
+        EconomicMap<Object, PropertyDescriptor> hashMap = EconomicMap.create(currentShape.getPropertyCount() + 1);
         for (int i = 0; i < archive.size(); i++) {
             Property p = allProperties.get(i);
             Object key = p.getKey();
             if (!newRootShape.hasProperty(key)) {
                 Object value = archive.get(i);
-                if (key instanceof HiddenKey || JSProperty.isProxy(p)) {
-                    if (p.getLocation().isConstant()) {
-                        Properties.putConstantUncached(obj, key, value, p.getFlags());
-                    } else {
-                        Properties.putWithFlagsUncached(obj, key, value, p.getFlags());
+                if (!(key instanceof HiddenKey)) {
+                    if (!JSProperty.isProxy(p)) {
+                        hashMap.put(key, toPropertyDescriptor(p, value));
+                        continue;
                     }
+                    hashMap.put(key, null);
+                }
+                if (p.getLocation().isConstant()) {
+                    Properties.putConstantUncached(obj, key, value, p.getFlags());
                 } else {
-                    hashMap.put(key, toPropertyDescriptor(p, value));
+                    Properties.putWithFlagsUncached(obj, key, value, p.getFlags());
                 }
             }
         }

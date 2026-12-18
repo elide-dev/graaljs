@@ -63,6 +63,7 @@ import com.oracle.truffle.js.runtime.Strings;
 import com.oracle.truffle.js.runtime.Symbol;
 import com.oracle.truffle.js.runtime.builtins.Builtin;
 import com.oracle.truffle.js.runtime.builtins.JSClass;
+import com.oracle.truffle.js.runtime.builtins.JSDictionary;
 import com.oracle.truffle.js.runtime.builtins.JSFunction;
 import com.oracle.truffle.js.runtime.builtins.JSFunctionData;
 import com.oracle.truffle.js.runtime.builtins.JSFunctionObject;
@@ -166,7 +167,7 @@ public final class JSObjectUtil {
         assert JSRuntime.isPropertyKey(key) : key;
         JSContext context = JSObject.getJSContext(thisObj);
         checkForNoSuchPropertyOrMethod(context, key);
-        Properties.putConstantUncached(thisObj, key, proxy, flags | JSProperty.PROXY);
+        putProxyProperty(thisObj, key, proxy, flags, true);
     }
 
     /**
@@ -178,11 +179,7 @@ public final class JSObjectUtil {
         assert JSRuntime.isPropertyKey(key) : key;
         JSContext context = JSObject.getJSContext(thisObj);
         checkForNoSuchPropertyOrMethod(context, key);
-        if (context.isMultiContext()) {
-            Properties.putWithFlagsUncached(thisObj, key, proxy, flags | JSProperty.PROXY);
-        } else {
-            Properties.putConstantUncached(thisObj, key, proxy, flags | JSProperty.PROXY);
-        }
+        putProxyProperty(thisObj, key, proxy, flags, !context.isMultiContext());
     }
 
     @TruffleBoundary
@@ -256,7 +253,16 @@ public final class JSObjectUtil {
     public static void putProxyProperty(JSDynamicObject thisObj, Object key, PropertyProxy proxy, int flags) {
         assert JSRuntime.isPropertyKey(key) && !isNoSuchPropertyOrMethod(key) : key;
         assert checkForExistingProperty(thisObj, key);
-        Properties.putConstantUncached(thisObj, key, proxy, flags | JSProperty.PROXY);
+        putProxyProperty(thisObj, key, proxy, flags, true);
+    }
+
+    private static void putProxyProperty(JSDynamicObject thisObj, Object key, PropertyProxy proxy, int flags, boolean constant) {
+        if (constant) {
+            Properties.putConstantUncached(thisObj, key, proxy, flags | JSProperty.PROXY);
+        } else {
+            Properties.putWithFlagsUncached(thisObj, key, proxy, flags | JSProperty.PROXY);
+        }
+        JSDictionary.registerShapeProperty(thisObj, key);
     }
 
     private static boolean checkForExistingProperty(JSDynamicObject thisObj, Object key) {

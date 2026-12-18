@@ -59,8 +59,11 @@ import org.junit.runners.Parameterized.Parameters;
 import com.oracle.truffle.api.object.Shape;
 import com.oracle.truffle.api.strings.TruffleString;
 import com.oracle.truffle.js.lang.JavaScriptLanguage;
+import com.oracle.truffle.js.runtime.JSContextOptions;
 import com.oracle.truffle.js.runtime.JSRuntime;
 import com.oracle.truffle.js.runtime.Strings;
+import com.oracle.truffle.js.runtime.Symbol;
+import com.oracle.truffle.js.runtime.builtins.JSDictionary;
 import com.oracle.truffle.js.runtime.builtins.JSError;
 import com.oracle.truffle.js.runtime.objects.JSAttributes;
 import com.oracle.truffle.js.runtime.objects.JSDynamicObject;
@@ -289,6 +292,76 @@ public class GlobalPropertyCacheTest {
                     }
                 }
             }
+        }
+    }
+
+    @Test
+    public void dictionaryPreservesProxyKeyOrder() {
+        try (Engine engine = multiContext ? JSTest.newEngineBuilder().build() : null;
+                        TestHelper helper = new TestHelper(newContextBuilder(engine))) {
+            helper.enterContext();
+            try {
+                var object = (JSDynamicObject) helper.runNoPolyglot("const obj = {first: 1, [Symbol('a')]: 1}; obj;");
+                var lazy = Strings.constant("lazy");
+                var symbol = Symbol.create(Strings.constant("b"));
+                int[] calls = {0};
+                PropertyProxy proxy = new PropertyProxy() {
+                    @Override
+                    public Object get(JSDynamicObject store) {
+                        calls[0]++;
+                        return 42;
+                    }
+                };
+                JSObjectUtil.defineInstanceProxyProperty(object, lazy, proxy, JSAttributes.getDefault());
+                JSObjectUtil.defineInstanceProxyProperty(object, symbol, proxy, JSAttributes.getDefault());
+                helper.runVoid("obj.last = 3; obj[Symbol('c')] = 4; obj[10] = 10; obj[2] = 2;");
+                var before = JSObject.ownPropertyKeys(object);
+                JSDictionary.makeDictionaryObject(object, "test");
+                assertEquals(before, JSObject.ownPropertyKeys(object));
+                assertEquals(0, calls[0]);
+                assertSame(proxy, JSDynamicObject.getOrNull(object, lazy));
+                assertEquals("2,10,first,lazy,last", helper.run("Object.keys(obj).join()"));
+                assertEquals("a,b,c", helper.run("Object.getOwnPropertySymbols(obj).map(s => s.description).join()"));
+                assertEquals(42, helper.run("obj.lazy"));
+                helper.runVoid("Object.defineProperty(obj, 'lazy', {value: 43})");
+                assertFalse(JSProperty.isProxy(object.getShape().getProperty(lazy)));
+                assertEquals(43, helper.run("obj.lazy"));
+                assertEquals(before, JSObject.ownPropertyKeys(object));
+                assertTrue(JSObject.delete(object, lazy));
+                assertFalse(JSObject.hasOwnProperty(object, lazy));
+                assertEquals("2,10,first,last", helper.run("Object.getOwnPropertyNames(obj).join()"));
+                JSObjectUtil.defineInstanceProxyProperty(object, lazy, proxy, JSAttributes.getDefault());
+                helper.runVoid("obj.end = 5; delete obj.first; obj.first = 6;");
+                helper.runVoid("Object.defineProperty(obj, 'lazy', {configurable: false})");
+                assertFalse(helper.runBoolean("Reflect.deleteProperty(obj, 'lazy')"));
+                assertEquals("2,10,last,lazy,end,first", helper.run("Object.keys(obj).join()"));
+            } finally {
+                helper.leaveContext();
+            }
+        }
+    }
+
+    @Test
+    public void dictionaryPreservesStackKeyOrder() {
+        try (Engine engine = multiContext ? JSTest.newEngineBuilder().build() : null;
+                        TestHelper helper = new TestHelper(newContextBuilder(engine).option(JSContextOptions.V8_COMPATIBILITY_MODE_NAME, "true"))) {
+            helper.runVoid("""
+                            const obj = {first: 1};
+                            Error.captureStackTrace(obj);
+                            obj.last = 3;
+                            for (let i = 0; i < 1100; ++i) Reflect.set(obj, 'extra' + i, i);
+                            """);
+            assertEquals("first,stack,last", helper.run("Object.getOwnPropertyNames(obj).slice(0, 3).join()"));
+            assertEquals("first,last", helper.run("Object.keys(obj).slice(0, 2).join()"));
+            helper.runVoid("delete obj.stack; Error.captureStackTrace(obj); obj.end = 4;");
+            assertEquals("extra1099,stack,end", helper.run("Object.getOwnPropertyNames(obj).slice(-3).join()"));
+            helper.runVoid("delete obj.stack; obj.stack = 5; obj.tail = 6; Error.captureStackTrace(obj);");
+            assertEquals("end,stack,tail", helper.run("Object.keys(obj).slice(-3).join()"));
+            assertEquals(1, helper.run("Reflect.ownKeys(obj).filter(k => k === 'stack').length"));
+            assertEquals("string", helper.run("typeof obj.stack"));
+            helper.runVoid("delete obj.stack; Object.defineProperty(obj, 'stack', {value: 7});");
+            assertTrue(helper.runBoolean("try { Error.captureStackTrace(obj); false } catch (e) { e instanceof TypeError }"));
+            assertEquals(7, helper.run("obj.stack"));
         }
     }
 

@@ -59,6 +59,77 @@ import com.oracle.truffle.js.test.JSTest;
 public class ArrayPrototypeBuiltinsTest {
 
     @Test
+    public void testMapPackedIntChanges() {
+        executeSourceForResult("""
+                        const input = Array.from({length: 6}, (_, i) => i + 1);
+                        const calls = [];
+                        const result = input.map(function (value, i, a) {
+                            if (a !== input || this !== calls) throw Error('callback arguments');
+                            this.push(i);
+                            if (i === 0) {
+                                a.push(...Array(32).fill(0));
+                                a[1] = 20;
+                            }
+                            if (i === 1) {
+                                delete a[3];
+                                a[4] = 4.5;
+                            }
+                            return value * 2;
+                        }, calls);
+                        [result.length, 3 in result, result.join(), calls.join()].join('|');
+                        """, value -> assertEquals("6|false|2,40,6,,9,12|0,1,2,4,5", value.asString()));
+    }
+
+    @Test
+    public void testMapPackedIntWidenResult() {
+        executeSourceForResult("""
+                        const input = Array.from({length: 4}, (_, i) => i);
+                        for (const at of [0, 2, 3]) {
+                            for (const other of [0.5, -0, undefined, null, {}, 'text']) {
+                                let calls = 0;
+                                const result = input.map((v, i) => {
+                                    if (i !== calls++) throw Error('unexpected callback');
+                                    return i === at ? other : v + 1;
+                                });
+                                if (calls !== 4 || result === input) throw Error('incomplete map');
+                                for (let j = 0; j < 4; j++) {
+                                    if (!Object.hasOwn(result, j) || !Object.is(result[j], j === at ? other : j + 1)) throw Error('result');
+                                }
+                            }
+                        }
+                        true;
+                        """, value -> assertTrue(value.asBoolean()));
+    }
+
+    @Test
+    public void testMapPackedIntSpecies() {
+        executeSourceForResult("""
+                        const input = Array.from({length: 4}, (_, i) => i + 1);
+                        let partial;
+                        input.constructor = { [Symbol.species]: function (length) {
+                            partial = this;
+                            this.size = length;
+                        }};
+                        const stop = {};
+                        try {
+                            input.map((value, i) => {
+                                if (i === 2) throw stop;
+                                return value * 2;
+                            });
+                        } catch (e) {
+                            if (e !== stop) throw e;
+                        }
+                        if (partial.size !== 4 || partial[0] !== 2 || partial[1] !== 4 || 2 in partial) throw Error('partial result');
+                        input.constructor = {get [Symbol.species]() {
+                            Object.setPrototypeOf(input, Object.create(Array.prototype, {0: {value: 8}}));
+                            delete input[0];
+                            return Array;
+                        }};
+                        input.map(x => x * 2).join();
+                        """, value -> assertEquals("16,4,6,8", value.asString()));
+    }
+
+    @Test
     public void testUnshift() {
         try (Context context = JSTest.newContextBuilder().build()) {
             context.eval(JavaScriptLanguage.ID, "var o = Object.create({ length: 20000, 10: 'foo' }); Array.prototype.unshift.call(o, 'bar');");

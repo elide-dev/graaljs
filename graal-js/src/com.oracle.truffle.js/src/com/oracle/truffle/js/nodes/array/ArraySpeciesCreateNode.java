@@ -76,13 +76,22 @@ import com.oracle.truffle.js.runtime.objects.Undefined;
 public abstract class ArraySpeciesCreateNode extends JavaScriptBaseNode {
 
     public final Object execute(Object originalArray, long length) {
-        return execute(originalArray, length, 0);
+        return execute(originalArray, length, 0, false);
     }
 
-    public abstract Object execute(Object originalArray, long length, int intCapacity);
+    public final Object execute(Object originalArray, long length, int intCapacity) {
+        return execute(originalArray, length, intCapacity, false);
+    }
+
+    /** Return null if the caller can materialize the intrinsic Array after filling its storage. */
+    public final Object executeOrDeferIntrinsic(Object originalArray, long length) {
+        return execute(originalArray, length, 0, true);
+    }
+
+    protected abstract Object execute(Object originalArray, long length, int intCapacity, boolean deferIntrinsic);
 
     @Specialization
-    static Object doArraySpeciesCreate(Object originalArray, long length, int intCapacity,
+    static Object doArraySpeciesCreate(Object originalArray, long length, int intCapacity, boolean deferIntrinsic,
                     @Bind Node node,
                     @Cached(parameters = {"CONSTRUCTOR", "getJSContext()"}) PropertyGetNode getConstructorNode,
                     @Cached(parameters = {"SYMBOL_SPECIES", "getJSContext()"}) PropertyGetNode getSpeciesNode,
@@ -121,7 +130,10 @@ public abstract class ArraySpeciesCreateNode extends JavaScriptBaseNode {
                 ctor = ctor == Null.instance ? Undefined.instance : ctor;
             }
         }
-        if (intCapacity > 0 && (ctor == Undefined.instance || ctor == JSRealm.get(node).getArrayConstructor())) {
+        if ((intCapacity > 0 || deferIntrinsic) && (ctor == Undefined.instance || ctor == JSRealm.get(node).getArrayConstructor())) {
+            if (deferIntrinsic) {
+                return null;
+            }
             // Only the intrinsic constructor can reserve storage without observable side effects.
             assert length == 0;
             return JSArray.create(JSContext.get(node), JSRealm.get(node), ZeroBasedIntArray.createZeroBasedIntArray(), new int[intCapacity], 0, 0);

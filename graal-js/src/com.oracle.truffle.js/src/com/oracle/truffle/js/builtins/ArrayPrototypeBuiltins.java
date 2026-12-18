@@ -579,11 +579,15 @@ public final class ArrayPrototypeBuiltins extends JSBuiltinsContainer.SwitchEnum
         }
 
         protected final Object arraySpeciesCreate(Object originalArray, long length, int intCapacity) {
+            return getArraySpeciesCreate().execute(originalArray, length, intCapacity);
+        }
+
+        private ArraySpeciesCreateNode getArraySpeciesCreate() {
             if (arraySpeciesCreate == null) {
                 CompilerDirectives.transferToInterpreterAndInvalidate();
                 arraySpeciesCreate = insert(ArraySpeciesCreateNode.create());
             }
-            return arraySpeciesCreate.execute(originalArray, length, intCapacity);
+            return arraySpeciesCreate;
         }
 
         protected Object construct(Object constructor, Object... userArgs) {
@@ -2345,6 +2349,9 @@ public final class ArrayPrototypeBuiltins extends JSBuiltinsContainer.SwitchEnum
     }
 
     public abstract static class JSArrayMapNode extends ArrayForEachIndexCallOperation {
+        @Child private DefaultCallbackNode intCallback;
+        @Child private WriteElementNode writeOwnNode;
+
         public JSArrayMapNode(JSContext context, JSBuiltin builtin, boolean isTypedArrayImplementation) {
             super(context, builtin, isTypedArrayImplementation);
         }
@@ -2355,8 +2362,63 @@ public final class ArrayPrototypeBuiltins extends JSBuiltinsContainer.SwitchEnum
             long length = getLength(thisJSObj);
             Object callbackFn = checkCallbackIsFunction(callback);
 
-            Object resultArray = getArraySpeciesConstructorNode().createEmptyContainer(thisJSObj, length, true);
+            Object resultArray;
+            if (!isTypedArrayImplementation && length > 0 && length <= JSConfig.MaxFlatArraySize && thisJSObj instanceof JSArrayObject array &&
+                            arrayGetArrayType(array) instanceof ZeroBasedIntArray && JSArray.arrayGetUsedLength(array) == length) {
+                resultArray = getArraySpeciesConstructorNode().getArraySpeciesCreate().executeOrDeferIntrinsic(array, length);
+                if (resultArray == null) {
+                    return mapInt(array, callbackFn, thisArg, (int) length);
+                }
+            } else {
+                resultArray = getArraySpeciesConstructorNode().createEmptyContainer(thisJSObj, length, true);
+            }
             return forEachIndexCall(thisJSObj, callbackFn, thisArg, 0, length, resultArray);
+        }
+
+        private Object mapInt(JSArrayObject array, Object callback, Object thisArg, int length) {
+            // Species lookup and every callback can change the receiver, even its backing store.
+            if (!JSArray.isJSFastArray(array) || !(arrayGetArrayType(array) instanceof ZeroBasedIntArray first) || JSArray.arrayGetUsedLength(array) == 0) {
+                return resumeMap(array, callback, thisArg, length, 0, null, null);
+            }
+            if (intCallback == null) {
+                CompilerDirectives.transferToInterpreterAndInvalidate();
+                intCallback = insert(new DefaultCallbackNode());
+            }
+            // Wait for the first result before committing to integer storage.
+            Object firstValue = intCallback.apply(0, first.getInBoundsFastInt(array, 0), array, callback, thisArg, null);
+            if (!(firstValue instanceof Integer firstInt)) {
+                return resumeMap(array, callback, thisArg, length, 0, null, firstValue);
+            }
+            int[] storage = new int[length];
+            storage[0] = firstInt;
+            for (int i = 1; i < length; i++) {
+                if (!JSArray.isJSFastArray(array) || !(arrayGetArrayType(array) instanceof ZeroBasedIntArray type) || i >= JSArray.arrayGetUsedLength(array)) {
+                    return resumeMap(array, callback, thisArg, length, i, storage, null);
+                }
+                Object mapped = intCallback.apply(i, type.getInBoundsFastInt(array, i), array, callback, thisArg, null);
+                if (!(mapped instanceof Integer value)) {
+                    return resumeMap(array, callback, thisArg, length, i, storage, mapped);
+                }
+                storage[i] = value;
+            }
+            reportLoopCount(length);
+            return JSArray.createZeroBasedIntArray(getContext(), getRealm(), storage);
+        }
+
+        private Object resumeMap(JSArrayObject array, Object callback, Object thisArg, int length, int i, int[] storage, Object pending) {
+            // Preserve only the completed prefix. Never replay the callback that widened the result.
+            JSArrayObject result = i == 0 ? JSArray.createEmptyChecked(getContext(), getRealm(), length)
+                            : JSArray.create(getContext(), getRealm(), ZeroBasedIntArray.createZeroBasedIntArray(), storage, length, i);
+            if (pending != null) {
+                if (writeOwnNode == null) {
+                    CompilerDirectives.transferToInterpreterAndInvalidate();
+                    writeOwnNode = insert(WriteElementNode.create(getContext(), true, true));
+                }
+                writeOwnNode.executeWithTargetAndIndexAndValue(result, i, pending);
+                i++;
+            }
+            reportLoopCount(i);
+            return forEachIndexCall(array, callback, thisArg, i, length, result);
         }
 
         @Override

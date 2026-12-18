@@ -803,7 +803,25 @@ public final class StringPrototypeBuiltins extends JSBuiltinsContainer.SwitchEnu
             super(context, builtin);
         }
 
-        @Specialization(guards = "isUndefined(position)")
+        @Idempotent
+        protected static boolean isSingleAscii(TruffleString search) {
+            return Strings.length(search) == 1 && Strings.charAt(search, 0) <= 0x7f;
+        }
+
+        protected static char[] singleUnit(TruffleString search) {
+            return new char[]{Strings.charAt(search, 0)};
+        }
+
+        // Cache the delimiter array once. A change of needle falls back to the ordinary string search.
+        @Specialization(guards = {"isUndefined(position)", "searchStr == cachedSearch", "isSingleAscii(cachedSearch)"}, limit = "1")
+        protected static int indexOfSingleUnit(TruffleString thisStr, @SuppressWarnings("unused") TruffleString searchStr, @SuppressWarnings("unused") Object position,
+                        @Cached("searchStr") @SuppressWarnings("unused") TruffleString cachedSearch,
+                        @Cached(value = "singleUnit(cachedSearch)", dimensions = 1) char[] needle,
+                        @Cached TruffleString.CharIndexOfAnyCharUTF16Node indexOfNode) {
+            return Strings.indexOfAny(indexOfNode, thisStr, needle);
+        }
+
+        @Specialization(guards = "isUndefined(position)", replaces = "indexOfSingleUnit")
         protected int indexOfStringUndefined(TruffleString thisStr, TruffleString searchStr, @SuppressWarnings("unused") Object position,
                         @Cached @Shared TruffleString.ByteIndexOfStringNode indexOfStringNode) {
             return Strings.indexOf(indexOfStringNode, thisStr, searchStr);

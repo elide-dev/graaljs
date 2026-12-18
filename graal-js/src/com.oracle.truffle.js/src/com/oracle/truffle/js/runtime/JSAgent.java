@@ -163,7 +163,8 @@ public abstract class JSAgent {
                     } catch (AbstractTruffleException ex) {
                         topLevelRejection = ex;
                     }
-                    checkWaiterRecords = true;
+                    // A reaction may have registered or notified a waiter, even in the last job.
+                    checkWaiterRecords = !waitAsyncJobsQueue.isEmpty();
                 }
             }
         } catch (Throwable t) {

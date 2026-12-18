@@ -102,6 +102,26 @@ public class AtomicsBuiltinsTest {
     }
 
     @Test
+    public void testWaitAsyncEnqueuedByPromiseJob() {
+        try (Context context = JSTest.newContextBuilder().option(JSContextOptions.ECMASCRIPT_VERSION_NAME, JSContextOptions.ECMASCRIPT_VERSION_STAGING).build()) {
+            context.eval(JavaScriptLanguage.ID, """
+                            const a = new Int32Array(new SharedArrayBuffer(4));
+                            const events = [];
+                            Promise.resolve().then(() => {
+                                events.push("start");
+                                Atomics.waitAsync(a, 0, 0).value.then(result => events.push(result));
+                                events.push(Atomics.notify(a, 0, 1));
+                            });
+                            Promise.resolve().then(() => {
+                                events.push("next");
+                                Promise.resolve().then(() => events.push("nested"));
+                            });
+                            """);
+            assertEquals("start,1,next,ok,nested", context.eval(JavaScriptLanguage.ID, "events.join()").asString());
+        }
+    }
+
+    @Test
     public void testWaitAsyncNotifyNonZeroOffsetViews() {
         Context.Builder builder = JSTest.newContextBuilder();
         builder.option(JSContextOptions.TEST262_MODE_NAME, "true");

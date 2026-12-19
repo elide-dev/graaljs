@@ -1065,9 +1065,9 @@ public abstract class JSFunctionCallNode extends JavaScriptNode implements JavaS
         /**
          * The cached function instance is only referenced weakly: a closure must not be kept alive
          * (together with everything reachable from its lexical environment) just because a call
-         * site has seen it. Once the instance has died, this entry can never match again; it is
-         * replaced by a function data cache entry as soon as another instance of the same function
-         * is called (see {@link JSFunctionCallNode#specializeDirectCallInstance}).
+         * site has seen it. After collection, a compiled identity check would always miss.
+         * Match fresh unbound closures by function data in that case. The direct call receives
+         * the actual closure and its lexical environment in the arguments.
          */
         private final TruffleWeakReference<JSFunctionObject> functionRef;
         private final JSFunctionData functionData;
@@ -1080,7 +1080,11 @@ public abstract class JSFunctionCallNode extends JavaScriptNode implements JavaS
 
         @Override
         protected boolean accept(Object function) {
-            return functionRef.get() == function;
+            JSFunctionObject cached = functionRef.get();
+            if (cached != null) {
+                return cached == function;
+            }
+            return function instanceof JSFunctionObject.Unbound unbound && JSFunction.getFunctionData(unbound) == functionData;
         }
 
         @Override

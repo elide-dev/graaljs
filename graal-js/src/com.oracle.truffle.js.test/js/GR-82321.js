@@ -41,3 +41,21 @@ assertSame(null, prototypeRef.get());
 // Exercise the same cache sites again after their original closures are gone.
 populateCallCache();
 populatePrototypeCache();
+
+// A shared reduce call site must use the current closure after its first callback dies.
+function reduceWith(payload) {
+    return [1, 2].reduce((sum, value) => sum + value + payload.x, 0);
+}
+
+function primeReduce() {
+    const payload = new java.awt.Point(7, 0);
+    assertSame(17, reduceWith(payload));
+    return new java.lang.ref.WeakReference(payload);
+}
+
+const reduceRef = primeReduce();
+java.lang.System.gc();
+assertSame(null, reduceRef.get());
+for (let i = 0; i < 10000; i++) {
+    assertSame(3 + 2 * i, reduceWith({x: i}));
+}

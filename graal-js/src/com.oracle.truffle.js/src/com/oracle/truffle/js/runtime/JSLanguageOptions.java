@@ -140,7 +140,11 @@ public record JSLanguageOptions(
                 BytecodeConfig bytecodeConfig) {
 
     public boolean bytecodeInterpreter() {
-        return bytecodeConfig != null;
+        return switch (JSConfig.ImageInterpreter) {
+            case AST -> false;
+            case BYTECODE -> true;
+            case BOTH -> bytecodeConfig != null;
+        };
     }
 
     public boolean hasForeignObjectPrototype() {

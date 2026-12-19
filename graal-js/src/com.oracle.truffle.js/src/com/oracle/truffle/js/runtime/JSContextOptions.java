@@ -828,7 +828,7 @@ public final class JSContextOptions {
 
     public static final String USE_BCI_NAME = JS_OPTION_PREFIX + "bci";
     @Option(name = USE_BCI_NAME, category = OptionCategory.EXPERT, help = "Use Bytecode Interpreter (false, true, default, with_source, complete)") //
-    public static final OptionKey<String> USE_BCI = new OptionKey<>("false");
+    public static final OptionKey<String> USE_BCI = new OptionKey<>(JSConfig.ImageInterpreter == JSConfig.Interpreter.BYTECODE ? "true" : "false");
     @CompilationFinal private BytecodeConfig bytecodeConfig;
 
     private static OptionType<Integer> integerRange(int min, int max) {
@@ -977,6 +977,11 @@ public final class JSContextOptions {
             case "false", "" -> null;
             default -> throw new IllegalArgumentException("Unexpected value: " + USE_BCI.getValue(optionValues));
         });
+        if ((JSConfig.ImageInterpreter == JSConfig.Interpreter.AST && bytecodeConfig != null) ||
+                        (JSConfig.ImageInterpreter == JSConfig.Interpreter.BYTECODE && bytecodeConfig == null)) {
+            throw new IllegalArgumentException("js.bci=" + USE_BCI.getValue(optionValues) + " is incompatible with this " +
+                            JSConfig.ImageInterpreter.name().toLowerCase(Locale.ROOT) + "-only JavaScript image");
+        }
     }
 
     private UnhandledRejectionsTrackingMode readUnhandledRejectionsMode() {

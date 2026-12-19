@@ -127,6 +127,22 @@ These are the frequently used experimental options:
 * `--js.temporal`: explicitly enable or disable the [`Temporal` API](https://github.com/tc39/proposal-temporal). It is enabled by default in ECMAScript 2027 and later.
 * `--js.webassembly`: enable `WebAssembly` API.
 
+### Select an Interpreter for a Native Image
+
+By default, GraalJS includes the AST and bytecode interpreters in a native image.
+Contexts use the AST interpreter unless the experimental option `js.bci` selects bytecode.
+When every context uses the same interpreter, pass one of the following options to `native-image` to exclude the unused translator and its generated code.
+
+| Image builder option | Default for `js.bci` | Allowed settings |
+| --- | --- | --- |
+| `-J-Dtruffle.js.ImageInterpreter=both` | `false` | All settings |
+| `-J-Dtruffle.js.ImageInterpreter=ast` | `false` | `false` |
+| `-J-Dtruffle.js.ImageInterpreter=bytecode` | `true` | `true`, `default`, `with_source`, `complete` |
+
+The value `js.bci=default` selects the default bytecode configuration.
+An incompatible setting fails when the JavaScript context initializes.
+The image builder option has no effect on JVM execution.
+
 ### Related Documentation
 
 * [Setting Options to ScriptEngine](ScriptEngine.md#setting-options-via-system-properties)

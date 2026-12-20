@@ -103,6 +103,8 @@ public abstract class JSAgent {
     private final Deque<WeakReference<JSFinalizationRegistryObject>> finalizationRegistryQueue;
 
     private final Deque<WaiterRecord> waitAsyncJobsQueue;
+    // Infinite waits can be enqueued by another agent. Set before publication and never reset.
+    private volatile boolean asyncWaiterSeen;
 
     private PromiseRejectionTracker promiseRejectionTracker;
 
@@ -144,6 +146,7 @@ public abstract class JSAgent {
 
     @TruffleBoundary
     public void enqueueWaitAsyncPromiseJob(WaiterRecord waiter) {
+        asyncWaiterSeen = true;
         waitAsyncJobsQueue.push(waiter);
         // Wake up agent to process waitAsync and promise queue now.
         if (waiter.isReadyToResolve()) {
@@ -186,7 +189,7 @@ public abstract class JSAgent {
                         topLevelRejection = ex;
                     }
                     // A reaction may have registered or notified a waiter, even in the last job.
-                    checkWaiterRecords = !waitAsyncJobsQueue.isEmpty();
+                    checkWaiterRecords = asyncWaiterSeen && !waitAsyncJobsQueue.isEmpty();
                 }
             }
         } catch (Throwable t) {

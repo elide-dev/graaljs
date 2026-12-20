@@ -1232,9 +1232,14 @@ public class JSRealm {
         // In the interpreter, checking the assumption would incur more overhead than the
         // indirection, so we do that only in compiled code.
         if (CompilerDirectives.inCompiledCode()) {
-            if (CompilerDirectives.isPartialEvaluationConstant(node) && node != null && JavaScriptLanguage.get(node).getJSContext().isSingleRealm()) {
-                assert mainRealm == mainRealm.currentRealm;
-                return mainRealm;
+            if (CompilerDirectives.isPartialEvaluationConstant(node) && node != null) {
+                if (JavaScriptLanguage.get(node).getJSContext().isSingleRealm()) {
+                    assert mainRealm == mainRealm.currentRealm;
+                    return mainRealm;
+                }
+                if (CompilerDirectives.isPartialEvaluationConstant(mainRealm) && node.getRootNode() instanceof JavaScriptRootNode root) {
+                    return root.profileRealm(mainRealm, mainRealm.currentRealm);
+                }
             }
         } else {
             assert mainRealm.currentRealm == mainRealm || !JavaScriptLanguage.get(node).getJSContext().isSingleRealm();
@@ -1251,6 +1256,11 @@ public class JSRealm {
 
     public JSRealm enterRealm(Node node, JSRealm childRealm) {
         assert allowEnterLeave(node, childRealm);
+        // Keep the enter/restore pair out of compiled paths that have only used the main
+        // realm. The first real transition invalidates the profile before changing any state.
+        if (CompilerDirectives.inCompiledCode() && CompilerDirectives.isPartialEvaluationConstant(node) && node != null && node.getRootNode() instanceof JavaScriptRootNode root) {
+            root.reportChildRealm();
+        }
         JSRealm prev = this.currentRealm;
         this.currentRealm = childRealm;
         return prev;

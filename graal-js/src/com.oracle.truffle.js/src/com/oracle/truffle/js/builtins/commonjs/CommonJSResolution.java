@@ -146,7 +146,10 @@ public final class CommonJSResolution {
                 return module;
             }
         }
-        // 4. 5. 6. Try loading as a folder, or throw if not existing
+        if (!isPathFileName(moduleIdentifier) && !moduleIdentifier.startsWith(".") && moduleIdentifier.indexOf('\\') < 0 && moduleIdentifier.indexOf(':') < 0) {
+            return NpmCompatibleESModuleLoader.resolveRequire(realm, moduleIdentifier, currentWorkingPath);
+        }
+        // Preserve legacy path and custom filesystem handling for non-package identifiers.
         return loadNodeModulesOrSelfReference(realm, moduleIdentifier, currentWorkingPath);
     }
 
@@ -237,7 +240,7 @@ public final class CommonJSResolution {
         return list;
     }
 
-    private static TruffleFile loadAsFileOrDirectory(JSRealm realm, TruffleFile modulePath) {
+    static TruffleFile loadAsFileOrDirectory(JSRealm realm, TruffleFile modulePath) {
         TruffleFile maybeFile = loadAsFile(realm.getEnv(), modulePath);
         if (maybeFile == null) {
             return loadAsDirectory(realm, modulePath);

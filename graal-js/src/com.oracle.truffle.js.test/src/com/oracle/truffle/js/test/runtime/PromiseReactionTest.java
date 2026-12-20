@@ -188,6 +188,86 @@ public class PromiseReactionTest {
     }
 
     @Test
+    public void testHandlerlessReactionFallbackQueue() throws ReflectiveOperationException {
+        Field queueField = JSAgent.class.getDeclaredField("promiseJobsQueue");
+        queueField.setAccessible(true);
+        Field keyField = PromiseReactionJobNode.class.getDeclaredField("REACTION_KEY");
+        keyField.setAccessible(true);
+        HiddenKey reactionKey = (HiddenKey) keyField.get(null);
+        try (Context context = JSTest.newContextBuilder().allowExperimentalOptions(true).option(JSContextOptions.V8_REALM_BUILTIN_NAME, "true").build()) {
+            var parent = JavaScriptLanguage.getJSRealm(context);
+            Object childQueue = new Object();
+            List<AsyncContext> registrations = new ArrayList<>();
+            JSAgent agent = new JSAgent(false) {
+                @Override
+                public void wake() {
+                    throw new AssertionError();
+                }
+
+                @Override
+                public Object getPromiseReactionFallbackQueue(Object oppositeHandler, AsyncContext registrationContext) {
+                    registrations.add(registrationContext);
+                    return ((JSFunctionObject) oppositeHandler).getRealm() == parent ? null : childQueue;
+                }
+            };
+            parent.setAgent(agent);
+            context.eval(ID, """
+                            const child = Realm.create();
+                            const unused = Realm.eval(child, "() => { throw Error('wrong handler'); }");
+                            const log = [];
+                            const ok = v => log.push(v);
+                            let resolve, reject;
+                            const a = new Promise(yes => resolve = yes);
+                            const b = new Promise((_, no) => reject = no);
+                            """);
+            AsyncContext mapping = AsyncContext.empty().withMapping(Symbol.createPrivate(Strings.constant("queue")), 42);
+            agent.interopBoundaryEnter();
+            try {
+                // With an empty mapping the queue token must still take the host enqueue path.
+                context.eval(ID, """
+                                Promise.resolve(1).then(undefined, unused).then(ok, ok);
+                                Promise.reject(2).then(unused).then(ok, ok);
+                                """);
+                AsyncContext previous = agent.asyncContextSwap(mapping);
+                try {
+                    context.eval(ID, """
+                                    a.then(null, unused).then(ok, ok);
+                                    b.then(unused, 42).then(ok, ok);
+                                    """);
+                } finally {
+                    agent.asyncContextSwap(previous);
+                }
+                context.eval(ID, "resolve(3); reject(4)");
+                assertEquals(List.of(AsyncContext.empty(), AsyncContext.empty(), mapping, mapping), registrations);
+                Deque<?> queue = (Deque<?>) queueField.get(agent);
+                assertEquals(4, queue.size());
+                int index = 0;
+                for (var iterator = queue.descendingIterator(); iterator.hasNext();) {
+                    Object[] args = (Object[]) iterator.next();
+                    assertEquals(0, JSArguments.getUserArgumentCount(args));
+                    JSFunctionObject job = (JSFunctionObject) JSArguments.getFunctionObject(args);
+                    PromiseReactionRecord reaction = (PromiseReactionRecord) JSObjectUtil.getHiddenProperty(job, reactionKey);
+                    assertSame(childQueue, reaction.getFallbackQueue());
+                    assertNull(reaction.getHandler());
+                    assertSame(registrations.get(index++), reaction.getAsyncContextMapping());
+                }
+                // Neither an absent pair nor an already selected handler needs the fallback.
+                context.eval(ID, """
+                                Promise.resolve(5).then().then(ok, ok);
+                                Promise.reject(6).then(undefined, null).then(ok, ok);
+                                Promise.resolve(7).then(ok, unused);
+                                Promise.reject(8).then(unused, ok);
+                                """);
+                assertEquals(4, registrations.size());
+            } finally {
+                agent.interopBoundaryExit();
+            }
+            context.eval(ID, "void 0");
+            assertEquals("7,8,1,2,3,4,5,6", context.eval(ID, "log.join()").asString());
+        }
+    }
+
+    @Test
     public void testMappedReactionJobsRetainHostRoutingData() throws ReflectiveOperationException {
         Field queueField = JSAgent.class.getDeclaredField("promiseJobsQueue");
         queueField.setAccessible(true);

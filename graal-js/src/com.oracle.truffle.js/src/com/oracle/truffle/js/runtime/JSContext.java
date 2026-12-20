@@ -1022,7 +1022,8 @@ public class JSContext {
     public final void enqueuePromiseReactionJob(JSRealm realm, PromiseReactionJobNode createJob, PromiseReactionRecord reaction, Object argument) {
         // Embedders can route jobs by the async context captured at registration, even if the
         // promise settles in a different context. Preserve the original job and host enqueue path.
-        if (reaction.getAsyncContextMapping() != AsyncContext.empty() || reaction.getContinuationPreservedEmbedderData() != Undefined.instance || hasPromiseHook()) {
+        if (reaction.getAsyncContextMapping() != AsyncContext.empty() || reaction.getContinuationPreservedEmbedderData() != Undefined.instance ||
+                        reaction.getFallbackQueue() != null || hasPromiseHook()) {
             enqueuePromiseJob(realm, createJob.execute(reaction, argument));
             return;
         }

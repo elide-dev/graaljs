@@ -72,6 +72,21 @@ The realm stores its current position in one 64-bit field, so a checkpoint that 
 Calling the internal `JSRealm.getSplittableRandom()` accessor materializes a Java generator and prevents this compact representation.
 The supplier leaves cryptographic randomness unchanged.
 
+### Route Promise jobs between realms in the Elide fork
+
+A host that provides separate microtask queues can override `JSAgent.getPromiseReactionFallbackQueue(oppositeHandler, registrationContext)`.
+GraalJS calls this hook at registration when a reaction can run without a handler and the opposite branch has a callable handler.
+The host can identify the opposite callback's queue without invoking the callback.
+Return an opaque queue token or `null` for ordinary routing.
+Avoid retaining the callback or its captured values in the token.
+
+At enqueue time, use the selected handler's queue when `PromiseReactionRecord.getHandler()` is present.
+Otherwise use `getFallbackQueue()` if present, then the recorded registration context.
+A host whose default queue is represented by `null` can return a dedicated token to select that queue explicitly.
+This matters when a child registers a reaction and the opposite handler belongs to its parent.
+The forwarding job still propagates the original value or rejection without calling the opposite handler.
+Both missing handlers preserve the registration context.
+
 ## ScriptEngine (JSR 223)
 
 JavaScript running on a GraalVM JDK is fully compatible with JSR 223 and supports the `ScriptEngine API`.

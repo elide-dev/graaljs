@@ -130,6 +130,16 @@ public abstract class JSAgent {
         return canBlock;
     }
 
+    /**
+     * An embedder may use the opposite handler's queue for a reaction without a handler.
+     * Called at registration only when exactly one of the callbacks is callable and the
+     * handlerless reaction can still run. Return a queue token, or null for ordinary routing.
+     * The token is host metadata only. Do not retain the callback or invoke guest code.
+     */
+    public Object getPromiseReactionFallbackQueue(Object oppositeHandler, AsyncContext registrationContext) {
+        return null;
+    }
+
     public final JobCallback hostMakeJobCallback(Object callback) {
         return new JobCallback(callback, getAsyncContextMapping());
     }

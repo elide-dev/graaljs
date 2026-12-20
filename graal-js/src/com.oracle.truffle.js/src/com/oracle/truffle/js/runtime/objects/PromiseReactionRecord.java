@@ -42,7 +42,7 @@ package com.oracle.truffle.js.runtime.objects;
 
 import com.oracle.truffle.js.runtime.JobCallback;
 
-public final class PromiseReactionRecord {
+public sealed class PromiseReactionRecord {
     private final PromiseCapabilityRecord capability;
     private final boolean fulfill;
     private final JobCallback handler;
@@ -55,6 +55,34 @@ public final class PromiseReactionRecord {
         this.fulfill = fulfill;
         this.asyncContextMapping = asyncContextMapping;
         this.continuationPreservedEmbedderData = continuationPreservedEmbedderData;
+    }
+
+    /**
+     * The optional host queue token for forwarding a value or reason without a handler.
+     * This never changes the handler or the async context in which the job runs.
+     */
+    public Object getFallbackQueue() {
+        return null;
+    }
+
+    // Keep the common reaction layout unchanged, including on hosts without queue routing.
+    private static final class WithFallbackQueue extends PromiseReactionRecord {
+        private final Object fallbackQueue;
+
+        WithFallbackQueue(PromiseCapabilityRecord capability, boolean fulfill, AsyncContext asyncContextMapping, Object embedderData, Object fallbackQueue) {
+            super(capability, null, fulfill, asyncContextMapping, embedderData);
+            this.fallbackQueue = fallbackQueue;
+        }
+
+        @Override
+        public Object getFallbackQueue() {
+            return fallbackQueue;
+        }
+    }
+
+    public static PromiseReactionRecord createWithFallbackQueue(PromiseCapabilityRecord capability, boolean fulfill, AsyncContext asyncContextMapping, Object embedderData, Object fallbackQueue) {
+        assert fallbackQueue != null;
+        return new WithFallbackQueue(capability, fulfill, asyncContextMapping, embedderData, fallbackQueue);
     }
 
     public PromiseCapabilityRecord getCapability() {

@@ -316,6 +316,11 @@ public abstract class Environment {
                     if (fnEnv.isNamedFunctionExpression() && fnEnv.getFunctionName().equals(name)) {
                         return wrapIn(wrapClosure, new FunctionCalleeVarRef(frameLevel, name, current));
                     }
+                    // Modules keep their own declarations in frame slots. Their outer environment
+                    // is the realm's global environment, including lexical bindings from scripts.
+                    if (fnEnv.isModule() && !skipGlobal && !GlobalEnvironment.isGlobalObjectConstant(name)) {
+                        wrapClosure = makeGlobalWrapClosure(wrapClosure, name);
+                    }
 
                     frameLevel++;
                     scopeLevel = 0;

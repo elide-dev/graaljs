@@ -1014,21 +1014,31 @@ public class JSContext {
      * ES abstract operation HostEnqueuePromiseJob.
      */
     public final void enqueuePromiseJob(JSRealm realm, JSFunctionObject job) {
+        enqueuePromiseJob(realm, job, null);
+    }
+
+    public final void enqueuePromiseJob(JSRealm realm, JSFunctionObject job, JobCallback then) {
         invalidatePromiseQueueNotUsedAssumption();
         JSAgent agent = realm.getAgent();
-        agent.enqueuePromiseJob(job);
+        if (agent.hasCustomPromiseJobQueue()) {
+            agent.enqueueRoutedPromiseJob(job, null, then);
+        } else {
+            agent.enqueuePromiseJob(job);
+        }
     }
 
     public final void enqueuePromiseReactionJob(JSRealm realm, PromiseReactionJobNode createJob, PromiseReactionRecord reaction, Object argument) {
-        // Embedders can route jobs by the async context captured at registration, even if the
-        // promise settles in a different context. Preserve the original job and host enqueue path.
-        if (reaction.getAsyncContextMapping() != AsyncContext.empty() || reaction.getContinuationPreservedEmbedderData() != Undefined.instance || hasPromiseHook()) {
-            enqueuePromiseJob(realm, createJob.execute(reaction, argument));
-            return;
-        }
         invalidatePromiseQueueNotUsedAssumption();
-        Object[] arguments = JSArguments.create(Undefined.instance, realm.getPromiseReactionJob(), reaction, argument);
-        realm.getAgent().enqueuePromiseJob(arguments);
+        JSAgent agent = realm.getAgent();
+        if (agent.hasCustomPromiseJobQueue()) {
+            agent.enqueueRoutedPromiseJob(createJob.execute(reaction, argument), reaction, null);
+        } else if (reaction.getAsyncContextMapping() != AsyncContext.empty() || reaction.getContinuationPreservedEmbedderData() != Undefined.instance || hasPromiseHook()) {
+            // Preserve the original host enqueue path for context-bound jobs and promise hooks.
+            agent.enqueuePromiseJob(createJob.execute(reaction, argument));
+        } else {
+            Object[] arguments = JSArguments.create(Undefined.instance, realm.getPromiseReactionJob(), reaction, argument);
+            agent.enqueuePromiseJob(arguments);
+        }
     }
 
     public final void signalAsyncWaiterRecordUsage() {

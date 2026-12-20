@@ -65,6 +65,7 @@ import com.oracle.truffle.js.runtime.builtins.JSPromise;
 import com.oracle.truffle.js.runtime.builtins.JSPromiseObject;
 import com.oracle.truffle.js.runtime.objects.AsyncContext;
 import com.oracle.truffle.js.runtime.objects.JSDynamicObject;
+import com.oracle.truffle.js.runtime.objects.PromiseReactionRecord;
 import com.oracle.truffle.js.runtime.objects.Undefined;
 
 /**
@@ -128,6 +129,41 @@ public abstract class JSAgent {
 
     public boolean canBlock() {
         return canBlock;
+    }
+
+    /**
+     * An embedder may use the opposite handler's queue for a reaction without a handler.
+     * Called at registration only when exactly one of the callbacks is callable and the
+     * handlerless reaction can still run. Return a queue token, or null for ordinary routing.
+     * The token is host metadata only. Do not retain the callback or invoke guest code.
+     */
+    public Object getPromiseReactionFallbackQueue(Object oppositeHandler, AsyncContext registrationContext) {
+        return null;
+    }
+
+    /**
+     * Return true when the host needs a separate callable for every reaction, including
+     * callbacks registered from the default async context. Check this at enqueue time so
+     * installing a queue after warmup takes effect for pending promises.
+     */
+    protected boolean hasCustomPromiseJobQueue() {
+        return false;
+    }
+
+    /**
+     * Return true to take ownership of this job. Return false to keep it on the agent queue.
+     * The host must schedule an accepted job exactly once, with no arguments and an undefined
+     * receiver. At most one of reaction and then is present, according to the kind of job.
+     */
+    protected boolean routePromiseJob(JSFunctionObject job, PromiseReactionRecord reaction, JobCallback then) {
+        return false;
+    }
+
+    @TruffleBoundary
+    final void enqueueRoutedPromiseJob(JSFunctionObject job, PromiseReactionRecord reaction, JobCallback then) {
+        if (!routePromiseJob(job, reaction, then)) {
+            enqueuePromiseJob(job);
+        }
     }
 
     public final JobCallback hostMakeJobCallback(Object callback) {

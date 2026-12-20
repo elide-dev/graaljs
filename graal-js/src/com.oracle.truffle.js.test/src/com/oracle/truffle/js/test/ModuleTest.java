@@ -1,5 +1,5 @@
 /*
- * Copyright (c) 2024, 2025, Oracle and/or its affiliates. All rights reserved.
+ * Copyright (c) 2024, 2026, Oracle and/or its affiliates. All rights reserved.
  * DO NOT ALTER OR REMOVE COPYRIGHT NOTICES OR THIS FILE HEADER.
  *
  * The Universal Permissive License (UPL), Version 1.0
@@ -59,6 +59,34 @@ import org.junit.Test;
 import com.oracle.truffle.js.test.polyglot.MockFileSystem;
 
 public class ModuleTest {
+
+    @Test
+    public void testModuleGlobalLexicalBindings() {
+        try (Context context = JSTest.newContextBuilder().build()) {
+            context.eval("js", "let fromScript = 41; const step = 1; const shadowed = 'script'; globalThis.fromGlobal = 42;");
+            context.eval(Source.newBuilder("js", """
+                            const shadowed = 'module';
+                            globalThis.types = [typeof fromScript, typeof fromGlobal, typeof missing].join();
+                            fromScript += step;
+                            globalThis.result = [fromScript, fromGlobal, shadowed].join();
+                            """, "read.mjs").buildLiteral());
+            assertEquals("number,number,undefined", context.eval("js", "types").asString());
+            assertEquals("42,42,module", context.eval("js", "result").asString());
+            assertEquals("42,script,false", context.eval("js", "[fromScript, shadowed, Object.hasOwn(globalThis, 'fromScript')].join()").asString());
+        }
+    }
+
+    @Test
+    public void testModuleClosureSeesLaterScriptBinding() {
+        try (Context context = JSTest.newContextBuilder().build()) {
+            context.eval("js", "globalThis.value = 1;");
+            context.eval(Source.newBuilder("js", "globalThis.readValue = () => value;", "closure.mjs").buildLiteral());
+            assertEquals(1, context.eval("js", "readValue()").asInt());
+            context.eval("js", "const value = 2;");
+            assertEquals(2, context.eval("js", "readValue()").asInt());
+            assertEquals(1, context.eval("js", "globalThis.value").asInt());
+        }
+    }
 
     @Test
     public void testImportFromVirtualFileSystem() {

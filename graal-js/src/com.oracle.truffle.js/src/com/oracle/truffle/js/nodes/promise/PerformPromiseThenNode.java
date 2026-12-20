@@ -82,6 +82,17 @@ public abstract class PerformPromiseThenNode extends JavaScriptBaseNode {
 
     public abstract JSDynamicObject execute(JSPromiseObject promise, Object onFulfilled, Object onRejected, PromiseCapabilityRecord resultCapability);
 
+    private static PromiseReactionRecord createReaction(JSAgent agent, PromiseCapabilityRecord capability, JobCallback handler, JobCallback opposite, boolean fulfill,
+                    AsyncContext mapping, Object embedderData) {
+        if (handler == null && opposite != null) {
+            Object fallback = agent.getPromiseReactionFallbackQueue(opposite.callback(), mapping);
+            if (fallback != null) {
+                return PromiseReactionRecord.createWithFallbackQueue(capability, fulfill, mapping, embedderData, fallback);
+            }
+        }
+        return PromiseReactionRecord.create(capability, handler, fulfill, mapping, embedderData);
+    }
+
     @Specialization
     protected JSDynamicObject promiseThen(JSPromiseObject promise, Object onFulfilled, Object onRejected, PromiseCapabilityRecord resultCapability,
                     @Cached IsCallableNode isCallableFulfillNode,
@@ -102,17 +113,17 @@ public abstract class PerformPromiseThenNode extends JavaScriptBaseNode {
 
         int promiseState = JSPromise.getPromiseState(promise);
         if (pendingProf.profile(this, promiseState == JSPromise.PENDING)) {
-            PromiseReactionRecord fulfillReaction = PromiseReactionRecord.create(resultCapability, onFulfilledHandler, true, asyncContextMapping, embedderData);
-            PromiseReactionRecord rejectReaction = PromiseReactionRecord.create(resultCapability, onRejectedHandler, false, asyncContextMapping, embedderData);
+            PromiseReactionRecord fulfillReaction = createReaction(agent, resultCapability, onFulfilledHandler, onRejectedHandler, true, asyncContextMapping, embedderData);
+            PromiseReactionRecord rejectReaction = createReaction(agent, resultCapability, onRejectedHandler, onFulfilledHandler, false, asyncContextMapping, embedderData);
             promise.addPromiseReactions(fulfillReaction, rejectReaction, this, additionalReactions);
         } else if (fulfilledProf.profile(this, promiseState == JSPromise.FULFILLED)) {
-            PromiseReactionRecord fulfillReaction = PromiseReactionRecord.create(resultCapability, onFulfilledHandler, true, asyncContextMapping, embedderData);
+            PromiseReactionRecord fulfillReaction = createReaction(agent, resultCapability, onFulfilledHandler, onRejectedHandler, true, asyncContextMapping, embedderData);
             Object value = promise.getPromiseResult();
             assert value != null;
             context.enqueuePromiseReactionJob(realm, promiseReactionJobNode, fulfillReaction, value);
         } else {
             assert promiseState == JSPromise.REJECTED;
-            PromiseReactionRecord rejectReaction = PromiseReactionRecord.create(resultCapability, onRejectedHandler, false, asyncContextMapping, embedderData);
+            PromiseReactionRecord rejectReaction = createReaction(agent, resultCapability, onRejectedHandler, onFulfilledHandler, false, asyncContextMapping, embedderData);
             Object reason = promise.getPromiseResult();
             assert reason != null;
             if (unhandledProf.profile(this, !promise.isHandled())) {

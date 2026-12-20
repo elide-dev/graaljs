@@ -46,6 +46,7 @@ import static org.junit.Assert.assertNull;
 import static org.junit.Assert.assertSame;
 
 import java.lang.reflect.Field;
+import java.util.ArrayDeque;
 import java.util.ArrayList;
 import java.util.Deque;
 import java.util.List;
@@ -62,8 +63,10 @@ import com.oracle.truffle.js.runtime.JSAgent;
 import com.oracle.truffle.js.runtime.JSAgentWaiterList.WaiterRecord;
 import com.oracle.truffle.js.runtime.JSArguments;
 import com.oracle.truffle.js.runtime.JSContextOptions;
+import com.oracle.truffle.js.runtime.JobCallback;
 import com.oracle.truffle.js.runtime.Strings;
 import com.oracle.truffle.js.runtime.Symbol;
+import com.oracle.truffle.js.runtime.builtins.JSFunction;
 import com.oracle.truffle.js.runtime.builtins.JSFunctionObject;
 import com.oracle.truffle.js.runtime.builtins.JSPromiseObject;
 import com.oracle.truffle.js.runtime.objects.AsyncContext;
@@ -184,6 +187,179 @@ public class PromiseReactionTest {
                 assertNull(promise.getPromiseRejectReactions());
             }
             assertEquals("host1,late1,early2,host2,late2", helper.run("log.join(',')"));
+        }
+    }
+
+    @Test
+    public void testHandlerlessReactionFallbackQueue() {
+        List<PromiseReactionRecord> routed = new ArrayList<>();
+        try (Context context = JSTest.newContextBuilder().allowExperimentalOptions(true).option(JSContextOptions.V8_REALM_BUILTIN_NAME, "true").build()) {
+            var parent = JavaScriptLanguage.getJSRealm(context);
+            Object childQueue = new Object();
+            List<AsyncContext> registrations = new ArrayList<>();
+            JSAgent agent = new JSAgent(false) {
+                @Override
+                public void wake() {
+                    throw new AssertionError();
+                }
+
+                @Override
+                protected boolean hasCustomPromiseJobQueue() {
+                    return true;
+                }
+
+                @Override
+                protected boolean routePromiseJob(JSFunctionObject job, PromiseReactionRecord reaction, JobCallback then) {
+                    routed.add(reaction);
+                    return false;
+                }
+
+                @Override
+                public Object getPromiseReactionFallbackQueue(Object oppositeHandler, AsyncContext registrationContext) {
+                    registrations.add(registrationContext);
+                    return ((JSFunctionObject) oppositeHandler).getRealm() == parent ? null : childQueue;
+                }
+            };
+            parent.setAgent(agent);
+            context.eval(ID, """
+                            const child = Realm.create();
+                            const unused = Realm.eval(child, "() => { throw Error('wrong handler'); }");
+                            const log = [];
+                            const ok = v => log.push(v);
+                            let resolve, reject;
+                            const a = new Promise(yes => resolve = yes);
+                            const b = new Promise((_, no) => reject = no);
+                            """);
+            AsyncContext mapping = AsyncContext.empty().withMapping(Symbol.createPrivate(Strings.constant("queue")), 42);
+            agent.interopBoundaryEnter();
+            try {
+                // With an empty mapping the queue token must still take the host enqueue path.
+                context.eval(ID, """
+                                Promise.resolve(1).then(undefined, unused).then(ok, ok);
+                                Promise.reject(2).then(unused).then(ok, ok);
+                                """);
+                AsyncContext previous = agent.asyncContextSwap(mapping);
+                try {
+                    context.eval(ID, """
+                                    a.then(null, unused).then(ok, ok);
+                                    b.then(unused, 42).then(ok, ok);
+                                    """);
+                } finally {
+                    agent.asyncContextSwap(previous);
+                }
+                context.eval(ID, "resolve(3); reject(4)");
+                assertEquals(List.of(AsyncContext.empty(), AsyncContext.empty(), mapping, mapping), registrations);
+                assertEquals(4, routed.size());
+                int index = 0;
+                for (PromiseReactionRecord reaction : routed) {
+                    assertSame(childQueue, reaction.getFallbackQueue());
+                    assertNull(reaction.getHandler());
+                    assertSame(registrations.get(index++), reaction.getAsyncContextMapping());
+                }
+                // Neither an absent pair nor an already selected handler needs the fallback.
+                context.eval(ID, """
+                                Promise.resolve(5).then().then(ok, ok);
+                                Promise.reject(6).then(undefined, null).then(ok, ok);
+                                Promise.resolve(7).then(ok, unused);
+                                Promise.reject(8).then(unused, ok);
+                                """);
+                for (PromiseReactionRecord reaction : routed.subList(4, routed.size())) {
+                    assertNull(reaction.getFallbackQueue());
+                }
+                assertEquals(4, registrations.size());
+            } finally {
+                agent.interopBoundaryExit();
+            }
+            context.eval(ID, "void 0");
+            assertEquals("7,8,1,2,3,4,5,6", context.eval(ID, "log.join()").asString());
+        }
+    }
+
+    @Test
+    public void testHostQueueCheckpoints() {
+        try (Context context = JSTest.newContextBuilder().allowExperimentalOptions(true).option(JSContextOptions.V8_REALM_BUILTIN_NAME, "true").build()) {
+            var parent = JavaScriptLanguage.getJSRealm(context);
+            Object parentQueue = new Object();
+            Deque<JSFunctionObject> childQueue = new ArrayDeque<>();
+            List<JobCallback> thenables = new ArrayList<>();
+            JSAgent agent = new JSAgent(false) {
+                @Override
+                public void wake() {
+                    throw new AssertionError();
+                }
+
+                @Override
+                protected boolean hasCustomPromiseJobQueue() {
+                    return true;
+                }
+
+                @Override
+                public Object getPromiseReactionFallbackQueue(Object oppositeHandler, AsyncContext registrationContext) {
+                    return queueFor(oppositeHandler);
+                }
+
+                private Object queueFor(Object callback) {
+                    return ((JSFunctionObject) callback).getRealm() == parent ? parentQueue : childQueue;
+                }
+
+                @Override
+                protected boolean routePromiseJob(JSFunctionObject job, PromiseReactionRecord reaction, JobCallback then) {
+                    Object target;
+                    if (reaction != null) {
+                        target = reaction.getHandler() == null ? reaction.getFallbackQueue() : queueFor(reaction.getHandler().callback());
+                    } else if (then != null) {
+                        thenables.add(then);
+                        target = queueFor(then.callback());
+                    } else {
+                        return false;
+                    }
+                    if (target == childQueue) {
+                        childQueue.addLast(job);
+                        return true;
+                    }
+                    return false;
+                }
+            };
+            parent.setAgent(agent);
+            context.eval(ID, """
+                            const child = Realm.createAllowCrossRealmAccess();
+                            const log = [];
+                            const record = Realm.eval(child, "v => log.push(v)");
+                            Realm.global(child).log = log;
+                            const unused = () => log.push('wrong');
+                            let settle;
+                            const pending = new Promise(resolve => settle = resolve);
+                            """);
+            context.enter();
+            agent.interopBoundaryEnter();
+            try {
+                context.eval(ID, """
+                                Realm.global(child).unused = unused;
+                                Realm.eval(child, "Promise.resolve(1).then(undefined, unused).then(v => log.push(v)); 0");
+                                """);
+                assertEquals(0, childQueue.size());
+                assertEquals("", context.eval(ID, "log.join()").asString());
+                agent.processAllPromises(false);
+                assertEquals("", context.eval(ID, "log.join()").asString());
+                assertEquals(1, childQueue.size());
+                JSFunction.call(JSArguments.createZeroArg(Undefined.instance, childQueue.removeFirst()));
+                assertEquals("1", context.eval(ID, "log.join()").asString());
+                // An empty parent mapping must not hide child functions or thenables.
+                context.eval(ID, """
+                                pending.then(record);
+                                settle(2);
+                                Promise.resolve({then: Realm.eval(child, "resolve => {log.push(3); resolve(0)}")});
+                                """);
+                assertEquals(1, thenables.size());
+                assertEquals(2, childQueue.size());
+                while (!childQueue.isEmpty()) {
+                    JSFunction.call(JSArguments.createZeroArg(Undefined.instance, childQueue.removeFirst()));
+                }
+                assertEquals("1,2,3", context.eval(ID, "log.join()").asString());
+            } finally {
+                agent.interopBoundaryExit();
+                context.leave();
+            }
         }
     }
 

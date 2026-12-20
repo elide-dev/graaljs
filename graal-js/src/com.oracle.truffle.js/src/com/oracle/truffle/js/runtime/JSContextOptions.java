@@ -569,7 +569,7 @@ public final class JSContextOptions {
     @CompilationFinal private boolean testCloneUninitialized;
 
     public static final String LAZY_TRANSLATION_NAME = JS_OPTION_PREFIX + "lazy-translation";
-    @Option(name = LAZY_TRANSLATION_NAME, category = OptionCategory.INTERNAL, help = "Translate function bodies lazily.") //
+    @Option(name = LAZY_TRANSLATION_NAME, category = OptionCategory.INTERNAL, help = "Translate function bodies lazily in the AST interpreter. The bytecode interpreter always translates eagerly.") //
     public static final OptionKey<Boolean> LAZY_TRANSLATION = new OptionKey<>(false);
     @CompilationFinal private boolean lazyTranslation;
 

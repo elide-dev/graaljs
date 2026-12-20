@@ -143,6 +143,9 @@ The value `js.bci=default` selects the default bytecode configuration.
 An incompatible setting fails when the JavaScript context initializes.
 The image builder option has no effect on JVM execution.
 
+The `js.lazy-translation=true` option only affects the AST interpreter.
+The bytecode interpreter accepts this option and still translates nested function bodies eagerly.
+
 ### Related Documentation
 
 * [Setting Options to ScriptEngine](ScriptEngine.md#setting-options-via-system-properties)

@@ -204,6 +204,32 @@ public class BytecodeSourceUnitTest extends JSTest {
     }
 
     @Test
+    public void testEagerBytecodeWithLazyTranslation() {
+        try (TestHelper helper = new TestHelper(newContextBuilder().option(JSContextOptions.USE_BCI_NAME, "true").option(JSContextOptions.LAZY_TRANSLATION_NAME, "true"))) {
+            helper.enterContext();
+            try {
+                ScriptNode script = helper.parse("function makeAdder(x) { return y => x + y; } makeAdder(40)(2);");
+                var roots = ((JSBytecodeRootNode) script.getRootNode()).getRootNodes();
+                assertEquals(3, roots.count());
+                assertEquals(42, script.run(helper.getRealm()));
+            } finally {
+                helper.leaveContext();
+            }
+        }
+    }
+
+    @Test
+    public void testBytecodeModuleWithLazyTranslation() {
+        try (var context = newContextBuilder().option(JSContextOptions.USE_BCI_NAME, "true").option(JSContextOptions.LAZY_TRANSLATION_NAME, "true").build()) {
+            // Transpiled modules can retain their original TypeScript source name.
+            String code = "export const makeAdder = x => y => x + y; globalThis.result = makeAdder(40)(2);";
+            var source = org.graalvm.polyglot.Source.newBuilder(JavaScriptLanguage.ID, code, "closure.ts").mimeType(JavaScriptLanguage.MODULE_MIME_TYPE).buildLiteral();
+            context.eval(source);
+            assertEquals(42, context.getBindings(JavaScriptLanguage.ID).getMember("result").asInt());
+        }
+    }
+
+    @Test
     public void testSharedRootsAcrossRealms() {
         try (TestHelper helper = new TestHelper(newContextBuilder().option(JSContextOptions.USE_BCI_NAME, "true"))) {
             helper.enterContext();

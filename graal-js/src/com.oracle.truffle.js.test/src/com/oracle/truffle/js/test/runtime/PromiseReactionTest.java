@@ -177,6 +177,67 @@ public class PromiseReactionTest {
     }
 
     @Test
+    public void testBeforePromiseJobs() {
+        try (Context context = JSTest.newContextBuilder().build()) {
+            List<String> log = new ArrayList<>();
+            JSAgent agent = new JSAgent(false) {
+                @Override
+                public void wake() {
+                    throw new AssertionError();
+                }
+
+                @Override
+                protected void beforePromiseJobs() {
+                    log.add("start");
+                    context.eval(ID, "Promise.resolve().then(() => record('added'))");
+                    log.add("end");
+                }
+            };
+            JavaScriptLanguage.getJSRealm(context).setAgent(agent);
+            context.getBindings(ID).putMember("record", (ProxyExecutable) args -> {
+                log.add(args[0].asString());
+                return null;
+            });
+            context.getBindings(ID).putMember("drain", (ProxyExecutable) args -> {
+                agent.processAllPromises(false);
+                return null;
+            });
+            context.eval(ID, "Promise.resolve().then(() => record('nested')); drain()");
+            context.eval(ID, "Promise.resolve().then(() => record('a')).then(() => record('b'))");
+            context.eval(ID, "record('sync')");
+            context.eval(ID, "Promise.resolve().then(() => record('c'))");
+            assertEquals(List.of("nested", "start", "end", "a", "added", "b", "sync", "start", "end", "c", "added"), log);
+        }
+    }
+
+    @Test
+    public void testBeforePromiseJobsFromWaitAsync() {
+        try (Context context = JSTest.newContextBuilder().option(JSContextOptions.ECMASCRIPT_VERSION_NAME, JSContextOptions.ECMASCRIPT_VERSION_STAGING).build()) {
+            JSAgent agent = new JSAgent(false) {
+                @Override
+                public void wake() {
+                    // The notifying agent also processes the queue on return from eval.
+                }
+
+                @Override
+                protected void beforePromiseJobs() {
+                    context.eval(ID, "events.push('start')");
+                }
+            };
+            JavaScriptLanguage.getJSRealm(context).setAgent(agent);
+            context.eval(ID, """
+                            const events = [];
+                            const a = new Int32Array(new SharedArrayBuffer(4));
+                            Atomics.waitAsync(a, 0, 0).value.then(value => events.push(value));
+                            """);
+            context.eval(ID, "events.push(Atomics.notify(a, 0))");
+            // Resolving a waiter without a reaction must not trigger another checkpoint.
+            context.eval(ID, "Atomics.waitAsync(a, 0, 0); events.push(Atomics.notify(a, 0))");
+            assertEquals("1,start,ok,1", context.eval(ID, "events.join()").asString());
+        }
+    }
+
+    @Test
     public void testRegistrationContext() {
         try (Context context = JSTest.newContextBuilder().option(JSContextOptions.ASYNC_CONTEXT_NAME, "true").build()) {
             JSAgent agent = new JSAgent(false) {

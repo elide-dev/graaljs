@@ -145,16 +145,32 @@ public abstract class JSAgent {
         }
     }
 
+    /**
+     * Called once before the first promise job of an outermost drain. Embedders can run
+     * higher-priority work here without observing individual promises. Jobs enqueued by the
+     * callback join the same FIFO. Empty and nested drains do not invoke the callback.
+     */
+    protected void beforePromiseJobs() {
+    }
+
     @TruffleBoundary
     public final void processAllPromises(boolean processWeakRefs) {
         AbstractTruffleException topLevelRejection = null;
         Object previousEmbedderData = swapContinuationPreservedEmbedderData(Undefined.instance);
         try {
             interopBoundaryEnter();
+            boolean pendingCheckpoint = interopCallStackDepth == 1;
             boolean checkWaiterRecords = !waitAsyncJobsQueue.isEmpty();
             while (!promiseJobsQueue.isEmpty() || checkWaiterRecords) {
                 if (checkWaiterRecords) {
                     checkWaiterRecords = processWaitAsyncJobs();
+                }
+                // A ready Atomics.waitAsync waiter can enqueue the first reaction of the batch.
+                if (pendingCheckpoint && !promiseJobsQueue.isEmpty()) {
+                    pendingCheckpoint = false;
+                    beforePromiseJobs();
+                    // The callback may have drained jobs or registered a waiter through nested JS.
+                    checkWaiterRecords = !waitAsyncJobsQueue.isEmpty();
                 }
                 if (!promiseJobsQueue.isEmpty()) {
                     JSFunctionObject nextJob = promiseJobsQueue.pollLast();

@@ -34,7 +34,8 @@ function* items() {
 let done = false;
 (async function () {
     // An idle child should not require a transition at any of these call sites.
-    for (let i = 0; i < 256; i++) {
+    // Reach the last compilation tier before the first cross-realm call.
+    for (let i = 0; i < 32768; i++) {
         const item = items().next();
         const result = await Promise.resolve(item.value).then(handler);
         assertSame(Object.prototype, Object.getPrototypeOf(result));

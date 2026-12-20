@@ -54,6 +54,7 @@ import org.junit.Test;
 
 import com.oracle.truffle.js.lang.JavaScriptLanguage;
 import com.oracle.truffle.js.runtime.JSAgent;
+import com.oracle.truffle.js.runtime.JSAgentWaiterList.WaiterRecord;
 import com.oracle.truffle.js.runtime.JSContextOptions;
 import com.oracle.truffle.js.runtime.Strings;
 import com.oracle.truffle.js.runtime.builtins.JSPromiseObject;
@@ -234,6 +235,38 @@ public class PromiseReactionTest {
             // Resolving a waiter without a reaction must not trigger another checkpoint.
             context.eval(ID, "Atomics.waitAsync(a, 0, 0); events.push(Atomics.notify(a, 0))");
             assertEquals("1,start,ok,1", context.eval(ID, "events.join()").asString());
+        }
+    }
+
+    @Test
+    public void testNotifyWakesFiniteAndInfiniteAsyncWaits() {
+        try (Context context = JSTest.newContextBuilder().option(JSContextOptions.ECMASCRIPT_VERSION_NAME, JSContextOptions.ECMASCRIPT_VERSION_STAGING).build()) {
+            List<String> events = new ArrayList<>();
+            JavaScriptLanguage.getJSRealm(context).setAgent(new JSAgent(false) {
+                @Override
+                public void enqueueWaitAsyncPromiseJob(WaiterRecord waiter) {
+                    events.add("enqueue");
+                    super.enqueueWaitAsyncPromiseJob(waiter);
+                }
+
+                @Override
+                public void wake() {
+                    events.add("wake");
+                }
+            });
+            context.getBindings(ID).putMember("record", (ProxyExecutable) args -> {
+                events.add(args[0].asString());
+                return null;
+            });
+            context.eval(ID, "const a = new Int32Array(new SharedArrayBuffer(4))");
+            for (String delay : List.of("60000", "Infinity")) {
+                events.clear();
+                context.eval(ID, "Atomics.waitAsync(a, 0, 0, " + delay + ").value.then(record)");
+                assertEquals(delay.equals("Infinity") ? List.of() : List.of("enqueue"), events);
+                assertEquals(1, context.eval(ID, "Atomics.notify(a, 0)").asInt());
+                assertEquals(0, context.eval(ID, "Atomics.notify(a, 0)").asInt());
+                assertEquals(List.of("enqueue", "wake", "ok"), events);
+            }
         }
     }
 

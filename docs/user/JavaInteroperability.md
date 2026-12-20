@@ -80,7 +80,15 @@ The host can identify the opposite callback's queue without invoking the callbac
 Return an opaque queue token or `null` for ordinary routing.
 Avoid retaining the callback or its captured values in the token.
 
-At enqueue time, use the selected handler's queue when `PromiseReactionRecord.getHandler()` is present.
+Override `JSAgent.hasCustomPromiseJobQueue()` to return true while custom queues are active.
+The agent will receive a separate callable for each reaction, even if the registering realm had an empty async context.
+Override `routePromiseJob(job, reaction, then)` to inspect the reaction or thenable callback at enqueue time.
+Both metadata arguments are null for other jobs.
+Return false to keep a job on the ordinary agent queue.
+Return true only after accepting a job that the host will invoke once with an undefined receiver and no arguments.
+The host can run that job at its next checkpoint with `JSFunction.call(JSArguments.createZeroArg(Undefined.instance, job))` in the entered context.
+
+For reactions, use the selected handler's queue when `PromiseReactionRecord.getHandler()` is present.
 Otherwise use `getFallbackQueue()` if present, then the recorded registration context.
 A host whose default queue is represented by `null` can return a dedicated token to select that queue explicitly.
 This matters when a child registers a reaction and the opposite handler belongs to its parent.

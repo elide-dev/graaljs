@@ -163,7 +163,7 @@ public class CreateResolvingFunctionNode extends JavaScriptBaseNode {
                 JSAgent agent = getRealm().getAgent();
                 JobCallback thenJobCallback = new JobCallback(then, agent.getAsyncContextMapping(), agent.getContinuationPreservedEmbedderData());
                 JSFunctionObject job = promiseResolveThenableJob(promise, resolution, thenJobCallback);
-                context.enqueuePromiseJob(getRealm(), job);
+                context.enqueuePromiseJob(getRealm(), job, thenJobCallback);
                 return Undefined.instance;
             }
 

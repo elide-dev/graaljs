@@ -134,6 +134,7 @@ import com.oracle.truffle.js.builtins.web.JSTextEncoder;
 import com.oracle.truffle.js.lang.JavaScriptLanguage;
 import com.oracle.truffle.js.nodes.JavaScriptBaseNode;
 import com.oracle.truffle.js.nodes.function.JSBuiltin;
+import com.oracle.truffle.js.nodes.promise.PromiseReactionJobNode;
 import com.oracle.truffle.js.runtime.JSContext.BuiltinFunctionKey;
 import com.oracle.truffle.js.runtime.array.TypedArray;
 import com.oracle.truffle.js.runtime.array.TypedArrayFactory;
@@ -460,6 +461,7 @@ public class JSRealm {
     private JSFunctionObject promiseAllSettledKeyedFunctionObject;
     /** Promise.resolve function object, null in ES5 mode. */
     private JSFunctionObject promiseResolveFunctionObject;
+    @CompilationFinal private JSFunctionObject promiseReactionJob;
     private Object unhandledPromiseRejectionHandler;
 
     private final JSDynamicObject ordinaryHasInstanceFunction;
@@ -1948,6 +1950,16 @@ public class JSRealm {
 
     public final JSFunctionObject getPromiseResolveFunctionObject() {
         return promiseResolveFunctionObject;
+    }
+
+    /** Reactions without host bindings can share one internal function per realm. */
+    final JSFunctionObject getPromiseReactionJob() {
+        if (promiseReactionJob == null) {
+            CompilerDirectives.transferToInterpreterAndInvalidate();
+            JSFunctionData data = context.getOrCreateBuiltinFunctionData(BuiltinFunctionKey.PromiseReactionJob, PromiseReactionJobNode::createPromiseReactionJobImpl);
+            promiseReactionJob = JSFunction.create(this, data);
+        }
+        return promiseReactionJob;
     }
 
     public final Object getUnhandledPromiseRejectionHandler() {

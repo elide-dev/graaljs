@@ -75,7 +75,6 @@ import com.oracle.truffle.js.runtime.Strings;
 import com.oracle.truffle.js.runtime.builtins.JSFunction;
 import com.oracle.truffle.js.runtime.builtins.JSFunctionData;
 import com.oracle.truffle.js.runtime.builtins.JSFunctionObject;
-import com.oracle.truffle.js.runtime.objects.JSDynamicObject;
 import com.oracle.truffle.js.runtime.objects.PromiseCapabilityRecord;
 import com.oracle.truffle.js.runtime.objects.PromiseReactionRecord;
 import com.oracle.truffle.js.runtime.objects.Undefined;
@@ -112,7 +111,7 @@ public abstract class PromiseReactionJobNode extends JavaScriptBaseNode {
         return function;
     }
 
-    private static JSFunctionData createPromiseReactionJobImpl(JSContext context) {
+    public static JSFunctionData createPromiseReactionJobImpl(JSContext context) {
         return JSFunctionData.createCallOnly(context, new PromiseReactionJobRootNode(context).getCallTarget(), 0, Strings.EMPTY_STRING);
     }
 
@@ -133,11 +132,20 @@ public abstract class PromiseReactionJobNode extends JavaScriptBaseNode {
             this.getArgument = PropertyGetNode.createGetHidden(ARGUMENT_KEY, context);
         }
 
+        private PromiseReactionRecord reaction(Frame frame) {
+            Object[] args = frame.getArguments();
+            return (PromiseReactionRecord) (JSArguments.getUserArgumentCount(args) == 2 ? JSArguments.getUserArgument(args, 0) : getReaction.getValue(JSFrameUtil.getFunctionObject(frame)));
+        }
+
+        private Object argument(Frame frame) {
+            Object[] args = frame.getArguments();
+            return JSArguments.getUserArgumentCount(args) == 2 ? JSArguments.getUserArgument(args, 1) : getArgument.getValue(JSFrameUtil.getFunctionObject(frame));
+        }
+
         @Override
         public Object execute(VirtualFrame frame) {
-            JSDynamicObject functionObject = JSFrameUtil.getFunctionObject(frame);
-            PromiseReactionRecord reaction = (PromiseReactionRecord) getReaction.getValue(functionObject);
-            Object argument = getArgument.getValue(functionObject);
+            PromiseReactionRecord reaction = reaction(frame);
+            Object argument = argument(frame);
 
             PromiseCapabilityRecord promiseCapability = reaction.getCapability();
             JobCallback handler = reaction.getHandler();
@@ -234,13 +242,12 @@ public abstract class PromiseReactionJobNode extends JavaScriptBaseNode {
                 return null;
             }
 
-            JSDynamicObject functionObject = JSFrameUtil.getFunctionObject(frame);
-            PromiseReactionRecord reaction = (PromiseReactionRecord) getReaction.getValue(functionObject);
+            PromiseReactionRecord reaction = reaction(frame);
             PromiseCapabilityRecord promiseCapability = reaction.getCapability();
             if (promiseCapability != null && !promiseCapability.isThrowaway()) {
                 return AwaitNode.findAsyncStackFramesFromPromise(promiseCapability.getPromise());
             }
-            Object argument = getArgument.getValue(functionObject);
+            Object argument = argument(frame);
             if (reaction.getHandler() != null && reaction.getHandler().callback() instanceof JSFunctionObject callbackFunction) {
                 return AwaitNode.findAsyncStackFramesFromHandler(callbackFunction, argument);
             }

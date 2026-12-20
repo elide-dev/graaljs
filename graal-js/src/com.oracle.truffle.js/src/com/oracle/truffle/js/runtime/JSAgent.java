@@ -80,9 +80,10 @@ public abstract class JSAgent {
     private boolean canBlock;
 
     /**
-     * ECMA 8.4 "PromiseJobs" job queue.
+     * ECMA 8.4 "PromiseJobs" job queue. Each job owns its call arguments, even if a callback
+     * reenters the queue.
      */
-    private final Deque<JSFunctionObject> promiseJobsQueue;
+    private final Deque<Object[]> promiseJobsQueue;
 
     /**
      * According to ECMA2017 8.4 the queue of pending jobs (promises reactions) must be processed
@@ -133,7 +134,12 @@ public abstract class JSAgent {
 
     @TruffleBoundary
     public final void enqueuePromiseJob(JSFunctionObject job) {
-        promiseJobsQueue.push(job);
+        promiseJobsQueue.push(JSArguments.createZeroArg(Undefined.instance, job));
+    }
+
+    @TruffleBoundary
+    final void enqueuePromiseJob(Object[] arguments) {
+        promiseJobsQueue.push(arguments);
     }
 
     @TruffleBoundary
@@ -173,9 +179,9 @@ public abstract class JSAgent {
                     checkWaiterRecords = !waitAsyncJobsQueue.isEmpty();
                 }
                 if (!promiseJobsQueue.isEmpty()) {
-                    JSFunctionObject nextJob = promiseJobsQueue.pollLast();
+                    Object[] nextJob = promiseJobsQueue.pollLast();
                     try {
-                        JSFunction.call(nextJob, Undefined.instance, JSArguments.EMPTY_ARGUMENTS_ARRAY);
+                        JSFunction.call(nextJob);
                     } catch (AbstractTruffleException ex) {
                         topLevelRejection = ex;
                     }

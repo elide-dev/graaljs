@@ -92,13 +92,19 @@ public class PreinitializationCallTargetsTest {
     }
 
     @Test
+    public void preInitializationCreatesBytecodeFunctionCallTargetsWithLazyTranslation() throws Exception {
+        assertCallTargetsCreated(preInitializeAndGetFunctions(true, true));
+    }
+
+    @Test
     public void preInitializationCreatesNestedFunctionCallTargetsWithLazyTranslation() throws Exception {
         assertCallTargetsCreated(preInitializeAndGetFunctions(true, false));
     }
 
     /**
      * Without pre-initialization, the call target of a function that has not been called yet is
-     * not created, and with {@code js.lazy-translation} its body is not translated.
+     * not created. With {@code js.lazy-translation}, the AST interpreter also defers translation
+     * of its body.
      */
     @Test
     public void callTargetsAreCreatedOnFirstCallWithoutPreInitialization() throws Exception {

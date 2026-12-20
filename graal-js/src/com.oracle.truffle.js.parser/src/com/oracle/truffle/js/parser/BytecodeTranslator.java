@@ -855,64 +855,55 @@ public final class BytecodeTranslator extends com.oracle.js.parser.ir.visitor.Tr
         boolean isGlobal;
         boolean isEval = false;
         boolean isIndirectEval = false;
-        boolean inDirectEval;
         if (environment instanceof EvalEnvironment) {
             isEval = true;
             boolean isDirectEval = ((EvalEnvironment) environment).isDirectEval();
             isIndirectEval = !isDirectEval;
             Environment evalParent = environment.getParent();
             isGlobal = evalParent == null || (isDirectEval && (!isStrict && evalParent.function().isGlobal()));
-            inDirectEval = isDirectEval || (evalParent != null && evalParent.function().inDirectEval());
         } else if (environment instanceof DebugEnvironment) {
             isGlobal = environment.getParent() == null;
             isEval = true;
-            inDirectEval = true;
         } else {
             isGlobal = environment == null && argumentNames == null;
-            inDirectEval = environment != null && currentFunction().inDirectEval();
         }
         boolean functionMode = !isGlobal || (isStrict && isIndirectEval);
-
-        boolean lazyTranslation = context.getLanguageOptions().lazyTranslation() && functionMode && !functionNode.isProgram() && !inDirectEval;
 
         TruffleString functionName = getFunctionName(functionNode);
         JSFunctionData functionData;
         ParseResult.Expr functionRoot;
         JSFrameSlot blockScopeSlot;
-        if (lazyTranslation) {
-            throw Errors.notImplemented("LazyTranslation");
-        } else {
-            Environment prevEnv = environment;
-            try (EnvironmentCloseable functionEnv = enterFunctionEnvironment(functionNode, isStrict, isGlobal, hasSyntheticArguments)) {
-                FunctionEnvironment currentFunction = currentFunction();
-                List<ParseResult.Void> declarations = prepareFunctionEntry(functionNode, functionName, functionMode, isEval);
+        // js.lazy-translation applies only to the AST interpreter. Translate all bytecode roots
+        // for this source together, including nested function bodies.
+        Environment prevEnv = environment;
+        try (EnvironmentCloseable functionEnv = enterFunctionEnvironment(functionNode, isStrict, isGlobal, hasSyntheticArguments)) {
+            FunctionEnvironment currentFunction = currentFunction();
+            List<ParseResult.Void> declarations = prepareFunctionEntry(functionNode, functionName, functionMode, isEval);
 
-                TranslatedFunctionBody body = translateFunctionBody(functionNode, declarations);
+            TranslatedFunctionBody body = translateFunctionBody(functionNode, declarations);
 
-                boolean needsParentFrame = currentFunction.needsParentFrame();
-                blockScopeSlot = needsParentFrame && prevEnv != null ? prevEnv.getCurrentBlockScopeSlot() : null;
+            boolean needsParentFrame = currentFunction.needsParentFrame();
+            blockScopeSlot = needsParentFrame && prevEnv != null ? prevEnv.getCurrentBlockScopeSlot() : null;
 
-                if (translationPass == null) {
-                    functionData = factory.createFunctionData(context, functionNode.getLength(), functionName, isConstructor, isDerivedConstructor, isStrict, isBuiltin,
-                                    needsParentFrame, isGeneratorFunction, isAsyncFunction, isClassConstructor, strictFunctionProperties, needsNewTarget, functionNode.isModule());
-                } else {
-                    boolean finalNeedsParentFrame = needsParentFrame;
-                    functionData = translationPass.resolveFunctionData(functionId,
-                                    () -> factory.createFunctionData(context, functionNode.getLength(), functionName, isConstructor, isDerivedConstructor, isStrict, isBuiltin,
-                                                    finalNeedsParentFrame, isGeneratorFunction, isAsyncFunction, isClassConstructor, strictFunctionProperties, needsNewTarget,
-                                                    functionNode.isModule()));
-                }
-
-                if (functionNode.isModule()) {
-                    functionRoot = createModuleRoot(functionId, functionNode, functionData, currentFunction, body);
-                } else {
-                    functionRoot = createFunctionRoot(functionId, functionNode, functionData, currentFunction, body.body());
-                }
-
-                // Freeze after root creation to allow registration of async/generator variables.
-                currentFunction.freeze();
-
+            if (translationPass == null) {
+                functionData = factory.createFunctionData(context, functionNode.getLength(), functionName, isConstructor, isDerivedConstructor, isStrict, isBuiltin,
+                                needsParentFrame, isGeneratorFunction, isAsyncFunction, isClassConstructor, strictFunctionProperties, needsNewTarget, functionNode.isModule());
+            } else {
+                boolean finalNeedsParentFrame = needsParentFrame;
+                functionData = translationPass.resolveFunctionData(functionId,
+                                () -> factory.createFunctionData(context, functionNode.getLength(), functionName, isConstructor, isDerivedConstructor, isStrict, isBuiltin,
+                                                finalNeedsParentFrame, isGeneratorFunction, isAsyncFunction, isClassConstructor, strictFunctionProperties, needsNewTarget,
+                                                functionNode.isModule()));
             }
+
+            if (functionNode.isModule()) {
+                functionRoot = createModuleRoot(functionId, functionNode, functionData, currentFunction, body);
+            } else {
+                functionRoot = createFunctionRoot(functionId, functionNode, functionData, currentFunction, body.body());
+            }
+
+            // Freeze after root creation to allow registration of async/generator variables.
+            currentFunction.freeze();
         }
 
         ParseResult.Expr lexicalThis = isArrowFunction && functionNode.needsThis() && !currentFunction().getNonArrowParentFunction().isDerivedConstructor() ? createThisNode() : null;

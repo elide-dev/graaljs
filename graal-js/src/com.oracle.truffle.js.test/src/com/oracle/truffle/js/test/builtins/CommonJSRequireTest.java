@@ -69,6 +69,7 @@ import org.graalvm.polyglot.io.IOAccess;
 import org.junit.Assert;
 import org.junit.Assume;
 import org.junit.Test;
+import org.junit.rules.TemporaryFolder;
 
 import com.oracle.truffle.js.test.JSTest;
 
@@ -746,7 +747,7 @@ public class CommonJSRequireTest {
     @Test
     public void emptyModuleName() throws IOException {
         final String src = "import('').then(x => {throw 'unexpected'}).catch(console.log);";
-        final String out = "TypeError: Invalid module specifier: ''\n";
+        final String out = "TypeError: Invalid module \"\" is not a valid package name imported from " + getTestRootFolder() + "\n";
         runAndExpectOutput(src, out);
     }
 
@@ -845,20 +846,88 @@ public class CommonJSRequireTest {
         runAndExpectOutput(Source.newBuilder(ID, src, "test.mjs").build(), "index\n", options);
     }
 
-    @Test
-    public void importModuleFromExportsFieldSimpleThrow() {
-        final String src = "import {name} from 'exports-in-package-json-simple/index.js'; console.log('should throw')";
-        final String expectedMessage = "TypeError: Package subpath is not defined by \"exports\" field: './index.js'";
-        Map<String, String> options = getDefaultOptions();
-        try {
-            runAndExpectOutput(Source.newBuilder(ID, src, "test.mjs").build(), "index\n", options);
-            assert false;
-        } catch (Throwable t) {
-            if (!t.getClass().isAssignableFrom(PolyglotException.class)) {
-                throw new AssertionError("Unexpected exception " + t);
-            }
-            assertEquals(expectedMessage, t.getMessage());
+    private static void assertNotExported(String name, String subpath) throws IOException {
+        Path root = getTestRootFolder();
+        Path config = root.resolve("node_modules").resolve(name).resolve("package.json");
+        Source source = Source.newBuilder(ID, "import '" + name + "/" + subpath + "';", "test.mjs").build();
+        try (Context context = testContext(getDefaultOptions())) {
+            JSTest.assertThrows(() -> context.eval(source), e -> {
+                assertEquals("ERR_PACKAGE_PATH_NOT_EXPORTED", e.getGuestObject().getMember("code").asString());
+                assertEquals("Error: Package subpath './" + subpath + "' is not defined by \"exports\" in " + config + " imported from " + root, e.getMessage());
+            });
         }
+    }
+
+    @Test
+    public void requireAndImportPackageTargets() throws IOException {
+        TemporaryFolder temp = new TemporaryFolder();
+        temp.create();
+        try {
+            Path root = temp.getRoot().toPath().toRealPath();
+            Path pkg = Files.createDirectories(root.resolve("node_modules/g"));
+            Files.writeString(root.resolve("package.json"), """
+                            {"name":"app", "exports":"./self.cjs", "imports":{"#local":"./self.cjs", "#external":"g", "#conditions":{"require":"./self.cjs","import":"./esm.mjs"}}}
+                            """);
+            Files.writeString(root.resolve("self.cjs"), "module.exports = 42;");
+            Files.writeString(root.resolve("esm.mjs"), "export default 23;");
+            Files.writeString(pkg.resolve("package.json"), """
+                            {"main":"./private.js", "exports":{
+                              ".":{"require":"./entry.js", "import":"./entry.mjs"},
+                              "./custom":{"test":"./special.cjs", "default":"./entry.js"},
+                              "./feature/*":"./*.js",
+                              "./private.js":null,
+                              "./bad":"../invalid.js",
+                              "./fallback":["../invalid.js","./entry.js"],
+                              "./conditional":{"require":[{"unmatched":"./private.js"}],"default":"./entry.js"}
+                            }}
+                            """);
+            Files.writeString(pkg.resolve("entry.js"), "module.exports = 7;");
+            Files.writeString(pkg.resolve("entry.mjs"), "export default 'import';");
+            Files.writeString(pkg.resolve("private.js"), "module.exports = 0;");
+            Files.writeString(pkg.resolve("special.cjs"), "module.exports = 99;");
+            Path invalid = Files.createDirectory(pkg.resolveSibling("invalid"));
+            Files.writeString(invalid.resolve("package.json"), """
+                            {"exports":{".":"./entry.js", "require":"./entry.js"}}
+                            """);
+
+            Map<String, String> options = getDefaultOptions();
+            options.put(ECMASCRIPT_VERSION_NAME, "2022");
+            options.put(COMMONJS_REQUIRE_CWD_NAME, root.toString());
+            options.put("js.commonjs-require-user-conditions", "test");
+            try (Context context = testContext(options)) {
+                assertEquals("7,7,7,99,42,42,7", context.eval(ID, """
+                                [require('g'), require('g/feature/entry'), require('g/fallback'), require('g/custom'),
+                                 require('app'), require('#local'), require('#external')].join()
+                                """).asString());
+                assertEquals(7, context.eval(ID, "require('g/conditional')").asInt());
+                context.eval(ID, "import('#conditions').then(m => globalThis.implicitImport = m.default)");
+                assertEquals(23, context.eval(ID, "implicitImport").asInt());
+                assertEquals(pkg.resolve("entry.js").toString(), context.eval(ID, "require.resolve('g')").asString());
+                assertEquals("Error:ERR_PACKAGE_PATH_NOT_EXPORTED", context.eval(ID, """
+                                try { require('g/private.js'); } catch (e) { e.constructor.name + ':' + e.code; }
+                                """).asString());
+
+                Path entry = Files.writeString(root.resolve("app.mjs"), """
+                                globalThis.results = [(await import('g')).default, (await import('#conditions')).default];
+                                for (const name of ['#missing', 'g/private.js', 'g/bad', 'invalid', '#']) {
+                                    try { await import(name); } catch (e) { results.push(e.constructor.name + ':' + e.code, e.message); }
+                                }
+                                """);
+                context.eval(getSourceFor(entry));
+                assertEquals("import,23", context.eval(ID, "results.slice(0, 2).join()").asString());
+                assertEquals("TypeError:ERR_PACKAGE_IMPORT_NOT_DEFINED,Error:ERR_PACKAGE_PATH_NOT_EXPORTED,Error:ERR_INVALID_PACKAGE_TARGET,Error:ERR_INVALID_PACKAGE_CONFIG,TypeError:ERR_INVALID_MODULE_SPECIFIER",
+                                context.eval(ID, "results.filter((_, i) => i >= 2 && !(i % 2)).join()").asString());
+                assertEquals("Package import specifier \"#missing\" is not defined in package " + root.resolve("package.json") + " imported from " + entry, context.eval(ID, "results[3]").asString());
+                assertEquals("Package subpath './private.js' is not defined by \"exports\" in " + pkg.resolve("package.json") + " imported from " + entry, context.eval(ID, "results[5]").asString());
+            }
+        } finally {
+            temp.delete();
+        }
+    }
+
+    @Test
+    public void importModuleFromExportsFieldSimpleThrow() throws IOException {
+        assertNotExported("exports-in-package-json-simple", "index.js");
     }
 
     @Test
@@ -886,7 +955,7 @@ public class CommonJSRequireTest {
     public void importModuleFromExportsField2() throws IOException {
         final String src = "import {name} from 'exports-in-package-json/feature.js'; console.log(name)";
         Map<String, String> options = getDefaultOptions();
-        runAndExpectOutput(Source.newBuilder(ID, src, "test.mjs").build(), "graaljs\n", options);
+        runAndExpectOutput(Source.newBuilder(ID, src, "test.mjs").build(), "node\n", options);
     }
 
     @Test
@@ -898,35 +967,13 @@ public class CommonJSRequireTest {
     }
 
     @Test
-    public void importModuleFromExportsPriorityThrow() {
-        final String src = "import {name} from 'exports-in-package-json/feature-noncompatible.js'; console.log('should throw')";
-        final String expectedMessage = "TypeError: Package subpath is not defined by \"exports\" field: './feature-noncompatible.js'";
-        Map<String, String> options = getDefaultOptions();
-        try {
-            runAndExpectOutput(Source.newBuilder(ID, src, "test.mjs").build(), "", options);
-            assert false;
-        } catch (Throwable t) {
-            if (!t.getClass().isAssignableFrom(PolyglotException.class)) {
-                throw new AssertionError("Unexpected exception " + t);
-            }
-            assertEquals(expectedMessage, t.getMessage());
-        }
+    public void importModuleFromExportsPriorityThrow() throws IOException {
+        assertNotExported("exports-in-package-json", "feature-noncompatible.js");
     }
 
     @Test
-    public void importModuleFromExportsNotExported() {
-        final String src = "import {name} from 'exports-in-package-json/not-exported.js'; console.log('should throw')";
-        final String expectedMessage = "TypeError: Package subpath is not defined by \"exports\" field: './not-exported.js'";
-        Map<String, String> options = getDefaultOptions();
-        try {
-            runAndExpectOutput(Source.newBuilder(ID, src, "test.mjs").build(), "", options);
-            assert false;
-        } catch (Throwable t) {
-            if (!t.getClass().isAssignableFrom(PolyglotException.class)) {
-                throw new AssertionError("Unexpected exception " + t);
-            }
-            assertEquals(expectedMessage, t.getMessage());
-        }
+    public void importModuleFromExportsNotExported() throws IOException {
+        assertNotExported("exports-in-package-json", "not-exported.js");
     }
 
     @Test
@@ -983,7 +1030,7 @@ public class CommonJSRequireTest {
     public void importModuleNestExports() throws IOException {
         final String src = "import {name} from 'exports-nested/feature.js'; console.log(name)";
         Map<String, String> options = getDefaultOptions();
-        runAndExpectOutput(Source.newBuilder(ID, src, "test.mjs").build(), "esm-graaljs\n", options);
+        runAndExpectOutput(Source.newBuilder(ID, src, "test.mjs").build(), "esm-node\n", options);
     }
 
     @Test

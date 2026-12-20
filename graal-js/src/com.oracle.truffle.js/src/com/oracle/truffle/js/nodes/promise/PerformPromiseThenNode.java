@@ -52,7 +52,6 @@ import com.oracle.truffle.js.runtime.JSAgent;
 import com.oracle.truffle.js.runtime.JSContext;
 import com.oracle.truffle.js.runtime.JSRealm;
 import com.oracle.truffle.js.runtime.JobCallback;
-import com.oracle.truffle.js.runtime.builtins.JSFunctionObject;
 import com.oracle.truffle.js.runtime.builtins.JSPromise;
 import com.oracle.truffle.js.runtime.builtins.JSPromiseObject;
 import com.oracle.truffle.js.runtime.objects.AsyncContext;
@@ -110,8 +109,7 @@ public abstract class PerformPromiseThenNode extends JavaScriptBaseNode {
             PromiseReactionRecord fulfillReaction = PromiseReactionRecord.create(resultCapability, onFulfilledHandler, true, asyncContextMapping, embedderData);
             Object value = promise.getPromiseResult();
             assert value != null;
-            JSFunctionObject job = promiseReactionJobNode.execute(fulfillReaction, value);
-            context.enqueuePromiseJob(realm, job);
+            context.enqueuePromiseReactionJob(realm, promiseReactionJobNode, fulfillReaction, value);
         } else {
             assert promiseState == JSPromise.REJECTED;
             PromiseReactionRecord rejectReaction = PromiseReactionRecord.create(resultCapability, onRejectedHandler, false, asyncContextMapping, embedderData);
@@ -120,8 +118,7 @@ public abstract class PerformPromiseThenNode extends JavaScriptBaseNode {
             if (unhandledProf.profile(this, !promise.isHandled())) {
                 context.notifyPromiseRejectionTracker(promise, JSPromise.REJECTION_TRACKER_OPERATION_HANDLE, Undefined.instance, agent);
             }
-            JSFunctionObject job = promiseReactionJobNode.execute(rejectReaction, reason);
-            context.enqueuePromiseJob(realm, job);
+            context.enqueuePromiseReactionJob(realm, promiseReactionJobNode, rejectReaction, reason);
         }
         promise.setIsHandled(true);
         if (resultCapability == null) {

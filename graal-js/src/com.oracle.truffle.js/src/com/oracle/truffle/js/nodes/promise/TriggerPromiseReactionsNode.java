@@ -43,7 +43,6 @@ package com.oracle.truffle.js.nodes.promise;
 import com.oracle.truffle.api.profiles.BranchProfile;
 import com.oracle.truffle.js.nodes.JavaScriptBaseNode;
 import com.oracle.truffle.js.runtime.JSContext;
-import com.oracle.truffle.js.runtime.builtins.JSFunctionObject;
 import com.oracle.truffle.js.runtime.objects.PromiseReactionRecord;
 import com.oracle.truffle.js.runtime.objects.Undefined;
 import com.oracle.truffle.js.runtime.util.SimpleArrayList;
@@ -82,7 +81,6 @@ public class TriggerPromiseReactionsNode extends JavaScriptBaseNode {
     }
 
     private void enqueue(PromiseReactionRecord reaction, Object argument) {
-        JSFunctionObject job = promiseReactionJob.execute(reaction, argument);
-        context.enqueuePromiseJob(getRealm(), job);
+        context.enqueuePromiseReactionJob(getRealm(), promiseReactionJob, reaction, argument);
     }
 }

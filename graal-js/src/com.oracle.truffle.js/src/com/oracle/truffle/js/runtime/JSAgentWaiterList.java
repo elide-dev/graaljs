@@ -1,5 +1,5 @@
 /*
- * Copyright (c) 2018, 2024, Oracle and/or its affiliates. All rights reserved.
+ * Copyright (c) 2018, 2026, Oracle and/or its affiliates. All rights reserved.
  * DO NOT ALTER OR REMOVE COPYRIGHT NOTICES OR THIS FILE HEADER.
  *
  * The Universal Permissive License (UPL), Version 1.0
@@ -137,10 +137,11 @@ public class JSAgentWaiterList {
                     waiterRecord.setNotified();
                     if (waiterRecord.getPromiseCapability() == null) {
                         wake = true;
+                    } else if (Double.isInfinite(waiterRecord.getTimeout())) {
+                        waiterRecord.enqueueInAgent();
                     } else {
-                        if (Double.isInfinite(waiterRecord.getTimeout())) {
-                            waiterRecord.enqueueInAgent();
-                        }
+                        // Finite waits are already queued for timeout checks. Signal the owner now.
+                        waiterRecord.getAgent().wake();
                     }
                 }
                 if (wake) {

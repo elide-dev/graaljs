@@ -45,18 +45,29 @@ import static org.junit.Assert.assertEquals;
 import static org.junit.Assert.assertNull;
 import static org.junit.Assert.assertSame;
 
+import java.lang.reflect.Field;
 import java.util.ArrayList;
+import java.util.Deque;
 import java.util.List;
 
 import org.graalvm.polyglot.Context;
+import org.graalvm.polyglot.Engine;
 import org.graalvm.polyglot.proxy.ProxyExecutable;
 import org.junit.Test;
 
+import com.oracle.truffle.api.object.HiddenKey;
 import com.oracle.truffle.js.lang.JavaScriptLanguage;
+import com.oracle.truffle.js.nodes.promise.PromiseReactionJobNode;
 import com.oracle.truffle.js.runtime.JSAgent;
+import com.oracle.truffle.js.runtime.JSAgentWaiterList.WaiterRecord;
+import com.oracle.truffle.js.runtime.JSArguments;
 import com.oracle.truffle.js.runtime.JSContextOptions;
 import com.oracle.truffle.js.runtime.Strings;
+import com.oracle.truffle.js.runtime.Symbol;
+import com.oracle.truffle.js.runtime.builtins.JSFunctionObject;
 import com.oracle.truffle.js.runtime.builtins.JSPromiseObject;
+import com.oracle.truffle.js.runtime.objects.AsyncContext;
+import com.oracle.truffle.js.runtime.objects.JSObjectUtil;
 import com.oracle.truffle.js.runtime.objects.PromiseReactionRecord;
 import com.oracle.truffle.js.runtime.objects.Undefined;
 import com.oracle.truffle.js.test.JSTest;
@@ -173,6 +184,189 @@ public class PromiseReactionTest {
                 assertNull(promise.getPromiseRejectReactions());
             }
             assertEquals("host1,late1,early2,host2,late2", helper.run("log.join(',')"));
+        }
+    }
+
+    @Test
+    public void testMappedReactionJobsRetainHostRoutingData() throws ReflectiveOperationException {
+        Field queueField = JSAgent.class.getDeclaredField("promiseJobsQueue");
+        queueField.setAccessible(true);
+        Field keyField = PromiseReactionJobNode.class.getDeclaredField("REACTION_KEY");
+        keyField.setAccessible(true);
+        HiddenKey reactionKey = (HiddenKey) keyField.get(null);
+        try (Context context = JSTest.newContextBuilder().build()) {
+            JSAgent agent = JavaScriptLanguage.getJSRealm(context).getAgent();
+            context.eval(ID, "let settle; const pending = new Promise(resolve => settle = resolve); const log = [];");
+            AsyncContext mapping = AsyncContext.empty().withMapping(Symbol.createPrivate(Strings.constant("queue")), 1);
+            agent.interopBoundaryEnter();
+            try {
+                AsyncContext previous = agent.asyncContextSwap(mapping);
+                try {
+                    context.eval(ID, "pending.then(x => log.push(x)); Promise.resolve(1).then(x => log.push(x))");
+                } finally {
+                    agent.asyncContextSwap(previous);
+                }
+                // The pending reaction settles outside the context that registered it.
+                context.eval(ID, "settle(2)");
+                Deque<?> queue = (Deque<?>) queueField.get(agent);
+                assertEquals(2, queue.size());
+                for (Object job : queue) {
+                    Object[] args = (Object[]) job;
+                    assertEquals(0, JSArguments.getUserArgumentCount(args));
+                    JSFunctionObject function = (JSFunctionObject) JSArguments.getFunctionObject(args);
+                    PromiseReactionRecord reaction = (PromiseReactionRecord) JSObjectUtil.getHiddenProperty(function, reactionKey);
+                    assertSame(mapping, reaction.getAsyncContextMapping());
+                }
+            } finally {
+                agent.interopBoundaryExit();
+            }
+            context.eval(ID, "void 0");
+            assertEquals("1,2", context.eval(ID, "log.join()").asString());
+        }
+    }
+
+    @Test
+    public void testReentrantReactionJobs() {
+        try (Engine engine = JSTest.newEngineBuilder().build();
+                        Context first = JSTest.newContextBuilder().engine(engine).build();
+                        Context second = JSTest.newContextBuilder().engine(engine).build()) {
+            List<String> events = new ArrayList<>();
+            ProxyExecutable record = args -> {
+                events.add(args[0].asString());
+                return null;
+            };
+            first.getBindings(ID).putMember("record", record);
+            second.getBindings(ID).putMember("record", record);
+            JSAgent agent = JavaScriptLanguage.getJSRealm(first).getAgent();
+            first.getBindings(ID).putMember("reenter", (ProxyExecutable) args -> {
+                second.eval(ID, "Promise.resolve('other').then(record)");
+                first.eval(ID, "Promise.reject('nested').catch(record)");
+                agent.processAllPromises(false);
+                return args[0].asString();
+            });
+            first.eval(ID, """
+                            Promise.resolve('outer').then(reenter).then(record);
+                            Promise.resolve('queued').then(record);
+                            """);
+            assertEquals(List.of("other", "queued", "nested", "outer"), events);
+        }
+    }
+
+    @Test
+    public void testBeforePromiseJobs() {
+        try (Context context = JSTest.newContextBuilder().build()) {
+            List<String> log = new ArrayList<>();
+            JSAgent agent = new JSAgent(false) {
+                @Override
+                public void wake() {
+                    throw new AssertionError();
+                }
+
+                @Override
+                protected void beforePromiseJobs() {
+                    log.add("start");
+                    context.eval(ID, "Promise.resolve().then(() => record('added'))");
+                    log.add("end");
+                }
+            };
+            JavaScriptLanguage.getJSRealm(context).setAgent(agent);
+            context.getBindings(ID).putMember("record", (ProxyExecutable) args -> {
+                log.add(args[0].asString());
+                return null;
+            });
+            context.getBindings(ID).putMember("drain", (ProxyExecutable) args -> {
+                agent.processAllPromises(false);
+                return null;
+            });
+            context.eval(ID, "Promise.resolve().then(() => record('nested')); drain()");
+            context.eval(ID, "Promise.resolve().then(() => record('a')).then(() => record('b'))");
+            context.eval(ID, "record('sync')");
+            context.eval(ID, "Promise.resolve().then(() => record('c'))");
+            assertEquals(List.of("nested", "start", "end", "a", "added", "b", "sync", "start", "end", "c", "added"), log);
+        }
+    }
+
+    @Test
+    public void testBeforePromiseJobsFromWaitAsync() {
+        try (Context context = JSTest.newContextBuilder().option(JSContextOptions.ECMASCRIPT_VERSION_NAME, JSContextOptions.ECMASCRIPT_VERSION_STAGING).build()) {
+            JSAgent agent = new JSAgent(false) {
+                @Override
+                public void wake() {
+                    // The notifying agent also processes the queue on return from eval.
+                }
+
+                @Override
+                protected void beforePromiseJobs() {
+                    context.eval(ID, "events.push('start')");
+                }
+            };
+            JavaScriptLanguage.getJSRealm(context).setAgent(agent);
+            context.eval(ID, """
+                            const events = [];
+                            const a = new Int32Array(new SharedArrayBuffer(4));
+                            Atomics.waitAsync(a, 0, 0).value.then(value => events.push(value));
+                            """);
+            context.eval(ID, "events.push(Atomics.notify(a, 0))");
+            // Resolving a waiter without a reaction must not trigger another checkpoint.
+            context.eval(ID, "Atomics.waitAsync(a, 0, 0); events.push(Atomics.notify(a, 0))");
+            assertEquals("1,start,ok,1", context.eval(ID, "events.join()").asString());
+        }
+    }
+
+    @Test
+    public void testNotifyWakesFiniteAndInfiniteAsyncWaits() {
+        try (Context context = JSTest.newContextBuilder().option(JSContextOptions.ECMASCRIPT_VERSION_NAME, JSContextOptions.ECMASCRIPT_VERSION_STAGING).build()) {
+            List<String> events = new ArrayList<>();
+            JavaScriptLanguage.getJSRealm(context).setAgent(new JSAgent(false) {
+                @Override
+                public void enqueueWaitAsyncPromiseJob(WaiterRecord waiter) {
+                    events.add("enqueue");
+                    super.enqueueWaitAsyncPromiseJob(waiter);
+                }
+
+                @Override
+                public void wake() {
+                    events.add("wake");
+                }
+            });
+            context.getBindings(ID).putMember("record", (ProxyExecutable) args -> {
+                events.add(args[0].asString());
+                return null;
+            });
+            context.eval(ID, "const a = new Int32Array(new SharedArrayBuffer(4))");
+            for (String delay : List.of("60000", "Infinity")) {
+                events.clear();
+                context.eval(ID, "Atomics.waitAsync(a, 0, 0, " + delay + ").value.then(record)");
+                assertEquals(delay.equals("Infinity") ? List.of() : List.of("enqueue"), events);
+                assertEquals(1, context.eval(ID, "Atomics.notify(a, 0)").asInt());
+                assertEquals(0, context.eval(ID, "Atomics.notify(a, 0)").asInt());
+                assertEquals(List.of("enqueue", "wake", "ok"), events);
+            }
+        }
+    }
+
+    @Test
+    public void testHostEnqueuedJobArguments() {
+        try (TestHelper helper = new TestHelper()) {
+            helper.runVoid("""
+                            var log = [];
+                            function job() {
+                                'use strict';
+                                log.push(this === undefined && arguments.length === 0 ? 'job' : 'bad arguments');
+                                Promise.resolve().then(() => log.push('reaction'));
+                            }
+                            """);
+            JSAgent agent = helper.getRealm().getAgent();
+            JSFunctionObject job = (JSFunctionObject) helper.getBinding(Strings.constant("job"));
+            helper.enterContext();
+            try {
+                agent.enqueuePromiseJob(job);
+                agent.enqueuePromiseJob(job);
+                agent.processAllPromises(true);
+            } finally {
+                helper.leaveContext();
+            }
+            assertEquals("job,job,reaction,reaction", helper.run("log.join(',')"));
         }
     }
 

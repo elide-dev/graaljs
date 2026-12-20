@@ -80,9 +80,10 @@ public abstract class JSAgent {
     private boolean canBlock;
 
     /**
-     * ECMA 8.4 "PromiseJobs" job queue.
+     * ECMA 8.4 "PromiseJobs" job queue. Each job owns its call arguments, even if a callback
+     * reenters the queue.
      */
-    private final Deque<JSFunctionObject> promiseJobsQueue;
+    private final Deque<Object[]> promiseJobsQueue;
 
     /**
      * According to ECMA2017 8.4 the queue of pending jobs (promises reactions) must be processed
@@ -102,6 +103,8 @@ public abstract class JSAgent {
     private final Deque<WeakReference<JSFinalizationRegistryObject>> finalizationRegistryQueue;
 
     private final Deque<WaiterRecord> waitAsyncJobsQueue;
+    // Infinite waits can be enqueued by another agent. Set before publication and never reset.
+    private volatile boolean asyncWaiterSeen;
 
     private PromiseRejectionTracker promiseRejectionTracker;
 
@@ -133,16 +136,30 @@ public abstract class JSAgent {
 
     @TruffleBoundary
     public final void enqueuePromiseJob(JSFunctionObject job) {
-        promiseJobsQueue.push(job);
+        promiseJobsQueue.push(JSArguments.createZeroArg(Undefined.instance, job));
+    }
+
+    @TruffleBoundary
+    final void enqueuePromiseJob(Object[] arguments) {
+        promiseJobsQueue.push(arguments);
     }
 
     @TruffleBoundary
     public void enqueueWaitAsyncPromiseJob(WaiterRecord waiter) {
+        asyncWaiterSeen = true;
         waitAsyncJobsQueue.push(waiter);
         // Wake up agent to process waitAsync and promise queue now.
         if (waiter.isReadyToResolve()) {
             waiter.getAgent().wake();
         }
+    }
+
+    /**
+     * Called once before the first promise job of an outermost drain. Embedders can run
+     * higher-priority work here without observing individual promises. Jobs enqueued by the
+     * callback join the same FIFO. Empty and nested drains do not invoke the callback.
+     */
+    protected void beforePromiseJobs() {
     }
 
     @TruffleBoundary
@@ -151,20 +168,28 @@ public abstract class JSAgent {
         Object previousEmbedderData = swapContinuationPreservedEmbedderData(Undefined.instance);
         try {
             interopBoundaryEnter();
+            boolean pendingCheckpoint = interopCallStackDepth == 1;
             boolean checkWaiterRecords = !waitAsyncJobsQueue.isEmpty();
             while (!promiseJobsQueue.isEmpty() || checkWaiterRecords) {
                 if (checkWaiterRecords) {
                     checkWaiterRecords = processWaitAsyncJobs();
                 }
+                // A ready Atomics.waitAsync waiter can enqueue the first reaction of the batch.
+                if (pendingCheckpoint && !promiseJobsQueue.isEmpty()) {
+                    pendingCheckpoint = false;
+                    beforePromiseJobs();
+                    // The callback may have drained jobs or registered a waiter through nested JS.
+                    checkWaiterRecords = !waitAsyncJobsQueue.isEmpty();
+                }
                 if (!promiseJobsQueue.isEmpty()) {
-                    JSFunctionObject nextJob = promiseJobsQueue.pollLast();
+                    Object[] nextJob = promiseJobsQueue.pollLast();
                     try {
-                        JSFunction.call(nextJob, Undefined.instance, JSArguments.EMPTY_ARGUMENTS_ARRAY);
+                        JSFunction.call(nextJob);
                     } catch (AbstractTruffleException ex) {
                         topLevelRejection = ex;
                     }
                     // A reaction may have registered or notified a waiter, even in the last job.
-                    checkWaiterRecords = !waitAsyncJobsQueue.isEmpty();
+                    checkWaiterRecords = asyncWaiterSeen && !waitAsyncJobsQueue.isEmpty();
                 }
             }
         } catch (Throwable t) {

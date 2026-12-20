@@ -436,6 +436,10 @@ public final class StringPrototypeBuiltins extends JSBuiltinsContainer.SwitchEnu
         @Child private JSToStringNode toStringNode;
         @Child private JSToIntegerAsIntNode toIntegerNode;
 
+        protected static boolean posInBounds(TruffleString thisStr, int pos) {
+            return pos >= 0 && pos < Strings.length(thisStr);
+        }
+
         protected static int within(int value, int min, int max) {
             assert min <= max;
             if (value >= max) {
@@ -620,10 +624,6 @@ public final class StringPrototypeBuiltins extends JSBuiltinsContainer.SwitchEnu
 
         public JSStringCharCodeAtNode(JSContext context, JSBuiltin builtin) {
             super(context, builtin);
-        }
-
-        protected static boolean posInBounds(TruffleString thisStr, int pos) {
-            return pos >= 0 && pos < Strings.length(thisStr);
         }
 
         @Specialization(guards = {"posInBounds(thisStr, pos)"})
@@ -3030,24 +3030,67 @@ public final class StringPrototypeBuiltins extends JSBuiltinsContainer.SwitchEnu
     /**
      * Implementation of the String.prototype.codePointAt() method of ECMAScript6/Harmony.
      */
-    public abstract static class JSStringCodePointAtNode extends JSStringOperation {
+    public abstract static class JSStringCodePointAtNode extends JSStringOperation implements JSBuiltinNode.Inlineable {
 
         public JSStringCodePointAtNode(JSContext context, JSBuiltin builtin) {
             super(context, builtin);
         }
 
-        @Specialization
-        protected Object codePointAt(Object thisObj, Object position,
-                        @Cached TruffleString.CodePointAtByteIndexNode codePointAtRawNode,
-                        @Cached InlinedBranchProfile undefinedBranch) {
-            requireObjectCoercible(thisObj);
-            TruffleString thisStr = toString(thisObj);
-            int pos = toIntegerAsInt(position);
-            if (pos < 0 || Strings.length(thisStr) <= pos) {
-                undefinedBranch.enter(this);
-                return Undefined.instance;
+        @Specialization(guards = "posInBounds(string, pos)")
+        protected int codePointAtInBounds(TruffleString string, int pos,
+                        @Cached @Shared TruffleString.ReadCharUTF16Node readChar) {
+            // ECMAScript indexes UTF-16 code units. Only a leading surrogate can need a second read.
+            char first = Strings.charAt(readChar, string, pos);
+            if (Character.isHighSurrogate(first) && pos + 1 < Strings.length(string)) {
+                char second = Strings.charAt(readChar, string, pos + 1);
+                if (Character.isLowSurrogate(second)) {
+                    return Character.toCodePoint(first, second);
+                }
             }
-            return Strings.codePointAt(codePointAtRawNode, thisStr, pos);
+            return first;
+        }
+
+        @SuppressWarnings("unused")
+        @Specialization(guards = "!posInBounds(string, pos)")
+        protected Object codePointAtOutOfBounds(TruffleString string, int pos) {
+            return Undefined.instance;
+        }
+
+        @Specialization(replaces = {"codePointAtInBounds", "codePointAtOutOfBounds"})
+        protected Object codePointAtGeneric(Object thisObj, Object position,
+                        @Cached @Shared TruffleString.ReadCharUTF16Node readChar) {
+            requireObjectCoercible(thisObj);
+            TruffleString string = toString(thisObj);
+            int pos = toIntegerAsInt(position);
+            return posInBounds(string, pos) ? codePointAtInBounds(string, pos, readChar) : Undefined.instance;
+        }
+
+        @Override
+        public Inlined createInlined() {
+            return JSStringCodePointAtNodeGen.InlinedNodeGen.create(getContext(), getBuiltin(), getArguments());
+        }
+
+        public abstract static class Inlined extends JSStringCodePointAtNode implements JSBuiltinNode.Inlined {
+            public Inlined(JSContext context, JSBuiltin builtin) {
+                super(context, builtin);
+            }
+
+            @Override
+            @Specialization
+            protected Object codePointAtGeneric(Object thisObj, Object position,
+                            @Cached @Shared TruffleString.ReadCharUTF16Node readChar) {
+                throw rewriteToCall();
+            }
+
+            protected abstract Object executeWithArguments(Object arg0, Object arg1);
+
+            @Override
+            public Object callInlined(Object[] arguments) {
+                if (JSArguments.getUserArgumentCount(arguments) < 1) {
+                    throw rewriteToCall();
+                }
+                return executeWithArguments(JSArguments.getThisObject(arguments), JSArguments.getUserArgument(arguments, 0));
+            }
         }
     }
 

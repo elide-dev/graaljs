@@ -1,5 +1,5 @@
 /*
- * Copyright (c) 2019, 2022, Oracle and/or its affiliates. All rights reserved.
+ * Copyright (c) 2019, 2026, Oracle and/or its affiliates. All rights reserved.
  * DO NOT ALTER OR REMOVE COPYRIGHT NOTICES OR THIS FILE HEADER.
  *
  * The Universal Permissive License (UPL), Version 1.0
@@ -68,6 +68,54 @@ public class StringPrototypeTest {
     private static Value evalWithLocale(String code, String locale) {
         try (Context context = JSTest.newContextBuilder().option("js.locale", locale).build()) {
             return context.eval(JavaScriptLanguage.ID, code);
+        }
+    }
+
+    @Test
+    public void testCodePointAtRotatingIndices() {
+        try (Context context = JSTest.newContextBuilder().build()) {
+            assertTrue(context.eval(JavaScriptLanguage.ID, """
+                            const read = (s, i) => s.codePointAt(i);
+                            const rows = [
+                                ["aZ", [97, 90]],
+                                ["\\u03bb\\u00ff\\u805e", [0x3bb, 255, 0x805e]],
+                                ["\\ud83d\\ude00", [0x1f600, 0xde00]],
+                                ["\\ud840x\\udc00\\ud800", [0xd840, 120, 0xdc00, 0xd800]],
+                                ["\\ud800\\ud800\\udc00", [0xd800, 0x10000, 0xdc00]],
+                                ["", []]
+                            ];
+                            for (const [s, expected] of rows) {
+                                const padded = "x".repeat(64) + s + "y".repeat(64);
+                                for (const text of [s, padded.slice(64, 64 + s.length), s.repeat(12)]) {
+                                    for (let i = 0; i < text.length; ++i) {
+                                        if (read(text, i) !== expected[i % s.length]) throw Error(i);
+                                    }
+                                    if (read(text, -1) !== undefined || read(text, text.length) !== undefined) throw Error("bounds");
+                                }
+                            }
+                            String.prototype.charCodeAt = () => { throw Error("unexpected call"); };
+                            if (read("x", 0) !== 120) throw Error("charCodeAt");
+                            String.prototype.codePointAt = i => i + 42;
+                            read("x", 0) === 42;
+                            """).asBoolean());
+        }
+    }
+
+    @Test
+    public void testCodePointAtCoercions() {
+        try (Context context = JSTest.newContextBuilder().build()) {
+            assertTrue(context.eval(JavaScriptLanguage.ID, """
+                            const log = [];
+                            const receiver = {toString() { log.push("string"); return "ab"; }};
+                            const index = {valueOf() { log.push("index"); return 1.9; }};
+                            const read = (s, i) => String.prototype.codePointAt.call(s, i);
+                            if (read("ab", 1) !== 98 || read(receiver, index) !== 98) throw Error("coercion");
+                            try { read(null, index); throw Error("null"); } catch (e) { if (!(e instanceof TypeError)) throw e; }
+                            try { read("ab", 0n); throw Error("bigint"); } catch (e) { if (!(e instanceof TypeError)) throw e; }
+                            log.join() === "string,index" && "ab".codePointAt() === 97 &&
+                                read("ab", NaN) === 97 && read("ab", -0.9) === 97 &&
+                                read("ab", Infinity) === undefined && read("ab", -Infinity) === undefined;
+                            """).asBoolean());
         }
     }
 

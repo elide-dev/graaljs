@@ -81,6 +81,14 @@ public class PreinitializationOptionalGlobalsTest {
     }
 
     @Test
+    public void disablingOnlyConsoleRemovesItsGlobalAtRealmPatch() throws Exception {
+        Map<String, String> runtime = options("true", "true", "false", "true");
+        String code = "[Object.hasOwn(globalThis, 'console'), typeof console, typeof print, typeof performance].join()";
+        assertEquals("false,undefined,function,object", preinitializeAndEval(options("true", "true", "true", "true"), runtime, code));
+        assertEquals("false,undefined,function,object", preinitializeAndEval(runtime, runtime, code));
+    }
+
+    @Test
     public void optionsEnabledAtRuntimeAddGlobals() throws Exception {
         assertEquals("true,function,function,object,object,function,string,object",
                         preinitializeAndEval(options("false", "false", "false", "false"), options("true", "true", "true", "true"), GLOBALS));

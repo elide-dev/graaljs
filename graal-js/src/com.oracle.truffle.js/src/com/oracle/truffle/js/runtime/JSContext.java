@@ -84,6 +84,7 @@ import com.oracle.truffle.js.nodes.cast.JSToObjectNode;
 import com.oracle.truffle.js.nodes.function.JSBuiltin;
 import com.oracle.truffle.js.nodes.interop.ForeignObjectPrototypeNode;
 import com.oracle.truffle.js.nodes.promise.BuiltinPromiseRejectionTracker;
+import com.oracle.truffle.js.nodes.promise.PromiseReactionJobNode;
 import com.oracle.truffle.js.runtime.array.TypedArray;
 import com.oracle.truffle.js.runtime.array.TypedArrayFactory;
 import com.oracle.truffle.js.runtime.builtins.JSAdapter;
@@ -169,6 +170,7 @@ import com.oracle.truffle.js.runtime.builtins.wasm.JSWebAssemblyTable;
 import com.oracle.truffle.js.runtime.builtins.wasm.JSWebAssemblyTag;
 import com.oracle.truffle.js.runtime.java.JavaImporter;
 import com.oracle.truffle.js.runtime.java.JavaPackage;
+import com.oracle.truffle.js.runtime.objects.AsyncContext;
 import com.oracle.truffle.js.runtime.objects.JSDynamicObject;
 import com.oracle.truffle.js.runtime.objects.JSModuleRecord;
 import com.oracle.truffle.js.runtime.objects.JSObject;
@@ -176,6 +178,7 @@ import com.oracle.truffle.js.runtime.objects.JSPrototypeData;
 import com.oracle.truffle.js.runtime.objects.JSShape;
 import com.oracle.truffle.js.runtime.objects.JSShapeData;
 import com.oracle.truffle.js.runtime.objects.Null;
+import com.oracle.truffle.js.runtime.objects.PromiseReactionRecord;
 import com.oracle.truffle.js.runtime.objects.ScriptOrModule;
 import com.oracle.truffle.js.runtime.objects.Undefined;
 import com.oracle.truffle.js.runtime.util.CompilableBiFunction;
@@ -1014,6 +1017,18 @@ public class JSContext {
         invalidatePromiseQueueNotUsedAssumption();
         JSAgent agent = realm.getAgent();
         agent.enqueuePromiseJob(job);
+    }
+
+    public final void enqueuePromiseReactionJob(JSRealm realm, PromiseReactionJobNode createJob, PromiseReactionRecord reaction, Object argument) {
+        // Embedders can route jobs by the async context captured at registration, even if the
+        // promise settles in a different context. Preserve the original job and host enqueue path.
+        if (reaction.getAsyncContextMapping() != AsyncContext.empty() || reaction.getContinuationPreservedEmbedderData() != Undefined.instance || hasPromiseHook()) {
+            enqueuePromiseJob(realm, createJob.execute(reaction, argument));
+            return;
+        }
+        invalidatePromiseQueueNotUsedAssumption();
+        Object[] arguments = JSArguments.create(Undefined.instance, realm.getPromiseReactionJob(), reaction, argument);
+        realm.getAgent().enqueuePromiseJob(arguments);
     }
 
     public final void signalAsyncWaiterRecordUsage() {

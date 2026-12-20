@@ -346,6 +346,31 @@ public class PromiseReactionTest {
     }
 
     @Test
+    public void testHostEnqueuedJobArguments() {
+        try (TestHelper helper = new TestHelper()) {
+            helper.runVoid("""
+                            var log = [];
+                            function job() {
+                                'use strict';
+                                log.push(this === undefined && arguments.length === 0 ? 'job' : 'bad arguments');
+                                Promise.resolve().then(() => log.push('reaction'));
+                            }
+                            """);
+            JSAgent agent = helper.getRealm().getAgent();
+            JSFunctionObject job = (JSFunctionObject) helper.getBinding(Strings.constant("job"));
+            helper.enterContext();
+            try {
+                agent.enqueuePromiseJob(job);
+                agent.enqueuePromiseJob(job);
+                agent.processAllPromises(true);
+            } finally {
+                helper.leaveContext();
+            }
+            assertEquals("job,job,reaction,reaction", helper.run("log.join(',')"));
+        }
+    }
+
+    @Test
     public void testRegistrationContext() {
         try (Context context = JSTest.newContextBuilder().option(JSContextOptions.ASYNC_CONTEXT_NAME, "true").build()) {
             JSAgent agent = new JSAgent(false) {

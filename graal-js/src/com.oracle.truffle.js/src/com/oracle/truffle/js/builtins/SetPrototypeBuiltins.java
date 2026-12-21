@@ -297,10 +297,15 @@ public final class SetPrototypeBuiltins extends JSBuiltinsContainer.SwitchEnum<S
     /**
      * Implementation of the Set.prototype.has().
      */
-    public abstract static class JSSetHasNode extends JSSetOperation {
+    public abstract static class JSSetHasNode extends JSSetOperation implements JSBuiltinNode.Inlineable {
 
         public JSSetHasNode(JSContext context, JSBuiltin builtin) {
             super(context, builtin);
+        }
+
+        @Override
+        public Inlined createInlined() {
+            return MapPrototypeBuiltinsFactory.InlinedLookupNodeGen.create(false);
         }
 
         @Specialization

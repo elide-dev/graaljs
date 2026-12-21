@@ -41,10 +41,14 @@
 package com.oracle.truffle.js.runtime.util;
 
 import com.oracle.truffle.api.CompilerDirectives.TruffleBoundary;
-import com.oracle.truffle.api.strings.TruffleString;
 import com.oracle.truffle.api.interop.InteropLibrary;
+import com.oracle.truffle.api.nodes.ExplodeLoop;
+import com.oracle.truffle.api.profiles.BranchProfile;
+import com.oracle.truffle.api.profiles.ConditionProfile;
+import com.oracle.truffle.api.strings.TruffleString;
 import com.oracle.truffle.js.runtime.Errors;
 import com.oracle.truffle.js.runtime.JSRuntime;
+import com.oracle.truffle.js.runtime.Strings;
 
 /**
  * ES6-compliant hash map implementation. A single node links each entry into both a hash bucket and
@@ -367,36 +371,142 @@ public final class JSHashMap {
         return capacity;
     }
 
-    // Integer keys are already normalized. Keep the lookup primitive across the boundary.
-    @TruffleBoundary
-    public Object getIntOrDefault(int key, Object defaultValue) {
-        int hash = mixHash(Integer.hashCode(key));
-        boolean linear = table == null;
-        Node node = linear ? head : table[hash & (table.length - 1)];
-        while (node != null) {
-            if (node.hash == hash && node.key instanceof Integer stored && stored == key) {
-                return node.value;
+    /**
+     * String lookup without interop. A Java null requests a normal call before the first mixed
+     * hash collision, since a foreign key's identity check may invoke guest code.
+     */
+    public static final class StringLookupNode extends com.oracle.truffle.api.nodes.Node {
+        @Child private TruffleString.HashCodeNode hashNode = TruffleString.HashCodeNode.create();
+        @Child private TruffleString.EqualNode equalNode = TruffleString.EqualNode.create();
+        private final ConditionProfile linear = ConditionProfile.create();
+        private final BranchProfile possibleMatch = BranchProfile.create();
+
+        private StringLookupNode() {
+        }
+
+        public static StringLookupNode create() {
+            return new StringLookupNode();
+        }
+    }
+
+    public Object tryGetString(TruffleString key, Object defaultValue, StringLookupNode lookup) {
+        assert defaultValue != null;
+        return tryLookupString(key, lookup, defaultValue, false);
+    }
+
+    public Boolean tryHasString(TruffleString key, StringLookupNode lookup) {
+        return (Boolean) tryLookupString(key, lookup, Boolean.FALSE, true);
+    }
+
+    private Object tryLookupString(TruffleString key, StringLookupNode lookup, Object defaultValue, boolean membership) {
+        boolean linear = lookup.linear.profile(table == null);
+        if (linear && (head == null || (head.nextInOrder == null && head.key instanceof TruffleString stored && Strings.length(key) != Strings.length(stored)))) {
+            return defaultValue;
+        }
+        int hash = mixHash(lookup.hashNode.execute(key, TruffleString.Encoding.UTF_16));
+        if (linear && head.key instanceof TruffleString) {
+            // Resolve repeated identities without scanning. Never skip a non-string entry, since
+            // an interop comparison may have observable effects.
+            if (head.key == key && head.hash == hash) {
+                return membership ? Boolean.TRUE : head.value;
             }
-            node = linear ? node.nextInOrder : node.nextInBucket;
+            Node next = head.nextInOrder;
+            if (next != null && next.key == key && next.hash == hash) {
+                return membership ? Boolean.TRUE : next.value;
+            }
+        }
+        Node start = linear ? firstMatchingHash(head, hash) : table[hash & (table.length - 1)];
+        if (start == null) {
+            return defaultValue;
+        }
+        lookup.possibleMatch.enter();
+        for (Node node = start; node != null; node = linear ? node.nextInOrder : node.nextInBucket) {
+            if (node.hash != hash) {
+                continue;
+            }
+            if (!(node.key instanceof TruffleString stored)) {
+                return null;
+            }
+            if (stored == key || Strings.equals(lookup.equalNode, key, stored)) {
+                return membership ? Boolean.TRUE : node.value;
+            }
         }
         return defaultValue;
     }
 
-    @TruffleBoundary
+    // Unroll only hash rejection, keeping one copy of string equality even when hashes collide.
+    @ExplodeLoop
+    private static Node firstMatchingHash(Node start, int hash) {
+        Node node = start;
+        for (int i = 0; i < LINEAR_LOOKUP_THRESHOLD; i++) {
+            if (node == null || node.hash == hash) {
+                return node;
+            }
+            node = node.nextInOrder;
+        }
+        assert node == null;
+        return null;
+    }
+
+    @ExplodeLoop
+    private Object getIntLinear(int key, int hash, Object defaultValue) {
+        Node node = head;
+        for (int i = 0; i < LINEAR_LOOKUP_THRESHOLD; i++) {
+            if (node == null) {
+                return defaultValue;
+            }
+            if (node.hash == hash && node.key instanceof Integer stored && stored == key) {
+                return node.value;
+            }
+            node = node.nextInOrder;
+        }
+        assert node == null;
+        return defaultValue;
+    }
+
+    public Object getIntOrDefault(int key, Object defaultValue) {
+        int hash = mixHash(Integer.hashCode(key));
+        if (table == null) {
+            return getIntLinear(key, hash, defaultValue);
+        }
+        for (Node node = table[hash & (table.length - 1)]; node != null; node = node.nextInBucket) {
+            if (node.hash == hash && node.key instanceof Integer stored && stored == key) {
+                return node.value;
+            }
+        }
+        return defaultValue;
+    }
+
+    @ExplodeLoop
+    private Object getDoubleLinear(double key, int hash, Object defaultValue) {
+        Node node = head;
+        for (int i = 0; i < LINEAR_LOOKUP_THRESHOLD; i++) {
+            if (node == null) {
+                return defaultValue;
+            }
+            if (node.hash == hash && node.key instanceof Double stored && Double.doubleToLongBits(stored) == Double.doubleToLongBits(key)) {
+                return node.value;
+            }
+            node = node.nextInOrder;
+        }
+        assert node == null;
+        return defaultValue;
+    }
+
     public Object getDoubleOrDefault(double key, Object defaultValue) {
         // Mirror JSCollectionsNormalizeNode.normalizeDouble, including both signed zeros.
-        if (JSRuntime.doubleIsRepresentableAsInt(key, true)) {
+        if ((int) key == key) {
             return getIntOrDefault((int) key, defaultValue);
         }
         // Double.hashCode and doubleToLongBits canonicalize all NaN payloads.
         int hash = mixHash(Double.hashCode(key));
-        boolean linear = table == null;
-        Node node = linear ? head : table[hash & (table.length - 1)];
-        while (node != null) {
+        if (table == null) {
+            return getDoubleLinear(key, hash, defaultValue);
+        }
+        for (Node node = table[hash & (table.length - 1)]; node != null; node = node.nextInBucket) {
             if (node.hash == hash && node.key instanceof Double stored && Double.doubleToLongBits(stored) == Double.doubleToLongBits(key)) {
                 return node.value;
             }
-            node = linear ? node.nextInOrder : node.nextInBucket;
         }
         return defaultValue;
     }

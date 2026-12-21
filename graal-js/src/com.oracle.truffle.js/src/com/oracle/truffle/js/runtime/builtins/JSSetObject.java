@@ -71,6 +71,10 @@ public final class JSSetObject extends JSNonProxyObject {
         return map.size();
     }
 
+    public Boolean tryHasString(TruffleString key, JSHashMap.StringLookupNode lookup) {
+        return map.tryHasString(key, lookup);
+    }
+
     public boolean hasInt(int key) {
         return map.getIntOrDefault(key, null) != null;
     }

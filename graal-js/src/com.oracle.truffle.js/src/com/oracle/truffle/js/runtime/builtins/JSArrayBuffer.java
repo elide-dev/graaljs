@@ -1,5 +1,5 @@
 /*
- * Copyright (c) 2018, 2025, Oracle and/or its affiliates. All rights reserved.
+ * Copyright (c) 2018, 2026, Oracle and/or its affiliates. All rights reserved.
  * DO NOT ALTER OR REMOVE COPYRIGHT NOTICES OR THIS FILE HEADER.
  *
  * The Universal Permissive License (UPL), Version 1.0
@@ -50,11 +50,13 @@ import com.oracle.truffle.js.builtins.ArrayBufferPrototypeBuiltins;
 import com.oracle.truffle.js.runtime.Errors;
 import com.oracle.truffle.js.runtime.JSContext;
 import com.oracle.truffle.js.runtime.JSRealm;
+import com.oracle.truffle.js.runtime.JSRuntime;
 import com.oracle.truffle.js.runtime.Strings;
 import com.oracle.truffle.js.runtime.objects.JSDynamicObject;
 import com.oracle.truffle.js.runtime.objects.JSObject;
 import com.oracle.truffle.js.runtime.objects.JSObjectUtil;
 import com.oracle.truffle.js.runtime.objects.JSShape;
+import com.oracle.truffle.js.runtime.objects.Undefined;
 import com.oracle.truffle.js.runtime.util.DirectByteBufferHelper;
 
 public final class JSArrayBuffer extends JSAbstractBuffer implements JSConstructorFactory.Default.WithFunctionsAndSpecies, PrototypeSupplier {
@@ -82,7 +84,7 @@ public final class JSArrayBuffer extends JSAbstractBuffer implements JSConstruct
         return createArrayBuffer(context, realm, byteArray, byteArray.length, FIXED_LENGTH);
     }
 
-    public static JSArrayBufferObject createArrayBuffer(JSContext context, JSRealm realm, byte[] byteArray, int byteLength, int maxByteLength) {
+    public static JSArrayBufferObject createArrayBuffer(JSContext context, JSRealm realm, byte[] byteArray, int byteLength, long maxByteLength) {
         JSObjectFactory factory = context.getArrayBufferFactory();
         return createHeapArrayBuffer(factory, realm, factory.getPrototype(realm), byteArray, byteLength, maxByteLength);
     }
@@ -92,7 +94,7 @@ public final class JSArrayBuffer extends JSAbstractBuffer implements JSConstruct
         return createHeapArrayBuffer(factory, realm, proto, new byte[Math.max(byteLength, maxByteLength)], byteLength, maxByteLength);
     }
 
-    private static JSArrayBufferObject createHeapArrayBuffer(JSObjectFactory factory, JSRealm realm, JSDynamicObject proto, byte[] byteArray, int byteLength, int maxByteLength) {
+    private static JSArrayBufferObject createHeapArrayBuffer(JSObjectFactory factory, JSRealm realm, JSDynamicObject proto, byte[] byteArray, int byteLength, long maxByteLength) {
         var shape = factory.getShape(realm, proto);
         var newObj = factory.initProto(new JSArrayBufferObject.Heap(shape, proto, byteArray, byteLength, maxByteLength), realm, proto);
         return factory.trackAllocation(newObj);
@@ -122,7 +124,7 @@ public final class JSArrayBuffer extends JSAbstractBuffer implements JSConstruct
         return createDirectArrayBuffer(factory, realm, factory.getPrototype(realm), buffer);
     }
 
-    public static JSArrayBufferObject createDirectArrayBuffer(JSContext context, JSRealm realm, ByteBuffer buffer, int byteLength, int maxByteLength) {
+    public static JSArrayBufferObject createDirectArrayBuffer(JSContext context, JSRealm realm, ByteBuffer buffer, int byteLength, long maxByteLength) {
         JSObjectFactory factory = context.getDirectArrayBufferFactory();
         return createDirectArrayBuffer(factory, realm, factory.getPrototype(realm), buffer, byteLength, maxByteLength);
     }
@@ -131,7 +133,7 @@ public final class JSArrayBuffer extends JSAbstractBuffer implements JSConstruct
         return createDirectArrayBuffer(factory, realm, proto, buffer, buffer.capacity(), FIXED_LENGTH);
     }
 
-    private static JSArrayBufferObject createDirectArrayBuffer(JSObjectFactory factory, JSRealm realm, JSDynamicObject proto, ByteBuffer buffer, int byteLength, int maxByteLength) {
+    private static JSArrayBufferObject createDirectArrayBuffer(JSObjectFactory factory, JSRealm realm, JSDynamicObject proto, ByteBuffer buffer, int byteLength, long maxByteLength) {
         var shape = factory.getShape(realm, proto);
         var newObj = factory.initProto(new JSArrayBufferObject.Direct(shape, proto, buffer, byteLength, maxByteLength), realm, proto);
         return factory.trackAllocation(newObj);
@@ -143,18 +145,22 @@ public final class JSArrayBuffer extends JSAbstractBuffer implements JSConstruct
     }
 
     public static JSArrayBufferObject.Interop createInteropArrayBuffer(JSContext context, JSRealm realm, Object buffer) {
+        return createInteropArrayBuffer(context, realm, buffer, FIXED_LENGTH);
+    }
+
+    public static JSArrayBufferObject.Interop createInteropArrayBuffer(JSContext context, JSRealm realm, Object buffer, long maxByteLength) {
         JSObjectFactory factory = context.getInteropArrayBufferFactory();
-        return createInteropArrayBuffer(factory, realm, factory.getPrototype(realm), buffer);
+        return createInteropArrayBuffer(factory, realm, factory.getPrototype(realm), buffer, maxByteLength);
     }
 
     public static JSArrayBufferObject.Interop createInteropArrayBuffer(JSContext context, JSRealm realm, JSDynamicObject proto, Object buffer) {
         JSObjectFactory factory = context.getInteropArrayBufferFactory();
-        return createInteropArrayBuffer(factory, realm, proto, buffer);
+        return createInteropArrayBuffer(factory, realm, proto, buffer, FIXED_LENGTH);
     }
 
-    private static JSArrayBufferObject.Interop createInteropArrayBuffer(JSObjectFactory factory, JSRealm realm, JSDynamicObject proto, Object buffer) {
+    private static JSArrayBufferObject.Interop createInteropArrayBuffer(JSObjectFactory factory, JSRealm realm, JSDynamicObject proto, Object buffer, long maxByteLength) {
         var shape = factory.getShape(realm, proto);
-        var newObj = factory.initProto(new JSArrayBufferObject.Interop(shape, proto, buffer), realm, proto);
+        var newObj = factory.initProto(new JSArrayBufferObject.Interop(shape, proto, buffer, maxByteLength), realm, proto);
         return factory.trackAllocation(newObj);
     }
 
@@ -236,8 +242,16 @@ public final class JSArrayBuffer extends JSAbstractBuffer implements JSConstruct
      */
     @TruffleBoundary
     public static void detachArrayBuffer(JSArrayBufferObject arrayBuffer) {
+        detachArrayBuffer(arrayBuffer, Undefined.instance);
+    }
+
+    @TruffleBoundary
+    public static void detachArrayBuffer(JSArrayBufferObject arrayBuffer, Object key) {
         if (arrayBuffer.isImmutable()) {
             throw Errors.createTypeErrorImmutableBuffer();
+        }
+        if (!JSRuntime.identical(key, arrayBuffer.getDetachKey())) {
+            throw Errors.createTypeErrorInvalidDetachKey();
         }
         JSObject.getJSContext(arrayBuffer).getTypedArrayNotDetachedAssumption().invalidate("no detached array buffer");
         if (isJSDirectArrayBuffer(arrayBuffer)) {

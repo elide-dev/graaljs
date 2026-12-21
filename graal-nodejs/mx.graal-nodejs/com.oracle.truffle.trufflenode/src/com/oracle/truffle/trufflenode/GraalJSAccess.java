@@ -48,6 +48,7 @@ import static com.oracle.truffle.trufflenode.ContextData.FunctionKey.PropertyHan
 import static com.oracle.truffle.trufflenode.ContextData.FunctionKey.PropertyHandlerPrototypeGlobal;
 import static com.oracle.truffle.trufflenode.ContextData.FunctionKey.SetBreakPoint;
 import static com.oracle.truffle.trufflenode.ContextData.FunctionKey.SetContinuationPreservedEmbedderData;
+import static com.oracle.truffle.trufflenode.ContextData.FunctionKey.WasmStreamingCallback;
 import static com.oracle.truffle.trufflenode.ValueType.ARRAY_BUFFER_VIEW_OBJECT;
 import static com.oracle.truffle.trufflenode.ValueType.ARRAY_OBJECT;
 import static com.oracle.truffle.trufflenode.ValueType.BIG_INT_VALUE;
@@ -179,6 +180,9 @@ import com.oracle.truffle.api.object.Property;
 import com.oracle.truffle.api.source.Source;
 import com.oracle.truffle.api.source.SourceSection;
 import com.oracle.truffle.api.strings.TruffleString;
+import com.oracle.truffle.js.builtins.RegExpPrototypeBuiltins;
+import com.oracle.truffle.js.builtins.helper.JSCollectionsHashCodeNode;
+import com.oracle.truffle.js.builtins.helper.JSCollectionsNormalizeNode;
 import com.oracle.truffle.js.builtins.json.JSONBuiltins;
 import com.oracle.truffle.js.builtins.json.TruffleJSONParser;
 import com.oracle.truffle.js.lang.JavaScriptLanguage;
@@ -200,7 +204,6 @@ import com.oracle.truffle.js.runtime.Evaluator;
 import com.oracle.truffle.js.runtime.GraalJSException;
 import com.oracle.truffle.js.runtime.ImportMetaInitializer;
 import com.oracle.truffle.js.runtime.ImportModuleDynamicallyCallback;
-import com.oracle.truffle.js.runtime.JSAgent;
 import com.oracle.truffle.js.runtime.JSAgentWaiterList;
 import com.oracle.truffle.js.runtime.JSArguments;
 import com.oracle.truffle.js.runtime.JSConfig;
@@ -270,7 +273,6 @@ import com.oracle.truffle.js.runtime.builtins.wasm.JSWebAssemblyModule;
 import com.oracle.truffle.js.runtime.builtins.wasm.JSWebAssemblyModuleObject;
 import com.oracle.truffle.js.runtime.interop.JSInteropUtil;
 import com.oracle.truffle.js.runtime.objects.AbstractModuleRecord;
-import com.oracle.truffle.js.runtime.objects.AsyncContext;
 import com.oracle.truffle.js.runtime.objects.CyclicModuleRecord;
 import com.oracle.truffle.js.runtime.objects.JSAttributes;
 import com.oracle.truffle.js.runtime.objects.JSCopyableObject;
@@ -356,7 +358,8 @@ public final class GraalJSAccess {
 
     private static final Symbol RESOLVER_RESOLVE = Symbol.createPrivate(RESOLVE);
     private static final Symbol RESOLVER_REJECT = Symbol.createPrivate(REJECT);
-    private static final Symbol CONTINUATION_DATA_SYMBOL = Symbol.createPrivate(Strings.constant("continuationData"));
+    private static final HiddenKey MICROTASK_CALLBACK = new HiddenKey("MicrotaskCallback");
+    private static final HiddenKey MICROTASK_EMBEDDER_DATA = new HiddenKey("MicrotaskEmbedderData");
 
     public static final HiddenKey HOLDER_KEY = new HiddenKey("Holder");
     public static final HiddenKey ACCESSOR_KEY = new HiddenKey("Accessor");
@@ -425,8 +428,6 @@ public final class GraalJSAccess {
 
             contextBuilder.option(JSContextOptions.DIRECT_BYTE_BUFFER_NAME, "true");
             contextBuilder.option(JSContextOptions.V8_COMPATIBILITY_MODE_NAME, "true");
-            contextBuilder.option(JSContextOptions.CLASS_FIELDS_NAME, "true");
-            contextBuilder.option(JSContextOptions.ATOMICS_WAIT_ASYNC_NAME, "true");
             // Node.js does not have global load property
             contextBuilder.option(JSContextOptions.LOAD_NAME, "false");
             // Node.js provides its own console
@@ -845,6 +846,10 @@ public final class GraalJSAccess {
         return JSRuntime.identical(left, right);
     }
 
+    public boolean valueSameValue(Object left, Object right) {
+        return JSRuntime.isSameValue(left, right);
+    }
+
     public boolean valueInstanceOf(Object left, Object right) {
         if (left instanceof JSDynamicObject) {
             JSDynamicObject function = (JSDynamicObject) right;
@@ -1059,7 +1064,7 @@ public final class GraalJSAccess {
     public boolean objectDefineDataProperty(Object object, Object key, long getterPtr, long setterPtr, Object data, int attributes, boolean lazy) {
         int flags = propertyAttributes(attributes);
         PropertyProxy proxy = new NativeDataProperty(key, getterPtr, setterPtr, data, flags, lazy);
-        JSObjectUtil.defineProxyProperty((JSDynamicObject) object, key, proxy, flags);
+        JSObjectUtil.defineInstanceProxyProperty((JSDynamicObject) object, key, proxy, flags);
         return true;
     }
 
@@ -1399,7 +1404,7 @@ public final class GraalJSAccess {
         return JSArray.arrayGetLength((JSDynamicObject) object);
     }
 
-    public Object arrayBufferNew(Object context, Object buffer) {
+    public Object arrayBufferNew(Object context, Object buffer, long byteLength, long maxByteLength) {
         ByteBuffer byteBuffer = (ByteBuffer) buffer;
         JSRealm realm = (JSRealm) context;
         JSContext jsContext = realm.getContext();
@@ -1407,7 +1412,12 @@ public final class GraalJSAccess {
         if (buffer == null) {
             arrayBuffer = JSArrayBuffer.createDirectArrayBuffer(jsContext, realm, 0);
         } else {
-            arrayBuffer = JSArrayBuffer.createDirectArrayBuffer(jsContext, realm, byteBuffer);
+            if (byteLength < 0 || byteLength > byteBuffer.capacity() ||
+                            (maxByteLength != JSArrayBuffer.FIXED_LENGTH && (maxByteLength < byteLength || maxByteLength > byteBuffer.capacity()))) {
+                throw Errors.createRangeError("Invalid ArrayBuffer length");
+            }
+            arrayBuffer = JSArrayBuffer.createDirectArrayBuffer(jsContext, realm, byteBuffer, (int) byteLength,
+                            maxByteLength);
         }
         return arrayBuffer;
     }
@@ -1425,7 +1435,12 @@ public final class GraalJSAccess {
     }
 
     public long arrayBufferByteLength(Object arrayBuffer) {
-        return ((JSArrayBufferObject) arrayBuffer).getByteLength();
+        JSArrayBufferObject buffer = (JSArrayBufferObject) arrayBuffer;
+        return JSArrayBuffer.isDetachedBuffer(buffer) ? 0 : buffer.getByteLength();
+    }
+
+    public long arrayBufferMaxByteLength(Object arrayBuffer) {
+        return ((JSArrayBufferObject) arrayBuffer).getMaxByteLength();
     }
 
     public Object arrayBufferGetContents(Object arrayBuffer) {
@@ -1459,7 +1474,7 @@ public final class GraalJSAccess {
                             ContextData.FunctionKey.ArrayBufferGetContents, GraalJSAccess::createInteropBufferGetContents));
             realmEmbedderData.setArrayBufferGetContentsFunction(function);
         }
-        return JSFunction.call(JSArguments.createOneArg(Undefined.instance, function, interopBuffer));
+        return JSFunction.callInFunctionRealm(JSArguments.createOneArg(Undefined.instance, function, interopBuffer));
     }
 
     private static JSFunctionData createInteropBufferGetContents(JSContext context) {
@@ -1490,8 +1505,13 @@ public final class GraalJSAccess {
         return arrayBufferViewByteLength(JSObject.getJSContext(dynamicObject), dynamicObject);
     }
 
-    public void arrayBufferDetach(Object arrayBuffer) {
-        JSArrayBuffer.detachArrayBuffer((JSArrayBufferObject) arrayBuffer);
+    public void arrayBufferSetDetachKey(Object arrayBuffer, Object key) {
+        ((JSArrayBufferObject) arrayBuffer).setDetachKey(JSRuntime.nullToUndefined(key));
+    }
+
+    public boolean arrayBufferDetach(Object arrayBuffer, Object key) {
+        JSArrayBuffer.detachArrayBuffer((JSArrayBufferObject) arrayBuffer, JSRuntime.nullToUndefined(key));
+        return true;
     }
 
     public boolean arrayBufferWasDetached(Object arrayBuffer) {
@@ -1558,10 +1578,20 @@ public final class GraalJSAccess {
         }
     }
 
-    public Object sharedArrayBufferNew(Object context, Object buffer, long pointer) {
+    public Object sharedArrayBufferNew(Object context, Object buffer, Object sharedByteLengthObject, long pointer, long byteLength, long maxByteLength) {
         ByteBuffer byteBuffer = (ByteBuffer) buffer;
+        if (byteLength < 0 || byteLength > byteBuffer.capacity()) {
+            throw Errors.createRangeError("Invalid SharedArrayBuffer length");
+        }
+        AtomicInteger sharedByteLength = sharedByteLengthObject == null ? new AtomicInteger((int) byteLength) : (AtomicInteger) sharedByteLengthObject;
+        int currentByteLength = sharedByteLength.get();
+        if (currentByteLength < 0 || currentByteLength > byteBuffer.capacity() ||
+                        (maxByteLength != JSArrayBuffer.FIXED_LENGTH && (maxByteLength < currentByteLength || maxByteLength > byteBuffer.capacity()))) {
+            throw Errors.createRangeError("Invalid SharedArrayBuffer length");
+        }
         JSRealm realm = (JSRealm) context;
-        JSDynamicObject sharedArrayBuffer = JSSharedArrayBuffer.createSharedArrayBuffer(realm.getContext(), realm, byteBuffer);
+        JSDynamicObject sharedArrayBuffer = JSSharedArrayBuffer.createSharedArrayBuffer(realm.getContext(), realm, byteBuffer,
+                        sharedByteLength, maxByteLength);
         updateWaiterList(sharedArrayBuffer, pointer);
         return sharedArrayBuffer;
     }
@@ -1575,7 +1605,15 @@ public final class GraalJSAccess {
     }
 
     public long sharedArrayBufferByteLength(Object sharedArrayBuffer) {
-        return JSSharedArrayBuffer.getDirectByteBuffer((JSDynamicObject) sharedArrayBuffer).capacity();
+        return ((JSArrayBufferObject) sharedArrayBuffer).getByteLength();
+    }
+
+    public long sharedArrayBufferBackingStoreByteLength(Object sharedByteLength) {
+        return ((AtomicInteger) sharedByteLength).get();
+    }
+
+    public Object sharedArrayBufferByteLengthObject(Object sharedArrayBuffer) {
+        return ((JSArrayBufferObject.Shared) sharedArrayBuffer).getByteLengthObject();
     }
 
     public int typedArrayLength(Object typedArray) {
@@ -1692,18 +1730,10 @@ public final class GraalJSAccess {
     }
 
     public Object symbolNew(Object name) {
-        Object prev = mainJSRealm.getTruffleContext().enter(null);
-        try {
-            Symbol symbol;
-            if (isAuxEngineCacheMode()) {
-                symbol = getContextEngineCacheData(mainJSContext).createOrUseCachedSingleton((TruffleString) name);
-            } else {
-                symbol = Symbol.create((TruffleString) name);
-            }
-            return symbol;
-        } finally {
-            mainJSRealm.getTruffleContext().leave(null, prev);
+        if (isAuxEngineCacheMode()) {
+            return getContextEngineCacheData(mainJSContext).createOrUseCachedSymbol((TruffleString) name);
         }
+        return Symbol.create((TruffleString) name);
     }
 
     public Object symbolName(Object symbol) {
@@ -1776,6 +1806,9 @@ public final class GraalJSAccess {
     }
 
     public Object symbolPrivateNew(Object description) {
+        if (isAuxEngineCacheMode()) {
+            return getContextEngineCacheData(mainJSContext).createOrUseCachedPrivateSymbol((TruffleString) description);
+        }
         return Symbol.createPrivate((TruffleString) description);
     }
 
@@ -1783,6 +1816,10 @@ public final class GraalJSAccess {
         TruffleString stringDesc = (TruffleString) description;
         Map<TruffleString, Symbol> registry = mainJSContext.getPrivateSymbolRegistry();
         return registry.computeIfAbsent(stringDesc, Symbol::createPrivateRegistered);
+    }
+
+    public boolean symbolIsPrivate(Object symbol) {
+        return JSRuntime.isPrivateSymbol(symbol);
     }
 
     public Object functionNewInstance(Object function, Object[] arguments) {
@@ -2203,7 +2240,7 @@ public final class GraalJSAccess {
                 Object setter = (setterTemplate == null) ? Undefined.instance : functionTemplateGetFunction(realm, setterTemplate);
                 JSObjectUtil.defineAccessorProperty(context, obj, name, (JSDynamicObject) getter, (JSDynamicObject) setter, attributes);
             } else if (processedValue instanceof PropertyProxy proxy) {
-                JSObjectUtil.defineProxyProperty(obj, name, proxy, attributes);
+                JSObjectUtil.defineInstanceProxyProperty(obj, name, proxy, attributes);
             } else {
                 if (name instanceof HiddenKey) {
                     if (!template.hasPropertyHandler()) {
@@ -2265,9 +2302,12 @@ public final class GraalJSAccess {
         ByteBuffer snapshot = null;
         if (extraArgument == null) {
             extensions = exts;
-            if (USE_SNAPSHOTS && !auxEngineCacheMode && UnboundScript.isCoreModule(sourceName)) {
+            // Node supplies host-defined options for vm.compileFunction, but not for builtin sources.
+            // A user-supplied filename can also start with "node:", so the name alone must not select
+            // a core module snapshot, regardless of whether this is the main realm or a child realm.
+            if (USE_SNAPSHOTS && !auxEngineCacheMode && hostDefinedOptions == null && UnboundScript.isCoreModule(sourceName)) {
                 assert exts.length == 0;
-                snapshot = getCoreModuleBinarySnapshot(sourceName);
+                snapshot = getCoreModuleBinarySnapshot(sourceName, jsContext.getLanguageOptions().bytecodeInterpreter());
             }
         } else {
             assert exts.length == 0;
@@ -2377,7 +2417,7 @@ public final class GraalJSAccess {
             try {
                 CallTarget target = realm.getEnv().parsePublic(source, args);
                 JSFunctionObject script = (JSFunctionObject) target.call();
-                function = anyExtension ? JSFunction.call(script, Undefined.instance, extensions) : script;
+                function = anyExtension ? JSFunction.callInFunctionRealm(script, Undefined.instance, extensions) : script;
             } finally {
                 mainRealm.leaveRealm(null, prevRealm);
             }
@@ -2473,10 +2513,13 @@ public final class GraalJSAccess {
         return new UnboundScript(source, functionNode);
     }
 
-    private static ByteBuffer getCoreModuleBinarySnapshot(TruffleString moduleID) {
+    private static ByteBuffer getCoreModuleBinarySnapshot(TruffleString moduleID, boolean bytecode) {
         assert UnboundScript.isCoreModule(moduleID);
-        // remove 'node:' prefix and append '.js' suffix
+        // remove 'node:' prefix and append '.js' and an optional bytecode suffix
         TruffleString modulePath = Strings.concat(Strings.lazySubstring(moduleID, 5), DOT_JS);
+        if (bytecode) {
+            modulePath = Strings.concat(modulePath, Strings.constant(".bci"));
+        }
         ByteBuffer snapshotBinary = NativeAccess.getCoreModuleBinarySnapshot(Strings.toJavaString(modulePath));
         if (VERBOSE) {
             if (snapshotBinary == null) {
@@ -2820,6 +2863,21 @@ public final class GraalJSAccess {
      */
     private final Set<WeakCallback> weakCallbacks = new HashSet<>();
 
+    /**
+     * Weak callbacks keyed by the corresponding native handle. This allows ClearWeak() to cancel a
+     * queued callback even after the weak Java referent has already been cleared.
+     */
+    private final Map<Long, WeakCallback> weakCallbacksByReference = new HashMap<>();
+
+    private WeakCallback clearWeakCallback(long reference) {
+        WeakCallback weakCallback = weakCallbacksByReference.remove(reference);
+        if (weakCallback != null) {
+            weakCallbacks.remove(weakCallback);
+            weakCallback.callback = 0;
+        }
+        return weakCallback;
+    }
+
     @SuppressWarnings("unchecked")
     private WeakCallback updateWeakCallback(Object object, long reference, long data, long callbackPointer, int type) {
         Map<Long, WeakCallback> map;
@@ -2853,9 +2911,9 @@ public final class GraalJSAccess {
         if (weakCallback == null) {
             if (callbackPointer == 0) {
                 // ClearWeak()
-                return null;
+                return clearWeakCallback(reference);
             }
-            weakCallback = new WeakCallback(object, data, callbackPointer, type, weakCallbackQueue);
+            weakCallback = new WeakCallback(object, reference, data, callbackPointer, type, weakCallbackQueue);
             map.put(reference, weakCallback);
         } else {
             weakCallback.data = data;
@@ -2863,9 +2921,10 @@ public final class GraalJSAccess {
             weakCallback.type = type;
         }
         if (callbackPointer == 0) {
-            weakCallbacks.remove(weakCallback);
+            clearWeakCallback(reference);
         } else {
             weakCallbacks.add(weakCallback);
+            weakCallbacksByReference.put(reference, weakCallback);
         }
         return weakCallback;
     }
@@ -2889,6 +2948,7 @@ public final class GraalJSAccess {
     }
 
     private void processWeakCallback(WeakCallback callback) {
+        weakCallbacksByReference.remove(callback.reference, callback);
         weakCallbacks.remove(callback);
         if (callback.callback != 0) {
             if (callback.type == -1) {
@@ -2910,15 +2970,14 @@ public final class GraalJSAccess {
     }
 
     public long clearWeak(Object object, long reference) {
+        WeakCallback callback;
         if (object == null) {
-            // Clear weak called on a reference that has been GCed already.
-            // Misuse of ClearWeak() probably. The name of the method is confusing.
-            // Hence, some of the calls seem to be attempts to reset the reference
-            // instead of attempts to clear the weak status (i.e. restore the strong one).
-            return 0;
+            // The weak referent may already be cleared. The native reference still identifies
+            // the queued callback and allows us to cancel it.
+            callback = clearWeakCallback(reference);
+        } else {
+            callback = updateWeakCallback(object, reference, 0, 0, 0);
         }
-
-        WeakCallback callback = updateWeakCallback(object, reference, 0, 0, 0);
         return (callback == null) ? 0 : callback.data;
     }
 
@@ -3104,7 +3163,7 @@ public final class GraalJSAccess {
         class GetContinuationPreservedEmbedderData extends JavaScriptRootNode {
             @Override
             public Object execute(VirtualFrame frame) {
-                return getContinuationPreservedEmbedderData(getRealm());
+                return getRealm().getAgent().getContinuationPreservedEmbedderData();
             }
         }
         CallTarget callTarget = new GetContinuationPreservedEmbedderData().getCallTarget();
@@ -3120,7 +3179,7 @@ public final class GraalJSAccess {
                 if (JSArguments.getUserArgumentCount(args) != 0) {
                     data = JSArguments.getUserArgument(args, 0);
                 }
-                setContinuationPreservedEmbedderData(getRealm(), data);
+                getRealm().getAgent().setContinuationPreservedEmbedderData(data);
                 return Undefined.instance;
             }
         }
@@ -3129,21 +3188,11 @@ public final class GraalJSAccess {
     }
 
     public Object isolateGetContinuationPreservedEmbedderData() {
-        return getContinuationPreservedEmbedderData(mainJSRealm);
-    }
-
-    private static Object getContinuationPreservedEmbedderData(JSRealm realm) {
-        return realm.getAgent().getAsyncContextMapping().getOrDefault(CONTINUATION_DATA_SYMBOL, Undefined.instance);
+        return agent.getContinuationPreservedEmbedderData();
     }
 
     public void isolateSetContinuationPreservedEmbedderData(Object data) {
-        setContinuationPreservedEmbedderData(mainJSRealm, data == null ? Undefined.instance : data);
-    }
-
-    private static void setContinuationPreservedEmbedderData(JSRealm realm, Object data) {
-        JSAgent agent = realm.getAgent();
-        AsyncContext asyncContext = agent.getAsyncContextMapping();
-        agent.asyncContextSwap(asyncContext.withMapping(CONTINUATION_DATA_SYMBOL, data));
+        agent.setContinuationPreservedEmbedderData(data == null ? Undefined.instance : data);
     }
 
     public void contextSetPointerInEmbedderData(Object context, int index, long pointer) {
@@ -3618,7 +3667,34 @@ public final class GraalJSAccess {
     }
 
     public void isolateEnqueueMicrotask(Object microtask) {
-        agent.enqueuePromiseJob((JSFunctionObject) microtask);
+        JSRealm realm = ((JSFunctionObject) microtask).getRealm();
+        JSContext context = realm.getContext();
+        JSFunctionData functionData = getContextEmbedderData(context).getOrCreateFunctionData(ContextData.FunctionKey.RunMicrotask, GraalJSAccess::createRunMicrotask);
+        JSFunctionObject job = JSFunction.create(realm, functionData);
+        JSObjectUtil.putHiddenProperty(job, MICROTASK_CALLBACK, microtask);
+        JSObjectUtil.putHiddenProperty(job, MICROTASK_EMBEDDER_DATA, agent.getContinuationPreservedEmbedderData());
+        agent.enqueuePromiseJob(job);
+    }
+
+    private static JSFunctionData createRunMicrotask(JSContext context) {
+        JavaScriptRootNode root = new JavaScriptRootNode() {
+            @Child private PropertyGetNode getCallback = PropertyGetNode.createGetHidden(MICROTASK_CALLBACK, context);
+            @Child private PropertyGetNode getEmbedderData = PropertyGetNode.createGetHidden(MICROTASK_EMBEDDER_DATA, context);
+
+            @Override
+            public Object execute(VirtualFrame frame) {
+                JSFunctionObject job = (JSFunctionObject) JSArguments.getFunctionObject(frame.getArguments());
+                JSFunctionObject callback = (JSFunctionObject) getCallback.getValue(job);
+                var agent = getRealm().getAgent();
+                Object previousEmbedderData = agent.swapContinuationPreservedEmbedderData(getEmbedderData.getValue(job));
+                try {
+                    return JSFunction.call(callback, Undefined.instance, JSArguments.EMPTY_ARGUMENTS_ARRAY);
+                } finally {
+                    agent.setContinuationPreservedEmbedderData(previousEmbedderData);
+                }
+            }
+        };
+        return JSFunctionData.createCallOnly(context, root.getCallTarget(), 0, Strings.EMPTY_STRING);
     }
 
     public void isolateSchedulePauseOnNextStatement() {
@@ -3675,7 +3751,7 @@ public final class GraalJSAccess {
     }
 
     public void stringExternalResourceCallback(Object object, long data, long callbackPointer) {
-        WeakCallback weakCallback = new WeakCallback(object, data, callbackPointer, 1, weakCallbackQueue);
+        WeakCallback weakCallback = new WeakCallback(object, 0, data, callbackPointer, 1, weakCallbackQueue);
         weakCallbacks.add(weakCallback);
         pollWeakCallbackQueue(false);
     }
@@ -3830,6 +3906,19 @@ public final class GraalJSAccess {
         return JSRegExp.create(context, realm, compiledRegexp);
     }
 
+    public Object regexpExec(Object context, Object regexp, Object subject) {
+        JSRealm jsRealm = (JSRealm) context;
+        Object exec = JSObject.get((JSRegExpObject) regexp, Strings.EXEC);
+        if (!JSRuntime.isCallable(exec)) {
+            exec = jsRealm.lookupFunction(RegExpPrototypeBuiltins.BUILTINS, Strings.EXEC);
+        }
+        Object result = JSRuntime.call(exec, regexp, new Object[]{subject});
+        if (result != Null.instance && !JSRuntime.isObject(result)) {
+            throw Errors.createTypeError("object or null expected");
+        }
+        return result;
+    }
+
     @TruffleBoundary
     public Object regexpGetSource(Object regexp) {
         return regexpPattern((JSRegExpObject) regexp);
@@ -3906,7 +3995,7 @@ public final class GraalJSAccess {
     @SuppressWarnings("cast")
     public Object jsonStringify(Object context, Object object, Object gap) {
         JSFunctionObject stringify = ((JSRealm) context).lookupFunction(JSONBuiltins.BUILTINS, STRINGIFY);
-        return (TruffleString) JSFunction.call(stringify, Undefined.instance, new Object[]{
+        return (TruffleString) JSFunction.callInFunctionRealm(stringify, Undefined.instance, new Object[]{
                         object,
                         Undefined.instance, // replacer
                         (gap == null) ? Undefined.instance : gap
@@ -3922,8 +4011,8 @@ public final class GraalJSAccess {
     }
 
     public Object promiseResolverNew(Object context) {
-        JSDynamicObject resolverFactory = getResolverFactory(context);
-        return JSFunction.call(JSArguments.create(Undefined.instance, resolverFactory, RESOLVER_RESOLVE, RESOLVER_REJECT));
+        JSFunctionObject resolverFactory = getResolverFactory(context);
+        return JSFunction.callInFunctionRealm(JSArguments.create(Undefined.instance, resolverFactory, RESOLVER_RESOLVE, RESOLVER_REJECT));
     }
 
     public Object promiseThen(Object promise, Object onFulfilled, Object onRejected) {
@@ -3931,9 +4020,13 @@ public final class GraalJSAccess {
         return JSRuntime.call(then, promise, new Object[]{onFulfilled, onRejected});
     }
 
-    private JSDynamicObject getResolverFactory(Object realm) {
+    public void promiseMarkAsHandled(Object promise) {
+        ((JSPromiseObject) promise).setIsHandled(true);
+    }
+
+    private JSFunctionObject getResolverFactory(Object realm) {
         RealmData data = getRealmEmbedderData(realm);
-        JSDynamicObject resolverFactory = data.getResolverFactory();
+        JSFunctionObject resolverFactory = data.getResolverFactory();
         if (resolverFactory == null) {
             resolverFactory = createResolverFactory((JSRealm) realm);
             data.setResolverFactory(resolverFactory);
@@ -3941,7 +4034,7 @@ public final class GraalJSAccess {
         return resolverFactory;
     }
 
-    private JSDynamicObject createResolverFactory(JSRealm realm) {
+    private JSFunctionObject createResolverFactory(JSRealm realm) {
         JSContext context = realm.getContext();
         JSParser parser = (JSParser) context.getEvaluator();
         String code = "(function(resolveKey, rejectKey) {\n" +
@@ -3955,7 +4048,7 @@ public final class GraalJSAccess {
                         "    return promise;\n" +
                         "})";
         ScriptNode scriptNode = parser.parseScript(context, code);
-        return (JSDynamicObject) scriptNode.run(realm);
+        return (JSFunctionObject) scriptNode.run(realm);
     }
 
     public boolean promiseResolverResolve(Object resolver, Object value) {
@@ -3977,12 +4070,50 @@ public final class GraalJSAccess {
         return moduleLoader;
     }
 
+    private static boolean isWasmModuleName(String moduleName) {
+        try {
+            String uriPath = new URI(moduleName).getPath();
+            if (uriPath != null) {
+                return uriPath.endsWith(JavaScriptLanguage.WASM_SOURCE_NAME_SUFFIX);
+            }
+        } catch (URISyntaxException usex) {
+        }
+        return moduleName.endsWith(JavaScriptLanguage.WASM_SOURCE_NAME_SUFFIX);
+    }
+
+    private static boolean isWasmModuleName(TruffleString specifier) {
+        return isWasmModuleName(Strings.toJavaString(specifier));
+    }
+
+    private static boolean hasOtherWasmPhaseRequest(ScriptOrModule referrer, ModuleRequest moduleRequest) {
+        if (!(referrer instanceof CyclicModuleRecord record) || !isWasmModuleName(moduleRequest.specifier())) {
+            return false;
+        }
+        Module.ImportPhase otherPhase;
+        if (moduleRequest.phase() == Module.ImportPhase.Source) {
+            otherPhase = Module.ImportPhase.Evaluation;
+        } else if (moduleRequest.phase() == Module.ImportPhase.Evaluation) {
+            otherPhase = Module.ImportPhase.Source;
+        } else {
+            return false;
+        }
+        for (ModuleRequest requestedModule : record.getRequestedModules()) {
+            if (requestedModule.phase() == otherPhase &&
+                            Strings.equals(requestedModule.specifier(), moduleRequest.specifier()) &&
+                            requestedModule.attributes().equals(moduleRequest.attributes())) {
+                return true;
+            }
+        }
+        return false;
+    }
+
     public Object moduleCompile(Object context, Object sourceCode, Object name, Object hostDefinedOptions) {
         JSRealm realm = (JSRealm) context;
         TruffleString moduleName = (TruffleString) name;
-        Source.LiteralBuilder builder = Source.newBuilder(JavaScriptLanguage.ID, Strings.toJavaString((TruffleString) sourceCode), Strings.toJavaString(moduleName));
+        String moduleNameString = Strings.toJavaString(moduleName);
+        Source.LiteralBuilder builder = Source.newBuilder(JavaScriptLanguage.ID, Strings.toJavaString((TruffleString) sourceCode), moduleNameString);
         try {
-            builder = builder.uri(new URI(Strings.toJavaString(moduleName)));
+            builder = builder.uri(new URI(moduleNameString));
         } catch (URISyntaxException usex) {
         }
         builder.mimeType(JavaScriptLanguage.MODULE_MIME_TYPE);
@@ -3998,6 +4129,9 @@ public final class GraalJSAccess {
         // Get the correct Source instance to be used as weak map key.
         source = parsedModule.getSource();
         hostDefinedOptionsMap.put(source, hostDefinedOptions);
+        if (realm.getContextOptions().isWebAssembly() && isWasmModuleName(moduleNameString)) {
+            return new NodeWasmModuleRecord(parsedModule, getModuleLoader(), new NodeHostDefined());
+        }
         return new JSModuleRecord(parsedModule, getModuleLoader(), new NodeHostDefined());
     }
 
@@ -4035,7 +4169,7 @@ public final class GraalJSAccess {
                 return 3; // v8::Module::Status::Evaluating
             case EvaluatingAsync:
             case Evaluated:
-                if (!(record instanceof CyclicModuleRecord cyclicModuleRecord) || cyclicModuleRecord.getEvaluationError() == null) {
+                if (record.getEvaluationError() == null) {
                     return 4; // v8::Module::Status::kEvaluated
                 } else {
                     return 5; // v8::Module::Status::kErrored
@@ -4046,11 +4180,7 @@ public final class GraalJSAccess {
     }
 
     public Object moduleGetException(Object module) {
-        if (!(module instanceof CyclicModuleRecord record)) {
-            // synthetic module evaluation is always successful, currently
-            return null;
-        }
-        Throwable evaluationError = record.getEvaluationError();
+        Throwable evaluationError = ((AbstractModuleRecord) module).getEvaluationError();
         if (evaluationError instanceof GraalJSException) {
             return ((GraalJSException) evaluationError).getErrorObject();
         }
@@ -4246,18 +4376,20 @@ public final class GraalJSAccess {
 
     public void mapSet(Object set, Object key, Object value) {
         JSMapObject object = (JSMapObject) set;
-        JSMap.getInternalMap(object).put(JSSet.normalize(key), value);
+        Object normalizedKey = JSCollectionsNormalizeNode.getUncached().execute(key);
+        object.put(normalizedKey, JSCollectionsHashCodeNode.getUncached().execute(normalizedKey), value);
     }
 
     public Object mapGet(Object set, Object key) {
         JSMapObject object = (JSMapObject) set;
-        Object value = JSMap.getInternalMap(object).get(JSSet.normalize(key));
-        return JSRuntime.nullToUndefined(value);
+        Object normalizedKey = JSCollectionsNormalizeNode.getUncached().execute(key);
+        return object.getOrDefault(normalizedKey, JSCollectionsHashCodeNode.getUncached().execute(normalizedKey), Undefined.instance);
     }
 
     public boolean mapDelete(Object set, Object key) {
         JSMapObject object = (JSMapObject) set;
-        return JSMap.getInternalMap(object).remove(JSSet.normalize(key));
+        Object normalizedKey = JSCollectionsNormalizeNode.getUncached().execute(key);
+        return object.remove(normalizedKey, JSCollectionsHashCodeNode.getUncached().execute(normalizedKey));
     }
 
     public Object setNew(Object context) {
@@ -4268,7 +4400,8 @@ public final class GraalJSAccess {
 
     public void setAdd(Object set, Object key) {
         JSSetObject object = (JSSetObject) set;
-        JSSet.getInternalSet(object).put(JSSet.normalize(key), new Object());
+        Object normalizedKey = JSCollectionsNormalizeNode.getUncached().execute(key);
+        object.add(normalizedKey, JSCollectionsHashCodeNode.getUncached().execute(normalizedKey));
     }
 
     public long bigIntInt64Value(Object value) {
@@ -4355,18 +4488,21 @@ public final class GraalJSAccess {
     }
 
     public Object wasmModuleObjectGetCompiledModule(Object wasmModule) {
-        return new CompiledWasmModule(
-                        ((JSWebAssemblyModuleObject) wasmModule).getWASMModule(),
-                        ((JSWebAssemblyModuleObject) wasmModule).getWASMSource());
+        return ((JSWebAssemblyModuleObject) wasmModule).getWASMSource();
     }
 
     public Object wasmModuleObjectFromCompiledModule(Object compiledModule) {
-        return JSWebAssemblyModule.create(mainJSContext, mainJSRealm,
-                        ((CompiledWasmModule) compiledModule).module(),
-                        ((CompiledWasmModule) compiledModule).source());
+        Source source = (Source) compiledModule;
+        Object wasmModule = JSWebAssemblyModule.moduleDecode(mainJSRealm, source);
+        return JSWebAssemblyModule.create(mainJSContext, mainJSRealm, wasmModule, source);
     }
 
     private static Object createWasmStreamingCallback(JSRealm realm) {
+        JSFunctionData functionData = getContextEmbedderData(realm.getContext()).getOrCreateFunctionData(WasmStreamingCallback, GraalJSAccess::createWasmStreamingCallbackFunctionData);
+        return JSFunction.create(realm, functionData);
+    }
+
+    private static JSFunctionData createWasmStreamingCallbackFunctionData(JSContext context) {
         JavaScriptRootNode rootNode = new JavaScriptRootNode() {
             @Override
             public Object execute(VirtualFrame frame) {
@@ -4378,8 +4514,7 @@ public final class GraalJSAccess {
                 return Undefined.instance;
             }
         };
-        JSFunctionData functionData = JSFunctionData.createCallOnly(realm.getContext(), rootNode.getCallTarget(), 3, Strings.EMPTY_STRING);
-        return JSFunction.create(realm, functionData);
+        return JSFunctionData.createCallOnly(context, rootNode.getCallTarget(), 3, Strings.EMPTY_STRING);
     }
 
     @TruffleBoundary
@@ -4417,11 +4552,13 @@ public final class GraalJSAccess {
     public static class WeakCallback extends WeakReference<Object> {
 
         long data;
+        long reference;
         long callback;
         int type;
 
-        WeakCallback(Object object, long data, long callback, int type, ReferenceQueue<Object> queue) {
+        WeakCallback(Object object, long reference, long data, long callback, int type, ReferenceQueue<Object> queue) {
             super(object, queue);
+            this.reference = reference;
             this.data = data;
             this.callback = callback;
             this.type = type;
@@ -4435,7 +4572,7 @@ public final class GraalJSAccess {
         long deleterData;
 
         DeleterCallback(Object backingStore, long data, int length, long deleterData, long callback, ReferenceQueue<Object> queue) {
-            super(backingStore, data, callback, -1, queue);
+            super(backingStore, 0, data, callback, -1, queue);
             this.length = length;
             this.deleterData = deleterData;
         }
@@ -4498,11 +4635,26 @@ public final class GraalJSAccess {
             JSRealm realm = JSRealm.get(null);
             Object result = NativeAccess.executeResolveCallback(callback, realm, specifier, importAttributes, referrer, sourcePhase);
             AbstractModuleRecord module;
+            boolean mixedPhaseWasm = hasOtherWasmPhaseRequest(referrer, moduleRequest);
             if (sourcePhase) {
                 JSWebAssemblyModuleObject moduleObject = (JSWebAssemblyModuleObject) result;
-                module = new WebAssemblyModuleRecord(realm.getContext(), moduleObject.getWASMSource(), moduleObject);
+                if (mixedPhaseWasm) {
+                    Object evaluationResult = NativeAccess.executeResolveCallback(moduleCallback, realm, specifier, importAttributes, referrer,
+                                    false);
+                    module = (AbstractModuleRecord) evaluationResult;
+                    if (module instanceof NodeWasmModuleRecord wasmModuleRecord) {
+                        wasmModuleRecord.setModuleSourceObject(moduleObject);
+                    }
+                } else {
+                    module = new WebAssemblyModuleRecord(realm.getContext(), moduleObject.getWASMSource(), moduleObject);
+                }
             } else {
                 module = (AbstractModuleRecord) result;
+                if (mixedPhaseWasm && module instanceof NodeWasmModuleRecord wasmModuleRecord) {
+                    Object sourceResult = NativeAccess.executeResolveCallback(sourceCallback, realm, specifier, importAttributes, referrer,
+                                    true);
+                    wasmModuleRecord.setModuleSourceObject((JSWebAssemblyModuleObject) sourceResult);
+                }
             }
             referrerCache.put(moduleRequest, module);
             return module;
@@ -4552,6 +4704,23 @@ public final class GraalJSAccess {
             return weakCallbackMap;
         }
 
+    }
+
+    static final class NodeWasmModuleRecord extends JSModuleRecord {
+        private JSWebAssemblyModuleObject moduleSourceObject;
+
+        NodeWasmModuleRecord(JSModuleData parsedModule, JSModuleLoader moduleLoader, NodeHostDefined hostDefined) {
+            super(parsedModule, moduleLoader, hostDefined);
+        }
+
+        void setModuleSourceObject(JSWebAssemblyModuleObject moduleSourceObject) {
+            this.moduleSourceObject = moduleSourceObject;
+        }
+
+        @Override
+        public Object getModuleSource() {
+            return (moduleSourceObject == null) ? super.getModuleSource() : moduleSourceObject;
+        }
     }
 
     static final class NodeHostDefined {

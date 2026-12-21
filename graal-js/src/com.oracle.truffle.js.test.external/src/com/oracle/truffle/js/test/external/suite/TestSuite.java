@@ -1,5 +1,5 @@
 /*
- * Copyright (c) 2018, 2025, Oracle and/or its affiliates. All rights reserved.
+ * Copyright (c) 2018, 2026, Oracle and/or its affiliates. All rights reserved.
  * DO NOT ALTER OR REMOVE COPYRIGHT NOTICES OR THIS FILE HEADER.
  *
  * The Universal Permissive License (UPL), Version 1.0
@@ -87,7 +87,9 @@ import org.graalvm.polyglot.Value;
 
 import com.oracle.truffle.js.runtime.JSConfig;
 import com.oracle.truffle.js.runtime.JSContextOptions;
+import com.oracle.truffle.js.runtime.SuppressFBWarnings;
 
+@SuppressFBWarnings(value = "AT", justification = "The test counters are updated and read by the suite coordination thread; testCount is assigned before worker tasks are submitted.")
 public abstract class TestSuite {
 
     public static final int OVERALL_TIMEOUT_SECONDS = 30 * 60;
@@ -821,7 +823,7 @@ public abstract class TestSuite {
         Map<String, TestFile> unexpectedlyPassed = new LinkedHashMap<>();
         for (TestFile testFile : shouldRunAndFailTests.values()) {
             if (testFile.hasRun() && testFile.hasPassed()) {
-                System.out.println("Unexpectedly passed '" + testFile.getFilePath() + "' (expected status: " + testFile.getStatus().name() + "), please update the configuration file!");
+                System.out.println("Unexpectedly passed '" + testFile.getFilePath() + "' (expected status: " + testFile.getStatus().name() + ")");
                 unexpectedlyPassed.put(testFile.getFilePath(), testFile);
             }
         }
@@ -837,7 +839,7 @@ public abstract class TestSuite {
             assert testFile.hasRun() : testFile;
             assert !testFile.hasPassed() : testFile;
             if (testFile.getRealStatus(config) != TestFile.Status.FAIL) {
-                System.out.println("Unexpectedly failed '" + testFile.getFilePath() + "', please update the configuration file!");
+                System.out.println("Unexpectedly failed '" + testFile.getFilePath() + "'");
                 unexpectedlyFailed.put(testFile.getFilePath(), testFile);
             }
         }
@@ -1043,6 +1045,7 @@ public abstract class TestSuite {
                 key = rawArg.toLowerCase(Locale.US);
             }
             switch (key) {
+                case "--help":
                 case "help":
                     System.out.println("usage: " + builder.getSuiteName() +
                                     " [gate [regenerateconfig] [resume]] [verbose|verbosefail] [printscript] [regression] [filter=] [single=] [nothreads] [externallauncher=X [compile]]\n");
@@ -1070,7 +1073,7 @@ public abstract class TestSuite {
                     System.out.println(" polyglot               run with polyglot access allowed");
                     System.out.println(" shareengine            use shared Engine for all tests");
                     System.out.println(" minesversion           minimal ECMAScript version used for test execution");
-                    System.exit(-2);
+                    System.exit(0);
                     break;
                 case "nothreads":
                     builder.setUseThreads(false);
@@ -1170,7 +1173,7 @@ public abstract class TestSuite {
                     builder.setMinESVersion(minESVersion);
                     break;
                 default:
-                    System.out.println("unrecognized argument: " + key + "\nCall \"" + builder.getSuiteName() + " help\" for more information.");
+                    System.out.println("unrecognized argument: " + key + "\nCall \"" + builder.getSuiteName() + " --help\" for more information.");
                     System.exit(-2);
             }
         }

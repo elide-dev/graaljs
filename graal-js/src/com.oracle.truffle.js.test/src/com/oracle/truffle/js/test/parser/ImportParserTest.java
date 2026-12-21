@@ -1,5 +1,5 @@
 /*
- * Copyright (c) 2016, 2024, Oracle and/or its affiliates. All rights reserved.
+ * Copyright (c) 2016, 2026, Oracle and/or its affiliates. All rights reserved.
  * DO NOT ALTER OR REMOVE COPYRIGHT NOTICES OR THIS FILE HEADER.
  *
  * The Universal Permissive License (UPL), Version 1.0
@@ -41,6 +41,7 @@
 package com.oracle.truffle.js.test.parser;
 
 import static org.junit.Assert.assertEquals;
+import static org.junit.Assert.assertThrows;
 
 import java.util.List;
 import java.util.Map;
@@ -49,6 +50,7 @@ import org.junit.Test;
 
 import com.oracle.js.parser.ErrorManager;
 import com.oracle.js.parser.Parser;
+import com.oracle.js.parser.ParserException;
 import com.oracle.js.parser.ScriptEnvironment;
 import com.oracle.js.parser.Source;
 import com.oracle.js.parser.ir.FunctionNode;
@@ -58,6 +60,8 @@ import com.oracle.js.parser.ir.ImportNode;
 import com.oracle.js.parser.ir.ImportSpecifierNode;
 import com.oracle.js.parser.ir.Module;
 import com.oracle.js.parser.ir.Module.ImportEntry;
+import com.oracle.js.parser.ir.Module.ImportPhase;
+import com.oracle.js.parser.ir.Module.ModuleRequest;
 import com.oracle.js.parser.ir.NameSpaceImportNode;
 import com.oracle.truffle.api.strings.TruffleString;
 import com.oracle.truffle.js.runtime.Strings;
@@ -71,8 +75,19 @@ public class ImportParserTest {
     public static final TruffleString DEFAULT = Strings.constant("default");
 
     private static FunctionNode parseModule(String code) {
-        ScriptEnvironment env = ScriptEnvironment.builder().strict(true).ecmaScriptVersion(ScriptEnvironment.ES_2020).importAttributes(true).build();
-        Parser parser = new Parser(env, Source.sourceFor("name", code), new ErrorManager.ThrowErrorManager());
+        return parseModule(code, null);
+    }
+
+    private static FunctionNode parseModule(String code, Boolean sourcePhaseImports) {
+        return parseModule(code, sourcePhaseImports, ScriptEnvironment.ES_2020);
+    }
+
+    private static FunctionNode parseModule(String code, Boolean sourcePhaseImports, int ecmaScriptVersion) {
+        ScriptEnvironment.Builder envBuilder = ScriptEnvironment.builder().strict(true).ecmaScriptVersion(ecmaScriptVersion).importAttributes(true);
+        if (sourcePhaseImports != null) {
+            envBuilder.sourcePhaseImports(sourcePhaseImports);
+        }
+        Parser parser = new Parser(envBuilder.build(), Source.sourceFor("name", code), new ErrorManager.ThrowErrorManager());
         return parser.parseModule("moduleName");
     }
 
@@ -284,5 +299,101 @@ public class ImportParserTest {
         ImportEntry importEntry = module.getImportEntries().get(0);
         assertEquals(importEntry.toString(), expectedAttributes.size(), importEntry.getModuleRequest().attributes().size());
         assertEquals(importEntry.toString(), expectedAttributes, importEntry.getModuleRequest().attributes());
+    }
+
+    @Test
+    public void testRequestedModulesDeduplicated() {
+        Module module = parseModule("""
+                        import {foo as firstFoo} from "foo";
+                        import {bar as secondFoo} from "foo";
+                        import json from "bar" with {type: "json"};
+                        import text from "bar" with {type: "text"};
+                        """).getModule();
+
+        List<ModuleRequest> requestedModules = module.getRequestedModules();
+        assertEquals(3, requestedModules.size());
+
+        ModuleRequest request0 = requestedModules.get(0);
+        assertEquals(FOO, request0.specifier());
+        assertEquals(Map.of(), request0.attributes());
+        assertEquals(ImportPhase.Evaluation, request0.phase());
+
+        ModuleRequest request1 = requestedModules.get(1);
+        assertEquals(BAR, request1.specifier());
+        assertEquals(Map.of(Strings.fromJavaString("type"), Strings.fromJavaString("json")), request1.attributes());
+        assertEquals(ImportPhase.Evaluation, request1.phase());
+
+        ModuleRequest request2 = requestedModules.get(2);
+        assertEquals(BAR, request2.specifier());
+        assertEquals(Map.of(Strings.fromJavaString("type"), Strings.fromJavaString("text")), request2.attributes());
+        assertEquals(ImportPhase.Evaluation, request2.phase());
+    }
+
+    /** The source import modifier must be spelled without Unicode escapes. */
+    @Test
+    public void testEscapedSourceImportModifier() {
+        for (String modifier : List.of("sour\\u0063e", "\\u0073ource", "sour\\u{63}e")) {
+            assertThrows(ParserException.class, () -> parseModule("import " + modifier + " bar from 'foo';", true));
+        }
+    }
+
+    /** The defer import modifier must be spelled without Unicode escapes. */
+    @Test
+    public void testEscapedDeferImportModifier() {
+        for (String modifier : List.of("de\\u0066er", "\\u0064efer", "de\\u{66}er")) {
+            assertThrows(ParserException.class, () -> parseModule("import " + modifier + " * as bar from 'foo';", true, ScriptEnvironment.ES_STAGING));
+        }
+    }
+
+    /** Unescaped modifiers must still produce source- and defer-phase import requests. */
+    @Test
+    public void testUnescapedImportModifiers() {
+        Module source = parseModule("import source bar from 'foo';", true).getModule();
+        assertEquals(ImportPhase.Source, source.getImportEntries().get(0).getModuleRequest().phase());
+        assertEquals(BAR, source.getImportEntries().get(0).getLocalName());
+
+        Module defer = parseModule("import defer * as bar from 'foo';", true, ScriptEnvironment.ES_STAGING).getModule();
+        assertEquals(ImportPhase.Defer, defer.getImportEntries().get(0).getModuleRequest().phase());
+        assertEquals(BAR, defer.getImportEntries().get(0).getLocalName());
+    }
+
+    /** Escapes remain valid in default binding names, even when their decoded name is a modifier. */
+    @Test
+    public void testEscapedDefaultImportBindings() {
+        for (String[] binding : List.of(new String[]{"sour\\u0063e", "source"}, new String[]{"de\\u0066er", "defer"})) {
+            for (boolean sourcePhaseImports : new boolean[]{false, true}) {
+                Module module = parseModule("import " + binding[0] + " from 'foo';", sourcePhaseImports, ScriptEnvironment.ES_STAGING).getModule();
+                ImportEntry entry = module.getImportEntries().get(0);
+                assertEquals(ImportPhase.Evaluation, entry.getModuleRequest().phase());
+                assertEquals(DEFAULT, entry.getImportName());
+                assertEquals(Strings.fromJavaString(binding[1]), entry.getLocalName());
+
+                Module namespace = parseModule("import " + binding[0] + ", * as bar from 'foo';", sourcePhaseImports, ScriptEnvironment.ES_STAGING).getModule();
+                assertEquals(2, namespace.getImportEntries().size());
+                for (ImportEntry namespaceEntry : namespace.getImportEntries()) {
+                    assertEquals(ImportPhase.Evaluation, namespaceEntry.getModuleRequest().phase());
+                }
+            }
+        }
+    }
+
+    @Test
+    public void testRequestedModulesDistinguishImportPhases() {
+        Module module = parseModule("""
+                        import source firstSource from "foo";
+                        import source secondSource from "foo";
+                        import {bar as evaluationBinding} from "foo";
+                        """, true).getModule();
+
+        List<ModuleRequest> requestedModules = module.getRequestedModules();
+        assertEquals(2, requestedModules.size());
+
+        ModuleRequest request0 = requestedModules.get(0);
+        assertEquals(FOO, request0.specifier());
+        assertEquals(ImportPhase.Source, request0.phase());
+
+        ModuleRequest request1 = requestedModules.get(1);
+        assertEquals(FOO, request1.specifier());
+        assertEquals(ImportPhase.Evaluation, request1.phase());
     }
 }

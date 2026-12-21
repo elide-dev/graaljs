@@ -74,7 +74,6 @@ import com.oracle.truffle.js.builtins.ArrayPrototypeBuiltins.ArraySpeciesConstru
 import com.oracle.truffle.js.builtins.ArrayPrototypeBuiltins.JSArrayOperation;
 import com.oracle.truffle.js.builtins.ArrayPrototypeBuiltins.JSArrayOperationWithToInt;
 import com.oracle.truffle.js.builtins.ArrayPrototypeBuiltinsFactory.JSArrayAtNodeGen;
-import com.oracle.truffle.js.builtins.ArrayPrototypeBuiltinsFactory.JSArrayCopyWithinNodeGen;
 import com.oracle.truffle.js.builtins.ArrayPrototypeBuiltinsFactory.JSArrayEveryNodeGen;
 import com.oracle.truffle.js.builtins.ArrayPrototypeBuiltinsFactory.JSArrayFillNodeGen;
 import com.oracle.truffle.js.builtins.ArrayPrototypeBuiltinsFactory.JSArrayFilterNodeGen;
@@ -91,6 +90,7 @@ import com.oracle.truffle.js.builtins.DataViewPrototypeBuiltins.DataViewGetNode.
 import com.oracle.truffle.js.builtins.DataViewPrototypeBuiltins.DataViewSetNode.SetBufferElementNode;
 import com.oracle.truffle.js.builtins.TypedArrayPrototypeBuiltinsFactory.GetTypedArrayBufferOrNameNodeGen;
 import com.oracle.truffle.js.builtins.TypedArrayPrototypeBuiltinsFactory.GetTypedArrayLengthOrOffsetNodeGen;
+import com.oracle.truffle.js.builtins.TypedArrayPrototypeBuiltinsFactory.JSArrayBufferViewCopyWithinNodeGen;
 import com.oracle.truffle.js.builtins.TypedArrayPrototypeBuiltinsFactory.JSArrayBufferViewFillNodeGen;
 import com.oracle.truffle.js.builtins.TypedArrayPrototypeBuiltinsFactory.JSArrayBufferViewForEachNodeGen;
 import com.oracle.truffle.js.builtins.TypedArrayPrototypeBuiltinsFactory.JSArrayBufferViewIteratorNodeGen;
@@ -252,7 +252,7 @@ public final class TypedArrayPrototypeBuiltins extends JSBuiltinsContainer.Switc
             case every:
                 return JSArrayEveryNodeGen.create(context, builtin, true, args().withThis().fixedArgs(2).createArgumentNodes(context));
             case copyWithin:
-                return JSArrayCopyWithinNodeGen.create(context, builtin, true, args().withThis().fixedArgs(3).createArgumentNodes(context));
+                return JSArrayBufferViewCopyWithinNodeGen.create(context, builtin, args().withThis().fixedArgs(3).createArgumentNodes(context));
             case indexOf:
                 return JSArrayIndexOfNodeGen.create(context, builtin, true, true, args().withThis().varArgs().createArgumentNodes(context));
             case lastIndexOf:
@@ -409,12 +409,11 @@ public final class TypedArrayPrototypeBuiltins extends JSBuiltinsContainer.Switc
                 errorBranch.enter(this);
                 throw Errors.createTypeErrorImmutableBuffer();
             }
-            long targetOffsetLong = toInteger(offset);
-            if (targetOffsetLong < 0 || targetOffsetLong > Integer.MAX_VALUE) {
+            long targetOffset = toInteger(offset);
+            if (targetOffset < 0) {
                 errorBranch.enter(this);
                 throw Errors.createRangeError("out of bounds");
             }
-            int targetOffset = (int) targetOffsetLong;
             SetTypedArrayNode.checkOutOfBounds(targetObj, getContext(), errorBranch, this);
             setTypedArrayNode.execute(targetObj, array, targetOffset, getContext());
             return Undefined.instance;
@@ -433,10 +432,10 @@ public final class TypedArrayPrototypeBuiltins extends JSBuiltinsContainer.Switc
         @Child private JSToNumberNode toNumberNode;
         @Child private JSToBigIntNode toBigIntNode;
 
-        abstract void execute(JSTypedArrayObject targetObj, Object array, int targetOffset, JSContext context);
+        abstract void execute(JSTypedArrayObject targetObj, Object array, long targetOffset, JSContext context);
 
         @Specialization
-        void setTypedArrayFromTypedArray(JSTypedArrayObject targetObj, JSTypedArrayObject array, int targetOffset, JSContext context,
+        void setTypedArrayFromTypedArray(JSTypedArrayObject targetObj, JSTypedArrayObject array, long targetOffset, JSContext context,
                         @Cached CopyTypedArrayElementsNode copyTypedArrayElementsNode,
                         @Shared @Cached TypedArrayLengthNode typedArrayLengthNode,
                         @Shared @Cached InlinedBranchProfile errorBranch,
@@ -449,6 +448,7 @@ public final class TypedArrayPrototypeBuiltins extends JSBuiltinsContainer.Switc
             long targetLength = typedArrayLengthNode.execute(this, targetObj, context);
 
             rangeCheck(0, sourceLength, targetOffset, targetLength, errorBranch, this);
+            int targetOffsetInt = (int) targetOffset;
 
             int sourceLen = (int) sourceLength;
             JSArrayBufferObject sourceBuffer = JSArrayBufferView.getArrayBuffer(array);
@@ -458,12 +458,13 @@ public final class TypedArrayPrototypeBuiltins extends JSBuiltinsContainer.Switc
 
             int sourceElementSize = sourceArray.bytesPerElement();
             int targetElementSize = targetArray.bytesPerElement();
-            int targetByteIndex = targetByteOffset + targetOffset * targetElementSize;
+            int targetByteIndex = targetByteOffset + targetOffsetInt * targetElementSize;
             int srcByteIndex;
-            if (sameBufferProf.profile(this, sourceBuffer == targetBuffer)) {
+            if (sameBufferProf.profile(this, hasSameDataBlock(sourceBuffer, targetBuffer))) {
                 int srcByteLength = sourceLen * sourceElementSize;
+                int targetByteLength = sourceLen * targetElementSize;
 
-                boolean cloneNotNeeded = srcByteOffset + srcByteLength <= targetByteIndex || targetByteIndex + srcByteLength <= srcByteOffset;
+                boolean cloneNotNeeded = srcByteOffset + srcByteLength <= targetByteIndex || targetByteIndex + targetByteLength <= srcByteOffset;
                 if (cloneNotNeeded) {
                     srcByteIndex = srcByteOffset;
                 } else {
@@ -483,8 +484,16 @@ public final class TypedArrayPrototypeBuiltins extends JSBuiltinsContainer.Switc
                             targetElementSize, sourceElementSize, targetArray, sourceArray, true);
         }
 
+        private static boolean hasSameDataBlock(JSArrayBufferObject sourceBuffer, JSArrayBufferObject targetBuffer) {
+            if (sourceBuffer == targetBuffer) {
+                return true;
+            }
+            return sourceBuffer instanceof JSArrayBufferObject.Shared sourceShared && targetBuffer instanceof JSArrayBufferObject.Shared targetShared &&
+                            sourceShared.hasSameDataBlock(targetShared);
+        }
+
         @Specialization(guards = {"isJSFastArray(array)"})
-        void setTypedArrayFromFastArray(JSTypedArrayObject targetObj, JSArrayObject array, int targetOffset, JSContext context,
+        void setTypedArrayFromFastArray(JSTypedArrayObject targetObj, JSArrayObject array, long targetOffset, JSContext context,
                         @Shared @Cached TypedArrayLengthNode typedArrayLengthNode,
                         @Shared @Cached(parameters = "context") ReadElementNode readElementNode,
                         @Shared @Cached SetBufferElementTypeDispatchNode setBufferElementNode,
@@ -504,9 +513,10 @@ public final class TypedArrayPrototypeBuiltins extends JSBuiltinsContainer.Switc
                 Object value = readElementNode.executeWithTargetAndIndex(array, i);
                 // IntegerIndexedElementSet
                 Object numValue = isBigInt ? toBigInt(value) : toNumber(value);
-                if (i < typedArrayLengthNode.execute(this, targetObj, context)) {
-                    int targetIndex = (int) (targetBufferByteOffset + (targetOffset + i) * targetElementSize);
-                    setBufferElementNode.execute(this, targetBuffer, targetIndex, littleEndian, numValue, targetArrayFactory, null);
+                long targetIndex = targetOffset + i;
+                if (targetIndex < typedArrayLengthNode.execute(this, targetObj, context)) {
+                    int targetBufferIndex = (int) (targetBufferByteOffset + targetIndex * targetElementSize);
+                    setBufferElementNode.execute(this, targetBuffer, targetBufferIndex, littleEndian, numValue, targetArrayFactory, null);
                 }
                 TruffleSafepoint.poll(this);
             }
@@ -514,7 +524,7 @@ public final class TypedArrayPrototypeBuiltins extends JSBuiltinsContainer.Switc
         }
 
         @Fallback
-        void setTypedArrayFromArrayLike(JSTypedArrayObject targetObj, Object array, int targetOffset, JSContext context,
+        void setTypedArrayFromArrayLike(JSTypedArrayObject targetObj, Object array, long targetOffset, JSContext context,
                         @Shared @Cached TypedArrayLengthNode typedArrayLengthNode,
                         @Shared @Cached(parameters = {"context"}) ReadElementNode readElementNode,
                         @Shared @Cached SetBufferElementTypeDispatchNode setBufferElementNode,
@@ -527,6 +537,7 @@ public final class TypedArrayPrototypeBuiltins extends JSBuiltinsContainer.Switc
             Object src = toObjectNode.execute(array);
             long srcLength = getLengthNode.executeLong(src);
             rangeCheck(0, srcLength, targetOffset, targetLength, errorBranch, this);
+            int targetOffsetInt = (int) targetOffset;
 
             int targetElementSize = targetArray.bytesPerElement();
             int targetBufferByteOffset = targetArray.getOffset(targetObj);
@@ -539,9 +550,10 @@ public final class TypedArrayPrototypeBuiltins extends JSBuiltinsContainer.Switc
                 Object value = readElementNode.executeWithTargetAndIndex(array, i);
                 // IntegerIndexedElementSet
                 Object numValue = isBigInt ? toBigInt(value) : toNumber(value);
-                if (i < typedArrayLengthNode.execute(this, targetObj, context)) {
-                    int targetIndex = targetBufferByteOffset + (targetOffset + i) * targetElementSize;
-                    setBufferElementNode.execute(this, targetBuffer, targetIndex, littleEndian, numValue, targetArrayFactory, null);
+                int targetIndex = targetOffsetInt + i;
+                if (targetIndex < typedArrayLengthNode.execute(this, targetObj, context)) {
+                    int targetBufferIndex = targetBufferByteOffset + targetIndex * targetElementSize;
+                    setBufferElementNode.execute(this, targetBuffer, targetBufferIndex, littleEndian, numValue, targetArrayFactory, null);
                 }
                 TruffleSafepoint.poll(this);
             }
@@ -676,12 +688,81 @@ public final class TypedArrayPrototypeBuiltins extends JSBuiltinsContainer.Switc
                         boolean distinctBuffers);
 
         /**
+         * Returns true if the elements can be copied as bytes: either the element types are the
+         * same, or they are integer types of the same size for which converting a source element
+         * to the target element type preserves all of its bits (e.g. Int8Array to Uint8Array).
+         *
+         * An elementwise copy and a bytewise copy of such elements only differ in the order of the
+         * individual byte reads and writes. This is observable only if the elements are wider than
+         * a byte and either the source and target may overlap, or the memory may be accessed
+         * concurrently, where an element must be read and written as a whole.
+         */
+        static boolean isBytewiseCopy(TypedArray targetType, TypedArray sourceType, boolean distinctBuffers) {
+            TypedArrayFactory targetFactory = targetType.getFactory();
+            TypedArrayFactory sourceFactory = sourceType.getFactory();
+            if (targetFactory == sourceFactory) {
+                return true;
+            }
+            if (!isBitPreservingConversion(targetFactory, sourceFactory)) {
+                return false;
+            }
+            return targetType.bytesPerElement() == 1 || (distinctBuffers && isUnsharedBuffer(targetType) && isUnsharedBuffer(sourceType));
+        }
+
+        private static boolean isUnsharedBuffer(TypedArray arrayType) {
+            // an interop buffer may be shared with other threads, too
+            return arrayType.getBufferType() == TypedArray.BUFFER_TYPE_ARRAY || arrayType.getBufferType() == TypedArray.BUFFER_TYPE_DIRECT;
+        }
+
+        private static boolean isBitPreservingConversion(TypedArrayFactory targetFactory, TypedArrayFactory sourceFactory) {
+            return switch (targetFactory) {
+                case Int8Array -> sourceFactory == TypedArrayFactory.Uint8Array || sourceFactory == TypedArrayFactory.Uint8ClampedArray;
+                case Uint8Array -> sourceFactory == TypedArrayFactory.Int8Array || sourceFactory == TypedArrayFactory.Uint8ClampedArray;
+                // Negative Int8Array elements are clamped to 0.
+                case Uint8ClampedArray -> sourceFactory == TypedArrayFactory.Uint8Array;
+                case Int16Array -> sourceFactory == TypedArrayFactory.Uint16Array;
+                case Uint16Array -> sourceFactory == TypedArrayFactory.Int16Array;
+                case Int32Array -> sourceFactory == TypedArrayFactory.Uint32Array;
+                case Uint32Array -> sourceFactory == TypedArrayFactory.Int32Array;
+                case BigInt64Array -> sourceFactory == TypedArrayFactory.BigUint64Array;
+                case BigUint64Array -> sourceFactory == TypedArrayFactory.BigInt64Array;
+                default -> false;
+            };
+        }
+
+        /**
          * If source element type == target element type, the copy must be performed in a manner
          * that preserves the bit-level encoding of the source data. This is not guaranteed for
          * float16 and float32 when copying elementwise due to the round-trip conversion to and from
          * double being lossy for NaN values.
+         *
+         * The common case, which keeps the simple guard until a copy between element types that
+         * only differ in signedness (or clamping) reaches the node.
          */
         @Specialization(guards = {"targetType.getFactory() == sourceType.getFactory()"})
+        static void copySameType(JSArrayBufferObject targetBuffer, JSArrayBufferObject sourceBuffer,
+                        int targetByteIndex, int sourceByteIndex, int sourceLength,
+                        @SuppressWarnings("unused") int targetElementSize, int sourceElementSize,
+                        TypedArray targetType, TypedArray sourceType,
+                        ByteBuffer sourceInteropByteBuffer,
+                        ByteBuffer targetInteropByteBuffer,
+                        boolean distinctBuffers,
+                        @Bind Node node,
+                        @Cached @Shared GetBufferElementTypeDispatchNode getBufferElementNode,
+                        @Cached @Shared SetBufferElementTypeDispatchNode setBufferElementNode,
+                        @Cached @Shared InlinedConditionProfile bothArraysBranch,
+                        @Cached @Shared InlinedBranchProfile sameArrayBranch,
+                        @Cached @Shared CopyTypedArrayElementsFromInteropBufferNode copyTypedArrayElementsFromInteropBufferNode) {
+            copyBytes(targetBuffer, sourceBuffer, targetByteIndex, sourceByteIndex, sourceLength, sourceElementSize, targetType, sourceType,
+                            sourceInteropByteBuffer, targetInteropByteBuffer, distinctBuffers, node,
+                            getBufferElementNode, setBufferElementNode, bothArraysBranch, sameArrayBranch, copyTypedArrayElementsFromInteropBufferNode);
+        }
+
+        /**
+         * Also used for integer element types that only differ in signedness (or clamping), where
+         * the elementwise conversion would preserve all bits, too.
+         */
+        @Specialization(guards = {"isBytewiseCopy(targetType, sourceType, distinctBuffers)"}, replaces = "copySameType")
         static void copyBytewise(JSArrayBufferObject targetBuffer, JSArrayBufferObject sourceBuffer,
                         int targetByteIndex, int sourceByteIndex, int sourceLength,
                         @SuppressWarnings("unused") int targetElementSize, int sourceElementSize,
@@ -695,6 +776,23 @@ public final class TypedArrayPrototypeBuiltins extends JSBuiltinsContainer.Switc
                         @Cached @Shared InlinedConditionProfile bothArraysBranch,
                         @Cached @Shared InlinedBranchProfile sameArrayBranch,
                         @Cached @Shared CopyTypedArrayElementsFromInteropBufferNode copyTypedArrayElementsFromInteropBufferNode) {
+            copyBytes(targetBuffer, sourceBuffer, targetByteIndex, sourceByteIndex, sourceLength, sourceElementSize, targetType, sourceType,
+                            sourceInteropByteBuffer, targetInteropByteBuffer, distinctBuffers, node,
+                            getBufferElementNode, setBufferElementNode, bothArraysBranch, sameArrayBranch, copyTypedArrayElementsFromInteropBufferNode);
+        }
+
+        private static void copyBytes(JSArrayBufferObject targetBuffer, JSArrayBufferObject sourceBuffer,
+                        int targetByteIndex, int sourceByteIndex, int sourceLength, int sourceElementSize,
+                        TypedArray targetType, TypedArray sourceType,
+                        ByteBuffer sourceInteropByteBuffer,
+                        ByteBuffer targetInteropByteBuffer,
+                        boolean distinctBuffers,
+                        Node node,
+                        GetBufferElementTypeDispatchNode getBufferElementNode,
+                        SetBufferElementTypeDispatchNode setBufferElementNode,
+                        InlinedConditionProfile bothArraysBranch,
+                        InlinedBranchProfile sameArrayBranch,
+                        CopyTypedArrayElementsFromInteropBufferNode copyTypedArrayElementsFromInteropBufferNode) {
             int sourceByteLength = sourceLength * sourceElementSize;
             if (bothArraysBranch.profile(node, targetType.isArray() && sourceType.isArray())) {
                 byte[] sourceByteArray = JSArrayBuffer.getByteArray(sourceBuffer);
@@ -752,9 +850,10 @@ public final class TypedArrayPrototypeBuiltins extends JSBuiltinsContainer.Switc
         }
 
         /**
-         * If source element type != target element type, must do an elementwise copy.
+         * If the source elements have to be converted to the target element type, must do an
+         * elementwise copy.
          */
-        @Specialization(guards = {"targetType.getFactory() != sourceType.getFactory()"})
+        @Specialization(guards = {"!isBytewiseCopy(targetType, sourceType, distinctBuffers)"})
         static void copyElementwise(JSArrayBufferObject targetBuffer, JSArrayBufferObject sourceBuffer,
                         int targetByteIndex, int sourceByteIndex, int sourceLength,
                         int targetElementSize, int sourceElementSize,
@@ -790,14 +889,18 @@ public final class TypedArrayPrototypeBuiltins extends JSBuiltinsContainer.Switc
         abstract void execute(Node node, JSArrayBufferObject sourceBuffer, int sourceByteIndex, ByteBuffer targetByteBuffer, int targetByteIndex, int byteLength);
 
         @Specialization
-        static void doReadBuffer(JSArrayBufferObject sourceBuffer, int sourceByteIndex,
+        static void doReadBuffer(Node node, JSArrayBufferObject sourceBuffer, int sourceByteIndex,
                         ByteBuffer targetByteBuffer, int targetByteIndex,
                         int byteLength,
-                        @CachedLibrary(limit = "InteropLibraryLimit") InteropLibrary interopLibrary) {
+                        @CachedLibrary(limit = "InteropLibraryLimit") InteropLibrary interopLibrary,
+                        @Cached InlinedBranchProfile errorBranch) {
             assert targetByteBuffer.hasArray();
             try {
                 interopLibrary.readBuffer(sourceBuffer, sourceByteIndex, targetByteBuffer.array(), targetByteBuffer.arrayOffset() + targetByteIndex, byteLength);
-            } catch (InvalidBufferOffsetException | UnsupportedMessageException e) {
+            } catch (InvalidBufferOffsetException e) {
+                errorBranch.enter(node);
+                throw Errors.createRangeErrorInvalidBufferOffset();
+            } catch (UnsupportedMessageException e) {
                 throw CompilerDirectives.shouldNotReachHere(e);
             }
         }
@@ -836,6 +939,91 @@ public final class TypedArrayPrototypeBuiltins extends JSBuiltinsContainer.Switc
                         @Cached("factory") TypedArrayFactory cachedFactory,
                         @Cached SetBufferElementNode setBufferElementNode) {
             setBufferElementNode.execute(node, buffer, bufferIndex, littleEndian, value, cachedFactory, byteBuffer);
+        }
+    }
+
+    public abstract static class JSArrayBufferViewCopyWithinNode extends JSArrayOperationWithToInt {
+
+        public JSArrayBufferViewCopyWithinNode(JSContext context, JSBuiltin builtin) {
+            super(context, builtin, true);
+        }
+
+        @Specialization
+        protected Object copyWithin(Object thisObj, Object target, Object start, Object end,
+                        @Cached InlinedConditionProfile targetOffsetProfile,
+                        @Cached InlinedConditionProfile startOffsetProfile,
+                        @Cached InlinedConditionProfile endOffsetProfile,
+                        @Cached InlinedConditionProfile heapArrayProfile,
+                        @Cached InlinedConditionProfile directBufferProfile,
+                        @Cached GetBufferElementTypeDispatchNode getBufferElementNode,
+                        @Cached SetBufferElementTypeDispatchNode setBufferElementNode) {
+            JSTypedArrayObject typedArray = validateTypedArray(thisObj, true);
+            long length = getLength(typedArray);
+            long relativeTarget = toIntegerAsLong(target);
+            long targetIndex = JSRuntime.getOffset(relativeTarget, length, this, targetOffsetProfile);
+            long relativeStart = toIntegerAsLong(start);
+            long startIndex = JSRuntime.getOffset(relativeStart, length, this, startOffsetProfile);
+
+            long endIndex;
+            if (end == Undefined.instance) {
+                endIndex = length;
+            } else {
+                long relativeEnd = toIntegerAsLong(end);
+                endIndex = JSRuntime.getOffset(relativeEnd, length, this, endOffsetProfile);
+            }
+
+            long count = Math.min(endIndex - startIndex, length - targetIndex);
+            if (count > 0) {
+                checkOutOfBounds(typedArray);
+                length = getLength(typedArray);
+                count = Math.min(count, Math.min(length - targetIndex, length - startIndex));
+                if (count > 0) {
+                    TypedArray arrayType = typedArray.getArrayType();
+                    JSArrayBufferObject buffer = typedArray.getArrayBuffer();
+                    int elementSize = arrayType.bytesPerElement();
+                    int byteOffset = arrayType.getOffset(typedArray);
+                    int fromByteIndex = Math.toIntExact(startIndex * elementSize + byteOffset);
+                    int toByteIndex = Math.toIntExact(targetIndex * elementSize + byteOffset);
+                    int countBytes = Math.toIntExact(count * elementSize);
+                    copyBytes(buffer, arrayType, fromByteIndex, toByteIndex, countBytes, heapArrayProfile, directBufferProfile, getBufferElementNode, setBufferElementNode);
+                    reportLoopCount(count);
+                }
+            }
+            return typedArray;
+        }
+
+        private void copyBytes(JSArrayBufferObject buffer, TypedArray arrayType, int fromByteIndex, int toByteIndex, int countBytes,
+                        InlinedConditionProfile heapArrayProfile,
+                        InlinedConditionProfile directBufferProfile,
+                        GetBufferElementTypeDispatchNode getBufferElementNode,
+                        SetBufferElementTypeDispatchNode setBufferElementNode) {
+            if (heapArrayProfile.profile(this, arrayType.isArray())) {
+                byte[] byteArray = JSArrayBuffer.getByteArray(buffer);
+                System.arraycopy(byteArray, fromByteIndex, byteArray, toByteIndex, countBytes);
+            } else if (directBufferProfile.profile(this, arrayType.isDirect())) {
+                ByteBuffer byteBuffer = JSArrayBuffer.getDirectByteBuffer(buffer);
+                Boundaries.byteBufferPutSlice(byteBuffer, toByteIndex, byteBuffer, fromByteIndex, fromByteIndex + countBytes);
+            } else {
+                int direction;
+                int fromIndex = fromByteIndex;
+                int toIndex = toByteIndex;
+                if (fromByteIndex < toByteIndex && toByteIndex < fromByteIndex + countBytes) {
+                    direction = -1;
+                    fromIndex += countBytes - 1;
+                    toIndex += countBytes - 1;
+                } else {
+                    direction = 1;
+                }
+
+                TypedArrayFactory byteFactory = TypedArrayFactory.Uint8Array;
+                for (int i = 0; i < countBytes; i++) {
+                    Object value = getBufferElementNode.execute(this, buffer, fromIndex, true, byteFactory, null);
+                    setBufferElementNode.execute(this, buffer, toIndex, true, value, byteFactory, null);
+                    fromIndex += direction;
+                    toIndex += direction;
+                    TruffleSafepoint.poll(this);
+                }
+            }
         }
     }
 

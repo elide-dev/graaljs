@@ -42,13 +42,17 @@ package com.oracle.truffle.js.runtime.builtins.intl;
 
 import java.text.AttributedCharacterIterator;
 import java.text.Format;
+import java.time.zone.ZoneRulesProvider;
 import java.util.ArrayList;
+import java.util.Arrays;
 import java.util.Date;
+import java.util.HashMap;
 import java.util.List;
 import java.util.Locale;
 import java.util.Map;
 import java.util.Objects;
 import java.util.Set;
+import java.util.function.Supplier;
 
 import org.graalvm.collections.EconomicMap;
 import org.graalvm.collections.UnmodifiableEconomicMap;
@@ -89,7 +93,6 @@ import com.oracle.truffle.js.runtime.builtins.PrototypeSupplier;
 import com.oracle.truffle.js.runtime.builtins.temporal.JSTemporalCalendarHolder;
 import com.oracle.truffle.js.runtime.builtins.temporal.JSTemporalInstantObject;
 import com.oracle.truffle.js.runtime.builtins.temporal.JSTemporalPlainDateObject;
-import com.oracle.truffle.js.runtime.builtins.temporal.JSTemporalPlainDateTime;
 import com.oracle.truffle.js.runtime.builtins.temporal.JSTemporalPlainDateTimeObject;
 import com.oracle.truffle.js.runtime.builtins.temporal.JSTemporalPlainMonthDayObject;
 import com.oracle.truffle.js.runtime.builtins.temporal.JSTemporalPlainTimeObject;
@@ -104,6 +107,7 @@ import com.oracle.truffle.js.runtime.util.IntlUtil;
 import com.oracle.truffle.js.runtime.util.LazyValue;
 import com.oracle.truffle.js.runtime.util.Pair;
 import com.oracle.truffle.js.runtime.util.TemporalConstants;
+import com.oracle.truffle.js.runtime.util.TemporalParser;
 import com.oracle.truffle.js.runtime.util.TemporalUtil;
 
 public final class JSDateTimeFormat extends JSNonProxy implements JSConstructorFactory.Default.WithFunctions, PrototypeSupplier {
@@ -115,8 +119,8 @@ public final class JSDateTimeFormat extends JSNonProxy implements JSConstructorF
     public static final JSDateTimeFormat INSTANCE = new JSDateTimeFormat();
 
     /**
-     * Maps the upper-case version of a supported time zone to the corresponding case-regularized
-     * canonical ID.
+     * Maps the upper-case version of a supported time zone to its case-regularized ID and its
+     * primary ID.
      */
     private static final LazyValue<UnmodifiableEconomicMap<String, Pair<String, String>>> canonicalTimeZoneIDMap = new LazyValue<>(JSDateTimeFormat::initCanonicalTimeZoneIDMap);
 
@@ -272,12 +276,10 @@ public final class JSDateTimeFormat extends JSNonProxy implements JSConstructorF
             hc = hcDefault;
         }
         if (hour12Opt != null) {
-            boolean h11or23 = IntlUtil.H11.equals(hcDefault) || IntlUtil.H23.equals(hcDefault);
             if (hour12Opt) {
-                hc = h11or23 ? IntlUtil.H11 : IntlUtil.H12;
+                hc = localeHourCycle12(patternGenerator);
             } else {
-                boolean h24RequestedByLocaleExtension = IntlUtil.H24.equals(selectedLocale.getUnicodeLocaleType("hc"));
-                hc = h24RequestedByLocaleExtension ? IntlUtil.H24 : IntlUtil.H23;
+                hc = localeHourCycle24(patternGenerator);
             }
         }
 
@@ -301,48 +303,99 @@ public final class JSDateTimeFormat extends JSNonProxy implements JSConstructorF
         }
 
         if (ctx.isOptionTemporal()) {
+            String resolvedHourCycle = hc;
             if (timeStyleOpt != null || dateStyleOpt != null) {
+                DateFormat styleFormat = dateFormat;
                 if (dateStyleOpt != null) {
-                    state.temporalPlainDateFormat = adjustDateTimeStyleFormat(dateFormat, "GyYuUrQqMLdFgEec", patternGenerator, javaLocale);
-                    state.temporalPlainYearMonthFormat = adjustDateTimeStyleFormat(dateFormat, "GyYuUrQqML", patternGenerator, javaLocale);
-                    state.temporalPlainMonthDayFormat = adjustDateTimeStyleFormat(dateFormat, "MLdFg", patternGenerator, javaLocale);
+                    state.temporalPlainDateFormat = createLazyDateTimeStyleFormat(styleFormat, "GyYuUrQqMLdFgEec", patternGenerator, javaLocale, resolvedHourCycle);
+                    state.temporalPlainYearMonthFormat = createLazyDateTimeStyleFormat(styleFormat, "GyYuUrQqML", patternGenerator, javaLocale, resolvedHourCycle);
+                    state.temporalPlainMonthDayFormat = createLazyDateTimeStyleFormat(styleFormat, "MLdFg", patternGenerator, javaLocale, resolvedHourCycle);
                 }
                 if (timeStyleOpt != null) {
-                    state.temporalPlainTimeFormat = adjustDateTimeStyleFormat(dateFormat, "abBhHkKjJCmsSA", patternGenerator, javaLocale);
+                    state.temporalPlainTimeFormat = createLazyDateTimeStyleFormat(styleFormat, "abBhHkKjJCmsSA", patternGenerator, javaLocale, resolvedHourCycle);
                 }
-                state.temporalPlainDateTimeFormat = adjustDateTimeStyleFormat(dateFormat, "GyYuUrQqMLdFgEecabBhHkKjJCmsSA", patternGenerator, javaLocale);
-                state.temporalInstanceFormat = dateFormat;
+                state.temporalPlainDateTimeFormat = createLazyDateTimeStyleFormat(styleFormat, "GyYuUrQqMLdFgEecabBhHkKjJCmsSA", patternGenerator, javaLocale, resolvedHourCycle);
+                state.temporalInstanceFormat = new LazyDateFormat(() -> styleFormat, timeZone);
             } else {
-                state.temporalPlainDateFormat = getDateTimeFormat(weekdayOpt, eraOpt, yearOpt, monthOpt, dayOpt, null, null, null, null, null, -1, null, Required.DATE, Defaults.DATE, false,
-                                anyPresent, patternGenerator, javaLocale, null);
-                state.temporalPlainYearMonthFormat = getDateTimeFormat(null, eraOpt, yearOpt, monthOpt, null, null, null, null, null, null, -1, null, Required.YEAR_MONTH, Defaults.YEAR_MONTH, false,
-                                anyPresent, patternGenerator, javaLocale, null);
-                state.temporalPlainMonthDayFormat = getDateTimeFormat(null, null, null, monthOpt, dayOpt, null, null, null, null, null, -1, null, Required.MONTH_DAY, Defaults.MONTH_DAY, false,
-                                anyPresent, patternGenerator, javaLocale, null);
-                state.temporalPlainTimeFormat = getDateTimeFormat(null, null, null, null, null, dayPeriodOpt, hourOpt, hc, minuteOpt, secondOpt, fractionalSecondDigitsOpt, tzNameOpt, Required.TIME,
-                                Defaults.TIME, false, anyPresent, patternGenerator, javaLocale, null);
-                state.temporalPlainDateTimeFormat = getDateTimeFormat(weekdayOpt, eraOpt, yearOpt, monthOpt, dayOpt, dayPeriodOpt, hourOpt, hc, minuteOpt, secondOpt, fractionalSecondDigitsOpt,
-                                tzNameOpt, Required.ANY, Defaults.ALL, false, anyPresent, patternGenerator, javaLocale, null);
-                state.temporalInstanceFormat = getDateTimeFormat(weekdayOpt, eraOpt, yearOpt, monthOpt, dayOpt, dayPeriodOpt, hourOpt, hc, minuteOpt, secondOpt, fractionalSecondDigitsOpt, tzNameOpt,
-                                Required.ANY, (toLocaleStringTimeZone == null) ? Defaults.ALL : Defaults.ZONED_DATE_TIME, true, anyPresent, patternGenerator, javaLocale, null);
+                state.temporalPlainDateFormat = createLazyDateTimeFormat(weekdayOpt, eraOpt, yearOpt, monthOpt, dayOpt, null, null, null, null, null, -1, Required.DATE, Defaults.DATE,
+                                anyPresent, patternGenerator, javaLocale);
+                state.temporalPlainYearMonthFormat = createLazyDateTimeFormat(null, eraOpt, yearOpt, monthOpt, null, null, null, null, null, null, -1, Required.YEAR_MONTH, Defaults.YEAR_MONTH,
+                                anyPresent, patternGenerator, javaLocale);
+                state.temporalPlainMonthDayFormat = createLazyDateTimeFormat(null, null, null, monthOpt, dayOpt, null, null, null, null, null, -1, Required.MONTH_DAY, Defaults.MONTH_DAY,
+                                anyPresent, patternGenerator, javaLocale);
+                state.temporalPlainTimeFormat = createLazyDateTimeFormat(null, null, null, null, null, dayPeriodOpt, hourOpt, resolvedHourCycle, minuteOpt, secondOpt, fractionalSecondDigitsOpt,
+                                Required.TIME, Defaults.TIME, anyPresent, patternGenerator, javaLocale);
+                state.temporalPlainDateTimeFormat = createLazyDateTimeFormat(weekdayOpt, eraOpt, yearOpt, monthOpt, dayOpt, dayPeriodOpt, hourOpt, resolvedHourCycle, minuteOpt, secondOpt,
+                                fractionalSecondDigitsOpt, Required.ANY, Defaults.ALL, anyPresent, patternGenerator, javaLocale);
+                Defaults instantDefaults = (toLocaleStringTimeZone == null) ? Defaults.ALL : Defaults.ZONED_DATE_TIME;
+                state.temporalInstanceFormat = new LazyDateFormat(
+                                () -> getDateTimeFormat(weekdayOpt, eraOpt, yearOpt, monthOpt, dayOpt, dayPeriodOpt, hourOpt, resolvedHourCycle, minuteOpt, secondOpt, fractionalSecondDigitsOpt,
+                                                tzNameOpt, Required.ANY, instantDefaults, true, anyPresent, patternGenerator, javaLocale, null),
+                                timeZone);
             }
         }
 
         String pattern = ((SimpleDateFormat) dateFormat).toPattern();
-        String skeleton = patternGenerator.getSkeleton(pattern);
         if (!Objects.equals(state.hourCycle, hourCycleFromPattern(pattern))) {
+            String skeleton = patternGenerator.getSkeleton(pattern);
             skeleton = replaceHourCycle(skeleton, hc);
             String bestPattern = patternGenerator.getBestPattern(skeleton, DateTimePatternGenerator.MATCH_HOUR_FIELD_LENGTH);
             dateFormat = new SimpleDateFormat(replaceHourCycle(bestPattern, hc), javaLocale);
         }
 
-        state.dateFormat = dateFormat;
-        state.dateIntervalFormat = intervalFormatFrom(dateFormat, javaLocale, hc);
+        state.dateFormat = new LazyDateFormat(dateFormat, timeZone);
+        state.javaLocale = javaLocale;
+        state.resolvedHourCycle = hc;
 
         if (state.calendar == null) {
-            state.calendar = IntlUtil.normalizeCAType(Calendar.getInstance(javaLocale).getType());
+            state.calendar = IntlUtil.normalizeCAType(dateFormat.getCalendar().getType());
         }
 
+        if (tzNameOpt != null && !tzNameOpt.isEmpty()) {
+            state.timeZoneName = tzNameOpt;
+        }
+
+        configureDateFormat(dateFormat, timeZone);
+
+        state.timeZone = timeZoneId;
+        state.initialized = true;
+    }
+
+    private static LazyDateFormat createLazyDateTimeStyleFormat(DateFormat dateFormat, String allowed, DateTimePatternGenerator patternGenerator, Locale javaLocale, String hc) {
+        return new LazyDateFormat(() -> adjustDateTimeStyleFormat(dateFormat, allowed, patternGenerator, javaLocale, hc), TimeZone.GMT_ZONE);
+    }
+
+    private static LazyDateFormat createLazyDateTimeFormat(
+                    String weekday,
+                    String era,
+                    String year,
+                    String month,
+                    String day,
+                    String dayPeriod,
+                    String hour,
+                    String hc,
+                    String minute,
+                    String second,
+                    int fractionalSecondDigits,
+                    Required required,
+                    Defaults defaults,
+                    boolean anyPresent,
+                    DateTimePatternGenerator patternGenerator,
+                    Locale javaLocale) {
+        return new LazyDateFormat(
+                        () -> getDateTimeFormat(weekday, era, year, month, day, dayPeriod, hour, hc, minute, second, fractionalSecondDigits, null, required, defaults, false,
+                                        anyPresent, patternGenerator, javaLocale, null),
+                        TimeZone.GMT_ZONE);
+    }
+
+    private static void configureDateFormat(DateFormat dateFormat, TimeZone timeZone) {
+        if (dateFormat != null) {
+            useProlepticGregorianCalendar(dateFormat);
+            dateFormat.setTimeZone(timeZone);
+        }
+    }
+
+    private static void useProlepticGregorianCalendar(DateFormat dateFormat) {
         Calendar calendar = dateFormat.getCalendar();
         if (calendar instanceof GregorianCalendar gCalendar) {
             // Ensure that Gregorian calendar is used for all dates.
@@ -350,32 +403,6 @@ public final class JSDateTimeFormat extends JSNonProxy implements JSConstructorF
             // Julian calendar for dates before 1582 otherwise.
             gCalendar.setGregorianChange(new Date(Long.MIN_VALUE));
         }
-
-        if (tzNameOpt != null && !tzNameOpt.isEmpty()) {
-            state.timeZoneName = tzNameOpt;
-        }
-
-        state.dateFormat.setTimeZone(timeZone);
-        if (state.temporalInstanceFormat != null) {
-            state.temporalInstanceFormat.setTimeZone(timeZone);
-        }
-        if (state.temporalPlainDateFormat != null) {
-            state.temporalPlainDateFormat.setTimeZone(timeZone);
-        }
-        if (state.temporalPlainYearMonthFormat != null) {
-            state.temporalPlainYearMonthFormat.setTimeZone(timeZone);
-        }
-        if (state.temporalPlainMonthDayFormat != null) {
-            state.temporalPlainMonthDayFormat.setTimeZone(timeZone);
-        }
-        if (state.temporalPlainDateTimeFormat != null) {
-            state.temporalPlainDateTimeFormat.setTimeZone(timeZone);
-        }
-        if (state.temporalPlainTimeFormat != null) {
-            state.temporalPlainTimeFormat.setTimeZone(timeZone);
-        }
-        state.timeZone = timeZoneId;
-        state.initialized = true;
     }
 
     private static DateIntervalFormat intervalFormatFrom(DateFormat dateFormat, Locale javaLocale, String hc) {
@@ -475,7 +502,7 @@ public final class JSDateTimeFormat extends JSNonProxy implements JSConstructorF
         }
 
         String skeleton = makeSkeleton(weekday, era, year, month, day, dayPeriod, hour, hc, minute, second, fractionalSecondDigits, tzName);
-        String bestPattern = patternGenerator.getBestPattern(skeleton, DateTimePatternGenerator.MATCH_HOUR_FIELD_LENGTH);
+        String bestPattern = bestPatternWithHourCycle(patternGenerator, skeleton, hc);
 
         if (state != null) {
             if (containsOneOf(bestPattern, "eEc")) {
@@ -527,7 +554,7 @@ public final class JSDateTimeFormat extends JSNonProxy implements JSConstructorF
         return new SimpleDateFormat(bestPattern, javaLocale);
     }
 
-    private static DateFormat adjustDateTimeStyleFormat(DateFormat dateFormat, String allowed, DateTimePatternGenerator patternGenerator, Locale javaLocale) {
+    private static DateFormat adjustDateTimeStyleFormat(DateFormat dateFormat, String allowed, DateTimePatternGenerator patternGenerator, Locale javaLocale, String hc) {
         String pattern = ((SimpleDateFormat) dateFormat).toPattern();
         String skeleton = patternGenerator.getSkeleton(pattern);
         StringBuilder sb = new StringBuilder();
@@ -538,11 +565,16 @@ public final class JSDateTimeFormat extends JSNonProxy implements JSConstructorF
             }
         }
         if (skeleton.length() == sb.length()) {
-            // no adjustment needed
-            return dateFormat;
+            if (hc != null) {
+                String patternHourCycle = hourCycleFromPattern(pattern);
+                if (patternHourCycle != null && !hc.equals(patternHourCycle)) {
+                    pattern = bestPatternWithHourCycle(patternGenerator, skeleton, hc);
+                }
+            }
+            return new SimpleDateFormat(pattern, javaLocale);
         }
         skeleton = sb.toString();
-        String bestPattern = patternGenerator.getBestPattern(skeleton, DateTimePatternGenerator.MATCH_HOUR_FIELD_LENGTH);
+        String bestPattern = bestPatternWithHourCycle(patternGenerator, skeleton, hc);
         return new SimpleDateFormat(bestPattern, javaLocale);
     }
 
@@ -608,6 +640,30 @@ public final class JSDateTimeFormat extends JSNonProxy implements JSConstructorF
         return null;
     }
 
+    private static String localeHourCycle12(DateTimePatternGenerator patternGenerator) {
+        String hourCycle12 = hourCycleFromPattern(patternGenerator.getBestPattern("h", DateTimePatternGenerator.MATCH_HOUR_FIELD_LENGTH));
+        assert hourCycle12 != null;
+        return hourCycle12;
+    }
+
+    private static String localeHourCycle24(DateTimePatternGenerator patternGenerator) {
+        String hourCycle24 = hourCycleFromPattern(patternGenerator.getBestPattern("H", DateTimePatternGenerator.MATCH_HOUR_FIELD_LENGTH));
+        assert hourCycle24 != null;
+        return hourCycle24;
+    }
+
+    private static String bestPatternWithHourCycle(DateTimePatternGenerator patternGenerator, String skeleton, String hc) {
+        String bestPattern = patternGenerator.getBestPattern(adjustHourCycle(skeleton, hc), DateTimePatternGenerator.MATCH_HOUR_FIELD_LENGTH);
+        return adjustHourCycle(bestPattern, hc);
+    }
+
+    private static String adjustHourCycle(String pattern, String hc) {
+        if (hc != null && !Objects.equals(hourCycleFromPattern(pattern), hc)) {
+            return replaceHourCycle(pattern, hc);
+        }
+        return pattern;
+    }
+
     private static String replaceHourCycle(String pattern, String hourCycle) {
         StringBuilder sb = new StringBuilder();
         char replacement;
@@ -645,11 +701,13 @@ public final class JSDateTimeFormat extends JSNonProxy implements JSConstructorF
     }
 
     private static boolean isValidCAType(Locale locale, String calendar) {
-        assert Objects.equals(calendar, IntlUtil.normalizeCAType(calendar));
-        String[] validValues = Calendar.getKeywordValuesForLocale("ca", ULocale.forLocale(locale), false);
-        for (String validValue : validValues) {
-            if (IntlUtil.normalizeCAType(validValue).equals(calendar)) {
-                return true;
+        if (calendar != null) {
+            assert Objects.equals(calendar, IntlUtil.normalizeCAType(calendar));
+            String[] validValues = Calendar.getKeywordValuesForLocale("ca", ULocale.forLocale(locale), false);
+            for (String validValue : validValues) {
+                if (IntlUtil.normalizeCAType(validValue).equals(calendar)) {
+                    return true;
+                }
             }
         }
         return false;
@@ -842,26 +900,89 @@ public final class JSDateTimeFormat extends JSNonProxy implements JSConstructorF
             if (nonIANATimeZones.contains(available)) {
                 continue;
             }
-            String canonical = TimeZone.getCanonicalID(available);
-            if ("Etc/UTC".equals(canonical) || "Etc/GMT".equals(canonical)) {
-                canonical = "UTC";
+            String primary = TimeZone.getIanaID(available);
+            if ("Etc/UTC".equals(primary) || "Etc/GMT".equals(primary)) {
+                primary = "UTC";
             }
-            map.put(IntlUtil.toUpperCase(available), new Pair<>(available, canonical));
+            map.put(IntlUtil.toUpperCase(available), new Pair<>(available, primary));
         }
-        map.put(IntlUtil.toUpperCase("Antarctica/McMurdo"), new Pair<>("Antarctica/McMurdo", "Pacific/Auckland"));
-        map.put(IntlUtil.toUpperCase("Antarctica/South_Pole"), new Pair<>("Antarctica/South_Pole", "Pacific/Auckland"));
         return map;
     }
 
     @TruffleBoundary
-    public static Pair<String, String> getAvailableNamedTimeZoneIdentifier(String tzId) {
+    private static Pair<String, String> getNamedTimeZoneIdentifier(String tzId) {
         String ucTzId = IntlUtil.toUpperCase(tzId);
         return canonicalTimeZoneIDMap.get().get(ucTzId);
     }
 
+    @TruffleBoundary
+    public static String getPrimaryTimeZoneIdentifier(String tzId) {
+        Pair<String, String> entry = getNamedTimeZoneIdentifier(tzId);
+        return entry == null ? tzId : entry.getSecond();
+    }
+
+    @TruffleBoundary
+    public static Pair<String, String> getAvailableNamedTimeZoneIdentifier(String tzId, boolean zoneRulesBasedTimeZones) {
+        Pair<String, String> entry = getNamedTimeZoneIdentifier(tzId);
+        if (!zoneRulesBasedTimeZones) {
+            return entry;
+        }
+        String primaryId = entry == null ? tzId : entry.getSecond();
+        String providerId = findZoneRulesProviderTimeZoneId(primaryId, ZoneRulesProvider.getAvailableZoneIds());
+        if (providerId == null) {
+            return null;
+        }
+        return entry == null ? new Pair<>(providerId, providerId) : entry;
+    }
+
+    private static boolean isProviderTimeZoneIdentifier(String tzId) {
+        // Java interprets these spellings as fixed zero offsets.
+        return !"Z".equalsIgnoreCase(tzId) && !"UT".equalsIgnoreCase(tzId) && TemporalParser.isNamedTimeZoneIdentifier(tzId);
+    }
+
+    public static String findZoneRulesProviderTimeZoneId(String primaryId, Set<String> zoneRuleIds) {
+        if (zoneRuleIds.contains(primaryId) && getNamedTimeZoneIdentifier(primaryId) != null) {
+            return primaryId;
+        }
+        if (!isProviderTimeZoneIdentifier(primaryId)) {
+            return null;
+        }
+        // Choose a stable alias when the provider has rules under multiple names.
+        String alias = null;
+        for (String zoneRuleId : zoneRuleIds) {
+            String candidate = getPrimaryTimeZoneIdentifier(zoneRuleId);
+            if (primaryId.equalsIgnoreCase(candidate) && isProviderTimeZoneIdentifier(candidate) && (alias == null || zoneRuleId.compareTo(alias) < 0)) {
+                alias = zoneRuleId;
+            }
+        }
+        return alias;
+    }
+
+    @TruffleBoundary
+    public static String[] getAvailablePrimaryTimeZoneIdentifiers(boolean zoneRulesBasedTimeZones) {
+        Map<String, String> primaryIdentifiers = new HashMap<>();
+        if (zoneRulesBasedTimeZones) {
+            for (String zoneRuleId : ZoneRulesProvider.getAvailableZoneIds()) {
+                String primaryId = getPrimaryTimeZoneIdentifier(zoneRuleId);
+                if (isProviderTimeZoneIdentifier(primaryId)) {
+                    primaryIdentifiers.merge(IntlUtil.toUpperCase(primaryId), primaryId, (first, second) -> first.compareTo(second) <= 0 ? first : second);
+                }
+            }
+        } else {
+            for (Pair<String, String> entry : canonicalTimeZoneIDMap.get().getValues()) {
+                if (entry.getFirst().equals(entry.getSecond())) {
+                    primaryIdentifiers.put(entry.getFirst(), entry.getFirst());
+                }
+            }
+        }
+        String[] timeZones = primaryIdentifiers.values().toArray(String[]::new);
+        Arrays.sort(timeZones);
+        return timeZones;
+    }
+
     private static boolean containsOneOf(String suspect, String containees) {
-        for (int c : containees.getBytes()) {
-            if (suspect.indexOf(c) > -1) {
+        for (int i = 0; i < containees.length(); i++) {
+            if (suspect.indexOf(containees.charAt(i)) > -1) {
                 return true;
             }
         }
@@ -877,15 +998,15 @@ public final class JSDateTimeFormat extends JSNonProxy implements JSConstructorF
 
     @TruffleBoundary
     public static TruffleString format(JSDateTimeFormatObject numberFormatObj, Object n) {
-        Pair<DateFormat, Double> pair = handleDateTimeValue(numberFormatObj, n);
-        String formatted = pair.getFirst().format(pair.getSecond());
+        Pair<LazyDateFormat, Double> pair = handleDateTimeValue(numberFormatObj, n);
+        String formatted = pair.getFirst().get().format(pair.getSecond());
         formatted = maybeReplaceNarrowSpaces(formatted);
         return Strings.fromJavaString(formatted);
     }
 
-    private static Pair<DateFormat, Double> handleDateTimeValue(JSDateTimeFormatObject dateTimeFormat, Object x) {
+    private static Pair<LazyDateFormat, Double> handleDateTimeValue(JSDateTimeFormatObject dateTimeFormat, Object x) {
         InternalState state = dateTimeFormat.getInternalState();
-        DateFormat format;
+        LazyDateFormat format;
         double epochMs;
         if (x instanceof JSTemporalPlainDateObject date) {
             format = state.temporalPlainDateFormat;
@@ -898,7 +1019,7 @@ public final class JSDateTimeFormat extends JSNonProxy implements JSConstructorF
             epochMs = handleDateTimeTemporalMonthDay(dateTimeFormat, monthDay);
         } else if (x instanceof JSTemporalPlainTimeObject time) {
             format = state.temporalPlainTimeFormat;
-            epochMs = handleDateTimeTemporalTime(dateTimeFormat, time);
+            epochMs = handleDateTimeTemporalTime(time);
         } else if (x instanceof JSTemporalPlainDateTimeObject dateTime) {
             format = state.temporalPlainDateTimeFormat;
             epochMs = handleDateTimeTemporalDateTime(dateTimeFormat, dateTime);
@@ -909,7 +1030,7 @@ public final class JSDateTimeFormat extends JSNonProxy implements JSConstructorF
             format = state.dateFormat;
             epochMs = handleDateTimeOthers(x);
         }
-        if (format == null) {
+        if (format == null || format.get() == null) {
             throw Errors.createTypeErrorIncompatibleReceiver(x);
         }
         return new Pair<>(format, epochMs);
@@ -921,11 +1042,8 @@ public final class JSDateTimeFormat extends JSNonProxy implements JSConstructorF
             throw Errors.createRangeErrorInvalidCalendar(calendar.toJavaStringUncached());
         }
 
-        JSRealm realm = JSRealm.get(null);
-        JSContext context = realm.getContext();
-        JSTemporalPlainDateTimeObject isoDateTime = JSTemporalPlainDateTime.create(context, realm, date.getYear(), date.getMonth(), date.getDay(), 12, 0, 0, 0, 0, 0, calendar);
-        BigInt epochNs = TemporalUtil.getEpochNanosecondsFor(context, realm, Strings.fromJavaString(dateTimeFormat.getInternalState().timeZone), isoDateTime, TemporalUtil.Disambiguation.COMPATIBLE);
-        return nsToMs(epochNs);
+        BigInt epochNs = TemporalUtil.getUTCEpochNanoseconds(date.getYear(), date.getMonth(), date.getDay(), 12, 0, 0, 0, 0, 0);
+        return TemporalUtil.nanosToMillis(epochNs);
     }
 
     private static double handleDateTimeTemporalYearMonth(JSDateTimeFormatObject dateTimeFormat, JSTemporalPlainYearMonthObject yearMonth) {
@@ -934,11 +1052,8 @@ public final class JSDateTimeFormat extends JSNonProxy implements JSConstructorF
             throw Errors.createRangeErrorInvalidCalendar(calendar.toJavaStringUncached());
         }
 
-        JSRealm realm = JSRealm.get(null);
-        JSContext context = realm.getContext();
-        JSTemporalPlainDateTimeObject isoDateTime = JSTemporalPlainDateTime.create(context, realm, yearMonth.getYear(), yearMonth.getMonth(), yearMonth.getDay(), 12, 0, 0, 0, 0, 0, calendar);
-        BigInt epochNs = TemporalUtil.getEpochNanosecondsFor(context, realm, Strings.fromJavaString(dateTimeFormat.getInternalState().timeZone), isoDateTime, TemporalUtil.Disambiguation.COMPATIBLE);
-        return nsToMs(epochNs);
+        BigInt epochNs = TemporalUtil.getUTCEpochNanoseconds(yearMonth.getYear(), yearMonth.getMonth(), yearMonth.getDay(), 12, 0, 0, 0, 0, 0);
+        return TemporalUtil.nanosToMillis(epochNs);
     }
 
     private static double handleDateTimeTemporalMonthDay(JSDateTimeFormatObject dateTimeFormat, JSTemporalPlainMonthDayObject monthDay) {
@@ -947,20 +1062,13 @@ public final class JSDateTimeFormat extends JSNonProxy implements JSConstructorF
             throw Errors.createRangeErrorInvalidCalendar(calendar.toJavaStringUncached());
         }
 
-        JSRealm realm = JSRealm.get(null);
-        JSContext context = realm.getContext();
-        JSTemporalPlainDateTimeObject isoDateTime = JSTemporalPlainDateTime.create(context, realm, monthDay.getYear(), monthDay.getMonth(), monthDay.getDay(), 12, 0, 0, 0, 0, 0, calendar);
-        BigInt epochNs = TemporalUtil.getEpochNanosecondsFor(context, realm, Strings.fromJavaString(dateTimeFormat.getInternalState().timeZone), isoDateTime, TemporalUtil.Disambiguation.COMPATIBLE);
-        return nsToMs(epochNs);
+        BigInt epochNs = TemporalUtil.getUTCEpochNanoseconds(monthDay.getYear(), monthDay.getMonth(), monthDay.getDay(), 12, 0, 0, 0, 0, 0);
+        return TemporalUtil.nanosToMillis(epochNs);
     }
 
-    private static double handleDateTimeTemporalTime(JSDateTimeFormatObject dateTimeFormat, JSTemporalPlainTimeObject time) {
-        JSRealm realm = JSRealm.get(null);
-        JSContext context = realm.getContext();
-        JSTemporalPlainDateTimeObject isoDateTime = JSTemporalPlainDateTime.create(context, realm, 1970, 1, 1, time.getHour(), time.getMinute(), time.getSecond(), time.getMillisecond(),
-                        time.getMicrosecond(), time.getNanosecond(), time.getCalendar());
-        BigInt epochNs = TemporalUtil.getEpochNanosecondsFor(context, realm, Strings.fromJavaString(dateTimeFormat.getInternalState().timeZone), isoDateTime, TemporalUtil.Disambiguation.COMPATIBLE);
-        return nsToMs(epochNs);
+    private static double handleDateTimeTemporalTime(JSTemporalPlainTimeObject time) {
+        BigInt epochNs = TemporalUtil.getUTCEpochNanoseconds(1970, 1, 1, time.getHour(), time.getMinute(), time.getSecond(), time.getMillisecond(), time.getMicrosecond(), time.getNanosecond());
+        return TemporalUtil.nanosToMillis(epochNs);
     }
 
     private static double handleDateTimeTemporalDateTime(JSDateTimeFormatObject dateTimeFormat, JSTemporalPlainDateTimeObject dateTime) {
@@ -969,22 +1077,17 @@ public final class JSDateTimeFormat extends JSNonProxy implements JSConstructorF
             throw Errors.createRangeErrorInvalidCalendar(calendar.toJavaStringUncached());
         }
 
-        JSRealm realm = JSRealm.get(null);
-        JSContext context = realm.getContext();
-        BigInt epochNs = TemporalUtil.getEpochNanosecondsFor(context, realm, Strings.fromJavaString(dateTimeFormat.getInternalState().timeZone), dateTime, TemporalUtil.Disambiguation.COMPATIBLE);
-        return nsToMs(epochNs);
+        BigInt epochNs = TemporalUtil.getUTCEpochNanoseconds(dateTime.getYear(), dateTime.getMonth(), dateTime.getDay(), dateTime.getHour(), dateTime.getMinute(), dateTime.getSecond(),
+                        dateTime.getMillisecond(), dateTime.getMicrosecond(), dateTime.getNanosecond());
+        return TemporalUtil.nanosToMillis(epochNs);
     }
 
     private static double handleDateTimeTemporalInstant(JSTemporalInstantObject instant) {
-        return nsToMs(instant.getNanoseconds());
+        return TemporalUtil.nanosToMillis(instant.getNanoseconds());
     }
 
     private static double handleDateTimeOthers(Object x) {
         return timeClip(x);
-    }
-
-    private static double nsToMs(BigInt epochNs) {
-        return epochNs.divide(BigInt.valueOf(1000000)).doubleValue();
     }
 
     private static double timeClip(Object n) {
@@ -1038,28 +1141,33 @@ public final class JSDateTimeFormat extends JSNonProxy implements JSConstructorF
 
     @TruffleBoundary
     public static JSDynamicObject formatToParts(JSContext context, JSRealm realm, JSDateTimeFormatObject numberFormatObj, Object n, String source) {
-        Pair<DateFormat, Double> pair = handleDateTimeValue(numberFormatObj, n);
-        DateFormat dateFormat = pair.getFirst();
+        Pair<LazyDateFormat, Double> pair = handleDateTimeValue(numberFormatObj, n);
+        DateFormat dateFormat = pair.getFirst().get();
         double x = pair.getSecond();
 
-        String yearPattern = yearRelatedSubpattern(dateFormat);
         int yearPatternIndex = 0;
 
         List<Object> resultParts = new ArrayList<>();
         AttributedCharacterIterator fit = dateFormat.formatToCharacterIterator(x);
-        String formatted = dateFormat.format(x);
-        int i = fit.getBeginIndex();
-        while (i < fit.getEndIndex()) {
+        int beginIndex = fit.getBeginIndex();
+        int endIndex = fit.getEndIndex();
+        StringBuilder formatted = new StringBuilder(endIndex - beginIndex);
+        for (int j = beginIndex; j < endIndex; j++) {
+            formatted.append(fit.setIndex(j));
+        }
+        int i = beginIndex;
+        while (i < endIndex) {
             fit.setIndex(i);
             Map<AttributedCharacterIterator.Attribute, Object> attributes = fit.getAttributes();
             Set<AttributedCharacterIterator.Attribute> attKeySet = attributes.keySet();
             if (!attKeySet.isEmpty()) {
                 for (AttributedCharacterIterator.Attribute a : attKeySet) {
                     if (a instanceof DateFormat.Field) {
-                        String value = formatted.substring(fit.getRunStart(), fit.getRunLimit());
+                        String value = formatted.substring(fit.getRunStart() - beginIndex, fit.getRunLimit() - beginIndex);
                         String type;
                         if (a == DateFormat.Field.YEAR) {
                             // DateFormat.Field.YEAR covers both "year" and "yearName"
+                            String yearPattern = pair.getFirst().getYearRelatedSubpattern();
                             if (yearPatternIndex < yearPattern.length() && yearPattern.charAt(yearPatternIndex) == 'U') {
                                 type = IntlUtil.YEAR_NAME;
                             } else {
@@ -1078,7 +1186,7 @@ public final class JSDateTimeFormat extends JSNonProxy implements JSConstructorF
                     }
                 }
             } else {
-                String value = formatted.substring(fit.getRunStart(), fit.getRunLimit());
+                String value = formatted.substring(fit.getRunStart() - beginIndex, fit.getRunLimit() - beginIndex);
                 resultParts.add(makePart(context, realm, IntlUtil.LITERAL, value, source));
                 i = fit.getRunLimit();
             }
@@ -1096,18 +1204,19 @@ public final class JSDateTimeFormat extends JSNonProxy implements JSConstructorF
                 throw Errors.createTypeError("Ends of the range should have the same type");
             }
         }
-        Pair<DateFormat, Double> xFormatRecord = handleDateTimeValue(dateTimeFormat, x);
-        Pair<DateFormat, Double> yFormatRecord = handleDateTimeValue(dateTimeFormat, y);
+        Pair<LazyDateFormat, Double> xFormatRecord = handleDateTimeValue(dateTimeFormat, x);
+        Pair<LazyDateFormat, Double> yFormatRecord = handleDateTimeValue(dateTimeFormat, y);
         startDate = xFormatRecord.getSecond();
         endDate = yFormatRecord.getSecond();
-        DateFormat dateFormat = xFormatRecord.getFirst();
+        LazyDateFormat format = xFormatRecord.getFirst();
+        DateFormat dateFormat = format.get();
         DateIntervalFormat intervalFormat;
         if (x instanceof Double) {
             assert (y instanceof Double);
-            intervalFormat = state.dateIntervalFormat;
+            intervalFormat = format.getDateIntervalFormat(state.javaLocale, state.resolvedHourCycle);
         } else {
             assert isTemporalObject(x) && isTemporalObject(y);
-            intervalFormat = intervalFormatFrom(dateFormat, dateFormat.getCalendar().getLocale(ULocale.ACTUAL_LOCALE).toLocale(), state.hourCycle);
+            intervalFormat = format.getDateIntervalFormat(state.hourCycle);
         }
 
         Calendar calendar = dateFormat.getCalendar();
@@ -1180,7 +1289,6 @@ public final class JSDateTimeFormat extends JSNonProxy implements JSConstructorF
         }
 
         String formattedString = formattedRange.toString();
-        String digits = null;
 
         List<Object> parts = new ArrayList<>();
         int startRangeStart = 0;
@@ -1218,10 +1326,7 @@ public final class JSDateTimeFormat extends JSNonProxy implements JSConstructorF
                 String type;
                 if (field == DateFormat.Field.YEAR) {
                     // DateFormat.Field.YEAR covers both "year" and "yearName"
-                    if (digits == null) {
-                        String numberingSystem = dateTimeFormat.getInternalState().numberingSystem;
-                        digits = NumberingSystem.getInstanceByName(numberingSystem).getDescription();
-                    }
+                    String digits = dateTimeFormat.getInternalState().getNumberingSystemDescription();
                     boolean year = (value.length() > 0) && (digits.indexOf(value.charAt(0)) != -1);
                     type = year ? IntlUtil.YEAR : IntlUtil.YEAR_NAME;
                 } else {
@@ -1272,23 +1377,75 @@ public final class JSDateTimeFormat extends JSNonProxy implements JSConstructorF
         return p;
     }
 
+    private static final class LazyDateFormat {
+        private Supplier<DateFormat> initializer;
+        private final TimeZone timeZone;
+        private DateFormat dateFormat;
+        private DateIntervalFormat dateIntervalFormat;
+        private String yearPattern;
+
+        private LazyDateFormat(DateFormat dateFormat, TimeZone timeZone) {
+            this.dateFormat = dateFormat;
+            this.timeZone = timeZone;
+        }
+
+        private LazyDateFormat(Supplier<DateFormat> initializer, TimeZone timeZone) {
+            this.initializer = initializer;
+            this.timeZone = timeZone;
+        }
+
+        private DateFormat get() {
+            if (initializer != null) {
+                DateFormat format = initializer.get();
+                configureDateFormat(format, timeZone);
+                dateFormat = format;
+                // A null formatter represents incompatible options and must also be cached.
+                initializer = null;
+            }
+            return dateFormat;
+        }
+
+        private String getYearRelatedSubpattern() {
+            if (yearPattern == null) {
+                yearPattern = yearRelatedSubpattern(get());
+            }
+            return yearPattern;
+        }
+
+        private DateIntervalFormat getDateIntervalFormat(String hc) {
+            if (dateIntervalFormat == null) {
+                DateFormat format = get();
+                return getDateIntervalFormat(format.getCalendar().getLocale(ULocale.ACTUAL_LOCALE).toLocale(), hc);
+            }
+            return dateIntervalFormat;
+        }
+
+        private DateIntervalFormat getDateIntervalFormat(Locale javaLocale, String hc) {
+            if (dateIntervalFormat == null) {
+                dateIntervalFormat = intervalFormatFrom(get(), javaLocale, hc);
+            }
+            return dateIntervalFormat;
+        }
+    }
+
     public static class InternalState {
 
         private boolean initialized = false;
-        private DateFormat dateFormat;
-        private DateFormat temporalInstanceFormat;
-        private DateFormat temporalPlainDateFormat;
-        private DateFormat temporalPlainYearMonthFormat;
-        private DateFormat temporalPlainMonthDayFormat;
-        private DateFormat temporalPlainDateTimeFormat;
-        private DateFormat temporalPlainTimeFormat;
-        private DateIntervalFormat dateIntervalFormat;
+        private LazyDateFormat dateFormat;
+        private LazyDateFormat temporalInstanceFormat;
+        private LazyDateFormat temporalPlainDateFormat;
+        private LazyDateFormat temporalPlainYearMonthFormat;
+        private LazyDateFormat temporalPlainMonthDayFormat;
+        private LazyDateFormat temporalPlainDateTimeFormat;
+        private LazyDateFormat temporalPlainTimeFormat;
 
         private JSDynamicObject boundFormatFunction = null;
 
+        private Locale javaLocale;
         private String locale;
         private String calendar;
         private String numberingSystem;
+        private String numberingSystemDescription;
 
         private String weekday;
         private String era;
@@ -1302,12 +1459,21 @@ public final class JSDateTimeFormat extends JSNonProxy implements JSConstructorF
         private int fractionalSecondDigits;
 
         private String hourCycle;
+        // Also set for date-only formats, whose resolved options omit hourCycle.
+        private String resolvedHourCycle;
 
         private String timeZoneName;
         private String timeZone;
 
         private String dateStyle;
         private String timeStyle;
+
+        private String getNumberingSystemDescription() {
+            if (numberingSystemDescription == null) {
+                numberingSystemDescription = NumberingSystem.getInstanceByName(numberingSystem).getDescription();
+            }
+            return numberingSystemDescription;
+        }
 
         JSObject toResolvedOptionsObject(JSContext context, JSRealm realm) {
             JSObject result = JSOrdinary.create(context, realm);

@@ -51,6 +51,7 @@
 #include "uv.h"
 #include <algorithm>
 #include <stdlib.h>
+#include <stdio.h>
 #include <string>
 #include <string.h>
 #include <tuple>
@@ -83,6 +84,7 @@
 #else
 
 #include <io.h>
+#include <windows.h>
 
 #endif
 
@@ -117,9 +119,6 @@
 #endif
 
 extern "C" int uv_exepath(char* buffer, size_t* size) WEAK_ATTRIBUTE;
-extern "C" int uv_key_create(uv_key_t* key) WEAK_ATTRIBUTE;
-extern "C" void uv_key_set(uv_key_t* key, void* value) WEAK_ATTRIBUTE;
-extern "C" void* uv_key_get(uv_key_t* key) WEAK_ATTRIBUTE;
 extern "C" uv_loop_t* uv_default_loop(void) WEAK_ATTRIBUTE;
 #ifdef __POSIX__
 extern "C" int uv__cloexec(int fd, int set) WEAK_ATTRIBUTE;
@@ -127,16 +126,14 @@ extern "C" int uv__cloexec(int fd, int set) WEAK_ATTRIBUTE;
 
 #undef WEAK_ATTRIBUTE
 
-// Key for the current (per-thread) isolate
-static uv_key_t current_isolate_key;
-static bool current_isolate_initialized = false;
+static thread_local GraalIsolate* current_isolate = nullptr;
 
 GraalIsolate* CurrentIsolate() {
-    return reinterpret_cast<GraalIsolate*> (uv_key_get(&current_isolate_key));
+    return current_isolate;
 }
 
 v8::Isolate* GraalIsolate::TryGetCurrent() {
-    return current_isolate_initialized ? GetCurrent() : nullptr;
+    return GetCurrent();
 }
 
 #define ACCESS_METHOD(id, name, signature) \
@@ -150,6 +147,78 @@ typedef jint(*InitJVM)(JavaVM **, void **, void *);
 typedef jint(*CreatedJVMs)(JavaVM **vmBuffer, jsize bufferLength, jsize *written);
 
 const jint REQUESTED_JNI_VERSION = JNI_VERSION_9;
+
+// JNI attachments belong to native threads, not to V8 isolates. Keep
+// persistent attachments made for ordinary isolate use until the native
+// thread terminates.
+class GraalThreadAttachment {
+public:
+    ~GraalThreadAttachment() {
+        if (jvm_ != nullptr) {
+            jvm_->DetachCurrentThread();
+        }
+    }
+
+    void TakeOwnership(JavaVM* jvm) {
+        jvm_ = jvm;
+    }
+
+private:
+    JavaVM* jvm_ = nullptr;
+};
+
+static thread_local GraalThreadAttachment current_thread_attachment;
+
+static JNIEnv* GetJNIEnvForCurrentThread(JavaVM* jvm, bool* attached) {
+    JNIEnv* env;
+    jint result = jvm->GetEnv(reinterpret_cast<void**> (&env), REQUESTED_JNI_VERSION);
+    *attached = false;
+    if (result == JNI_EDETACHED) {
+        result = jvm->AttachCurrentThread(reinterpret_cast<void**> (&env), nullptr);
+        if (result == JNI_OK) {
+            *attached = true;
+        }
+    }
+    if (result != JNI_OK) {
+        fprintf(stderr, "Attachment of the current thread to the JVM failed!\n");
+        exit(1);
+    }
+    return env;
+}
+
+static JNIEnv* EnsureCurrentThreadAttached(JavaVM* jvm) {
+    bool attached;
+    JNIEnv* env = GetJNIEnvForCurrentThread(jvm, &attached);
+    if (attached) {
+        current_thread_attachment.TakeOwnership(jvm);
+    }
+    return env;
+}
+
+class ScopedJNIEnv {
+public:
+    explicit ScopedJNIEnv(JavaVM* jvm) : jvm_(jvm) {
+        env_ = GetJNIEnvForCurrentThread(jvm, &detach_);
+    }
+
+    ~ScopedJNIEnv() {
+        if (detach_) {
+            jvm_->DetachCurrentThread();
+        }
+    }
+
+    JNIEnv* Get() {
+        return env_;
+    }
+
+    ScopedJNIEnv(const ScopedJNIEnv&) = delete;
+    ScopedJNIEnv& operator=(const ScopedJNIEnv&) = delete;
+
+private:
+    JavaVM* jvm_;
+    JNIEnv* env_;
+    bool detach_ = false;
+};
 
 #ifdef __POSIX__
     static const std::string file_separator = "/";
@@ -215,6 +284,8 @@ jclass findClassExtra(JNIEnv* env, const char* name) {
 
         jstring dotNameString = env->NewStringUTF(dotName.c_str());
         loadedClass = (jclass) env->CallStaticObjectMethod(engineClass, loadLanguageClassID, dotNameString);
+        env->DeleteLocalRef(dotNameString);
+        env->DeleteLocalRef(engineClass);
         if (loadedClass == NULL) {
             std::string msg = dotName;
             msg.append(" class not found!\n");
@@ -381,7 +452,7 @@ v8::Isolate* GraalIsolate::New(v8::Isolate::CreateParams const& params, v8::Isol
     }
 
 #ifdef __POSIX__
-    void* jvm_handle = dlopen(jvmlib_path.c_str(), RTLD_NOW);
+    void* jvm_handle = dlopen(jvmlib_path.c_str(), RTLD_NOW | RTLD_GLOBAL);
     if (jvm_handle == NULL) {
         fprintf(stderr, "jvm library could not be loaded: %s\n", dlerror());
         exit(1);
@@ -617,16 +688,17 @@ v8::Isolate* GraalIsolate::New(v8::Isolate::CreateParams const& params, v8::Isol
             fprintf(stderr, "Creation of the JVM failed!\n");
             exit(1);
         }
+        current_thread_attachment.TakeOwnership(jvm);
         existing_jvm = jvm;
 
         jclass callback_class = findClassExtra(env, "com/oracle/truffle/trufflenode/NativeAccess");
-        if (!RegisterCallbacks(env, callback_class)) {
+        bool callbacks_registered = RegisterCallbacks(env, callback_class);
+        env->DeleteLocalRef(callback_class);
+        if (!callbacks_registered) {
             exit(1);
         }
     } else {
-        if (jvm->GetEnv(reinterpret_cast<void**> (&env), REQUESTED_JNI_VERSION) == JNI_EDETACHED) {
-            jvm->AttachCurrentThread(reinterpret_cast<void**> (&env), nullptr);
-        }
+        env = EnsureCurrentThreadAttached(jvm);
     }
 
     internal_error_check_ = !getstdenv("NODE_INTERNAL_ERROR_CHECK").empty();
@@ -669,6 +741,7 @@ GraalIsolate::GraalIsolate(JavaVM* jvm, JNIEnv* env, v8::Isolate::CreateParams c
     // Object.class
     jclass object_class = env->FindClass("java/lang/Object");
     object_class_ = (jclass) env->NewGlobalRef(object_class);
+    env->DeleteLocalRef(object_class);
 
     // Boolean.TRUE, Boolean.FALSE
     jclass boolean_class = env->FindClass("java/lang/Boolean");
@@ -678,13 +751,18 @@ GraalIsolate::GraalIsolate(JavaVM* jvm, JNIEnv* env, v8::Isolate::CreateParams c
     jobject boolean_false = env->GetStaticObjectField(boolean_class, boolean_false_id);
     boolean_true_ = env->NewGlobalRef(boolean_true);
     boolean_false_ = env->NewGlobalRef(boolean_false);
+    env->DeleteLocalRef(boolean_true);
+    env->DeleteLocalRef(boolean_false);
+    env->DeleteLocalRef(boolean_class);
 
     // Arguments
     jclass string_class = env->FindClass("java/lang/String");
     jobjectArray args = env->NewObjectArray(GraalIsolate::argc, string_class, nullptr);
+    env->DeleteLocalRef(string_class);
     for (int i = 0; i < GraalIsolate::argc; i++) {
         jstring arg = env->NewStringUTF(GraalIsolate::argv[i]);
         env->SetObjectArrayElement(args, i, arg);
+        env->DeleteLocalRef(arg);
     }
 
     // Graal.js access
@@ -693,14 +771,18 @@ GraalIsolate::GraalIsolate(JavaVM* jvm, JNIEnv* env, v8::Isolate::CreateParams c
     if (createID == NULL) EXIT_WITH_MESSAGE(env, "GraalJSAccess.create(String[],long) method not found!\n")
     jobject access = env->functions->CallStaticObjectMethod(env, access_class, createID, args);
     if (access == NULL) EXIT_WITH_MESSAGE(env, "GraalJSAccess.create() failed!\n")
+    env->DeleteLocalRef(args);
     access_class_ = (jclass) env->NewGlobalRef(access_class);
     access_ = env->NewGlobalRef(access);
+    env->DeleteLocalRef(access_class);
+    env->DeleteLocalRef(access);
 
     // Shared buffer
-    jfieldID shared_buffer_id = env->GetFieldID(access_class, "sharedBuffer", "Ljava/nio/ByteBuffer;");
+    jfieldID shared_buffer_id = env->GetFieldID(access_class_, "sharedBuffer", "Ljava/nio/ByteBuffer;");
     if (shared_buffer_id == NULL) EXIT_WITH_MESSAGE(env, "GraalAccess.sharedBuffer field not found!\n")
     jobject shared_buffer = env->GetObjectField(access_, shared_buffer_id);
     shared_buffer_ = env->GetDirectBufferAddress(shared_buffer);
+    env->DeleteLocalRef(shared_buffer);
     ResetSharedBuffer();
 
     ACCESS_METHOD(GraalAccessMethod::undefined_instance, "undefinedInstance", "()Ljava/lang/Object;")
@@ -739,6 +821,7 @@ GraalIsolate::GraalIsolate(JavaVM* jvm, JNIEnv* env, v8::Isolate::CreateParams c
     ACCESS_METHOD(GraalAccessMethod::value_is_wasm_memory_object, "valueIsWasmMemoryObject", "(Ljava/lang/Object;)Z")
     ACCESS_METHOD(GraalAccessMethod::value_equals, "valueEquals", "(Ljava/lang/Object;Ljava/lang/Object;)Z")
     ACCESS_METHOD(GraalAccessMethod::value_strict_equals, "valueStrictEquals", "(Ljava/lang/Object;Ljava/lang/Object;)Z")
+    ACCESS_METHOD(GraalAccessMethod::value_same_value, "valueSameValue", "(Ljava/lang/Object;Ljava/lang/Object;)Z")
     ACCESS_METHOD(GraalAccessMethod::value_instance_of, "valueInstanceOf", "(Ljava/lang/Object;Ljava/lang/Object;)Z")
     ACCESS_METHOD(GraalAccessMethod::value_type_of, "valueTypeOf", "(Ljava/lang/Object;)Ljava/lang/Object;")
     ACCESS_METHOD(GraalAccessMethod::value_to_detail_string, "valueToDetailString", "(Ljava/lang/Object;)Ljava/lang/Object;")
@@ -780,13 +863,15 @@ GraalIsolate::GraalIsolate(JavaVM* jvm, JNIEnv* env, v8::Isolate::CreateParams c
     ACCESS_METHOD(GraalAccessMethod::array_length, "arrayLength", "(Ljava/lang/Object;)J")
     ACCESS_METHOD(GraalAccessMethod::array_buffer_byte_length, "arrayBufferByteLength", "(Ljava/lang/Object;)J")
     ACCESS_METHOD(GraalAccessMethod::array_buffer_new, "arrayBufferNew", "(Ljava/lang/Object;I)Ljava/lang/Object;")
-    ACCESS_METHOD(GraalAccessMethod::array_buffer_new_buffer, "arrayBufferNew", "(Ljava/lang/Object;Ljava/lang/Object;)Ljava/lang/Object;")
+    ACCESS_METHOD(GraalAccessMethod::array_buffer_new_buffer, "arrayBufferNew", "(Ljava/lang/Object;Ljava/lang/Object;JJ)Ljava/lang/Object;")
     ACCESS_METHOD(GraalAccessMethod::array_buffer_new_backing_store, "arrayBufferNewBackingStore", "(J)Ljava/lang/Object;")
     ACCESS_METHOD(GraalAccessMethod::array_buffer_get_contents, "arrayBufferGetContents", "(Ljava/lang/Object;)Ljava/lang/Object;")
+    ACCESS_METHOD(GraalAccessMethod::array_buffer_max_byte_length, "arrayBufferMaxByteLength", "(Ljava/lang/Object;)J")
     ACCESS_METHOD(GraalAccessMethod::array_buffer_view_buffer, "arrayBufferViewBuffer", "(Ljava/lang/Object;)Ljava/lang/Object;")
     ACCESS_METHOD(GraalAccessMethod::array_buffer_view_byte_length, "arrayBufferViewByteLength", "(Ljava/lang/Object;)I")
     ACCESS_METHOD(GraalAccessMethod::array_buffer_view_byte_offset, "arrayBufferViewByteOffset", "(Ljava/lang/Object;)I")
-    ACCESS_METHOD(GraalAccessMethod::array_buffer_detach, "arrayBufferDetach", "(Ljava/lang/Object;)V")
+    ACCESS_METHOD(GraalAccessMethod::array_buffer_set_detach_key, "arrayBufferSetDetachKey", "(Ljava/lang/Object;Ljava/lang/Object;)V")
+    ACCESS_METHOD(GraalAccessMethod::array_buffer_detach, "arrayBufferDetach", "(Ljava/lang/Object;Ljava/lang/Object;)Z")
     ACCESS_METHOD(GraalAccessMethod::array_buffer_was_detached, "arrayBufferWasDetached", "(Ljava/lang/Object;)Z")
     ACCESS_METHOD(GraalAccessMethod::typed_array_length, "typedArrayLength", "(Ljava/lang/Object;)I")
     ACCESS_METHOD(GraalAccessMethod::uint8_array_new, "uint8ArrayNew", "(Ljava/lang/Object;II)Ljava/lang/Object;")
@@ -923,6 +1008,7 @@ GraalIsolate::GraalIsolate(JavaVM* jvm, JNIEnv* env, v8::Isolate::CreateParams c
     ACCESS_METHOD(GraalAccessMethod::boolean_object_new, "booleanObjectNew", "(Ljava/lang/Object;Z)Ljava/lang/Object;")
     ACCESS_METHOD(GraalAccessMethod::boolean_object_value_of, "booleanObjectValueOf", "(Ljava/lang/Object;)Z")
     ACCESS_METHOD(GraalAccessMethod::regexp_new, "regexpNew", "(Ljava/lang/Object;Ljava/lang/Object;I)Ljava/lang/Object;")
+    ACCESS_METHOD(GraalAccessMethod::regexp_exec, "regexpExec", "(Ljava/lang/Object;Ljava/lang/Object;Ljava/lang/Object;)Ljava/lang/Object;")
     ACCESS_METHOD(GraalAccessMethod::regexp_get_source, "regexpGetSource", "(Ljava/lang/Object;)Ljava/lang/Object;")
     ACCESS_METHOD(GraalAccessMethod::regexp_get_flags, "regexpGetFlags", "(Ljava/lang/Object;)I")
     ACCESS_METHOD(GraalAccessMethod::string_empty, "stringEmpty", "()Ljava/lang/Object;")
@@ -965,12 +1051,14 @@ GraalIsolate::GraalIsolate(JavaVM* jvm, JNIEnv* env, v8::Isolate::CreateParams c
     ACCESS_METHOD(GraalAccessMethod::symbol_get_async_dispose, "symbolGetAsyncDispose", "()Ljava/lang/Object;")
     ACCESS_METHOD(GraalAccessMethod::symbol_private_for_api, "symbolPrivateForApi", "(Ljava/lang/Object;)Ljava/lang/Object;")
     ACCESS_METHOD(GraalAccessMethod::symbol_private_new, "symbolPrivateNew", "(Ljava/lang/Object;)Ljava/lang/Object;")
+    ACCESS_METHOD(GraalAccessMethod::symbol_is_private, "symbolIsPrivate", "(Ljava/lang/Object;)Z")
     ACCESS_METHOD(GraalAccessMethod::promise_result, "promiseResult", "(Ljava/lang/Object;)Ljava/lang/Object;")
     ACCESS_METHOD(GraalAccessMethod::promise_state, "promiseState", "(Ljava/lang/Object;)I")
     ACCESS_METHOD(GraalAccessMethod::promise_resolver_new, "promiseResolverNew", "(Ljava/lang/Object;)Ljava/lang/Object;")
     ACCESS_METHOD(GraalAccessMethod::promise_resolver_reject, "promiseResolverReject", "(Ljava/lang/Object;Ljava/lang/Object;)Z")
     ACCESS_METHOD(GraalAccessMethod::promise_resolver_resolve, "promiseResolverResolve", "(Ljava/lang/Object;Ljava/lang/Object;)Z")
     ACCESS_METHOD(GraalAccessMethod::promise_then, "promiseThen", "(Ljava/lang/Object;Ljava/lang/Object;Ljava/lang/Object;)Ljava/lang/Object;")
+    ACCESS_METHOD(GraalAccessMethod::promise_mark_as_handled, "promiseMarkAsHandled", "(Ljava/lang/Object;)V")
     ACCESS_METHOD(GraalAccessMethod::module_compile, "moduleCompile", "(Ljava/lang/Object;Ljava/lang/Object;Ljava/lang/Object;Ljava/lang/Object;)Ljava/lang/Object;")
     ACCESS_METHOD(GraalAccessMethod::module_instantiate, "moduleInstantiate", "(Ljava/lang/Object;Ljava/lang/Object;JJ)V")
     ACCESS_METHOD(GraalAccessMethod::module_evaluate, "moduleEvaluate", "(Ljava/lang/Object;Ljava/lang/Object;)Ljava/lang/Object;")
@@ -1023,7 +1111,7 @@ GraalIsolate::GraalIsolate(JavaVM* jvm, JNIEnv* env, v8::Isolate::CreateParams c
     ACCESS_METHOD(GraalAccessMethod::big_int_new_from_words, "bigIntNewFromWords", "(II[J)Ljava/lang/Object;")
     ACCESS_METHOD(GraalAccessMethod::big_int_word_count, "bigIntWordCount", "(Ljava/lang/Object;)I")
     ACCESS_METHOD(GraalAccessMethod::big_int_to_words_array, "bigIntToWordsArray", "(Ljava/lang/Object;I)[J")
-    ACCESS_METHOD(GraalAccessMethod::shared_array_buffer_new, "sharedArrayBufferNew", "(Ljava/lang/Object;Ljava/lang/Object;J)Ljava/lang/Object;")
+    ACCESS_METHOD(GraalAccessMethod::shared_array_buffer_new, "sharedArrayBufferNew", "(Ljava/lang/Object;Ljava/lang/Object;Ljava/lang/Object;JJJ)Ljava/lang/Object;")
     ACCESS_METHOD(GraalAccessMethod::shared_array_buffer_get_contents, "sharedArrayBufferGetContents", "(Ljava/lang/Object;)Ljava/lang/Object;")
     ACCESS_METHOD(GraalAccessMethod::shared_array_buffer_externalize, "sharedArrayBufferExternalize", "(Ljava/lang/Object;J)V")
     ACCESS_METHOD(GraalAccessMethod::script_compiler_compile_function_in_context, "scriptCompilerCompileFunctionInContext", "(Ljava/lang/Object;Ljava/lang/Object;Ljava/lang/Object;[Ljava/lang/Object;[Ljava/lang/Object;Ljava/lang/Object;)Ljava/lang/Object;")
@@ -1031,6 +1119,8 @@ GraalIsolate::GraalIsolate(JavaVM* jvm, JNIEnv* env, v8::Isolate::CreateParams c
     ACCESS_METHOD(GraalAccessMethod::fixed_array_length, "fixedArrayLength", "(Ljava/lang/Object;)I")
     ACCESS_METHOD(GraalAccessMethod::fixed_array_get, "fixedArrayGet", "(Ljava/lang/Object;I)Ljava/lang/Object;")
     ACCESS_METHOD(GraalAccessMethod::shared_array_buffer_byte_length, "sharedArrayBufferByteLength", "(Ljava/lang/Object;)J")
+    ACCESS_METHOD(GraalAccessMethod::shared_array_buffer_backing_store_byte_length, "sharedArrayBufferBackingStoreByteLength", "(Ljava/lang/Object;)J")
+    ACCESS_METHOD(GraalAccessMethod::shared_array_buffer_byte_length_object, "sharedArrayBufferByteLengthObject", "(Ljava/lang/Object;)Ljava/lang/Object;")
     ACCESS_METHOD(GraalAccessMethod::wasm_module_object_get_compiled_module, "wasmModuleObjectGetCompiledModule", "(Ljava/lang/Object;)Ljava/lang/Object;")
     ACCESS_METHOD(GraalAccessMethod::wasm_module_object_from_compiled_module, "wasmModuleObjectFromCompiledModule", "(Ljava/lang/Object;)Ljava/lang/Object;")
     ACCESS_METHOD(GraalAccessMethod::dictionary_template_new_instance, "dictionaryTemplateNewInstance", "(Ljava/lang/Object;Ljava/lang/Object;[Ljava/lang/Object;)Ljava/lang/Object;")
@@ -1127,12 +1217,15 @@ void GraalIsolate::FindDynamicObjectFields(jobject context) {
                 jfieldID field = env->FromReflectedField(reflectedField);
                 if (field == NULL) {
                     env->ExceptionClear();
+                    env->DeleteLocalRef(reflectedField);
                     continue;
                 }
                 SetJNIField(static_cast<GraalAccessField>(i), field);
+                env->DeleteLocalRef(reflectedField);
             }
         }
     }
+    env->DeleteLocalRef(field_info_obj);
 }
 
 bool GraalIsolate::AddMessageListener(v8::MessageCallback callback, v8::Local<v8::Value> data) {
@@ -1142,6 +1235,9 @@ bool GraalIsolate::AddMessageListener(v8::MessageCallback callback, v8::Local<v8
 
 void GraalIsolate::NotifyMessageListener(v8::Local<v8::Message> message, v8::Local<v8::Value> error, jthrowable java_error) {
     if (message_listener_ != nullptr && (error_to_ignore_ == nullptr || !GetJNIEnv()->IsSameObject(java_error, error_to_ignore_))) {
+        if (GraalIsolate::GetAbortOnUncaughtException() && ShouldAbortOnUncaughtException()) {
+            Abort();
+        }
         error_to_ignore_ = nullptr;
         sending_message_ = true;
         message_listener_(message, error);
@@ -1170,19 +1266,29 @@ void GraalIsolate::EnsureValidWorkingDir() {
 #endif
 }
 
-void GraalIsolate::InitThreadLocals() {
-    uv_key_create(&current_isolate_key);
-    current_isolate_initialized = true;
-}
-
 void GraalIsolate::SetAbortOnUncaughtExceptionCallback(v8::Isolate::AbortOnUncaughtExceptionCallback callback) {
     abort_on_uncaught_exception_callback_ = callback;
 }
 
+bool GraalIsolate::ShouldAbortOnUncaughtException() {
+    return abort_on_uncaught_exception_callback_ == nullptr ||
+            abort_on_uncaught_exception_callback_(reinterpret_cast<v8::Isolate*> (this));
+}
+
 bool GraalIsolate::AbortOnUncaughtExceptionCallbackValue() {
-    return sending_message_ &&
-            (abort_on_uncaught_exception_callback_ == nullptr ||
-            abort_on_uncaught_exception_callback_(reinterpret_cast<v8::Isolate*> (this)));
+    return sending_message_ && ShouldAbortOnUncaughtException();
+}
+
+void GraalIsolate::Abort() {
+#ifdef _WIN32
+    fflush(stdout);
+    fflush(stderr);
+    // V8's default hard-abort mode terminates with IMMEDIATE_CRASH(), which
+    // raises a breakpoint exception on Windows.
+    DebugBreak();
+#else
+    abort();
+#endif
 }
 
 bool GraalIsolate::abort_on_uncaught_exception_ = false;
@@ -1192,7 +1298,10 @@ void GraalIsolate::Deinitialize() {
 }
 
 void GraalIsolate::Deinitialize(bool exit, int status) {
-    JNIEnv* env = jni_env_;
+    // The isolate may be disposed on a thread different from the one that
+    // used it last. JNIEnv pointers must not be used across threads.
+    ScopedJNIEnv scoped_env(jvm_);
+    JNIEnv* env = scoped_env.Get();
     jni_env_ = nullptr; // mark the isolate as disposed, see ~GraalHandleContent()
 
     // we do not use JNI_CALL_VOID because jni_env_ is cleared
@@ -1200,6 +1309,10 @@ void GraalIsolate::Deinitialize(bool exit, int status) {
     env->functions->CallVoidMethod(env, access_, method_id, exit, status);
 
     // Release global references
+    while (!microtasks.empty()) {
+        env->DeleteGlobalRef(microtasks.front().embedder_data);
+        microtasks.pop();
+    }
     env->DeleteGlobalRef(object_class_);
     env->DeleteGlobalRef(access_class_);
     env->DeleteGlobalRef(access_);
@@ -1223,7 +1336,6 @@ void GraalIsolate::Deinitialize(bool exit, int status) {
 
     // this is executed when exit is false only
     env->ExceptionClear();
-    jvm_->DetachCurrentThread();
 
 #ifdef __POSIX__
     pthread_mutex_destroy(&lock_);
@@ -1275,6 +1387,7 @@ void GraalIsolate::InternalErrorCheck() {
         jobject exception = env->ExceptionOccurred();
         jmethodID method_id = GetJNIMethod(GraalAccessMethod::isolate_internal_error_check);
         env->functions->CallVoidMethod(env, GetGraalAccess(), method_id, exception);
+        env->DeleteLocalRef(exception);
     }
 }
 
@@ -1348,40 +1461,23 @@ void GraalIsolate::NotifyGCCallbacks(bool prolog) {
 void GraalIsolate::TerminateExecution() {
     // We cannot use GetJNIEnv()/JNI_CALL_VOID because TerminateExecution()
     // can be called from a thread that does not correspond to this isolate
-    GraalIsolate* current_isolate = CurrentIsolate();
-    JNIEnv* env;
-    if (current_isolate == nullptr) {
-        // the thread does not belong to any isolate (i.e. is not attached to JVM)
-        jvm_->AttachCurrentThread((void**) &env, nullptr);
-    } else {
-        env = current_isolate->GetJNIEnv();
-    }
+    ScopedJNIEnv scoped_env(jvm_);
+    JNIEnv* env = scoped_env.Get();
     jmethodID method_id = GetJNIMethod(GraalAccessMethod::isolate_terminate_execution);
     env->functions->CallVoidMethod(env, access_, method_id);
-    if (current_isolate == nullptr) {
-        jvm_->DetachCurrentThread();
-    }
 }
 
 void GraalIsolate::CancelTerminateExecution() {
-    // We cannot use GetJNIEnv()/JNI_CALL_VOID because TerminateExecution()
+    // We cannot use GetJNIEnv()/JNI_CALL_VOID because CancelTerminateExecution()
     // can be called from a thread that does not correspond to this isolate
     GraalIsolate* current_isolate = CurrentIsolate();
-    JNIEnv* env;
-    if (current_isolate == nullptr) {
-        // the thread does not belong to any isolate (i.e. is not attached to JVM)
-        jvm_->AttachCurrentThread((void**) &env, nullptr);
-    } else {
-        env = current_isolate->GetJNIEnv();
-        if (current_isolate == this) {
-            env->ExceptionClear(); // Clear potential termination exception in this thread
-        }
+    ScopedJNIEnv scoped_env(jvm_);
+    JNIEnv* env = scoped_env.Get();
+    if (current_isolate == this) {
+        env->ExceptionClear(); // Clear potential termination exception in this thread
     }
     jmethodID method_id = GetJNIMethod(GraalAccessMethod::isolate_cancel_terminate_execution);
     env->functions->CallVoidMethod(env, access_, method_id);
-    if (current_isolate == nullptr) {
-        jvm_->DetachCurrentThread();
-    }
 }
 
 bool GraalIsolate::IsExecutionTerminating() {
@@ -1552,14 +1648,39 @@ v8::WasmStreamingCallback GraalIsolate::GetWasmStreamingCallback() {
 }
 
 void GraalIsolate::EnqueueMicrotask(v8::MicrotaskCallback microtask, void* data) {
-    microtasks.push_back(std::pair<v8::MicrotaskCallback, void*>(microtask, data));
+    JNI_CALL(jobject, embedder_data, this, GraalAccessMethod::isolate_get_continuation_preserved_embedder_data, Object);
+    JNIEnv* env = GetJNIEnv();
+    microtasks.push({microtask, data, env->NewGlobalRef(embedder_data)});
+    env->DeleteLocalRef(embedder_data);
 }
 
 void GraalIsolate::RunMicrotasks() {
-    for (std::pair<v8::MicrotaskCallback, void*> pair : microtasks) {
-        pair.first(pair.second);
+    if (!microtasks.empty()) {
+        JNIEnv* env = GetJNIEnv();
+        JNI_CALL(jobject, previous_embedder_data, this, GraalAccessMethod::isolate_get_continuation_preserved_embedder_data, Object);
+        jthrowable exception = nullptr;
+        while (!microtasks.empty()) {
+            NativeMicrotask task = microtasks.front();
+            microtasks.pop();
+            JNI_CALL_VOID(this, GraalAccessMethod::isolate_set_continuation_preserved_embedder_data, task.embedder_data);
+            env->DeleteGlobalRef(task.embedder_data);
+            task.callback(task.data);
+            exception = env->ExceptionOccurred();
+            if (exception != nullptr) {
+                env->ExceptionClear();
+            }
+            JNI_CALL_VOID(this, GraalAccessMethod::isolate_set_continuation_preserved_embedder_data, previous_embedder_data);
+            if (exception != nullptr) {
+                break;
+            }
+        }
+        env->DeleteLocalRef(previous_embedder_data);
+        if (exception != nullptr) {
+            env->Throw(exception);
+            env->DeleteLocalRef(exception);
+            return;
+        }
     }
-    microtasks.clear();
 
     // Enter "dummy TryCatch" to ensure that TryCatchExists() returns true
     // for microtasks (i.e., fatal error handler is not invoked when an error occurs).
@@ -1572,16 +1693,18 @@ void GraalIsolate::RunMicrotasks() {
 }
 
 void GraalIsolate::Enter() {
-    if (jvm_->GetEnv(reinterpret_cast<void**> (&jni_env_), REQUESTED_JNI_VERSION) == JNI_EDETACHED) {
-        jvm_->AttachCurrentThread(reinterpret_cast<void**> (&jni_env_), nullptr);
-    }
-    uv_key_set(&current_isolate_key, this);
+    RefreshJNIEnv();
+    current_isolate = this;
     JNI_CALL_VOID(this, GraalAccessMethod::isolate_enter, (jlong) this);
+}
+
+void GraalIsolate::RefreshJNIEnv() {
+    jni_env_ = EnsureCurrentThreadAttached(jvm_);
 }
 
 void GraalIsolate::Exit() {
     JNI_CALL(jlong, previous, this, GraalAccessMethod::isolate_exit, Long, (jlong) this);
-    uv_key_set(&current_isolate_key, reinterpret_cast<void*> (previous));
+    current_isolate = reinterpret_cast<GraalIsolate*> (previous);
 }
 
 void GraalIsolate::HandleEmptyCallResult() {
@@ -1612,6 +1735,7 @@ void GraalIsolate::HandleEmptyCallResult() {
                 env->Throw(java_exception);
             }
         }
+        env->DeleteLocalRef(java_exception);
     }
 }
 
@@ -1662,19 +1786,10 @@ void GraalIsolate::SchedulePauseOnNextStatement() {
 void GraalIsolate::RequestInterrupt(v8::InterruptCallback callback, void* data) {
     // We cannot use GetJNIEnv()/JNI_CALL_VOID because RequestInterrupt()
     // can be called from a thread that does not correspond to this isolate
-    GraalIsolate* current_isolate = CurrentIsolate();
-    JNIEnv* env;
-    if (current_isolate == nullptr) {
-        // the thread does not belong to any isolate (i.e. is not attached to JVM)
-        jvm_->AttachCurrentThread((void**) &env, nullptr);
-    } else {
-        env = current_isolate->GetJNIEnv();
-    }
+    ScopedJNIEnv scoped_env(jvm_);
+    JNIEnv* env = scoped_env.Get();
     jmethodID method_id = GetJNIMethod(GraalAccessMethod::isolate_request_interrupt);
     env->functions->CallVoidMethod(env, access_, method_id, (jlong) callback, (jlong) data);
-    if (current_isolate == nullptr) {
-        jvm_->DetachCurrentThread();
-    }
 }
 
 void GraalIsolate::JSExecutionViolation(JSExecutionAction action) {
@@ -1699,6 +1814,7 @@ std::string GraalIsolate::GetDefaultLocale() {
     const char *chars = jni_env_->GetStringUTFChars((jstring) java_locale, nullptr);
     std::string locale = std::string(chars);
     jni_env_->ReleaseStringUTFChars((jstring) java_locale, chars);
+    jni_env_->DeleteLocalRef(java_locale);
     return locale;
 }
 

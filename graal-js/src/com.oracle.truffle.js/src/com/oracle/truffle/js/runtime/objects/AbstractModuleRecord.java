@@ -193,6 +193,12 @@ public abstract class AbstractModuleRecord extends ScriptOrModule {
 
     public abstract Object getModuleSource();
 
+    /**
+     * Returns the error thrown during module evaluation, or {@code null} if evaluation has not
+     * completed abruptly.
+     */
+    public abstract Throwable getEvaluationError();
+
     public final MaterializedFrame getEnvironment() {
         return environment;
     }
@@ -207,7 +213,8 @@ public abstract class AbstractModuleRecord extends ScriptOrModule {
     }
 
     public final FrameDescriptor getFrameDescriptor() {
-        return frameDescriptor;
+        MaterializedFrame moduleEnvironment = environment;
+        return moduleEnvironment != null ? moduleEnvironment.getFrameDescriptor() : frameDescriptor;
     }
 
     protected final void setFrameDescriptor(FrameDescriptor frameDescriptor) {
@@ -233,7 +240,7 @@ public abstract class AbstractModuleRecord extends ScriptOrModule {
             return result;
         }
         if (this instanceof CyclicModuleRecord cyclicModule) {
-            if (cyclicModule.getStatus() == CyclicModuleRecord.Status.Evaluating || cyclicModule.getStatus() == CyclicModuleRecord.Status.Evaluated) {
+            if (cyclicModule.getStatus() == CyclicModuleRecord.Status.Evaluating || cyclicModule.isModuleSCCEvaluated()) {
                 return result;
             } else if (cyclicModule.hasTLA()) {
                 result.add(cyclicModule);

@@ -1,5 +1,5 @@
 /*
- * Copyright (c) 2020, 2024, Oracle and/or its affiliates. All rights reserved.
+ * Copyright (c) 2020, 2026, Oracle and/or its affiliates. All rights reserved.
  * DO NOT ALTER OR REMOVE COPYRIGHT NOTICES OR THIS FILE HEADER.
  *
  * The Universal Permissive License (UPL), Version 1.0
@@ -61,11 +61,14 @@ import org.graalvm.polyglot.Context;
 import org.graalvm.polyglot.HostAccess;
 import org.graalvm.polyglot.PolyglotException;
 import org.graalvm.polyglot.Value;
+import org.graalvm.polyglot.proxy.ProxyExecutable;
 import org.junit.Test;
 
 import com.oracle.truffle.js.lang.JavaScriptLanguage;
+import com.oracle.truffle.js.runtime.JSContextOptions;
 import com.oracle.truffle.js.runtime.JSErrorType;
 import com.oracle.truffle.js.test.JSTest;
+import com.oracle.truffle.js.test.interop.JSONStringifyInteropTest.InvocableMemberObject;
 
 public class JavaScriptHostInteropTest {
 
@@ -90,6 +93,205 @@ public class JavaScriptHostInteropTest {
 
         @Override
         public void write(@SuppressWarnings("unused") String a, @SuppressWarnings("unused") String b, @SuppressWarnings("unused") String c) {
+        }
+    }
+
+    @Test
+    public void testHostMethodCallWithJSReceiver() {
+        testHostMethodCallWithJSReceiver("(receiver, value) => receiver.foo(value)");
+    }
+
+    @Test
+    public void testHostMethodCallWithOptionalReceiver() {
+        testHostMethodCallWithJSReceiver("(receiver, value) => (receiver?.foo)(value)");
+    }
+
+    private static void testHostMethodCallWithJSReceiver(String callSource) {
+        for (String jsReceiverSource : List.of("({ foo: host.foo })", "new Proxy({}, { get: (target, key) => host[key] })")) {
+            for (boolean hostFirst : new boolean[]{true, false}) {
+                try (Context context = JSTest.newContextBuilder().allowHostAccess(HostAccess.ALL).build()) {
+                    MyHostObj host = new MyHostObj();
+                    context.getBindings(ID).putMember("host", host);
+                    Value jsReceiver = context.eval(ID, jsReceiverSource);
+                    Value call = context.eval(ID, callSource);
+                    Object first = hostFirst ? host : jsReceiver;
+                    Object second = hostFirst ? jsReceiver : host;
+                    assertEquals(41, call.execute(first, 41).asInt());
+                    assertEquals(42, call.execute(second, 42).asInt());
+                    assertEquals(43, call.execute(first, 43).asInt());
+                }
+            }
+        }
+    }
+
+    @Test
+    public void testBoundHostMethodCall() {
+        try (Context context = JSTest.newContextBuilder().allowHostAccess(HostAccess.ALL).build()) {
+            MyHostObj host = new MyHostObj();
+            context.getBindings(ID).putMember("host", host);
+            Value jsReceiver = context.eval(ID, "({})");
+            Value bind = context.eval(ID, "(receiver, value) => Function.prototype.bind.call(host.foo, receiver, value)");
+            Value call = context.eval(ID, "f => f()");
+            Value boundHost = bind.execute(host, 41);
+            Value boundJS = bind.execute(jsReceiver, 42);
+            assertEquals(41, call.execute(boundHost).asInt());
+            assertEquals(42, call.execute(boundJS).asInt());
+            assertEquals(41, call.execute(boundHost).asInt());
+
+            Value rebind = context.eval(ID, "(f, receiver) => Function.prototype.bind.call(f, receiver)");
+            assertEquals(41, call.execute(rebind.execute(boundHost, jsReceiver)).asInt());
+            assertEquals(42, call.execute(rebind.execute(boundJS, host)).asInt());
+        }
+    }
+
+    @Test
+    public void testForeignCallCacheTransitions() {
+        try (Context context = JSTest.newContextBuilder().allowHostAccess(HostAccess.ALL).option(
+                        JSContextOptions.NASHORN_COMPATIBILITY_MODE_NAME, "true").build()) {
+            context.getBindings(ID).putMember("host", new MyHostObj());
+            context.getBindings(ID).putMember("foreignFunction", (ProxyExecutable) args -> args[0].asInt() + 100);
+            Value pairs = context.eval(ID, """
+                            var executable = {foo: foreignFunction};
+                            var missing = {__noSuchMethod__: function(name, value) {
+                                if (this !== missing || name !== 'foo') throw new Error('wrong receiver or key');
+                                return value + 200;
+                            }};
+                            [[executable, host, 142, 42], [host, executable, 42, 142],
+                             [executable, missing, 142, 242], [missing, executable, 242, 142],
+                             [host, missing, 42, 242], [missing, host, 242, 42]];
+                            """);
+            for (int i = 0; i < pairs.getArraySize(); i++) {
+                Value pair = pairs.getArrayElement(i);
+                Value call = context.eval(ID, "(function call" + i + "(receiver) { return receiver.foo(42); })");
+                for (int j = 0; j < 3; j++) {
+                    assertEquals(pair.getArrayElement(2).asInt(), call.execute(pair.getArrayElement(0)).asInt());
+                    assertEquals(pair.getArrayElement(3).asInt(), call.execute(pair.getArrayElement(1)).asInt());
+                }
+            }
+        }
+    }
+
+    @Test
+    public void testNamedForeignCallsAcrossArities() {
+        try (Context context = JSTest.newContextBuilder().build()) {
+            Object foreign = new InvocableMemberObject(Map.of("foo", 42, "bar", 43));
+            Value jsReceiver = context.eval(ID, "({foo() { return 42; }, bar() { return 43; }})");
+            for (String key : List.of("foo", "bar")) {
+                int expected = key.equals("foo") ? 42 : 43;
+                for (String args : List.of("", "1", "1, 2", "1, 2, 3", "1, 2, 3, 4", "1, 2, 3, 4, 5", "...[1, 2]")) {
+                    for (String callee : List.of("receiver." + key, "receiver?." + key, "(receiver?." + key + ")",
+                                    "getReceiver(receiver)." + key, "getReceiver(receiver)?." + key, "(getReceiver(receiver)?." + key + ")")) {
+                        Value call = context.eval(ID, """
+                                        (receiver) => {
+                                            let reads = 0;
+                                            function getReceiver(value) { reads++; return value; }
+                                            let result = %s(%s);
+                                            if (reads !== %d) throw new Error('receiver evaluated incorrectly');
+                                            return result;
+                                        }
+                                        """.formatted(callee, args, callee.contains("getReceiver") ? 1 : 0));
+                        for (int i = 0; i < 3; i++) {
+                            assertEquals(callee, expected, call.execute(foreign).asInt());
+                            assertEquals(callee, expected, call.execute(jsReceiver).asInt());
+                        }
+                    }
+                }
+            }
+        }
+    }
+
+    @Test
+    public void testBytecodeOptionalInvocableOnlyMembers() {
+        try (Context context = JSTest.newContextBuilder().option(JSContextOptions.USE_BCI_NAME, "true").build()) {
+            Object foreign = new InvocableMemberObject(Map.of("foo", 42));
+            // Optional calls read a value; invocable-only members do not provide one.
+            for (String callee : List.of("receiver.foo", "receiver?.foo", "(receiver?.foo)", "receiver['foo']", "receiver?.['foo']", "getReceiver(receiver).foo")) {
+                for (String args : List.of("", "failArgs()", "...failArgs()")) {
+                    Value call = context.eval(ID, """
+                                    (receiver) => {
+                                        let reads = 0;
+                                        function getReceiver(value) { reads++; return value; }
+                                        function failArgs() { throw new Error('Arguments must not be evaluated'); }
+                                        let result = %s?.(%s);
+                                        if (reads !== %d) throw new Error('receiver evaluated incorrectly');
+                                        return result === undefined;
+                                    }
+                                    """.formatted(callee, args, callee.contains("getReceiver") ? 1 : 0));
+                    for (int i = 0; i < 3; i++) {
+                        assertTrue(callee, call.execute(foreign).asBoolean());
+                    }
+                }
+            }
+        }
+    }
+
+    @Test
+    public void testForeignCallReadBeforeArguments() {
+        try (Context context = JSTest.newContextBuilder().build()) {
+            context.getBindings(ID).putMember("foreignFunction", (ProxyExecutable) args -> args.length);
+            for (String callee : List.of("receiver.foo", "receiver?.foo", "(receiver?.foo)", "receiver.foo?.", "getReceiver().foo")) {
+                for (String args : List.of("", "arg()", "arg(), arg()", "arg(), arg(), arg()", "arg(), arg(), arg(), arg()",
+                                "arg(), arg(), arg(), arg(), arg()", "...[arg(), arg()]")) {
+                    Value call = context.eval(ID, """
+                                    () => {
+                                        let reads = 0, argumentsRead = 0;
+                                        const receiver = {get foo() {
+                                            if (argumentsRead !== 0) throw new Error('late property read');
+                                            reads++;
+                                            return foreignFunction;
+                                        }};
+                                        function getReceiver() { return receiver; }
+                                        function arg() {
+                                            if (reads !== 1) throw new Error('early argument read');
+                                            argumentsRead++;
+                                            return 0;
+                                        }
+                                        const result = %s(%s);
+                                        return reads === 1 && result === argumentsRead;
+                                    }
+                                    """.formatted(callee, args));
+                    assertTrue(call.execute().asBoolean());
+                    assertTrue(call.execute().asBoolean());
+                }
+            }
+            assertTrue(context.eval(ID, """
+                            (() => {
+                                const receiver = null;
+                                function fail() { throw new Error('argument should not be evaluated'); }
+                                return receiver?.foo(fail()) === undefined && receiver?.foo(...[fail()]) === undefined;
+                            })()
+                            """).asBoolean());
+        }
+    }
+
+    @Test
+    public void testForeignValueCalls() {
+        try (Context context = JSTest.newContextBuilder().allowHostAccess(HostAccess.ALL).build()) {
+            context.getBindings(ID).putMember("host", new MyHostObj());
+            for (String callee : List.of("host[key]", "(0, host.foo)", "(0, host?.foo)", "host[key]?.")) {
+                Value call = context.eval(ID, "key => " + callee + "(42)");
+                assertEquals(42, call.execute("foo").asInt());
+                assertEquals(42, call.execute("foo").asInt());
+            }
+        }
+    }
+
+    @Test
+    public void testBytecodeForeignSuperCalls() {
+        try (Context context = JSTest.newContextBuilder().allowHostAccess(HostAccess.ALL).option(JSContextOptions.USE_BCI_NAME, "true").build()) {
+            context.getBindings(ID).putMember("host", new MyHostObj());
+            for (String callee : List.of("super.foo", "super[key]", "super.foo?.", "super[key]?.")) {
+                Value call = context.eval(ID, """
+                                (() => {
+                                    const prototype = {foo: host.foo};
+                                    const object = {__proto__: prototype, call(key) { return %s(42); }};
+                                    return receiver => object.call.call(receiver, 'foo');
+                                })()
+                                """.formatted(callee));
+                Object receiver = new InvocableMemberObject(Map.of("foo", 142));
+                assertEquals(42, call.execute(receiver).asInt());
+                assertEquals(42, call.execute(receiver).asInt());
+            }
         }
     }
 

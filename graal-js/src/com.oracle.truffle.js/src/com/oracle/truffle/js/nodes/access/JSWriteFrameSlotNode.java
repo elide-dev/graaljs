@@ -1,5 +1,5 @@
 /*
- * Copyright (c) 2018, 2022, Oracle and/or its affiliates. All rights reserved.
+ * Copyright (c) 2018, 2026, Oracle and/or its affiliates. All rights reserved.
  * DO NOT ALTER OR REMOVE COPYRIGHT NOTICES OR THIS FILE HEADER.
  *
  * The Universal Permissive License (UPL), Version 1.0
@@ -77,10 +77,13 @@ public abstract class JSWriteFrameSlotNode extends FrameSlotNode.WithDescriptor 
 
     @Override
     public Object getNodeObject() {
-        TruffleString name = JSFrameUtil.getPublicName(getIdentifier());
-        NodeObjectDescriptor descriptor = JSTags.createNodeObjectDescriptor("name", name);
-        descriptor.addProperty(StandardTags.WriteVariableTag.NAME, name);
-        return descriptor;
+        if (getIdentifier() instanceof TruffleString ident) {
+            TruffleString name = JSFrameUtil.getPublicName(ident);
+            NodeObjectDescriptor descriptor = JSTags.createNodeObjectDescriptor("name", name);
+            descriptor.addProperty(StandardTags.WriteVariableTag.NAME, name);
+            return descriptor;
+        }
+        return null;
     }
 
     @Override
@@ -198,12 +201,15 @@ abstract class JSWriteScopeFrameSlotNode extends JSWriteFrameSlotNode {
 
     @Override
     public JavaScriptNode getRhs() {
-        return rhsNode;
+        // Dynamic-scope wrappers reuse the RHS when writing a shadowing binding. Exclude the
+        // TDZ check, which applies only to this frame-slot binding.
+        return rhsNode instanceof TemporalDeadZoneCheckNode tdzCheck ? tdzCheck.getRhs() : rhsNode;
     }
 
     @Override
     protected JavaScriptNode copyUninitialized(Set<Class<? extends Tag>> materializedTags) {
-        return JSWriteScopeFrameSlotNodeGen.create(getSlotIndex(), getIdentifier(), getLevelFrameNode(), cloneUninitialized(getRhs(), materializedTags));
+        // Clone the stored child to preserve its TDZ check.
+        return JSWriteScopeFrameSlotNodeGen.create(getSlotIndex(), getIdentifier(), getLevelFrameNode(), cloneUninitialized(rhsNode, materializedTags));
     }
 }
 

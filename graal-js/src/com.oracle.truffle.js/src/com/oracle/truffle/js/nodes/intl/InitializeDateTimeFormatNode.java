@@ -1,5 +1,5 @@
 /*
- * Copyright (c) 2018, 2025, Oracle and/or its affiliates. All rights reserved.
+ * Copyright (c) 2018, 2026, Oracle and/or its affiliates. All rights reserved.
  * DO NOT ALTER OR REMOVE COPYRIGHT NOTICES OR THIS FILE HEADER.
  *
  * The Universal Permissive License (UPL), Version 1.0
@@ -61,6 +61,7 @@ import com.oracle.truffle.js.runtime.builtins.intl.JSDateTimeFormatObject;
 import com.oracle.truffle.js.runtime.objects.Undefined;
 import com.oracle.truffle.js.runtime.util.IntlUtil;
 import com.oracle.truffle.js.runtime.util.Pair;
+import com.oracle.truffle.js.runtime.util.TemporalUtil;
 
 /*
  * https://tc39.github.io/ecma402/#sec-initializedatetimeformat
@@ -121,7 +122,7 @@ public abstract class InitializeDateTimeFormatNode extends JavaScriptBaseNode {
         this.required = required;
         this.defaults = defaults;
 
-        this.toCanonicalizedLocaleListNode = JSToCanonicalizedLocaleListNode.create(context);
+        this.toCanonicalizedLocaleListNode = JSToCanonicalizedLocaleListNode.create();
         this.coerceOptionsToObjectNode = CoerceOptionsToObjectNodeGen.create(context);
         this.getTimeZoneNode = PropertyGetNode.create(IntlUtil.KEY_TIME_ZONE, context);
 
@@ -252,36 +253,31 @@ public abstract class InitializeDateTimeFormatNode extends JavaScriptBaseNode {
     }
 
     private Pair<TimeZone, String> toTimeZone(Object timeZoneValue, TruffleString toLocaleStringTimeZone) {
+        boolean zoneRulesBasedTimeZones = context.getLanguageOptions().zoneRulesBasedTimeZones();
+        TruffleString identifier;
         if (timeZoneValue == Undefined.instance) {
-            if (toLocaleStringTimeZone != null) {
-                return parseAndGetICUTimeZone(toJavaStringNode.execute(toLocaleStringTimeZone));
-            } else {
-                TimeZone timeZone = getRealm().getLocalTimeZone();
-                String tzId = timeZone.getID();
-                return new Pair<>(timeZone, tzId);
-            }
+            identifier = toLocaleStringTimeZone != null ? toLocaleStringTimeZone : TemporalUtil.systemTimeZoneIdentifier(getRealm(), zoneRulesBasedTimeZones);
         } else {
             if (toLocaleStringTimeZone != null) {
                 throw Errors.createTypeError("timeZone option not allowed when formatting ZonedDateTime");
             }
-            TruffleString nameTS = toStringNode.executeString(timeZoneValue);
-            String name = toJavaStringNode.execute(nameTS);
-            return parseAndGetICUTimeZone(name);
+            identifier = toStringNode.executeString(timeZoneValue);
         }
+        return parseAndGetICUTimeZone(toJavaStringNode.execute(identifier), zoneRulesBasedTimeZones);
     }
 
     @TruffleBoundary
-    private Pair<TimeZone, String> parseAndGetICUTimeZone(String name) {
+    private static Pair<TimeZone, String> parseAndGetICUTimeZone(String name, boolean zoneRulesBasedTimeZones) {
         TimeZone timeZone;
         String tzId;
         tzId = maybeParseAndFormatTimeZoneOffset(name);
         if (tzId == null) {
-            Pair<String, String> pair = JSDateTimeFormat.getAvailableNamedTimeZoneIdentifier(name);
+            Pair<String, String> pair = JSDateTimeFormat.getAvailableNamedTimeZoneIdentifier(name, zoneRulesBasedTimeZones);
             if (pair == null) {
                 throw Errors.createRangeErrorInvalidTimeZone(name);
             }
             tzId = pair.getFirst();
-            timeZone = IntlUtil.getICUTimeZone(pair.getSecond(), context);
+            timeZone = IntlUtil.getICUTimeZone(pair.getSecond(), zoneRulesBasedTimeZones);
         } else {
             timeZone = IntlUtil.getICUTimeZoneForOffset(tzId);
         }

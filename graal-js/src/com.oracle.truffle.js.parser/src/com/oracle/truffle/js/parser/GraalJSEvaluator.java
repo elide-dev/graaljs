@@ -45,6 +45,7 @@ import static com.oracle.truffle.js.lang.JavaScriptLanguage.JSON_SOURCE_NAME_SUF
 import static com.oracle.truffle.js.lang.JavaScriptLanguage.MODULE_MIME_TYPE;
 import static com.oracle.truffle.js.lang.JavaScriptLanguage.MODULE_SOURCE_NAME_SUFFIX;
 
+import java.io.IOException;
 import java.nio.ByteBuffer;
 import java.util.ArrayDeque;
 import java.util.Collection;
@@ -78,7 +79,6 @@ import com.oracle.truffle.api.object.HiddenKey;
 import com.oracle.truffle.api.source.Source;
 import com.oracle.truffle.api.source.SourceSection;
 import com.oracle.truffle.api.strings.TruffleString;
-import com.oracle.truffle.js.builtins.wasm.WebAssemblyBuiltins;
 import com.oracle.truffle.js.lang.JavaScriptLanguage;
 import com.oracle.truffle.js.nodes.JavaScriptNode;
 import com.oracle.truffle.js.nodes.NodeFactory;
@@ -152,7 +152,7 @@ public final class GraalJSEvaluator implements JSParser {
      */
     @Override
     public ScriptNode parseEval(JSContext context, Node lastNode, Source source, ScriptOrModule activeScriptOrModule) {
-        return parseEval(context, lastNode, source, false, null, activeScriptOrModule);
+        return parseEval(context, lastNode, null, source, false, null, activeScriptOrModule);
     }
 
     /**
@@ -191,7 +191,7 @@ public final class GraalJSEvaluator implements JSParser {
         code.append(wrappedBody);
         code.append("})");
         Source source = Source.newBuilder(JavaScriptLanguage.ID, code.toString(), sourceName).cached(false).build();
-        return parseEval(context, null, source, false, null, activeScriptOrModule);
+        return parseEval(context, null, null, source, false, null, activeScriptOrModule);
     }
 
     /**
@@ -199,23 +199,28 @@ public final class GraalJSEvaluator implements JSParser {
      */
     @TruffleBoundary(transferToInterpreterOnException = false)
     @Override
-    public ScriptNode parseDirectEval(JSContext context, Node lastNode, Source source, Object evalEnv) {
+    public ScriptNode parseDirectEval(JSContext context, Node lastNode, SourceSection callerSourceSection, Source source, Object evalEnv) {
         DirectEvalContext directEval = (DirectEvalContext) evalEnv;
-        return parseEval(context, lastNode, source, directEval.env.isStrictMode(), directEval, directEval.activeScriptOrModule);
+        return parseEval(context, lastNode, callerSourceSection, source, directEval.env.isStrictMode(), directEval, directEval.activeScriptOrModule);
     }
 
     @TruffleBoundary(transferToInterpreterOnException = false)
-    private static ScriptNode parseEval(JSContext context, Node lastNode, Source source, boolean isStrict, DirectEvalContext directEval, ScriptOrModule activeScriptOrModule) {
+    private static ScriptNode parseEval(JSContext context, Node lastNode, SourceSection callerSourceSection, Source source, boolean isStrict, DirectEvalContext directEval,
+                    ScriptOrModule activeScriptOrModule) {
         context.checkEvalAllowed();
         NodeFactory nodeFactory = NodeFactory.getInstance(context);
         try {
             return JavaScriptTranslator.translateEvalScript(nodeFactory, context, source, isStrict, directEval, activeScriptOrModule);
         } catch (com.oracle.js.parser.ParserException e) {
-            throw parserToJSError(lastNode, e, context);
+            throw parserToJSError(lastNode, callerSourceSection, e, context);
         }
     }
 
     private static JSException parserToJSError(Node lastNode, com.oracle.js.parser.ParserException e, JSContext context) {
+        return parserToJSError(lastNode, null, e, context);
+    }
+
+    private static JSException parserToJSError(Node lastNode, SourceSection callerSourceSection, com.oracle.js.parser.ParserException e, JSContext context) {
         CompilerAsserts.neverPartOfCompilation();
         String message;
         if (context.isOptionV8CompatibilityMode()) {
@@ -228,11 +233,10 @@ public final class GraalJSEvaluator implements JSParser {
             return Errors.createReferenceError(message, e, lastNode);
         }
         assert e.getErrorType() == com.oracle.js.parser.JSErrorType.SyntaxError;
-        if (context.isOptionNashornCompatibilityMode() && lastNode instanceof EvalNode) {
-            SourceSection sourceSection = lastNode.getSourceSection();
-            String name = sourceSection.getSource().getName();
-            int lineNumber = sourceSection.getStartLine();
-            int columnNumber = sourceSection.getStartColumn() - 1;
+        if (context.isOptionNashornCompatibilityMode() && callerSourceSection != null) {
+            String name = callerSourceSection.getSource().getName();
+            int lineNumber = callerSourceSection.getStartLine();
+            int columnNumber = callerSourceSection.getStartColumn() - 1;
             message = name + '#' + lineNumber + ':' + columnNumber + message;
         }
         return Errors.createSyntaxError(message, e, lastNode);
@@ -425,7 +429,7 @@ public final class GraalJSEvaluator implements JSParser {
     @Override
     public AbstractModuleRecord parseWasmModuleSource(JSRealm realm, Source source) {
         assert realm.getContextOptions().isWebAssembly();
-        Object compiledModule = WebAssemblyBuiltins.moduleDecode(realm, source);
+        Object compiledModule = JSWebAssemblyModule.moduleDecode(realm, source);
         JSWebAssemblyModuleObject wasmModule = JSWebAssemblyModule.create(realm.getContext(), realm, compiledModule, source);
         return new WebAssemblyModuleRecord(realm.getContext(), source, wasmModule);
     }
@@ -434,7 +438,7 @@ public final class GraalJSEvaluator implements JSParser {
     @Override
     public AbstractModuleRecord parseJSONModule(JSRealm realm, Source source) {
         assert JSON_MIME_TYPE.equals(source.getMimeType()) || (source.getMimeType() == null && source.getName().endsWith(JSON_SOURCE_NAME_SUFFIX)) : source;
-        Object json = JSFunction.call(JSArguments.createOneArg(Undefined.instance, realm.getJsonParseFunctionObject(), Strings.fromJavaString(source.getCharacters().toString())));
+        Object json = JSFunction.callInFunctionRealm(JSArguments.createOneArg(Undefined.instance, realm.getJsonParseFunctionObject(), Strings.fromJavaString(source.getCharacters().toString())));
         return createDefaultExportSyntheticModule(realm.getContext(), source, json);
     }
 
@@ -553,7 +557,7 @@ public final class GraalJSEvaluator implements JSParser {
                     loaded.setUnlinked();
                 }
             }
-            JSFunction.call(JSArguments.createOneArg(Undefined.instance, state.promiseCapability.getResolve(), Undefined.instance));
+            JSFunction.callInFunctionRealm(JSArguments.createOneArg(Undefined.instance, state.promiseCapability.getResolve(), Undefined.instance));
         }
     }
 
@@ -605,7 +609,7 @@ public final class GraalJSEvaluator implements JSParser {
             innerModuleLoading(realm, state, (AbstractModuleRecord) moduleCompletion.getValue(), recursiveLoad);
         } else {
             state.isLoading = false;
-            JSFunction.call(JSArguments.createOneArg(Undefined.instance, state.promiseCapability.getReject(), moduleCompletion.getValue()));
+            JSFunction.callInFunctionRealm(JSArguments.createOneArg(Undefined.instance, state.promiseCapability.getReject(), moduleCompletion.getValue()));
         }
     }
 
@@ -613,7 +617,7 @@ public final class GraalJSEvaluator implements JSParser {
         var continuation = (ImportCallNode.ContinueDynamicImportPayload) payload;
         PromiseCapabilityRecord promiseCapability = continuation.promiseCapability();
         if (moduleCompletion.isAbrupt()) {
-            JSFunction.call(JSArguments.createOneArg(Undefined.instance, promiseCapability.getReject(), moduleCompletion.getValue()));
+            JSFunction.callInFunctionRealm(JSArguments.createOneArg(Undefined.instance, promiseCapability.getReject(), moduleCompletion.getValue()));
             return;
         }
 
@@ -621,15 +625,15 @@ public final class GraalJSEvaluator implements JSParser {
         if (phase == ImportPhase.Source) {
             try {
                 Object moduleSource = module.getModuleSource();
-                JSFunction.call(JSArguments.createOneArg(Undefined.instance, promiseCapability.getResolve(), moduleSource));
+                JSFunction.callInFunctionRealm(JSArguments.createOneArg(Undefined.instance, promiseCapability.getResolve(), moduleSource));
             } catch (AbstractTruffleException e) {
-                JSFunction.call(JSArguments.createOneArg(Undefined.instance, promiseCapability.getReject(), getErrorObject(e)));
+                JSFunction.callInFunctionRealm(JSArguments.createOneArg(Undefined.instance, promiseCapability.getReject(), getErrorObject(e)));
             }
             return;
         }
 
         // Perform the remaining steps of ContinueDynamicImport.
-        JSFunction.call(JSArguments.create(Undefined.instance, continuation.continueDynamicImportCallback(), continuation, module));
+        JSFunction.callInFunctionRealm(JSArguments.create(Undefined.instance, continuation.continueDynamicImportCallback(), continuation, module));
     }
 
     @TruffleBoundary
@@ -726,7 +730,7 @@ public final class GraalJSEvaluator implements JSParser {
             assert module.getEvaluationError() == null;
             if (!module.isAsyncEvaluation()) {
                 assert module.getStatus() == Status.Evaluated;
-                JSFunction.call(JSArguments.create(Undefined.instance, capability.getResolve(), Undefined.instance));
+                JSFunction.callInFunctionRealm(JSArguments.create(Undefined.instance, capability.getResolve(), Undefined.instance));
             }
             assert stack.isEmpty();
         } catch (AbstractTruffleException e) {
@@ -744,7 +748,7 @@ public final class GraalJSEvaluator implements JSParser {
         assert module.getStatus() == Status.Evaluated && module.getEvaluationError() == e;
 
         PromiseCapabilityRecord capability = module.getTopLevelCapability();
-        JSFunction.call(JSArguments.create(Undefined.instance, capability.getReject(), getErrorObject(e)));
+        JSFunction.callInFunctionRealm(JSArguments.create(Undefined.instance, capability.getReject(), getErrorObject(e)));
     }
 
     private static Object getErrorObject(AbstractTruffleException e) {
@@ -947,7 +951,7 @@ public final class GraalJSEvaluator implements JSParser {
         module.setStatus(Status.Evaluated);
         if (module.getTopLevelCapability() != null) {
             assert module.getCycleRoot() == module;
-            JSFunction.call(JSArguments.create(Undefined.instance, module.getTopLevelCapability().getResolve(), Undefined.instance));
+            JSFunction.callInFunctionRealm(JSArguments.create(Undefined.instance, module.getTopLevelCapability().getResolve(), Undefined.instance));
         }
         Set<CyclicModuleRecord> execList = new TreeSet<>(new Comparator<CyclicModuleRecord>() {
             @Override
@@ -969,7 +973,7 @@ public final class GraalJSEvaluator implements JSParser {
                     m.setStatus(Status.Evaluated);
                     if (m.getTopLevelCapability() != null) {
                         assert m.getCycleRoot() == m;
-                        JSFunction.call(JSArguments.create(Undefined.instance, m.getTopLevelCapability().getResolve(), Undefined.instance));
+                        JSFunction.callInFunctionRealm(JSArguments.create(Undefined.instance, m.getTopLevelCapability().getResolve(), Undefined.instance));
                     }
                 } catch (AbstractTruffleException ex) {
                     asyncModuleExecutionRejected(realm, m, getErrorObject(ex));
@@ -1000,7 +1004,7 @@ public final class GraalJSEvaluator implements JSParser {
          */
         if (module.getTopLevelCapability() != null) {
             assert module.getCycleRoot() == module;
-            JSFunction.call((JSFunctionObject) module.getTopLevelCapability().getReject(), Undefined.instance, new Object[]{error});
+            JSFunction.callInFunctionRealm((JSFunctionObject) module.getTopLevelCapability().getReject(), Undefined.instance, new Object[]{error});
         }
         for (CyclicModuleRecord m : module.getAsyncParentModules()) {
             asyncModuleExecutionRejected(realm, m, error);
@@ -1014,6 +1018,13 @@ public final class GraalJSEvaluator implements JSParser {
 
     @Override
     public ScriptNode parseScript(JSContext context, Source source, ByteBuffer binary) {
+        if (BytecodeSnapshot.isBytecodeSnapshot(binary)) {
+            try {
+                return BytecodeSnapshot.deserialize(context, source, binary);
+            } catch (IOException e) {
+                throw new IllegalArgumentException("Cannot deserialize bytecode snapshot", e);
+            }
+        }
         return ScriptNode.fromFunctionRoot((FunctionRootNode) new BinarySnapshotProvider(binary).apply(NodeFactory.getInstance(context), context, source));
     }
 

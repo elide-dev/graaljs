@@ -1,5 +1,5 @@
 /*
- * Copyright (c) 2018, 2025, Oracle and/or its affiliates. All rights reserved.
+ * Copyright (c) 2018, 2026, Oracle and/or its affiliates. All rights reserved.
  * DO NOT ALTER OR REMOVE COPYRIGHT NOTICES OR THIS FILE HEADER.
  *
  * Licensed under the Universal Permissive License v 1.0 as shown at http://oss.oracle.com/licenses/upl.
@@ -8,6 +8,9 @@
 /**
  * This script provides functions for the execution of the V8 test suite.
  */
+
+const {TestV8} = globalThis;
+delete globalThis.TestV8;
 
 // v8IgnoreResult is a special value returned by methods that we cannot
 // mock-up properly (like %HasFastProperties()). This value is accepted
@@ -102,12 +105,37 @@ Worker = (function() {
     };
 })();
 
+performance.measureMemory ??= function(options = {}) {
+    const field = () => ({jsMemoryEstimate: 0, jsMemoryRange: [0, 0]});
+    const result = {total: field()};
+    if (options?.detailed === true) {
+      result.current = field();
+      result.other = [];
+    }
+    return Promise.resolve().then(() => result);
+};
+
 // Ignore `assertTrue(Number.isInteger(e_runtime_id));` in exceptions-utils.js
 Number.isInteger = (function() {
     let originalIsInteger = Number.isInteger;
     return function(argument) {
         return argument === v8IgnoreResult ? v8IgnoreResult : originalIsInteger(argument);
     };
+})();
+
+// Web IDL mandates interface attributes be exposed as accessor properties. V8 currently exposes
+// WebAssembly.JSTag as a data property, and some testv8 tests assert that shape. Adjust only the
+// harness view to match V8's expectation without changing the engine semantics.
+(function() {
+    if (typeof WebAssembly === 'object') {
+        const jsTag = WebAssembly.JSTag;
+        Object.defineProperty(WebAssembly, 'JSTag', {
+            value: jsTag,
+            writable: false,
+            enumerable: false,
+            configurable: true,
+        });
+    }
 })();
 
 // Save `load` function in another binding so that tests that re-write ``load` binding can still
@@ -120,6 +148,10 @@ var d8 = {
         maxFixedArrayCapacity: 128 * 1024 * 1024
     },
     file: {
+        exists: function(path) {
+            path = `${path}`;
+            return TestV8.fileExists(path) || TestV8.fileExists(`lib/testv8/${path}`);
+        },
         execute: function(path) {
             d8_file_execute_load(path);
             // Ensures that assertTraps() checks just the error type
@@ -159,8 +191,13 @@ var d8 = {
             return o._serializationMockup;
         }
     },
-    terminate: function() {},
-    terminateNow: function() {}
+    // Approximate V8's uncatchable execution termination with a clean shell exit.
+    terminate: function() {
+        quit(0);
+    },
+    terminateNow: function() {
+        quit(0);
+    }
 };
 
 // The following stuff should be enabled by --expose-externalize-string,
@@ -214,8 +251,8 @@ globalThis['%PerformMicrotaskCheckpoint'] = function() {
     return TestV8.runMicrotasks();
 };
 
-globalThis['%EnqueueMicrotask'] = function(a) {
-    return undefined;
+globalThis.queueMicrotask = globalThis['%EnqueueMicrotask'] = function(callback) {
+    TestV8.enqueueJob(callback);
 };
 
 globalThis['%DebugPrint'] = function() {
@@ -330,16 +367,25 @@ globalThis['%HasFixedFloat64Elements'] = function(ob) {
     return true;
 };
 
+globalThis['%HasFixedFloat16Elements'] = function(ob) {
+    return true;
+};
+
 globalThis['%HasFixedUint8ClampedElements'] = function(ob) {
     return true;
 };
 
 //watch out: this might be modified by TestV8Runnable, see GR-29754.
 function gc(options) {
-    TestV8.gc();
     if (typeof options === 'object' && options.execution === 'async') {
-        return Promise.resolve();
+        return new Promise(resolve => {
+            TestV8.setTimeout(() => {
+                TestV8.gc();
+                resolve();
+            });
+        });
     }
+    TestV8.gc();
 }
 
 globalThis['%IsMinusZero'] = function(a) {
@@ -506,6 +552,10 @@ globalThis['%ArrayBufferDetach'] = function(arr) {
     TestV8.typedArrayDetachBuffer(arr);
 };
 
+globalThis['%ArrayBufferDetachForceWasm'] = function(arr) {
+    TestV8.arrayBufferDetachForceWasm(arr);
+};
+
 globalThis['%GetScript'] = function(name) {
     return undefined;
 };
@@ -571,6 +621,10 @@ globalThis['%MakeError'] = function(i,msg) {
 
 globalThis['%AllocateHeapNumber'] = function() {
     return 0;
+};
+
+globalThis['%AllocateHeapNumberWithValue'] = function(value) {
+    return Number(value);
 };
 
 globalThis['%DeoptimizeNow'] = globalThis['%_DeoptimizeNow'] = function() {
@@ -986,17 +1040,7 @@ globalThis['%GetWasmExceptionTagId'] = function(exception, instance) {
 };
 
 globalThis['%GetWasmExceptionValues'] = function(exception) {
-    let tag = TestV8.getWasmExceptionTag(exception);
-    let exceptionValues = [];
-    let i = 0;
-    while (true) {
-        try {
-            exceptionValues.push(exception.getArg(tag, i++));
-        } catch {
-            break;
-        }
-    }
-    return exceptionValues;
+    return TestV8.getWasmExceptionValues(exception);
 };
 
 globalThis['%FreezeWasmLazyCompilation'] = function() {
@@ -1019,6 +1063,25 @@ globalThis['%SetWasmThreadsEnabled'] = function() {
 };
 
 globalThis['%WasmTierUpFunction'] = function() {
+};
+
+globalThis['%FlushLiftoffCode'] = function() {
+};
+
+globalThis['%WasmDeoptsExecutedCount'] = function() {
+    return v8IgnoreResult;
+};
+
+globalThis['%WasmDeoptsExecutedForFunction'] = function() {
+    return v8IgnoreResult;
+};
+
+globalThis['%WasmCompiledExportWrappersCount'] = function() {
+    return v8IgnoreResult;
+};
+
+globalThis['%GetAbstractModuleSource'] = function() {
+    return Object.getPrototypeOf(WebAssembly.Module);
 };
 
 globalThis['%HandleDebuggerStatement'] = function() {
@@ -1046,6 +1109,9 @@ globalThis['%EnableCodeLoggingForTesting'] = function() {
 };
 
 globalThis['%TurbofanStaticAssert'] = function() {
+};
+
+globalThis['%AssertEscapeAnalysisElided'] = globalThis['%AssertNotPeeled'] = globalThis['%AssertPeeled'] = function() {
 };
 
 function setTimeout(callback) {
@@ -1438,6 +1504,11 @@ globalThis['%IsInWritableSharedSpace'] = function() {
 };
 
 globalThis['%WasmGenerateRandomModule'] = function() {
+    if (typeof WebAssembly !== 'object' || typeof WebAssembly.Module !== 'function') {
+        return undefined;
+    }
+    // Narrow shim for tests that only assert that the intrinsic yields a module.
+    return new WebAssembly.Module(new Uint8Array([0x00, 0x61, 0x73, 0x6d, 0x01, 0x00, 0x00, 0x00]));
 };
 
 globalThis['%WasmStruct'] = function() {
@@ -1459,4 +1530,35 @@ globalThis['%InstallBytecode'] = function(fn, bytecode) {
     if (bytecode.bytecode !== fn) {
         quit(0);
     }
+};
+
+globalThis['%CheckIsOnCentralStack'] = function() {
+};
+
+globalThis['%GenerateWasmCompilationHints'] = function() {
+};
+
+globalThis['%GetPrivateMember'] = function() {
+    throw new Error('Private member not found');
+};
+
+globalThis['%IsWasmPartialOOBWriteNoop'] = function() {
+    return v8IgnoreResult;
+};
+
+globalThis['%RegexpQuickCheckRejects'] = function() {
+    return v8IgnoreResult;
+};
+
+globalThis['%SerializeDeserializeNow'] = function() {
+};
+
+globalThis['%TakeHeapSnapshot'] = function() {
+};
+
+globalThis['%WasmTriggerTierUpForTesting'] = function() {
+};
+
+globalThis['%_GeneratorClose'] = function(generator) {
+    generator.return();
 };

@@ -119,6 +119,7 @@ public:
     static GraalValue* FromJavaObject(GraalIsolate* isolate, jobject java_object, bool create_new_local_ref);
     static GraalValue* FromJavaObject(GraalIsolate* isolate, jobject java_object, int type, bool use_shared_buffer);
     static GraalValue* FromJavaObject(GraalIsolate* isolate, jobject java_object, int type, bool use_shared_buffer, void* placement);
+    bool IsValue() const override;
     virtual bool IsObject() const;
     virtual bool IsFunction() const;
     virtual bool IsExternal() const;
@@ -188,6 +189,7 @@ public:
     v8::Local<v8::Uint32> ToArrayIndex() const;
     v8::Maybe<bool> Equals(v8::Local<v8::Value> that) const;
     bool StrictEquals(v8::Local<v8::Value> that) const;
+    bool SameValue(v8::Local<v8::Value> that) const;
     bool InstanceOf(v8::Local<v8::Object> object);
     v8::Local<v8::String> TypeOf(v8::Isolate* isolate);
     v8::MaybeLocal<v8::String> ToDetailString(v8::Local<v8::Context> context) const;

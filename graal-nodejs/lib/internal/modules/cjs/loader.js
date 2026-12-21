@@ -168,6 +168,7 @@ const {
   setHasStartedUserCJSExecution,
   stripBOM,
   toRealPath,
+  getRequireStack,
 } = require('internal/modules/helpers');
 const {
   convertCJSFilenameToURL,
@@ -183,6 +184,11 @@ const { stripTypeScriptModuleTypes } = require('internal/modules/typescript');
 const packageJsonReader = require('internal/modules/package_json_reader');
 const { getOptionValue, getEmbedderOptions } = require('internal/options');
 const shouldReportRequiredModules = getLazy(() => process.env.WATCH_REPORT_DEPENDENCIES);
+
+const {
+  hasPackageMap,
+  packageMapResolve,
+} = require('internal/modules/package_map');
 
 const {
   vm_dynamic_import_default_internal,
@@ -223,7 +229,7 @@ let { startTimer, endTimer } = debugWithTimer('module_timer', (start, end) => {
 const { tracingChannel } = require('diagnostics_channel');
 const onRequire = getLazy(() => tracingChannel('module.require'));
 
-const relativeResolveCache = { __proto__: null };
+const relativeResolveCache = new SafeMap();
 
 let requireDepth = 0;
 let isPreloading = false;
@@ -327,6 +333,28 @@ function reportModuleNotFoundToWatchMode(basePath, extensions) {
   if (shouldReportRequiredModules() && process.send) {
     process.send({ 'watch:require': ArrayPrototypeMap(extensions, (ext) => path.resolve(`${basePath}${ext}`)) });
   }
+}
+
+/**
+ * Tell the watch mode that a module was required, from within a worker thread.
+ * @param {string} filename Absolute path of the module
+ * @returns {void}
+ */
+function reportModuleToWatchModeFromWorker(filename) {
+  if (!shouldReportRequiredModules()) {
+    return;
+  }
+  const { isMainThread } = internalBinding('worker');
+  if (isMainThread) {
+    return;
+  }
+  // Lazy require to avoid circular dependency: worker_threads is loaded after
+  // the CJS loader is fully set up.
+  const { parentPort } = require('worker_threads');
+  if (!parentPort) {
+    return;
+  }
+  parentPort.postMessage({ 'watch:require': [filename] });
 }
 
 /**
@@ -645,14 +673,55 @@ function trySelf(parentPath, request, conditions) {
     return false;
   }
 
+  return resolveExpansion(expansion, pkg.path, pkg.data, parentPath, conditions);
+}
+
+/**
+ * Try to resolve using package map (if enabled via --experimental-package-map).
+ * @param {string} request - The bare specifier
+ * @param {Module} parent - The parent module
+ * @param {Set<string>} conditions - Export conditions
+ * @returns {string|undefined}
+ */
+function tryPackageMapResolveCJS(request, parent, conditions) {
+  if (!hasPackageMap()) { return undefined; }
+
+  const parentPath = trySelfParentPath(parent);
+  if (!parentPath) { return undefined; }
+
+  const mapped = packageMapResolve(request, parentPath);
+  if (mapped === undefined) {
+    const requireStack = getRequireStack(parent);
+    const message = getRequireStackMessage(request, requireStack);
+    // eslint-disable-next-line no-restricted-syntax
+    const err = new Error(message);
+    setOwnProperty(err, 'code', 'MODULE_NOT_FOUND');
+    setOwnProperty(err, 'requireStack', requireStack);
+    throw err;
+  }
+
+  const { packagePath, subpath } = mapped;
+
+  const packageJSONPath = path.resolve(packagePath, 'package.json');
+  const pkg = packageJsonReader.read(packageJSONPath);
+  if (pkg.exports !== undefined) {
+    return resolveExpansion(subpath, packageJSONPath, pkg, parentPath, conditions);
+  }
+
+  // No exports - try standard path resolution within the package
+  return Module._findPath(subpath, [packagePath], false, conditions);
+}
+
+function resolveExpansion(expansion, pkgJsonPath, pkgData, parentPath, conditions) {
+  const pkgPath = path.dirname(pkgJsonPath);
   try {
     const { packageExportsResolve } = require('internal/modules/esm/resolve');
     return finalizeEsmResolution(packageExportsResolve(
-      pathToFileURL(pkg.path), expansion, pkg.data,
-      pathToFileURL(parentPath), conditions), parentPath, pkg.path);
+      pathToFileURL(pkgJsonPath), expansion, pkgData,
+      pathToFileURL(parentPath), conditions), parentPath, pkgPath);
   } catch (e) {
     if (e.code === 'ERR_MODULE_NOT_FOUND') {
-      throw createEsmNotFoundErr(request, pkg.path);
+      throw createEsmNotFoundErr(expansion, pkgPath);
     }
     throw e;
   }
@@ -1035,41 +1104,69 @@ function getExportsForCircularRequire(module) {
   return module.exports;
 }
 
+
+/**
+ * Wraps result of Module._resolveFilename to include additional fields for hooks.
+ * See resolveForCJSWithHooks.
+ * @param {string} specifier
+ * @param {Module|undefined} parent
+ * @param {boolean} isMain
+ * @param {ResolveFilenameOptions} options
+ * @returns {{url?: string, format?: string, parentURL?: string, filename: string}}
+ */
+function wrapResolveFilename(specifier, parent, isMain, options) {
+  const filename = Module._resolveFilename(specifier, parent, isMain, options).toString();
+  return { __proto__: null, url: undefined, format: undefined, filename };
+}
+
+/**
+ * See resolveForCJSWithHooks.
+ * @param {string} specifier
+ * @param {Module|undefined} parent
+ * @param {boolean} isMain
+ * @param {ResolveFilenameOptions} options
+ * @returns {{url?: string, format?: string, parentURL?: string, filename: string}}
+ */
+function defaultResolveImplForCJSLoading(specifier, parent, isMain, options) {
+  // For backwards compatibility, when encountering requests starting with node:,
+  // throw ERR_UNKNOWN_BUILTIN_MODULE on failure or return the normalized ID on success
+  // without going into Module._resolveFilename.
+  let normalized;
+  if (StringPrototypeStartsWith(specifier, 'node:')) {
+    normalized = BuiltinModule.normalizeRequirableId(specifier);
+    if (!normalized) {
+      throw new ERR_UNKNOWN_BUILTIN_MODULE(specifier);
+    }
+    return { __proto__: null, url: specifier, format: 'builtin', filename: normalized };
+  }
+  return wrapResolveFilename(specifier, parent, isMain, options);
+}
+
+/**
+ * @typedef {{
+ *   resolved?: {url?: string, format?: string, filename: string},
+ *   shouldSkipModuleHooks?: boolean,
+ *   source?: string|ArrayBufferView|ArrayBuffer,
+ *   requireResolveOptions?: ResolveFilenameOptions,
+ * }} CJSModuleLoadInternalOptions
+ */
+
 /**
  * Resolve a module request for CommonJS, invoking hooks from module.registerHooks()
  * if necessary.
  * @param {string} specifier
  * @param {Module|undefined} parent
  * @param {boolean} isMain
- * @param {boolean} shouldSkipModuleHooks
+ * @param {CJSModuleLoadInternalOptions} internalOptions
  * @returns {{url?: string, format?: string, parentURL?: string, filename: string}}
  */
-function resolveForCJSWithHooks(specifier, parent, isMain, shouldSkipModuleHooks) {
-  let defaultResolvedURL;
-  let defaultResolvedFilename;
-  let format;
-
-  function defaultResolveImpl(specifier, parent, isMain, options) {
-    // For backwards compatibility, when encountering requests starting with node:,
-    // throw ERR_UNKNOWN_BUILTIN_MODULE on failure or return the normalized ID on success
-    // without going into Module._resolveFilename.
-    let normalized;
-    if (StringPrototypeStartsWith(specifier, 'node:')) {
-      normalized = BuiltinModule.normalizeRequirableId(specifier);
-      if (!normalized) {
-        throw new ERR_UNKNOWN_BUILTIN_MODULE(specifier);
-      }
-      defaultResolvedURL = specifier;
-      format = 'builtin';
-      return normalized;
-    }
-    return Module._resolveFilename(specifier, parent, isMain, options).toString();
-  }
-
+function resolveForCJSWithHooks(specifier, parent, isMain, internalOptions) {
+  const { requireResolveOptions, shouldSkipModuleHooks } = internalOptions;
+  const defaultResolveImpl = requireResolveOptions ?
+    wrapResolveFilename : defaultResolveImplForCJSLoading;
   // Fast path: no hooks, just return simple results.
   if (!resolveHooks.length || shouldSkipModuleHooks) {
-    const filename = defaultResolveImpl(specifier, parent, isMain);
-    return { __proto__: null, url: defaultResolvedURL, filename, format };
+    return defaultResolveImpl(specifier, parent, isMain, requireResolveOptions);
   }
 
   // Slow path: has hooks, do the URL conversions and invoke hooks with contexts.
@@ -1098,27 +1195,25 @@ function resolveForCJSWithHooks(specifier, parent, isMain, shouldSkipModuleHooks
     } else {
       conditionSet = getCjsConditions();
     }
-    defaultResolvedFilename = defaultResolveImpl(specifier, parent, isMain, {
+
+    const result = defaultResolveImpl(specifier, parent, isMain, {
       __proto__: null,
+      paths: requireResolveOptions?.paths,
       conditions: conditionSet,
     });
+    // If the default resolver does not return a URL, convert it for the public API.
+    result.url ??= convertCJSFilenameToURL(result.filename);
 
-    defaultResolvedURL = convertCJSFilenameToURL(defaultResolvedFilename);
-    return { __proto__: null, url: defaultResolvedURL };
+    // Remove filename because it's not part of the public API.
+    // TODO(joyeecheung): maybe expose it in the public API to avoid re-conversion for users too.
+    return { __proto__: null, url: result.url, format: result.format };
   }
 
   const resolveResult = resolveWithHooks(specifier, parentURL, /* importAttributes */ undefined,
                                          getCjsConditionsArray(), defaultResolve);
-  const { url } = resolveResult;
-  format = resolveResult.format;
-
-  let filename;
-  if (url === defaultResolvedURL) {  // Not overridden, skip the re-conversion.
-    filename = defaultResolvedFilename;
-  } else {
-    filename = convertURLToCJSFilename(url);
-  }
-
+  const { url, format } = resolveResult;
+  // Convert the URL from the hook chain back to a filename for internal use.
+  const filename = convertURLToCJSFilename(url);
   const result = { __proto__: null, url, format, filename, parentURL };
   debug('resolveForCJSWithHooks', specifier, parent?.id, isMain, shouldSkipModuleHooks, '->', result);
   return result;
@@ -1213,20 +1308,23 @@ function loadBuiltinWithHooks(id, url, format) {
  * @param {string} request Specifier of module to load via `require`
  * @param {Module} parent Absolute path of the module importing the child
  * @param {boolean} isMain Whether the module is the main entry point
- * @param {object|undefined} options Additional options for loading the module
+ * @param {CJSModuleLoadInternalOptions|undefined} internalOptions Additional options for loading the module
  * @returns {object}
  */
-Module._load = function(request, parent, isMain, options = kEmptyObject) {
-  let relResolveCacheIdentifier;
+Module._load = function(request, parent, isMain, internalOptions = kEmptyObject) {
+  let parentPath;
+  let relResolveCacheByDir;
   if (parent) {
     debug('Module._load REQUEST %s parent: %s', request, parent.id);
-    // Fast path for (lazy loaded) modules in the same directory. The indirect
-    // caching is required to allow cache invalidation without changing the old
-    // cache key names.
-    relResolveCacheIdentifier = `${parent.path}\x00${request}`;
-    const filename = relativeResolveCache[relResolveCacheIdentifier];
-    reportModuleToWatchMode(filename);
+    // Fast path for (lazy loaded) modules in the same directory. Keyed by
+    // parent directory and then request, so no concatenated cache key
+    // string is allocated per require() call.
+    parentPath = parent.path;
+    relResolveCacheByDir = relativeResolveCache.get(parentPath);
+    const filename = relResolveCacheByDir?.[request];
     if (filename !== undefined) {
+      reportModuleToWatchMode(filename);
+      reportModuleToWatchModeFromWorker(filename);
       const cachedModule = Module._cache[filename];
       if (cachedModule !== undefined) {
         updateChildren(parent, cachedModule, true);
@@ -1235,11 +1333,14 @@ Module._load = function(request, parent, isMain, options = kEmptyObject) {
         }
         return cachedModule.exports;
       }
-      delete relativeResolveCache[relResolveCacheIdentifier];
+      delete relResolveCacheByDir[request];
     }
   }
 
-  const resolveResult = resolveForCJSWithHooks(request, parent, isMain, options.shouldSkipModuleHooks);
+  // If the module has been resolved by a short-circuiting synchronous resolve hook,
+  // avoid running the default resolution from disk again.
+  const resolveResult = internalOptions.resolved ??
+    resolveForCJSWithHooks(request, parent, isMain, internalOptions);
   let { format } = resolveResult;
   const { url, filename } = resolveResult;
 
@@ -1316,6 +1417,7 @@ Module._load = function(request, parent, isMain, options = kEmptyObject) {
     }
 
     reportModuleToWatchMode(filename);
+    reportModuleToWatchModeFromWorker(filename);
     Module._cache[filename] = module;
     module[kIsCachedByESMLoader] = false;
     // If there are resolve hooks, carry the context information into the
@@ -1326,8 +1428,24 @@ Module._load = function(request, parent, isMain, options = kEmptyObject) {
     module[kLastModuleParent] = parent;
   }
 
-  if (parent !== undefined) {
-    relativeResolveCache[relResolveCacheIdentifier] = filename;
+  // The module source was provided by a short-circuiting synchronous hook,
+  // assign them into the module to avoid triggering the default load step again.
+  if (internalOptions.source !== undefined) {
+    module[kModuleSource] ??= internalOptions.source;
+    module[kURL] ??= url;
+    module[kFormat] ??= format;
+  }
+
+  if (parent) {
+    // Only create the per-directory bucket once there is an entry to store,
+    // so builtins and failed resolutions don't leave empty buckets behind.
+    if (relResolveCacheByDir === undefined) {
+      // A plain object handles dynamically built specifier strings
+      // better than a Map here.
+      relResolveCacheByDir = { __proto__: null };
+      relativeResolveCache.set(parentPath, relResolveCacheByDir);
+    }
+    relResolveCacheByDir[request] = filename;
   }
 
   let threw = true;
@@ -1338,7 +1456,9 @@ Module._load = function(request, parent, isMain, options = kEmptyObject) {
     if (threw) {
       delete Module._cache[filename];
       if (parent !== undefined) {
-        delete relativeResolveCache[relResolveCacheIdentifier];
+        if (relResolveCacheByDir !== undefined) {
+          delete relResolveCacheByDir[request];
+        }
         const children = parent?.children;
         if (ArrayIsArray(children)) {
           const index = ArrayPrototypeIndexOf(children, module);
@@ -1375,6 +1495,14 @@ Module._resolveFilename = function(request, parent, isMain, options) {
   }
   const conditions = (options?.conditions) || getCjsConditions();
 
+  // Try package map resolution for bare specifiers (if --experimental-package-map is set)
+  if (request[0] !== '#' && !isRelative(request) && !path.isAbsolute(request)) {
+    const resolved = tryPackageMapResolveCJS(request, parent, conditions);
+    if (resolved !== undefined) {
+      return resolved;
+    }
+  }
+
   let paths;
 
   if (typeof options === 'object' && options !== null) {
@@ -1407,8 +1535,9 @@ Module._resolveFilename = function(request, parent, isMain, options) {
     paths = Module._resolveLookupPaths(request, parent);
   }
 
-  if (request[0] === '#' && (parent?.filename || parent?.id === '<repl>')) {
-    const parentPath = parent?.filename ?? process.cwd() + path.sep;
+  const parentPath = trySelfParentPath(parent);
+
+  if (request[0] === '#' && (parent.filename || parent.id === '<repl>')) {
     const pkg = packageJsonReader.getNearestParentPackageJSON(parentPath);
     if (pkg?.data.imports != null) {
       try {
@@ -1428,7 +1557,6 @@ Module._resolveFilename = function(request, parent, isMain, options) {
   }
 
   // Try module self resolution first
-  const parentPath = trySelfParentPath(parent);
   const selfResolved = trySelf(parentPath, request, conditions);
   if (selfResolved) {
     const cacheKey = request + '\x00' +
@@ -1440,24 +1568,26 @@ Module._resolveFilename = function(request, parent, isMain, options) {
   // Look up the filename first, since that's the cache key.
   const filename = Module._findPath(request, paths, isMain, conditions);
   if (filename) { return filename; }
-  const requireStack = [];
-  for (let cursor = parent;
-    cursor;
-    // TODO(joyeecheung): it makes more sense to use kLastModuleParent here.
-    cursor = cursor[kFirstModuleParent]) {
-    ArrayPrototypePush(requireStack, cursor.filename || cursor.id);
-  }
+
+  const requireStack = getRequireStack(parent);
+  const message = getRequireStackMessage(request, requireStack);
+
+  // eslint-disable-next-line no-restricted-syntax
+  const err = new Error(message);
+  setOwnProperty(err, 'code', 'MODULE_NOT_FOUND');
+  setOwnProperty(err, 'requireStack', requireStack);
+
+  throw err;
+};
+
+function getRequireStackMessage(request, requireStack) {
   let message = `Cannot find module '${request}'`;
   if (requireStack.length > 0) {
     message = message + '\nRequire stack:\n- ' +
               ArrayPrototypeJoin(requireStack, '\n- ');
   }
-  // eslint-disable-next-line no-restricted-syntax
-  const err = new Error(message);
-  err.code = 'MODULE_NOT_FOUND';
-  err.requireStack = requireStack;
-  throw err;
-};
+  return message;
+}
 
 /**
  * Finishes resolving an ES module specifier into an absolute file path.
@@ -1737,7 +1867,7 @@ function wrapSafe(filename, content, cjsModuleInstance, format) {
     } else {
       // For modules being loaded by `require()`, if require(esm) is disabled,
       // don't try to reparse to detect format and just throw for ESM syntax.
-      shouldDetectModule = getOptionValue('--experimental-require-module');
+      shouldDetectModule = getOptionValue('--require-module');
     }
   }
   const result = compileFunctionForCJSLoader(content, filename, false /* is_sea_main */, shouldDetectModule);
@@ -1761,7 +1891,8 @@ function wrapSafe(filename, content, cjsModuleInstance, format) {
  */
 Module.prototype._compile = function(content, filename, format) {
   if (format === 'commonjs-typescript' || format === 'module-typescript' || format === 'typescript') {
-    content = stripTypeScriptModuleTypes(content, filename);
+    this[kURL] ??= convertCJSFilenameToURL(filename);
+    content = stripTypeScriptModuleTypes(content, filename, this[kURL]);
     switch (format) {
       case 'commonjs-typescript': {
         format = 'commonjs';
@@ -1779,8 +1910,6 @@ Module.prototype._compile = function(content, filename, format) {
     }
   }
 
-  let redirects;
-
   let compiledWrapper;
   if (format !== 'module') {
     const result = wrapSafe(filename, content, this, format);
@@ -1796,7 +1925,7 @@ Module.prototype._compile = function(content, filename, format) {
   }
 
   const dirname = path.dirname(filename);
-  const require = makeRequireFunction(this, redirects);
+  const require = makeRequireFunction(this);
   let result;
   const exports = this.exports;
   const thisValue = exports;
@@ -1936,7 +2065,7 @@ Module._extensions['.js'] = function(module, filename) {
   const { source, format: loadedFormat } = loadSource(module, filename, format);
   // Function require shouldn't be used in ES modules when require(esm) is disabled.
   if ((loadedFormat === 'module' || loadedFormat === 'module-typescript') &&
-    !getOptionValue('--experimental-require-module')) {
+    !getOptionValue('--require-module')) {
     const err = getRequireESMError(module, pkg, source, filename);
     throw err;
   }

@@ -32,6 +32,7 @@
 /tags
 /tags.*
 /doc/api.xml
+/docs/
 /node
 /node_g
 /gon-config.json
@@ -116,6 +117,11 @@ _UpgradeReport_Files/
 tools/*/*.i
 tools/*/*.i.tmp
 
+# === Rules for pgo artifacts ===
+*.profdata
+*.profraw
+*.gcda
+
 # === Rules for release artifacts ===
 /*.tar.*
 /*.pkg
@@ -172,6 +178,11 @@ CTestTestfile.cmake
 cmake_install.cmake
 install_manifest.txt
 *.cbp
+
+# === Rules for AI assistants ===
+CLAUDE.md
+AGENTS.md
+AGENTS.override.md
 
 # === Global Rules ===
 # Keep last to avoid being excluded

@@ -55,6 +55,7 @@ import com.oracle.truffle.api.interop.InteropException;
 import com.oracle.truffle.api.interop.InteropLibrary;
 import com.oracle.truffle.api.source.Source;
 import com.oracle.truffle.api.strings.TruffleString;
+import com.oracle.truffle.js.builtins.helper.JSCollectionsHashCodeNode;
 import com.oracle.truffle.js.runtime.array.TypedArray;
 import com.oracle.truffle.js.runtime.builtins.JSAbstractArray;
 import com.oracle.truffle.js.runtime.builtins.JSArray;
@@ -92,6 +93,7 @@ import com.oracle.truffle.js.runtime.builtins.wasm.JSWebAssemblyModule;
 import com.oracle.truffle.js.runtime.builtins.wasm.JSWebAssemblyModuleObject;
 import com.oracle.truffle.js.runtime.objects.JSAttributes;
 import com.oracle.truffle.js.runtime.objects.JSObject;
+import com.oracle.truffle.js.runtime.objects.JSObjectUtil;
 import com.oracle.truffle.js.runtime.objects.Null;
 import com.oracle.truffle.js.runtime.objects.PropertyDescriptor;
 import com.oracle.truffle.js.runtime.objects.Undefined;
@@ -229,6 +231,14 @@ public class SerializedData {
     }
 
     private void serializeSharedArrayBuffer(JSArrayBufferObject.Shared sharedArrayBuffer) {
+        Object memoryObject = JSObjectUtil.getHiddenProperty(sharedArrayBuffer, JSWebAssemblyMemoryObject.MEMORY_OBJECT_ID);
+        if (!sharedArrayBuffer.isFixedLength() && memoryObject instanceof JSWebAssemblyMemoryObject webAssemblyMemory) {
+            data.add(Type.WebAssemblyMemoryBuffer);
+            data.add(webAssemblyMemory.getWASMMemory());
+            data.add(webAssemblyMemory.hasAddressType64());
+            data.add(sharedArrayBuffer.getWaiterList());
+            return;
+        }
         data.add(Type.SharedArrayBuffer);
         data.add(sharedArrayBuffer.getByteBuffer());
         data.add(sharedArrayBuffer.getByteLengthObject());
@@ -250,15 +260,23 @@ public class SerializedData {
             JSArrayBufferObject.Interop interopBuffer = (JSArrayBufferObject.Interop) arrayBuffer;
             Object foreignBuffer = interopBuffer.getInteropBuffer();
             int length = interopBuffer.getByteLength();
-            byte[] array = new byte[length];
+            long capacity = Math.max(length, interopBuffer.getMaxByteLength());
+            if (capacity > interopBuffer.getJSContext().getLanguageOptions().maxTypedArrayLength()) {
+                throw Errors.createRangeError("Array buffer allocation failed");
+            }
+            int backingCapacity = (int) capacity;
+            boolean direct = arrayBuffer.getJSContext().isOptionDirectByteBuffer();
             try {
-                InteropLibrary.getUncached().readBuffer(foreignBuffer, 0, array, 0, length);
-                if (arrayBuffer.getJSContext().isOptionDirectByteBuffer()) {
-                    ByteBuffer byteBuffer = ByteBuffer.allocateDirect(length);
+                if (direct) {
+                    byte[] array = new byte[length];
+                    InteropLibrary.getUncached().readBuffer(foreignBuffer, 0, array, 0, length);
+                    ByteBuffer byteBuffer = ByteBuffer.allocateDirect(backingCapacity);
                     byteBuffer.put(0, array);
                     content = byteBuffer;
                 } else {
-                    content = array;
+                    byte[] byteArray = new byte[backingCapacity];
+                    InteropLibrary.getUncached().readBuffer(foreignBuffer, 0, byteArray, 0, length);
+                    content = byteArray;
                 }
             } catch (InteropException iex) {
                 throw couldNotBeClonedError(interopBuffer);
@@ -267,7 +285,7 @@ public class SerializedData {
         serializeArrayBufferImpl(content, arrayBuffer.getByteLength(), arrayBuffer.getMaxByteLength());
     }
 
-    private void serializeArrayBufferImpl(Object content, int byteLength, int maxByteLength) {
+    private void serializeArrayBufferImpl(Object content, int byteLength, long maxByteLength) {
         data.add(Type.ArrayBuffer);
         data.add(content);
         data.add(byteLength);
@@ -294,20 +312,20 @@ public class SerializedData {
 
     private void serializeMap(JSMapObject mapObject) {
         data.add(Type.Map);
-        JSHashMap map = mapObject.getMap();
-        data.add(map.size());
-        JSHashMap.Cursor cursor = map.getEntries();
+        data.add(mapObject.size());
+        JSHashMap.Cursor cursor = mapObject.getEntries();
         while (cursor.advance()) {
-            serializeValue(cursor.getKey());
-            serializeValue(cursor.getValue());
+            Object key = cursor.getKey();
+            Object value = cursor.getValue();
+            serializeValue(key);
+            serializeValue(value);
         }
     }
 
     private void serializeSet(JSSetObject setObject) {
         data.add(Type.Set);
-        JSHashMap map = setObject.getMap();
-        data.add(map.size());
-        JSHashMap.Cursor cursor = map.getEntries();
+        data.add(setObject.size());
+        JSHashMap.Cursor cursor = setObject.getEntries();
         while (cursor.advance()) {
             serializeValue(cursor.getKey());
         }
@@ -348,10 +366,10 @@ public class SerializedData {
         if (memoryObject.isShared()) {
             Object wasmMemory = memoryObject.getWASMMemory();
             JSArrayBufferObject arrayBuffer = memoryObject.getBufferObject(memoryObject.getJSContext(), JSRealm.get(null));
-            JSAgentWaiterList waiterList = JSSharedArrayBuffer.getWaiterList(arrayBuffer);
             data.add(Type.WebAssemblyMemory);
             data.add(wasmMemory);
-            data.add(waiterList);
+            data.add(memoryObject.hasAddressType64());
+            serializeValue(arrayBuffer);
         } else {
             throw couldNotBeClonedError(memoryObject);
         }
@@ -359,7 +377,6 @@ public class SerializedData {
 
     private void serializeWebAssemblyModule(JSWebAssemblyModuleObject moduleObject) {
         data.add(Type.WebAssemblyModule);
-        data.add(moduleObject.getWASMModule());
         data.add(moduleObject.getWASMSource());
     }
 
@@ -404,10 +421,11 @@ public class SerializedData {
             case Error -> deserializeError(realm, iter);
             case Array -> deserializeArray(realm, iter, deserialized);
             case Object -> deserializeObject(realm, iter, deserialized);
-            case WebAssemblyMemory -> deserializeWebAssemblyMemory(realm, iter);
+            case WebAssemblyMemoryBuffer -> deserializeWebAssemblyMemoryBuffer(realm, iter);
+            case WebAssemblyMemory -> deserializeWebAssemblyMemory(realm, iter, deserialized);
             case WebAssemblyModule -> deserializeWebAssemblyModule(realm, iter);
         };
-        if (type != Type.Primitive && type != Type.Duplicate && type != Type.Map && type != Type.Set && type != Type.Array && type != Type.Object) {
+        if (type != Type.Primitive && type != Type.Duplicate && type != Type.Map && type != Type.Set && type != Type.Array && type != Type.Object && type != Type.WebAssemblyMemory) {
             deserialized.add(result);
         }
         return result;
@@ -424,7 +442,7 @@ public class SerializedData {
     private static Object deserializeSharedArrayBuffer(JSRealm realm, Iterator<Object> iter) {
         ByteBuffer byteBuffer = (ByteBuffer) iter.next();
         AtomicInteger byteLength = (AtomicInteger) iter.next();
-        int maxByteLength = (int) iter.next();
+        long maxByteLength = (Long) iter.next();
         JSAgentWaiterList waiterList = (JSAgentWaiterList) iter.next();
         JSArrayBufferObject sharedArrayBuffer = JSSharedArrayBuffer.createSharedArrayBuffer(realm.getContext(), realm, byteBuffer, byteLength, maxByteLength);
         ((JSArrayBufferObject.Shared) sharedArrayBuffer).setWaiterList(waiterList);
@@ -435,7 +453,7 @@ public class SerializedData {
         JSContext context = realm.getContext();
         Object content = iter.next();
         int byteLength = (int) iter.next();
-        int maxByteLength = (int) iter.next();
+        long maxByteLength = (Long) iter.next();
         if (content instanceof byte[] || content == null) {
             return JSArrayBuffer.createArrayBuffer(context, realm, (byte[]) content, byteLength, maxByteLength);
         } else if (content instanceof ByteBuffer buffer) {
@@ -463,12 +481,11 @@ public class SerializedData {
     private static Object deserializeMap(JSRealm realm, Iterator<Object> iter, List<Object> deserialized) {
         JSMapObject mapObject = JSMap.create(realm.getContext(), realm);
         deserialized.add(mapObject);
-        JSHashMap map = mapObject.getMap();
         int size = (int) iter.next();
         for (int i = 0; i < size; i++) {
             Object key = deserializeValue(realm, iter, deserialized);
             Object value = deserializeValue(realm, iter, deserialized);
-            map.put(key, value);
+            mapObject.put(key, JSCollectionsHashCodeNode.getUncached().execute(key), value);
         }
         return mapObject;
     }
@@ -476,11 +493,10 @@ public class SerializedData {
     private static Object deserializeSet(JSRealm realm, Iterator<Object> iter, List<Object> deserialized) {
         JSSetObject setObject = JSSet.create(realm.getContext(), realm);
         deserialized.add(setObject);
-        JSHashMap map = setObject.getMap();
         int size = (int) iter.next();
         for (int i = 0; i < size; i++) {
             Object value = deserializeValue(realm, iter, deserialized);
-            map.put(value, value);
+            setObject.add(value, JSCollectionsHashCodeNode.getUncached().execute(value));
         }
         return setObject;
     }
@@ -491,7 +507,8 @@ public class SerializedData {
         Object stack = iter.next();
         Object cause = iter.next();
         JSErrorObject errorObject = JSError.create(type, realm, message);
-        JSObject.set(errorObject, JSError.STACK_NAME, stack);
+        // Structured clone restores stack as Error internal data, not through the public accessor.
+        JSError.setFormattedStack(errorObject, stack);
         if (cause != Undefined.instance) {
             JSObject.defineOwnProperty(errorObject, Strings.CAUSE, PropertyDescriptor.createData(cause, JSAttributes.getDefaultNotEnumerable()));
         }
@@ -522,19 +539,46 @@ public class SerializedData {
         }
     }
 
-    private static Object deserializeWebAssemblyMemory(JSRealm realm, Iterator<Object> iter) {
+    private static Object deserializeWebAssemblyMemory(JSRealm realm, Iterator<Object> iter, List<Object> deserialized) {
         Object wasmMemory = iter.next();
-        JSAgentWaiterList waiterList = (JSAgentWaiterList) iter.next();
+        boolean addressType64 = (boolean) iter.next();
         JSContext context = realm.getContext();
-        JSWebAssemblyMemoryObject webAssemblyMemory = JSWebAssemblyMemory.create(context, realm, wasmMemory, true);
-        JSArrayBufferObject arrayBuffer = webAssemblyMemory.getBufferObject(context, realm);
-        JSSharedArrayBuffer.setWaiterList(arrayBuffer, waiterList);
+        JSWebAssemblyMemoryObject webAssemblyMemory = JSWebAssemblyMemory.createMaximumUnknown(context, realm, wasmMemory, true);
+        assert webAssemblyMemory.hasAddressType64() == addressType64;
+        deserialized.add(webAssemblyMemory);
+        JSArrayBufferObject arrayBuffer = (JSArrayBufferObject) deserializeValue(realm, iter, deserialized);
+        synchronized (wasmMemory) {
+            boolean staleFixedLengthBuffer = false;
+            if (arrayBuffer.isFixedLength()) {
+                try {
+                    long currentByteLength = InteropLibrary.getUncached().getBufferSize(wasmMemory);
+                    staleFixedLengthBuffer = arrayBuffer.getByteLength() < currentByteLength;
+                } catch (InteropException ex) {
+                    throw Errors.shouldNotReachHere(ex);
+                }
+            }
+            if (!staleFixedLengthBuffer) {
+                webAssemblyMemory.setBufferObject(arrayBuffer);
+            }
+        }
         return webAssemblyMemory;
     }
 
+    private static Object deserializeWebAssemblyMemoryBuffer(JSRealm realm, Iterator<Object> iter) {
+        Object wasmMemory = iter.next();
+        boolean addressType64 = (boolean) iter.next();
+        JSAgentWaiterList waiterList = (JSAgentWaiterList) iter.next();
+        JSContext context = realm.getContext();
+        JSWebAssemblyMemoryObject webAssemblyMemory = JSWebAssemblyMemory.createMaximumUnknown(context, realm, wasmMemory, true);
+        assert webAssemblyMemory.hasAddressType64() == addressType64;
+        JSArrayBufferObject arrayBuffer = webAssemblyMemory.createResizableBufferObject(context, realm);
+        JSSharedArrayBuffer.setWaiterList(arrayBuffer, waiterList);
+        return arrayBuffer;
+    }
+
     private static Object deserializeWebAssemblyModule(JSRealm realm, Iterator<Object> iter) {
-        Object wasmModule = iter.next();
         Source wasmSource = (Source) iter.next();
+        Object wasmModule = JSWebAssemblyModule.moduleDecode(realm, wasmSource);
         return JSWebAssemblyModule.create(realm.getContext(), realm, wasmModule, wasmSource);
     }
 
@@ -556,6 +600,7 @@ public class SerializedData {
         Error,
         Array,
         Object,
+        WebAssemblyMemoryBuffer,
         WebAssemblyMemory,
         WebAssemblyModule
     }

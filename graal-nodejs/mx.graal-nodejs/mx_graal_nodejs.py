@@ -49,6 +49,10 @@ _is_windows = _current_os == 'windows'
 _current_arch = mx.get_arch()
 _config_files = [join(_suite.dir, f) for f in ('configure', 'configure.py')]
 _generated_config_files = [join(_suite.dir, f) for f in ('config.gypi', 'config.status', 'configure.pyc', 'config.mk', 'icu_config.gypi')]
+_core_module_snapshots = {
+    '--binary': '.bin',
+    #'--bytecode': '.bci',
+}
 
 class GraalNodeJsTags:
     allTests = 'all'
@@ -221,6 +225,10 @@ class GraalNodeJsBuildTask(mx.NativeBuildTask):
     def needsBuild(self, newestInput):
         return (True, None)  # Always try to build
 
+    def supportsRebuildCheck(self):
+        # We always try to build
+        return False
+
     def clean(self, forBuild=False):
         if not forBuild:
             if _is_windows:
@@ -342,14 +350,19 @@ class PreparsedCoreModulesBuildTask(mx.ArchivableBuildTask):
 
         mx.run(['python3', join('tools', 'expand-js-modules.py'), outputDir] + [join('lib', m) for m in moduleSet] + macroFiles,
                cwd=_suite.dir)
-        if not (hasattr(self.args, "jdt") and self.args.jdt and not self.args.force_javac):
-            mx.run_java(['-cp', mx.classpath([snapshotToolDistribution]),
-                         '-Dpolyglot.engine.WarnInterpreterOnly=false',
+        if moduleSet and _core_module_snapshots:
+            mx.run_java([
+                    '-cp', mx.classpath([snapshotToolDistribution]),
+                    '-Dpolyglot.engine.WarnInterpreterOnly=false',
                     mx.distribution(snapshotToolDistribution).mainClass,
-                    '--binary', '--wrapped', '--outdir=' + outputDirBin, '--indir=' + outputDirBin] + ['--file=' + m for m in moduleSet],
-                    cwd=outputDirBin)
-        mx.run(['python3', join(_suite.dir, 'tools', 'snapshot2c.py'), 'node_snapshots.h'] + [join('lib', m + '.bin') for m in moduleSet],
-               cwd=outputDir)
+                    *_core_module_snapshots,
+                    '--wrapped',
+                    '--outdir=' + outputDirBin,
+                    '--indir=' + outputDirBin,
+                    *['--file=' + m for m in moduleSet],
+                ], cwd=outputDirBin)
+        snapshotFiles = [join('lib', m + ext) for m in moduleSet for ext in _core_module_snapshots.values()]
+        mx.run(['python3', join(_suite.dir, 'tools', 'snapshot2c.py'), 'node_snapshots.h'] + snapshotFiles, cwd=outputDir)
 
     def clean(self, forBuild=False):
         outputDir = self.subject.output_dir()
@@ -390,15 +403,15 @@ def testnode(args, nonZeroIsFatal=True, out=None, err=None, cwd=None):
     _setEnvVar('NODE_INTERNAL_ERROR_CHECK', 'true')
     return mx.run(['python3', join('tools', 'test.py')] + progArgs, nonZeroIsFatal=nonZeroIsFatal, out=out, err=err, cwd=(_suite.dir if cwd is None else cwd))
 
-def setLibraryPath():
+def setLibraryPath(java_home):
     """
     Adds $JAVA_HOME/lib to LD_LIBRARY_PATH or the OS equivalent thereof.
     Ensures libjsig is found in single executable application (SEA) tests that copy the node executable to a temp dir.
     """
     if _current_os == 'windows':
-        library_path = join(_java_home(forBuild=True), 'bin')
+        library_path = join(java_home, 'bin')
     else:
-        library_path = join(_java_home(forBuild=True), 'lib')
+        library_path = join(java_home, 'lib')
 
     if not exists(library_path):
         return
@@ -531,12 +544,12 @@ def _prepare_build_env(build_env=None, resolved_toolchain=None):
                 _setEnvVar(flags_var, f"-mmacosx-version-min={min_version}{' ' + other_flags if other_flags else ''}", env)
 
 def _find_clang_runtime_lib_dir(resolved_toolchain):
-    clang_lib_root = join(resolved_toolchain, 'lib', 'clang')
+    clang_lib_root = join(os.path.dirname(resolved_toolchain), 'llvm', 'lib', 'clang')
     if not exists(clang_lib_root) or not isdir(clang_lib_root):
         return None
 
     for version in sorted(os.listdir(clang_lib_root), reverse=True):
-        runtime_dir = join(clang_lib_root, version, 'lib', 'x86_64-unknown-linux-musl')
+        runtime_dir = join(clang_lib_root, version, 'lib', 'x86_64-unknown-linux-musl_swcfi')
         if exists(join(runtime_dir, 'libclang_rt.atomic.so')):
             return runtime_dir
     return None
@@ -594,15 +607,20 @@ def setupNodeEnvironment(args, add_graal_vm_args=True):
         mx.warn(f"Could not find {standalone} nodejs standalone. Falling back to default `mx node` command.\n" +
                 "You may need to build the standalone distribution(s) and dynamically import '/substratevm,/wasm' (e.g., using `mx --env svm node`).")
 
-    setLibraryPath()
     nodeExe = join(_suite.dir, 'out', mode, 'node')
 
     if mx.suite('substratevm', fatalIfMissing=False) is not None and _prepare_svm_env():
+        setLibraryPath(_java_home(forBuild=True))
         return mode, vmArgs, progArgs, nodeExe
 
     # Running on the JVM.
-    if mx.suite('compiler', fatalIfMissing=False) is None and not any(x.startswith('-Dpolyglot.engine.WarnInterpreterOnly') for x in vmArgs + get_jdk(forBuild=True).java_args):
+    if mx.suite('compiler', fatalIfMissing=False) is not None:
+        vmArgs = ['-XX:+UnlockExperimentalVMOptions', '-XX:+EnableJVMCI', '--add-exports=java.base/jdk.internal.misc=jdk.graal.compiler'] + vmArgs
+    elif not any(x.startswith('-Dpolyglot.engine.WarnInterpreterOnly') for x in vmArgs + get_jdk(forBuild=True).java_args):
         vmArgs += ['-Dpolyglot.engine.WarnInterpreterOnly=false']
+
+    java_home = _java_home()
+    setLibraryPath(java_home)
 
     node_jvm_mp = (os.environ['NODE_JVM_MODULE_PATH'] + pathsep) if 'NODE_JVM_MODULE_PATH' in os.environ else ''
     node_mp = node_jvm_mp + mx.classpath(['TRUFFLENODE']
@@ -610,7 +628,7 @@ def setupNodeEnvironment(args, add_graal_vm_args=True):
         + (['tools:CHROMEINSPECTOR', 'tools:TRUFFLE_PROFILER', 'tools:INSIGHT', 'tools:INSIGHT_HEAP'] if mx.suite('tools', fatalIfMissing=False) is not None else [])
         + (['wasm:WASM'] if mx.suite('wasm', fatalIfMissing=False) is not None else []))
     _setEnvVar('NODE_JVM_MODULE_PATH', node_mp)
-    _setEnvVar('JAVA_HOME', _java_home(forBuild=True))  # when running with the Graal compiler, setting `$JAVA_HOME` to the GraalJDK should be done after calling `mx.classpath()`, which resets `$JAVA_HOME` to the value of the `--java-home` mx cmd line argument
+    _setEnvVar('JAVA_HOME', java_home)  # when running with the Graal compiler, setting `$JAVA_HOME` to the GraalJDK should be done after calling `mx.classpath()`, which resets `$JAVA_HOME` to the value of the `--java-home` mx cmd line argument
 
     prevPATH = os.environ['PATH']
     _setEnvVar('PATH', f"{join(_suite.mxDir, 'fake_launchers')}{pathsep}{prevPATH}")
@@ -777,14 +795,12 @@ def libgraalnodejs_dynamic_build_args():
     return image_build_args
 
 def libgraalnodejs_dynamic_build_args_common():
+    image_build_args = []
     if mx_sdk_vm_ng.get_bootstrap_graalvm_jdk_version() >= mx.VersionSpec("25") and is_wasm_available():
-        return [
-            '-H:+UnlockExperimentalVMOptions',
-            '-H:+VectorAPISupport',
-            '--add-modules=jdk.incubator.vector',
-        ]
-    else:
-        return []
+        image_build_args.append('--add-modules=jdk.incubator.vector')
+        if mx_sdk_vm_ng.get_bootstrap_graalvm_jdk_version() < mx.VersionSpec("25.2"):
+            image_build_args.extend(['-H:+UnlockExperimentalVMOptions', '-H:+VectorAPISupport'])
+    return image_build_args
 
 def libgraalnodejs_dynamic_build_args_ee():
     image_build_args = []
@@ -821,7 +837,6 @@ mx_sdk.register_graalvm_component(mx_sdk.GraalVmLanguage(
         'bin/<exe:node>',
         'bin/<cmd:npm>',
         'bin/<cmd:npx>',
-        'bin/<cmd:node-polyglot-get>',
     ],
     polyglot_lib_build_args=['--language:nodejs'],
     polyglot_lib_jar_dependencies=['graal-nodejs:TRUFFLENODE'],

@@ -1,5 +1,5 @@
 /*
- * Copyright (c) 2018, 2025, Oracle and/or its affiliates. All rights reserved.
+ * Copyright (c) 2018, 2026, Oracle and/or its affiliates. All rights reserved.
  * DO NOT ALTER OR REMOVE COPYRIGHT NOTICES OR THIS FILE HEADER.
  *
  * The Universal Permissive License (UPL), Version 1.0
@@ -58,6 +58,7 @@ import com.oracle.truffle.js.runtime.JSContext;
 import com.oracle.truffle.js.runtime.Strings;
 import com.oracle.truffle.js.runtime.builtins.BuiltinEnum;
 import com.oracle.truffle.js.runtime.builtins.JSArray;
+import com.oracle.truffle.js.runtime.builtins.intl.JSDateTimeFormat;
 import com.oracle.truffle.js.runtime.builtins.intl.JSIntl;
 import com.oracle.truffle.js.runtime.util.IntlUtil;
 
@@ -120,7 +121,7 @@ public final class IntlBuiltins extends JSBuiltinsContainer.SwitchEnum<IntlBuilt
         protected Object getCanonicalLocales(Object locales) {
             if (canonicalizeLocaleListNode == null) {
                 CompilerDirectives.transferToInterpreterAndInvalidate();
-                canonicalizeLocaleListNode = insert(JSToCanonicalizedLocaleListNode.create(getContext()));
+                canonicalizeLocaleListNode = insert(JSToCanonicalizedLocaleListNode.create());
             }
             String[] languageTags = canonicalizeLocaleListNode.executeLanguageTags(locales);
             return JSArray.createConstant(getContext(), getRealm(), Strings.fromJavaStringArray(languageTags));
@@ -148,7 +149,7 @@ public final class IntlBuiltins extends JSBuiltinsContainer.SwitchEnum<IntlBuilt
             } else if (Strings.equals(IntlUtil.KEY_NUMBERING_SYSTEM, key)) {
                 list = IntlUtil.availableNumberingSystems(getContext());
             } else if (Strings.equals(IntlUtil.KEY_TIME_ZONE, key)) {
-                list = IntlUtil.availableTimeZones();
+                list = JSDateTimeFormat.getAvailablePrimaryTimeZoneIdentifiers(getContext().getLanguageOptions().zoneRulesBasedTimeZones());
             } else if (Strings.equals(IntlUtil.KEY_UNIT, key)) {
                 list = IntlUtil.availableUnits();
             } else {

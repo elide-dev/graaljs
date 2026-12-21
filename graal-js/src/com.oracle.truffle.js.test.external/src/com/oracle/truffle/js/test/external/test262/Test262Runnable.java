@@ -131,6 +131,7 @@ public class Test262Runnable extends TestRunnable {
                     "Intl.NumberFormat-v3",
                     "Intl.RelativeTimeFormat",
                     "Intl.Segmenter",
+                    "Iterator.prototype.join",
                     "Map",
                     "Math.sumPrecise",
                     "Object.fromEntries",
@@ -196,6 +197,7 @@ public class Test262Runnable extends TestRunnable {
                     "arrow-function",
                     "async-functions",
                     "async-iteration",
+                    "await-dictionary",
                     "caller",
                     "canonical-tz",
                     "change-array-by-copy",
@@ -219,6 +221,7 @@ public class Test262Runnable extends TestRunnable {
                     "destructuring-binding",
                     "dynamic-import",
                     "error-cause",
+                    "error-stack-accessor",
                     "explicit-resource-management",
                     "exponentiation",
                     "export-star-as-namespace-from-module",
@@ -235,7 +238,9 @@ public class Test262Runnable extends TestRunnable {
                     "import-text",
                     "import.meta",
                     "intl-normative-optional",
+                    "iterator-chunking",
                     "iterator-helpers",
+                    "iterator-includes",
                     "iterator-sequencing",
                     "joint-iteration",
                     "json-modules",
@@ -282,19 +287,22 @@ public class Test262Runnable extends TestRunnable {
     private static final Set<String> UNSUPPORTED_FEATURES = featureSet(new String[]{
                     "Intl.Era-monthcode",
                     "IsHTMLDDA",
-                    "await-dictionary",
                     "tail-call-optimization",
     });
     private static final Set<String> STAGING_FEATURES = featureSet(new String[]{
                     "Atomics.pause",
                     "FinalizationRegistry.prototype.cleanupSome",
                     "Intl.Locale-info",
+                    "Iterator.prototype.join",
                     "ShadowRealm",
+                    "await-dictionary",
                     "decorators",
                     "immutable-arraybuffer",
                     "import-bytes",
                     "import-defer",
                     "import-text",
+                    "iterator-chunking",
+                    "iterator-includes",
                     "joint-iteration",
     });
 
@@ -332,6 +340,9 @@ public class Test262Runnable extends TestRunnable {
         }
         if (features.contains("explicit-resource-management")) {
             extraOptions.put(JSContextOptions.EXPLICIT_RESOURCE_MANAGEMENT_NAME, "true");
+        }
+        if (features.contains("error-stack-accessor")) {
+            extraOptions.put(JSContextOptions.ERROR_STACK_ACCESSOR_NAME, "true");
         }
 
         assert !asyncTest || !negative || negativeExpectedMessage.equals("SyntaxError") : "unsupported async negative test (does not expect an early SyntaxError): " + testFile.getFilePath();

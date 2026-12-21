@@ -90,6 +90,7 @@ import com.oracle.truffle.js.runtime.JSRealm;
 import com.oracle.truffle.js.runtime.Strings;
 import com.oracle.truffle.js.runtime.builtins.JSDate;
 import com.oracle.truffle.js.runtime.builtins.JSOrdinary;
+import com.oracle.truffle.js.runtime.builtins.intl.JSDateTimeFormat;
 import com.oracle.truffle.js.runtime.objects.JSObject;
 import com.oracle.truffle.js.runtime.objects.Undefined;
 
@@ -526,8 +527,10 @@ public final class IntlUtil {
         return Set.of(result.toArray(new Locale[result.size()]));
     }
 
+    private static final LazyValue<Set<String>> AVAILABLE_NUMBERING_SYSTEMS = new LazyValue<>(() -> Set.of(NumberingSystem.getAvailableNames()));
+
     public static boolean isValidNumberingSystem(String numberingSystem) {
-        return Arrays.asList(NumberingSystem.getAvailableNames()).contains(numberingSystem);
+        return numberingSystem != null && AVAILABLE_NUMBERING_SYSTEMS.get().contains(numberingSystem);
     }
 
     public static String defaultNumberingSystemName(JSContext context, Locale locale) {
@@ -814,6 +817,11 @@ public final class IntlUtil {
     @TruffleBoundary
     public static String toLowerCase(JSContext ctx, String s, String[] locales) {
         Locale strippedLocale = selectedLocaleStripped(ctx, locales);
+        return toLowerCase(s, strippedLocale);
+    }
+
+    @TruffleBoundary
+    public static String toLowerCase(String s, Locale strippedLocale) {
         StringBuilder result = new StringBuilder();
         Lower tr = CaseMap.toLower();
         tr.apply(strippedLocale, s, result, null);
@@ -823,6 +831,11 @@ public final class IntlUtil {
     @TruffleBoundary
     public static String toUpperCase(JSContext ctx, String s, String[] locales) {
         Locale strippedLocale = selectedLocaleStripped(ctx, locales);
+        return toUpperCase(s, strippedLocale);
+    }
+
+    @TruffleBoundary
+    public static String toUpperCase(String s, Locale strippedLocale) {
         StringBuilder result = new StringBuilder();
         Upper tr = CaseMap.toUpper();
         tr.apply(strippedLocale, s, result, null);
@@ -881,22 +894,33 @@ public final class IntlUtil {
         }
     }
 
-    @TruffleBoundary
     public static TimeZone getICUTimeZone(String tzId, JSContext context) {
+        return getICUTimeZone(tzId, context.getLanguageOptions().zoneRulesBasedTimeZones());
+    }
+
+    @TruffleBoundary
+    public static TimeZone getICUTimeZone(String tzId, boolean zoneRulesBasedTimeZones) {
         assert tzId != null;
-        if (context.getLanguageOptions().zoneRulesBasedTimeZones()) {
+        if (zoneRulesBasedTimeZones) {
             ZoneRules rules;
             try {
                 rules = ZoneRulesProvider.getRules(tzId, false);
             } catch (ZoneRulesException ex) {
-                String id = switch (tzId) {
+                Set<String> zoneRuleIds = ZoneRulesProvider.getAvailableZoneIds();
+                String fallbackId = switch (tzId) {
                     case "EST" -> "America/Panama";
                     case "MST" -> "America/Phoenix";
                     case "HST" -> "Pacific/Honolulu";
                     case "ROC" -> "Asia/Taipei";
                     default -> "Etc/" + tzId;
                 };
-                rules = ZoneRulesProvider.getRules(id, false);
+                if (!zoneRuleIds.contains(fallbackId)) {
+                    fallbackId = JSDateTimeFormat.findZoneRulesProviderTimeZoneId(JSDateTimeFormat.getPrimaryTimeZoneIdentifier(tzId), zoneRuleIds);
+                    if (fallbackId == null) {
+                        throw ex;
+                    }
+                }
+                rules = ZoneRulesProvider.getRules(fallbackId, false);
             }
             return new ZoneRulesBasedTimeZone(tzId, rules);
         } else {
@@ -956,14 +980,18 @@ public final class IntlUtil {
 
     @TruffleBoundary
     public static String[] availableCalendars(ULocale locale, boolean commonlyUsed) {
+        return availableCalendars(locale, commonlyUsed, isIslamicCalendarSupported());
+    }
+
+    private static String[] availableCalendars(ULocale locale, boolean commonlyUsed, boolean includeIslamicCalendars) {
         String[] calendars = Calendar.getKeywordValuesForLocale(IntlUtil.CALENDAR, locale, commonlyUsed);
 
         int length = 0;
         for (String calendar : calendars) {
             // ICU4J returns "unknown" available calendar but it does not provide any useful data
             // for this calendar
-            if (!"unknown".equals(calendar) && (!"islamic".equals(calendar) && !"islamic-rgsa".equals(calendar) || isIslamicCalendarSupported())) {
-                calendars[length++] = IntlUtil.normalizeCAType(calendar);
+            if (!"unknown".equals(calendar) && (!"islamic".equals(calendar) && !"islamic-rgsa".equals(calendar) || includeIslamicCalendars)) {
+                calendars[length++] = IntlUtil.normalizeCAType(calendar, false);
             }
         }
         if (length != calendars.length) {
@@ -982,6 +1010,12 @@ public final class IntlUtil {
         return calendars;
     }
 
+    private static final LazyValue<Set<String>> AVAILABLE_CALENDARS = new LazyValue<>(IntlUtil::initAvailableCalendars);
+
+    private static Set<String> initAvailableCalendars() {
+        return Set.copyOf(Arrays.asList(availableCalendars(ULocale.ROOT, false, true)));
+    }
+
     @TruffleBoundary
     public static String canonicalizeCalendar(String id) {
         return canonicalizeCalendar(id, true);
@@ -990,10 +1024,12 @@ public final class IntlUtil {
     @TruffleBoundary
     public static String canonicalizeCalendar(String id, boolean throwForUnsupported) {
         // AvailableCalendars() in the spec contains aliases,
-        // but our availableCalendars() is normalized already
-        // => we must normalize before the search
+        // but our cached set is normalized already
+        // => we must normalize before the lookup
         String canonical = normalizeCAType(id.toLowerCase(Locale.ROOT), false);
-        if (Arrays.binarySearch(availableCalendars(), canonical) < 0) {
+        boolean supported = AVAILABLE_CALENDARS.get().contains(canonical) &&
+                        (isIslamicCalendarSupported() || (!"islamic".equals(canonical) && !"islamic-rgsa".equals(canonical)));
+        if (!supported) {
             if (throwForUnsupported) {
                 throw Errors.createRangeErrorInvalidCalendar(id);
             } else {
@@ -1090,16 +1126,6 @@ public final class IntlUtil {
 
         Arrays.sort(numberingSystems);
         return numberingSystems;
-    }
-
-    @TruffleBoundary
-    public static String[] availableTimeZones() {
-        Set<String> set = TimeZone.getAvailableIDs(TimeZone.SystemTimeZoneType.CANONICAL_LOCATION, null, null);
-        set = new HashSet<>(set);
-        set.remove("Antarctica/McMurdo");
-        String[] timeZones = set.toArray(new String[set.size()]);
-        Arrays.sort(timeZones);
-        return timeZones;
     }
 
     @TruffleBoundary
@@ -1203,7 +1229,7 @@ public final class IntlUtil {
 
     @TruffleBoundary
     public static Object getEraYear(Calendar cal) {
-        if (cal instanceof IslamicCalendar || (cal instanceof JapaneseCalendar && cal.get(Calendar.ERA) < JapaneseCalendar.MEIJI)) {
+        if (cal instanceof IslamicCalendar || (cal instanceof JapaneseCalendar jpCal && usesGregorianEra(jpCal))) {
             int extendedYear = cal.get(Calendar.EXTENDED_YEAR);
             return (extendedYear <= 0) ? (1 - extendedYear) : extendedYear;
         } else if (cal instanceof CopticCalendar) {
@@ -1261,7 +1287,7 @@ public final class IntlUtil {
     @TruffleBoundary
     private static TruffleString getEraAsString(Calendar cal) {
         int era = cal.get(Calendar.ERA);
-        if (cal instanceof JapaneseCalendar) {
+        if (cal instanceof JapaneseCalendar jpCal) {
             if (era == JapaneseCalendar.REIWA) {
                 return REIWA;
             } else if (era == JapaneseCalendar.HEISEI) {
@@ -1270,7 +1296,7 @@ public final class IntlUtil {
                 return SHOWA;
             } else if (era == JapaneseCalendar.TAISHO) {
                 return TAISHO;
-            } else if (era == JapaneseCalendar.MEIJI) {
+            } else if (!usesGregorianEra(jpCal)) {
                 return MEIJI;
             } else {
                 int extendedYear = cal.get(Calendar.EXTENDED_YEAR);
@@ -1305,6 +1331,10 @@ public final class IntlUtil {
             return (extendedYear > 0) ? AH : BH;
         }
         return Strings.UNKNOWN;
+    }
+
+    private static boolean usesGregorianEra(JapaneseCalendar cal) {
+        return cal.get(Calendar.EXTENDED_YEAR) <= 1872;
     }
 
     @TruffleBoundary

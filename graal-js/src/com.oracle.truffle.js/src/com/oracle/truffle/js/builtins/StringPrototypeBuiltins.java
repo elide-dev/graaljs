@@ -1,5 +1,5 @@
 /*
- * Copyright (c) 2018, 2025, Oracle and/or its affiliates. All rights reserved.
+ * Copyright (c) 2018, 2026, Oracle and/or its affiliates. All rights reserved.
  * DO NOT ALTER OR REMOVE COPYRIGHT NOTICES OR THIS FILE HEADER.
  *
  * The Universal Permissive License (UPL), Version 1.0
@@ -481,6 +481,12 @@ public final class StringPrototypeBuiltins extends JSBuiltinsContainer.SwitchEnu
                 toIntegerNode = insert(JSToIntegerAsIntNode.create());
             }
             return toIntegerNode.executeInt(target);
+        }
+
+        protected final void validateStringLength(String string) {
+            if (string.length() > getContext().getStringLengthLimit()) {
+                throw Errors.createRangeErrorInvalidStringLength(this);
+            }
         }
     }
 
@@ -1982,7 +1988,9 @@ public final class StringPrototypeBuiltins extends JSBuiltinsContainer.SwitchEnu
                         TruffleString.FromJavaStringNode fromJavaString,
                         TruffleString.ToJavaStringNode toJavaString) {
             Locale usingLocale = locale ? getContext().getLocale() : Locale.US;
-            return fromJavaString.execute(Strings.javaStringToLowerCase(toJavaString.execute(str), usingLocale), TruffleString.Encoding.UTF_16);
+            String resultJStr = Strings.javaStringToLowerCase(toJavaString.execute(str), usingLocale);
+            validateStringLength(resultJStr);
+            return fromJavaString.execute(resultJStr, TruffleString.Encoding.UTF_16);
         }
     }
 
@@ -2001,10 +2009,26 @@ public final class StringPrototypeBuiltins extends JSBuiltinsContainer.SwitchEnu
         public JSStringToLocaleLowerOrUpperCaseNode(JSContext context, JSBuiltin builtin, boolean toUpperCase) {
             super(context, builtin);
             this.toUpperCase = toUpperCase;
-            this.toCanonicalizedLocaleListNode = JSToCanonicalizedLocaleListNode.create(context);
+            this.toCanonicalizedLocaleListNode = JSToCanonicalizedLocaleListNode.create();
         }
 
-        @Specialization
+        @Specialization(guards = "isUndefined(locales)")
+        protected final TruffleString doStringDefaultLocale(TruffleString thisStr, @SuppressWarnings("unused") Object locales,
+                        @Cached @Shared TruffleString.ToJavaStringNode toJavaStringNode,
+                        @Cached @Shared TruffleString.FromJavaStringNode fromJavaStringNode) {
+            if (Strings.isEmpty(thisStr)) {
+                return thisStr;
+            }
+            Locale locale = getContext().getLocale();
+            String thisJStr = Strings.toJavaString(toJavaStringNode, thisStr);
+            String resultJStr = toUpperCase
+                            ? IntlUtil.toUpperCase(thisJStr, locale)
+                            : IntlUtil.toLowerCase(thisJStr, locale);
+            validateStringLength(resultJStr);
+            return Strings.fromJavaString(fromJavaStringNode, resultJStr);
+        }
+
+        @Specialization(replaces = "doStringDefaultLocale")
         protected final TruffleString doString(TruffleString thisStr, Object locale,
                         @Cached @Shared TruffleString.ToJavaStringNode toJavaStringNode,
                         @Cached @Shared TruffleString.FromJavaStringNode fromJavaStringNode) {
@@ -2016,6 +2040,7 @@ public final class StringPrototypeBuiltins extends JSBuiltinsContainer.SwitchEnu
             String resultJStr = toUpperCase
                             ? IntlUtil.toUpperCase(getContext(), thisJStr, locales)
                             : IntlUtil.toLowerCase(getContext(), thisJStr, locales);
+            validateStringLength(resultJStr);
             return Strings.fromJavaString(fromJavaStringNode, resultJStr);
         }
 
@@ -2098,7 +2123,9 @@ public final class StringPrototypeBuiltins extends JSBuiltinsContainer.SwitchEnu
                         TruffleString.FromJavaStringNode fromJavaString,
                         TruffleString.ToJavaStringNode toJavaString) {
             Locale usingLocale = locale ? getContext().getLocale() : Locale.US;
-            return fromJavaString.execute(Strings.javaStringToUpperCase(toJavaString.execute(str), usingLocale), TruffleString.Encoding.UTF_16);
+            String resultJStr = Strings.javaStringToUpperCase(toJavaString.execute(str), usingLocale);
+            validateStringLength(resultJStr);
+            return fromJavaString.execute(resultJStr, TruffleString.Encoding.UTF_16);
         }
     }
 
@@ -2538,19 +2565,32 @@ public final class StringPrototypeBuiltins extends JSBuiltinsContainer.SwitchEnu
             this.initCollatorNode = InitializeCollatorNode.createInitalizeCollatorNode(context);
         }
 
-        private JSCollatorObject createCollator(Object locales, Object options) {
-            JSCollatorObject collatorObj = JSCollator.create(getContext(), getRealm());
+        private JSCollatorObject getOrCreateCollator(Object locales, Object options, TruffleString.EqualNode equalsNode) {
+            // Only skip argument processing when it cannot invoke user code.
+            boolean cacheable = options == Undefined.instance && (locales == Undefined.instance || locales instanceof TruffleString);
+            JSRealm realm = getRealm();
+            if (cacheable) {
+                JSCollatorObject cached = realm.getCachedCollator(locales, equalsNode);
+                if (cached != null) {
+                    return cached;
+                }
+            }
+            JSCollatorObject collatorObj = JSCollator.create(getContext(), realm);
             initCollatorNode.executeInit(collatorObj, locales, options);
+            if (cacheable) {
+                realm.setCachedCollator(locales, collatorObj);
+            }
             return collatorObj;
         }
 
         @Specialization
         protected int localeCompare(Object thisObj, Object thatObj, Object locales, Object options,
-                        @Cached JSToStringNode toString2Node) {
+                        @Cached JSToStringNode toString2Node,
+                        @Cached TruffleString.EqualNode equalsNode) {
             requireObjectCoercible(thisObj);
             TruffleString thisStr = toString(thisObj);
             TruffleString thatStr = toString2Node.executeString(thatObj);
-            JSCollatorObject collator = createCollator(locales, options);
+            JSCollatorObject collator = getOrCreateCollator(locales, options, equalsNode);
             return JSCollator.compare(collator, Strings.toJavaString(thisStr), Strings.toJavaString(thatStr));
         }
     }
@@ -3053,14 +3093,31 @@ public final class StringPrototypeBuiltins extends JSBuiltinsContainer.SwitchEnu
 
         @TruffleBoundary
         private Object wrapInTag(TruffleString string) {
+            // "<" + tag + ">" + string + "</" + tag + ">"
+            long resultLength = Strings.length(string) + 2L * Strings.length(tag) + 5;
+            validateStringLength(resultLength);
             return Strings.concatAll(Strings.ANGLE_BRACKET_OPEN, tag, Strings.ANGLE_BRACKET_CLOSE, string, Strings.ANGLE_BRACKET_OPEN_SLASH, tag, Strings.ANGLE_BRACKET_CLOSE);
         }
 
         @TruffleBoundary
         private Object wrapInTagWithAttribute(TruffleString string, TruffleString attrVal) {
+            // "<" + tag + " " + attribute + "=\"" + escapedAttrVal + "\">" + string + "</" + tag + ">"
+            long resultLength = (long) Strings.length(string) + Strings.length(attrVal) + 2L * Strings.length(tag) + Strings.length(attribute) + 9;
+            validateStringLength(resultLength);
+            for (int quoteIndex = Strings.indexOf(attrVal, '"'); quoteIndex >= 0; quoteIndex = Strings.indexOf(attrVal, '"', quoteIndex + 1)) {
+                // Each double quote is replaced with "&quot;".
+                resultLength += Strings.length(Strings.HTML_QUOT) - 1;
+            }
+            validateStringLength(resultLength);
             TruffleString escapedVal = Strings.replace(attrVal, Strings.DOUBLE_QUOTE, Strings.HTML_QUOT);
             return Strings.concatAll(Strings.ANGLE_BRACKET_OPEN, tag, Strings.SPACE, attribute, Strings.EQUALS_DOUBLE_QUOTE, escapedVal, Strings.DOUBLE_QUOTE, Strings.ANGLE_BRACKET_CLOSE, string,
                             Strings.ANGLE_BRACKET_OPEN_SLASH, tag, Strings.ANGLE_BRACKET_CLOSE);
+        }
+
+        private void validateStringLength(long length) {
+            if (length > getContext().getStringLengthLimit()) {
+                throw Errors.createRangeErrorInvalidStringLength(this);
+            }
         }
     }
 

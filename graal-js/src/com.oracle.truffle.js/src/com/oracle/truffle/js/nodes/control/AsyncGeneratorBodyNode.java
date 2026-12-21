@@ -47,7 +47,6 @@ import java.util.Set;
 import com.oracle.truffle.api.CallTarget;
 import com.oracle.truffle.api.CompilerDirectives;
 import com.oracle.truffle.api.RootCallTarget;
-import com.oracle.truffle.api.TruffleContext;
 import com.oracle.truffle.api.TruffleStackTraceElement;
 import com.oracle.truffle.api.exception.AbstractTruffleException;
 import com.oracle.truffle.api.frame.Frame;
@@ -66,15 +65,16 @@ import com.oracle.truffle.js.nodes.function.FunctionBodyNode;
 import com.oracle.truffle.js.nodes.function.SpecializedNewObjectNode;
 import com.oracle.truffle.js.nodes.promise.AsyncRootNode;
 import com.oracle.truffle.js.runtime.JSArguments;
+import com.oracle.truffle.js.runtime.JSAgent;
 import com.oracle.truffle.js.runtime.JSContext;
 import com.oracle.truffle.js.runtime.JSFrameUtil;
 import com.oracle.truffle.js.runtime.JSRealm;
 import com.oracle.truffle.js.runtime.Strings;
 import com.oracle.truffle.js.runtime.builtins.JSAsyncGenerator;
 import com.oracle.truffle.js.runtime.builtins.JSAsyncGeneratorObject;
-import com.oracle.truffle.js.runtime.builtins.JSFunction;
 import com.oracle.truffle.js.runtime.builtins.JSFunction.AsyncGeneratorState;
 import com.oracle.truffle.js.runtime.objects.AsyncGeneratorRequest;
+import com.oracle.truffle.js.runtime.objects.AsyncContext;
 import com.oracle.truffle.js.runtime.objects.Completion;
 import com.oracle.truffle.js.runtime.objects.JSDynamicObject;
 import com.oracle.truffle.js.runtime.objects.ScriptOrModule;
@@ -109,32 +109,14 @@ public final class AsyncGeneratorBodyNode extends JavaScriptNode {
         }
 
         @Override
-        protected Object executeInRealm(VirtualFrame frame) {
+        protected Object executeBody(VirtualFrame frame) {
             Object[] arguments = frame.getArguments();
             VirtualFrame generatorFrame = JSArguments.getResumeExecutionContext(arguments);
             JSAsyncGeneratorObject generatorObject = (JSAsyncGeneratorObject) JSArguments.getResumeGeneratorOrPromiseCapability(arguments);
             Completion completion = JSArguments.getResumeCompletion(arguments);
 
-            final JSRealm currentRealm = getRealm();
-            final JSRealm realm;
-            final boolean enterContext;
-            if (context.neverCreatedChildRealms()) {
-                // fast path: if there are no child realms we are guaranteedly in the right realm
-                assert currentRealm == JSFunction.getRealm(JSFrameUtil.getFunctionObject(generatorFrame));
-                realm = currentRealm;
-                enterContext = false;
-            } else {
-                // must enter function context if realm != currentRealm
-                realm = JSFunction.getRealm(JSFrameUtil.getFunctionObject(generatorFrame));
-                enterContext = realm != currentRealm;
-            }
-            Object prev = null;
-            TruffleContext childContext = null;
-
-            if (enterContext) {
-                childContext = realm.getTruffleContext();
-                prev = childContext.enter(this);
-            }
+            JSAgent agent = getRealm().getAgent();
+            AsyncContext previousContextMapping = agent.asyncContextSwap(generatorObject.getAsyncContextMapping());
 
             try {
                 for (;;) {
@@ -159,6 +141,11 @@ public final class AsyncGeneratorBodyNode extends JavaScriptNode {
                     } catch (AbstractTruffleException e) {
                         asyncGeneratorReject(generatorObject, e);
                     }
+                    // Resolving a yielded result can synchronously re-enter the generator through a
+                    // then getter. The nested resumption owns the queue while it is executing.
+                    if (generatorObject.getAsyncGeneratorState() == AsyncGeneratorState.Executing) {
+                        return Undefined.instance;
+                    }
                     // AsyncGeneratorResolve/AsyncGeneratorReject => AsyncGeneratorResumeNext
                     Object nextCompletion = asyncGeneratorResumeNextNode.execute(generatorObject);
                     if (nextCompletion instanceof Completion) {
@@ -169,9 +156,7 @@ public final class AsyncGeneratorBodyNode extends JavaScriptNode {
                     }
                 }
             } finally {
-                if (enterContext) {
-                    childContext.leave(this, prev);
-                }
+                agent.asyncContextSwap(previousContextMapping);
             }
         }
 
@@ -270,6 +255,7 @@ public final class AsyncGeneratorBodyNode extends JavaScriptNode {
         generatorObject.setAsyncGeneratorContext(materializedFrame);
         generatorObject.setAsyncGeneratorTarget(resumeTarget);
         generatorObject.setAsyncGeneratorQueue(new ArrayDeque<>(4));
+        generatorObject.setAsyncContextMapping(JSRealm.get(this).getAgent().getAsyncContextMapping());
         writeAsyncContext.executeWrite(frame, AsyncRootNode.createAsyncContext(resumeTarget, generatorObject, materializedFrame));
     }
 

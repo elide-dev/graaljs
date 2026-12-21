@@ -1,5 +1,5 @@
 /*
- * Copyright (c) 2018, 2025, Oracle and/or its affiliates. All rights reserved.
+ * Copyright (c) 2018, 2026, Oracle and/or its affiliates. All rights reserved.
  * DO NOT ALTER OR REMOVE COPYRIGHT NOTICES OR THIS FILE HEADER.
  *
  * The Universal Permissive License (UPL), Version 1.0
@@ -61,7 +61,9 @@ import com.oracle.truffle.js.nodes.interop.ExportValueNode;
 import com.oracle.truffle.js.nodes.interop.ImportValueNode;
 import com.oracle.truffle.js.runtime.Errors;
 import com.oracle.truffle.js.runtime.JSRuntime;
+import com.oracle.truffle.js.runtime.Strings;
 import com.oracle.truffle.js.runtime.array.DynamicArray;
+import com.oracle.truffle.js.runtime.array.ScriptArray;
 import com.oracle.truffle.js.runtime.interop.InteropArray;
 import com.oracle.truffle.js.runtime.objects.JSDynamicObject;
 import com.oracle.truffle.js.runtime.objects.JSObject;
@@ -83,12 +85,12 @@ public class JSArgumentsObject extends JSArrayBase {
 
     public static final class Mapped extends JSArgumentsObject {
 
-        protected Mapped(Shape shape, JSDynamicObject proto, DynamicArray arrayType, Object array, int length) {
+        protected Mapped(Shape shape, JSDynamicObject proto, DynamicArray arrayType, Object array, int length, int parameterCount) {
             super(shape, proto, arrayType, array, length);
-            this.connectedArgumentCount = length;
+            this.connectedArgumentCount = Math.min(length, parameterCount);
         }
 
-        protected int connectedArgumentCount;
+        protected final int connectedArgumentCount;
         protected Map<Long, Object> disconnectedIndices;
 
         public int getConnectedArgumentCount() {
@@ -105,6 +107,24 @@ public class JSArgumentsObject extends JSArrayBase {
             assert JSAbstractArgumentsArray.hasDisconnectedIndices(this);
             this.disconnectedIndices = new HashMap<>();
         }
+
+        @TruffleBoundary
+        @Override
+        public boolean setIntegrityLevel(boolean freeze, boolean doThrow) {
+            if (freeze && connectedArgumentCount != 0 && !testIntegrityLevel(true)) {
+                // The bulk freeze makes every indexed data property non-writable.
+                ScriptArray array = getArrayType();
+                for (int index = 0; index < connectedArgumentCount; index++) {
+                    if (JSAbstractArgumentsArray.isIndexConnected(this, index)) {
+                        // A connected index is always an own data property.
+                        Object value = array.hasElement(this, index) ? array.getElement(this, index) : JSDynamicObject.getOrNull(this, Strings.fromInt(index));
+                        assert value != null;
+                        JSAbstractArgumentsArray.disconnectIndex(this, index, value);
+                    }
+                }
+            }
+            return super.setIntegrityLevel(freeze, doThrow);
+        }
     }
 
     @Override
@@ -120,12 +140,11 @@ public class JSArgumentsObject extends JSArrayBase {
     @ExportMessage
     public final Object getMembers(@SuppressWarnings("unused") boolean includeInternal,
                     @CachedLibrary("this") InteropLibrary self) {
-        assert JSObject.getJSClass(this) == JSArgumentsArray.INSTANCE;
         boolean includeArrayIndices = language(self).getJSContext().getLanguageOptions().arrayElementsAmongMembers();
         if (includeArrayIndices) {
             return InteropArray.create(JSObject.enumerableOwnNames(this));
         } else {
-            return InteropArray.create(filterEnumerableNames(this, JSObject.ownPropertyKeys(this), JSArgumentsArray.INSTANCE));
+            return InteropArray.create(filterEnumerableNames(this, JSObject.ownPropertyKeys(this), JSObject.getJSClass(this)));
         }
     }
 

@@ -1,5 +1,5 @@
 /*
- * Copyright (c) 2018, 2024, Oracle and/or its affiliates. All rights reserved.
+ * Copyright (c) 2018, 2026, Oracle and/or its affiliates. All rights reserved.
  * DO NOT ALTER OR REMOVE COPYRIGHT NOTICES OR THIS FILE HEADER.
  *
  * The Universal Permissive License (UPL), Version 1.0
@@ -40,7 +40,6 @@
  */
 package com.oracle.truffle.js.nodes.access;
 
-import com.oracle.truffle.api.Assumption;
 import com.oracle.truffle.api.dsl.Cached;
 import com.oracle.truffle.api.dsl.NeverDefault;
 import com.oracle.truffle.api.dsl.Specialization;
@@ -53,46 +52,56 @@ import com.oracle.truffle.js.runtime.Errors;
 import com.oracle.truffle.js.runtime.objects.Dead;
 import com.oracle.truffle.js.runtime.objects.JSDynamicObject;
 import com.oracle.truffle.js.runtime.objects.JSProperty;
-import com.oracle.truffle.js.runtime.objects.JSShape;
 
 /**
- * Checks if a scope binding is present and guards against TDZ and const assignment.
+ * Looks up global lexical bindings, with explicit operations for checking TDZ and const assignment.
+ * Lookup and validation share the same shape cache.
  */
 public abstract class GlobalScopeLookupNode extends JavaScriptBaseNode {
     final TruffleString varName;
-    final boolean write;
 
-    GlobalScopeLookupNode(TruffleString varName, boolean write) {
+    enum Checks {
+        NONE,
+        TDZ,
+        TDZ_AND_CONST
+    }
+
+    GlobalScopeLookupNode(TruffleString varName) {
         this.varName = varName;
-        this.write = write;
     }
 
-    public static GlobalScopeLookupNode create(TruffleString varName, boolean write) {
-        return GlobalScopeLookupNodeGen.create(varName, write);
+    @NeverDefault
+    public static GlobalScopeLookupNode create(TruffleString varName) {
+        return GlobalScopeLookupNodeGen.create(varName);
     }
 
-    public abstract boolean execute(Object scope);
+    public final boolean hasBinding(Object scope) {
+        return execute(scope, Checks.NONE);
+    }
+
+    public final void checkTDZ(Object scope) {
+        execute(scope, Checks.TDZ);
+    }
+
+    public final void checkWrite(Object scope) {
+        execute(scope, Checks.TDZ_AND_CONST);
+    }
+
+    protected abstract boolean execute(Object scope, Checks checks);
 
     @SuppressWarnings("unused")
-    @Specialization(assumptions = {"assumption"})
-    static boolean doAbsent(JSDynamicObject scope,
-                    @Cached("getAbsentPropertyAssumption(scope.getShape())") Assumption assumption) {
-        return false;
-    }
-
-    @SuppressWarnings("unused")
-    @Specialization(guards = {"scope.getShape() == cachedShape"}, assumptions = {"cachedShape.getValidAssumption()"}, limit = "cacheLimit", replaces = "doAbsent")
-    final boolean doCached(JSDynamicObject scope,
+    @Specialization(guards = {"scope.getShape() == cachedShape"}, assumptions = {"cachedShape.getValidAssumption()"}, limit = "cacheLimit")
+    final boolean doCached(JSDynamicObject scope, Checks checks,
                     @Cached("scope.getShape()") Shape cachedShape,
                     @Cached("cachedShape.hasProperty(varName)") boolean exists,
                     @Cached("isDead(cachedShape)") boolean dead,
-                    @Cached("isConstAssignment(cachedShape)") boolean constAssignment,
+                    @Cached("isConstBinding(cachedShape)") boolean constBinding,
                     @Cached("getPropertyCacheLimit()") int cacheLimit) {
         assert !exists || dead == (JSDynamicObject.getOrNull(scope, varName) == Dead.instance());
-        if (dead) {
+        if (checks != Checks.NONE && dead) {
             throw Errors.createReferenceErrorNotDefined(varName, this);
         }
-        if (constAssignment) {
+        if (checks == Checks.TDZ_AND_CONST && constBinding) {
             throw Errors.createTypeErrorConstReassignment(varName, this);
         }
         return exists;
@@ -103,14 +112,14 @@ public abstract class GlobalScopeLookupNode extends JavaScriptBaseNode {
     }
 
     @Specialization(replaces = "doCached")
-    final boolean doUncached(JSDynamicObject scope,
+    final boolean doUncached(JSDynamicObject scope, Checks checks,
                     @Cached InlinedBranchProfile errorBranch) {
         Property property = scope.getShape().getProperty(varName);
         if (property != null) {
-            if (JSDynamicObject.getOrNull(scope, varName) == Dead.instance()) {
+            if (checks != Checks.NONE && JSDynamicObject.getOrNull(scope, varName) == Dead.instance()) {
                 errorBranch.enter(this);
                 throw Errors.createReferenceErrorNotDefined(varName, this);
-            } else if (write && JSProperty.isConst(property)) {
+            } else if (checks == Checks.TDZ_AND_CONST && JSProperty.isConst(property)) {
                 errorBranch.enter(this);
                 throw Errors.createTypeErrorConstReassignment(varName, this);
             }
@@ -125,20 +134,8 @@ public abstract class GlobalScopeLookupNode extends JavaScriptBaseNode {
         return property != null && property.getLocation().isConstant();
     }
 
-    final boolean isConstAssignment(Shape shape) {
-        if (write) {
-            Property property = shape.getProperty(varName);
-            return property != null && JSProperty.isConst(property);
-        }
-        return false;
-    }
-
-    @NeverDefault
-    final Assumption getAbsentPropertyAssumption(Shape shape) {
+    final boolean isConstBinding(Shape shape) {
         Property property = shape.getProperty(varName);
-        if (property == null) {
-            return JSShape.getPropertyAssumption(shape, varName);
-        }
-        return Assumption.NEVER_VALID;
+        return property != null && JSProperty.isConst(property);
     }
 }

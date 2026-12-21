@@ -1,5 +1,5 @@
 /*
- * Copyright (c) 2018, 2025, Oracle and/or its affiliates. All rights reserved.
+ * Copyright (c) 2018, 2026, Oracle and/or its affiliates. All rights reserved.
  * DO NOT ALTER OR REMOVE COPYRIGHT NOTICES OR THIS FILE HEADER.
  *
  * The Universal Permissive License (UPL), Version 1.0
@@ -158,6 +158,9 @@ public final class JSObjectUtil {
         defineAccessorProperty(context, thisObj, key, accessor, flags);
     }
 
+    /**
+     * Defines a property backed by a shared, realm-independent proxy stored as a shape constant.
+     */
     @TruffleBoundary
     public static void defineProxyProperty(JSDynamicObject thisObj, Object key, PropertyProxy proxy, int flags) {
         assert JSRuntime.isPropertyKey(key) : key;
@@ -166,12 +169,28 @@ public final class JSObjectUtil {
         Properties.putConstantUncached(thisObj, key, proxy, flags | JSProperty.PROXY);
     }
 
+    /**
+     * Defines a property backed by a proxy that captures instance-specific state. In multi-context
+     * mode, the proxy is stored on the receiver to keep that state out of shared shapes.
+     */
+    @TruffleBoundary
+    public static void defineInstanceProxyProperty(JSDynamicObject thisObj, Object key, PropertyProxy proxy, int flags) {
+        assert JSRuntime.isPropertyKey(key) : key;
+        JSContext context = JSObject.getJSContext(thisObj);
+        checkForNoSuchPropertyOrMethod(context, key);
+        if (context.isMultiContext()) {
+            Properties.putWithFlagsUncached(thisObj, key, proxy, flags | JSProperty.PROXY);
+        } else {
+            Properties.putConstantUncached(thisObj, key, proxy, flags | JSProperty.PROXY);
+        }
+    }
+
     @TruffleBoundary
     public static void changePropertyFlags(JSDynamicObject thisObj, Object key, int flags) {
         // only javascript flags allowed here
         assert flags == (flags & JSAttributes.ATTRIBUTES_MASK);
 
-        JSDynamicObject.updatePropertyFlags(thisObj, key, (attr) -> (attr & ~JSAttributes.ATTRIBUTES_MASK) | flags);
+        DynamicObject.SetPropertyFlagsNode.getUncached().executeRemoveAndAdd(thisObj, key, JSAttributes.ATTRIBUTES_MASK, flags);
     }
 
     @TruffleBoundary
@@ -312,7 +331,6 @@ public final class JSObjectUtil {
         return (JSPrototypeData) JSDynamicObject.getOrNull(obj, PROTOTYPE_DATA);
     }
 
-    @SuppressWarnings("deprecation")
     @TruffleBoundary
     public static void setPrototypeImpl(JSDynamicObject object, JSDynamicObject newPrototype) {
         CompilerAsserts.neverPartOfCompilation();
@@ -341,9 +359,7 @@ public final class JSObjectUtil {
             archive.add(value);
         }
 
-        // Temporary workaround for GR-71599
-        // DynamicObject.ResetShapeNode.getUncached().execute(object, newRootShape);
-        com.oracle.truffle.api.object.DynamicObjectLibrary.getUncached().resetShape(object, newRootShape);
+        DynamicObject.ResetShapeNode.getUncached().execute(object, newRootShape);
 
         if (newRootShape.getFlags() != oldShape.getFlags()) {
             DynamicObject.SetShapeFlagsNode.getUncached().execute(object, oldShape.getFlags());

@@ -1,5 +1,5 @@
 /*
- * Copyright (c) 2018, 2025, Oracle and/or its affiliates. All rights reserved.
+ * Copyright (c) 2018, 2026, Oracle and/or its affiliates. All rights reserved.
  * DO NOT ALTER OR REMOVE COPYRIGHT NOTICES OR THIS FILE HEADER.
  *
  * The Universal Permissive License (UPL), Version 1.0
@@ -43,6 +43,7 @@ package com.oracle.truffle.js.nodes.arguments;
 import java.util.Set;
 
 import com.oracle.truffle.api.dsl.Idempotent;
+import com.oracle.truffle.api.dsl.NeverDefault;
 import com.oracle.truffle.api.dsl.Specialization;
 import com.oracle.truffle.api.frame.VirtualFrame;
 import com.oracle.truffle.api.instrumentation.Tag;
@@ -69,6 +70,7 @@ import com.oracle.truffle.js.runtime.objects.Undefined;
 public abstract class ArgumentsObjectNode extends JavaScriptNode {
     protected final boolean strict;
     private final int leadingArgCount;
+    private final int parameterCount;
     private final JSContext context;
 
     @Child private DynamicObject.PutNode putLengthNode;
@@ -78,9 +80,10 @@ public abstract class ArgumentsObjectNode extends JavaScriptNode {
 
     private static final int THROWER_ACCESSOR_PROPERTY_FLAGS = JSAttributes.notConfigurableNotEnumerable() | JSProperty.ACCESSOR;
 
-    protected ArgumentsObjectNode(JSContext context, boolean strict, int leadingArgCount) {
+    protected ArgumentsObjectNode(JSContext context, boolean strict, int leadingArgCount, int parameterCount) {
         this.strict = strict;
         this.leadingArgCount = leadingArgCount;
+        this.parameterCount = parameterCount;
         this.context = context;
 
         this.putLengthNode = DynamicObject.PutNode.create();
@@ -89,8 +92,9 @@ public abstract class ArgumentsObjectNode extends JavaScriptNode {
         this.putCallerNode = strict && context.getEcmaScriptVersion() < JSConfig.ECMAScript2017 ? DynamicObject.PutNode.create() : null;
     }
 
-    public static JavaScriptNode create(JSContext context, boolean strict, int leadingArgCount) {
-        return ArgumentsObjectNodeGen.create(context, strict, leadingArgCount);
+    @NeverDefault
+    public static ArgumentsObjectNode create(JSContext context, boolean strict, int leadingArgCount, int parameterCount) {
+        return ArgumentsObjectNodeGen.create(context, strict, leadingArgCount, parameterCount);
     }
 
     @Idempotent
@@ -98,11 +102,19 @@ public abstract class ArgumentsObjectNode extends JavaScriptNode {
         return strict;
     }
 
+    public final JSArgumentsObject executeWithArguments(Object[] callArguments) {
+        return strict ? createUnmapped(callArguments) : createMapped(callArguments);
+    }
+
     @Specialization(guards = "isStrict()")
     protected final JSArgumentsObject doUnmapped(VirtualFrame frame) {
-        Object[] arguments = getObjectArray(frame);
+        return createUnmapped(frame.getArguments());
+    }
+
+    private JSArgumentsObject createUnmapped(Object[] callArguments) {
+        Object[] arguments = JSArguments.extractUserArguments(callArguments, leadingArgCount);
         JSRealm realm = getRealm();
-        assert realm == JSFunction.getRealm(getFunctionObject(frame));
+        assert realm == JSFunction.getRealm(getFunctionObject(callArguments));
 
         JSObjectFactory factory = context.getStrictArgumentsFactory();
         JSArgumentsObject argumentsObject = JSArgumentsArray.createUnmapped(factory.getShape(realm), factory.getPrototype(realm), arguments);
@@ -120,8 +132,12 @@ public abstract class ArgumentsObjectNode extends JavaScriptNode {
 
     @Specialization(guards = "!isStrict()")
     protected final JSArgumentsObject doMapped(VirtualFrame frame) {
-        Object[] arguments = getObjectArray(frame);
-        JSFunctionObject callee = getFunctionObject(frame);
+        return createMapped(frame.getArguments());
+    }
+
+    private JSArgumentsObject createMapped(Object[] callArguments) {
+        Object[] arguments = JSArguments.extractUserArguments(callArguments, leadingArgCount);
+        JSFunctionObject callee = getFunctionObject(callArguments);
         // non-strict functions may have unmapped (strict) arguments, but not the other way around.
         // (namely, if simpleParameterList is false, or if it is a built-in function)
         assert !JSFunction.isStrict(callee);
@@ -130,7 +146,7 @@ public abstract class ArgumentsObjectNode extends JavaScriptNode {
         assert realm == JSFunction.getRealm(callee);
 
         JSObjectFactory factory = context.getNonStrictArgumentsFactory();
-        JSArgumentsObject argumentsObject = JSArgumentsArray.createMapped(factory.getShape(realm), factory.getPrototype(realm), arguments);
+        JSArgumentsObject argumentsObject = JSArgumentsArray.createMapped(factory.getShape(realm), factory.getPrototype(realm), arguments, parameterCount);
         factory.initProto(argumentsObject, realm);
 
         Properties.putWithFlags(putLengthNode, argumentsObject, JSArgumentsArray.LENGTH, arguments.length, JSAttributes.getDefaultNotEnumerable());
@@ -140,12 +156,8 @@ public abstract class ArgumentsObjectNode extends JavaScriptNode {
         return context.trackAllocation(argumentsObject);
     }
 
-    private static JSFunctionObject getFunctionObject(VirtualFrame frame) {
-        return (JSFunctionObject) JSArguments.getFunctionObject(frame.getArguments());
-    }
-
-    public Object[] getObjectArray(VirtualFrame frame) {
-        return JSArguments.extractUserArguments(frame.getArguments(), leadingArgCount);
+    private static JSFunctionObject getFunctionObject(Object[] callArguments) {
+        return (JSFunctionObject) JSArguments.getFunctionObject(callArguments);
     }
 
     static boolean isInitialized(Object argumentsArray) {
@@ -154,6 +166,6 @@ public abstract class ArgumentsObjectNode extends JavaScriptNode {
 
     @Override
     protected JavaScriptNode copyUninitialized(Set<Class<? extends Tag>> materializedTags) {
-        return ArgumentsObjectNodeGen.create(context, strict, leadingArgCount);
+        return ArgumentsObjectNodeGen.create(context, strict, leadingArgCount, parameterCount);
     }
 }

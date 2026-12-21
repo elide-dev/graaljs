@@ -115,6 +115,7 @@ import com.oracle.truffle.js.runtime.util.JSHashMap;
 public final class JSRuntime {
     private static final long NEGATIVE_ZERO_DOUBLE_BITS = Double.doubleToRawLongBits(-0.0);
     private static final long POSITIVE_INFINITY_DOUBLE_BITS = Double.doubleToRawLongBits(Double.POSITIVE_INFINITY);
+    private static final double TWO16 = 65536d;
     public static final double TWO32 = 4294967296d;
     public static final long INVALID_ARRAY_INDEX = -1;
     public static final long MAX_ARRAY_LENGTH = 4294967295L;
@@ -434,23 +435,42 @@ public final class JSRuntime {
 
     private static Number stringToNumberParse(TruffleString str) {
         assert Strings.length(str) > 0;
-        boolean hex = Strings.startsWith(str, Strings.LC_0X) || Strings.startsWith(str, Strings.UC_0X);
-        int eIndex = firstExpIndexInString(str);
-        boolean sci = !hex && (0 <= eIndex && eIndex < Strings.length(str) - 1);
+        boolean hex = false;
+        if (Strings.length(str) >= 2 && Strings.charAt(str, 0) == '0') {
+            char prefix = Strings.charAt(str, 1);
+            hex = prefix == 'x' || prefix == 'X';
+            if (prefix == 'o' || prefix == 'O' || prefix == 'b' || prefix == 'B') {
+                int radix = prefix == 'o' || prefix == 'O' ? 8 : 2;
+                return doubleToNarrowestNumber(parseNonDecimalInteger(str, radix));
+            }
+        }
+        boolean sci = !hex && Strings.indexOfAny(str, 'e', 'E') >= 0;
         try {
             if (!sci && Strings.length(str) <= 18 && Strings.indexOf(str, '.') == -1) {
-                // 18 digits always fit into long
+                // Strings.parseLong accepts Unicode digits; StringNumericLiteral allows only ASCII digits.
+                if (!TruffleString.CodeRangeEqualsNode.getUncached().execute(str, TruffleString.CodeRange.ASCII)) {
+                    return Double.NaN;
+                }
                 if (hex) {
+                    // Require a hexadecimal digit after the prefix; Strings.parseLong also accepts a sign.
+                    if (Strings.length(str) <= 2 || valueInRadix(Strings.charAt(str, 2), 16) < 0) {
+                        return Double.NaN;
+                    }
                     return Strings.parseLong(Strings.lazySubstring(str, 2), 16);
                 } else {
+                    // 18 decimal digits always fit into long.
                     return stringToNumberLong(str);
                 }
-            } else {
+            } else if (!hex) {
                 return parseDoubleOrNaN(str);
             }
         } catch (TruffleString.NumberFormatException e) {
-            return Double.NaN;
+            if (!hex) {
+                return Double.NaN;
+            }
         }
+        // Hexadecimal integers may overflow long or contain more than 18 characters.
+        return doubleToNarrowestNumber(parseNonDecimalInteger(str, 16));
     }
 
     private static Number stringToNumberLong(TruffleString strLower) throws TruffleString.NumberFormatException {
@@ -467,34 +487,55 @@ public final class JSRuntime {
     }
 
     /**
-     * Like {@link Double#parseDouble(String)}, but does not allow trailing {@code d} or {@code f}.
+     * Parses a trimmed non-decimal integer string, including its two-character radix prefix.
+     */
+    @TruffleBoundary
+    public static double parseNonDecimalInteger(TruffleString input, int radix) {
+        // BigInteger accepts signs and Unicode digits, which StringNumericLiteral does not allow here.
+        if (Strings.length(input) <= 2 || valueInRadix(Strings.charAt(input, 2), radix) < 0) {
+            return Double.NaN;
+        }
+        if (!TruffleString.CodeRangeEqualsNode.getUncached().execute(input, TruffleString.CodeRange.ASCII)) {
+            return Double.NaN;
+        }
+        try {
+            return Strings.parseBigInteger(Strings.lazySubstring(input, 2), radix).doubleValue();
+        } catch (NumberFormatException ex) {
+            return Double.NaN;
+        }
+    }
+
+    /**
+     * Like {@link Double#parseDouble(String)}, but does not allow hexadecimal floats or trailing
+     * {@code d} or {@code f}.
      *
      * @return double value or {@link Double#NaN} if not parsable.
      */
     @TruffleBoundary
     public static double parseDoubleOrNaN(TruffleString input) {
-        // A valid JS number must end with either a digit or '.'.
-        // Double.parseDouble also accepts a trailing 'd', 'D', 'f', 'F'.
-        if (Strings.isEmpty(input) || Strings.charAt(input, Strings.length(input) - 1) > '9') {
+        if (Strings.isEmpty(input)) {
             return Double.NaN;
+        }
+        // Strings.parseDouble accepts trailing characters <= U+0020, including controls that are not
+        // ECMAScript whitespace. Require a final ASCII digit or '.', also excluding Java's d/f suffixes.
+        char last = Strings.charAt(input, Strings.length(input) - 1);
+        if (!isAsciiDigit(last) && last != '.') {
+            return Double.NaN;
+        }
+        // Strings.parseDouble accepts Java hexadecimal floats such as -0x1p0; StringNumericLiteral does not.
+        char first = Strings.charAt(input, 0);
+        int start = first == '+' || first == '-' ? 1 : 0;
+        if (Strings.length(input) > start + 1 && Strings.charAt(input, start) == '0') {
+            char next = Strings.charAt(input, start + 1);
+            if (next == 'x' || next == 'X') {
+                return Double.NaN;
+            }
         }
         try {
             return Strings.parseDouble(input);
         } catch (TruffleString.NumberFormatException e) {
             return Double.NaN;
         }
-    }
-
-    /**
-     * Returns the first index of a String that contains either 'e' or 'E'.
-     */
-    @TruffleBoundary
-    public static int firstExpIndexInString(TruffleString str) {
-        int firstIdx = Strings.indexOf(str, 'e', 0);
-        if (firstIdx >= 0) {
-            return firstIdx;
-        }
-        return Strings.indexOf(str, 'E', 0);
     }
 
     public static double identifyInfinity(char firstChar, int len) {
@@ -575,12 +616,21 @@ public final class JSRuntime {
 
     public static int toUInt16(Number number) {
         if (number instanceof Double) {
-            Double d = (Double) number;
-            if (isPositiveInfinity(d)) {
-                return 0;
-            }
+            return toUInt16((double) number);
+        } else if (number instanceof Long) {
+            return toUInt16(number.doubleValue());
         }
         return toUInt16(longValue(number));
+    }
+
+    public static int toUInt16(double number) {
+        return toUInt16NoTruncate(truncateDouble(number));
+    }
+
+    public static int toUInt16NoTruncate(double number) {
+        assert !Double.isFinite(number) || number % 1 == 0;
+        double d = doubleModuloTwo16(number);
+        return toUInt16((long) d);
     }
 
     public static int toUInt16(long number) {
@@ -607,6 +657,8 @@ public final class JSRuntime {
             return toUInt32((double) number);
         } else if (number instanceof SafeInteger) {
             return toUInt32(((SafeInteger) number).longValue());
+        } else if (number instanceof Long) {
+            return toUInt32(number.doubleValue());
         }
         return toUInt32(longValueVirtual(number));
     }
@@ -654,7 +706,7 @@ public final class JSRuntime {
             return (int) number.longValue();
         }
         if (number instanceof Long) {
-            return (int) (long) number;
+            return toInt32(number.doubleValue());
         }
         return toInt32Intl(number);
     }
@@ -676,6 +728,10 @@ public final class JSRuntime {
 
     private static double doubleModuloTwo32(double value) {
         return value - Math.floor(value / TWO32) * TWO32;
+    }
+
+    private static double doubleModuloTwo16(double value) {
+        return value - Math.floor(value / TWO16) * TWO16;
     }
 
     /**
@@ -1083,6 +1139,7 @@ public final class JSRuntime {
             JSHashMap.Cursor cursor = map.getEntries();
             while (cursor.advance()) {
                 Object key = cursor.getKey();
+                Object value = isMap ? cursor.getValue() : null;
                 if (key != null) {
                     if (!isFirst) {
                         Strings.builderAppend(sb, Strings.COMMA_SPC);
@@ -1090,7 +1147,6 @@ public final class JSRuntime {
                     Strings.builderAppend(sb, toDisplayStringInner(key, allowSideEffects, format, depth, obj));
                     if (isMap) {
                         Strings.builderAppend(sb, Strings.BIG_ARROW_SPACES);
-                        Object value = cursor.getValue();
                         Strings.builderAppend(sb, toDisplayStringInner(value, allowSideEffects, format, depth, obj));
                     }
                     isFirst = false;
@@ -1190,6 +1246,11 @@ public final class JSRuntime {
     }
 
     @TruffleBoundary
+    public static String longToUnsignedString(long value) {
+        return Long.toUnsignedString(value);
+    }
+
+    @TruffleBoundary
     public static String formatDtoA(double value) {
         return DoubleConversion.toShortest(value);
     }
@@ -1225,6 +1286,7 @@ public final class JSRuntime {
      * @param value an Object to be converted to an Object
      * @return an Object
      */
+    @TruffleBoundary
     public static Object toObject(Object value) {
         return JSToObjectNode.getUncached().execute(value);
     }
@@ -1332,7 +1394,7 @@ public final class JSRuntime {
 
     public static boolean isForeignObject(TruffleObject value) {
         return !JSDynamicObject.isJSDynamicObject(value) && !(value instanceof Symbol) && !(value instanceof SafeInteger) &&
-                        !(value instanceof BigInt) && !Strings.isTString(value);
+                        !(value instanceof BigInt);
     }
 
     private static boolean equalInterop(Object a, Object b) {
@@ -1618,6 +1680,18 @@ public final class JSRuntime {
         // using unconditional lazy substring because the string doesn't escape in the only caller
         // of this method, stringToNumber
         return Strings.lazySubstring(string, firstIdx, lastIdx + 1 - firstIdx);
+    }
+
+    public static String trimJSWhiteSpace(String string) {
+        int firstIdx = 0;
+        int lastIdx = string.length() - 1;
+        while (firstIdx <= lastIdx && isWhiteSpaceOrLineTerminator(string.charAt(firstIdx))) {
+            firstIdx++;
+        }
+        while (lastIdx >= firstIdx && isWhiteSpaceOrLineTerminator(string.charAt(lastIdx))) {
+            lastIdx--;
+        }
+        return string.substring(firstIdx, lastIdx + 1);
     }
 
     public static int firstNonWhitespaceIndex(TruffleString string, TruffleString.ReadCharUTF16Node charAtNode) {
@@ -2423,6 +2497,29 @@ public final class JSRuntime {
 
     public static boolean isSafeInteger(long value) {
         return value >= JSRuntime.MIN_SAFE_INTEGER_LONG && value <= JSRuntime.MAX_SAFE_INTEGER_LONG;
+    }
+
+    /**
+     * Compares the mathematical values of a long and a double.
+     *
+     * @return {@code nanResult} if {@code b} is NaN. Otherwise, a negative integer, zero, or a
+     *         positive integer as {@code a} is less than, equal to, or greater than {@code b}.
+     */
+    public static int compareLongDouble(long a, double b, int nanResult) {
+        // Rounding a to double preserves the order whenever the doubles differ.
+        if (a < b) {
+            return -1;
+        } else if (a > b) {
+            return 1;
+        }
+        if (Double.isNaN(b)) {
+            return nanResult;
+        }
+        // The doubles compare equal, so b is integral. Only +2^63 is outside the long range.
+        if (b == 0x1p63) {
+            return -1;
+        }
+        return Long.compare(a, (long) b);
     }
 
     @TruffleBoundary

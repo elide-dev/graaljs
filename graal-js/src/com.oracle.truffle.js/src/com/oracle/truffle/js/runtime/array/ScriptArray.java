@@ -1,5 +1,5 @@
 /*
- * Copyright (c) 2018, 2024, Oracle and/or its affiliates. All rights reserved.
+ * Copyright (c) 2018, 2026, Oracle and/or its affiliates. All rights reserved.
  * DO NOT ALTER OR REMOVE COPYRIGHT NOTICES OR THIS FILE HEADER.
  *
  * The Universal Permissive License (UPL), Version 1.0
@@ -79,19 +79,24 @@ public abstract class ScriptArray {
 
     public abstract ScriptArray setElementImpl(JSDynamicObject object, long index, Object value, boolean strict);
 
-    public final ScriptArray setElement(JSDynamicObject object, long index, Object value, boolean strict) {
+    public final boolean checkSetElement(JSDynamicObject object, long index, boolean strict) {
         if (isFrozen()) {
             if (strict) {
                 setElementFrozenStrict(index);
             }
-            return this;
-        } else if (isLengthNotWritable()) {
-            if (index >= length(object)) {
-                if (strict) {
-                    throw Errors.createTypeErrorLengthNotWritable();
-                }
-                return this;
+            return false;
+        } else if (isLengthNotWritable() && index >= length(object)) {
+            if (strict) {
+                throw Errors.createTypeErrorLengthNotWritable();
             }
+            return false;
+        }
+        return true;
+    }
+
+    public final ScriptArray setElement(JSDynamicObject object, long index, Object value, boolean strict) {
+        if (!checkSetElement(object, index, strict)) {
+            return this;
         }
         return setElementImpl(object, index, value, strict);
     }
@@ -188,11 +193,12 @@ public abstract class ScriptArray {
 
     public static class SetLengthProfileAccess extends CreateWritableProfileAccess {
 
-        private static final int REQUIRED_BITS = 8 * CONDITION_PROFILE_STATE_BITS;
+        private static final int REQUIRED_BITS = 9 * CONDITION_PROFILE_STATE_BITS;
         protected static final int TOTAL_REQUIRED_BITS = CreateWritableProfileAccess.REQUIRED_BITS + REQUIRED_BITS;
 
         private static final int lengthZero;
         private static final int lengthLess;
+        private static final int emptyUsedRange;
         private static final int zeroBasedSetUsedLength;
         private static final int zeroBasedClearUnusedArea;
         private static final int contiguousZeroUsed;
@@ -204,6 +210,7 @@ public abstract class ScriptArray {
             try (var b = new Builder(CreateWritableProfileAccess.REQUIRED_BITS, REQUIRED_BITS)) {
                 lengthZero = b.conditionProfile();
                 lengthLess = b.conditionProfile();
+                emptyUsedRange = b.conditionProfile();
                 zeroBasedSetUsedLength = b.conditionProfile();
                 zeroBasedClearUnusedArea = b.conditionProfile();
                 contiguousZeroUsed = b.conditionProfile();
@@ -236,6 +243,10 @@ public abstract class ScriptArray {
 
         public final boolean lengthLess(Node node, boolean condition) {
             return profile(node, condition, lengthLess);
+        }
+
+        public final boolean emptyUsedRange(Node node, boolean condition) {
+            return profile(node, condition, emptyUsedRange);
         }
 
         public final boolean zeroBasedSetUsedLength(Node node, boolean condition) {

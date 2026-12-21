@@ -16,13 +16,9 @@ test-get-heapsnapshot-options: FAIL
 test-heapdump: SKIP
 test-heapdump-flag: SKIP
 test-heapdump-flag-custom-dir: SKIP
+test-perf-hooks-histogram-heapdump: SKIP
 test-worker-heapsnapshot-options: FAIL
 test-write-heapsnapshot-options: FAIL
-
-# run-time user-land snapshots are not supported
-test-single-executable-application-snapshot: FAIL
-test-single-executable-application-snapshot-and-code-cache: FAIL
-test-single-executable-application-snapshot-worker: FAIL
 
 # Custom MicrotaskQueue is not supported
 test-vm-timeout-escape-promise-module-2: FAIL
@@ -39,12 +35,9 @@ test-gc-http-client: SKIP
 test-gc-http-client-onerror: SKIP
 test-gc-http-client-timeout: SKIP
 test-http-server-keep-alive-timeout-slow-client-headers: FAIL
-test-single-executable-application-inspect: SKIP
 test-vm-break-on-sigint: FAIL
 test-watch-mode: SKIP
-test-without-async-context-frame: FAIL
 test-worker-fshandles-open-close-on-termination: SKIP
-test-worker-http2-stream-terminate: SKIP
 
 [$system==win32]
 
@@ -60,9 +53,6 @@ test-worker-fshandles-open-close-on-termination: SKIP
 # transient failure due to "unexpected output from openssl client" on windows
 test-tls-session-timeout: PASS,FAIL
 
-# single executable app (needs WebAssembly)
-test-single-executable-application-empty: FAIL
-
 [$system==macos]
 # setrlimit to increase file descriptor limit failed, errno 22
 test-child-process-emfile: SKIP
@@ -72,24 +62,14 @@ test-child-process-emfile: SKIP
 [true] # This section applies to all platforms
 # https://github.com/nodejs/node/issues/27611#issuecomment-613100468
 test-cpu-prof-dir-worker: PASS, FLAKY
-# https://github.com/nodejs/node/issues/44898
-test-watch-mode: PASS, FLAKY
-test-watch-mode-inspect: PASS, FLAKY
 # https://github.com/nodejs/node/issues/47409
 test-http2-large-file: PASS, FLAKY
 
 [$system==win32]
-# https://github.com/nodejs/node/issues/47409
-test-http2-large-file: PASS, FLAKY
 
 [$system==linux]
-# https://github.com/nodejs/node/issues/54817
-test-http-server-request-timeouts-mixed: PASS, FLAKY
 
 [$system==macos]
-
-# https://github.com/nodejs/node/issues/43465
-test-http-server-request-timeouts-mixed: PASS, FLAKY
 
 [$system==solaris] # Also applies to SmartOS
 test-worker-prof: PASS, FLAKY

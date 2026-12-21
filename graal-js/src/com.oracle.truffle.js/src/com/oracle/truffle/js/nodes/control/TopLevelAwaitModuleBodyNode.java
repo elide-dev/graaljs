@@ -59,6 +59,7 @@ import com.oracle.truffle.js.nodes.promise.AsyncRootNode;
 import com.oracle.truffle.js.runtime.JSArguments;
 import com.oracle.truffle.js.runtime.JSContext;
 import com.oracle.truffle.js.runtime.JSFrameUtil;
+import com.oracle.truffle.js.runtime.builtins.JSFunction;
 import com.oracle.truffle.js.runtime.objects.Completion;
 import com.oracle.truffle.js.runtime.objects.JSDynamicObject;
 import com.oracle.truffle.js.runtime.objects.JSModuleRecord;
@@ -84,7 +85,7 @@ public final class TopLevelAwaitModuleBodyNode extends JavaScriptNode {
         }
 
         @Override
-        public Object executeInRealm(VirtualFrame frame) {
+        protected Object executeBody(VirtualFrame frame) {
             Object[] arguments = frame.getArguments();
             VirtualFrame asyncFrame = JSArguments.getResumeExecutionContext(arguments);
             PromiseCapabilityRecord promiseCapability = (PromiseCapabilityRecord) JSArguments.getResumeGeneratorOrPromiseCapability(arguments);
@@ -100,7 +101,10 @@ public final class TopLevelAwaitModuleBodyNode extends JavaScriptNode {
             } catch (YieldException e) {
                 assert promiseCapability == null ? e.isYield() : e.isAwait();
                 if (e.isYield()) {
-                    moduleRecord.setEnvironment(JSFrameUtil.castMaterializedFrame(asyncFrame));
+                    moduleRecord.setContinuationFrame(JSFrameUtil.castMaterializedFrame(asyncFrame));
+                    if (moduleRecord.getEnvironment() == null) {
+                        moduleRecord.setEnvironment(JSFrameUtil.castMaterializedFrame(asyncFrame));
+                    }
                 } else {
                     assert e.isAwait();
                     // no-op: we called await, so we will resume later.
@@ -168,14 +172,16 @@ public final class TopLevelAwaitModuleBodyNode extends JavaScriptNode {
     public Object execute(VirtualFrame frame) {
         Object[] arguments = frame.getArguments();
         JSModuleRecord moduleRecord = (JSModuleRecord) JSArguments.getUserArgument(arguments, 0);
-        MaterializedFrame moduleFrame = moduleRecord.getEnvironment() != null ? JSFrameUtil.castMaterializedFrame(moduleRecord.getEnvironment()) : frame.materialize();
+        MaterializedFrame moduleFrame = moduleRecord.getContinuationFrame() != null
+                        ? moduleRecord.getContinuationFrame()
+                        : moduleRecord.getEnvironment() != null ? JSFrameUtil.castMaterializedFrame(moduleRecord.getEnvironment()) : frame.materialize();
         PromiseCapabilityRecord promiseCapability = (JSArguments.getUserArgumentCount(arguments) >= 2 ? (PromiseCapabilityRecord) JSArguments.getUserArgument(arguments, 1) : null);
         ensureAsyncCallTargetInitialized();
         if (promiseCapability != null) {
             writeAsyncContextNode.executeWrite(moduleFrame, AsyncRootNode.createAsyncContext(asyncCallNode.getCallTarget(), promiseCapability, moduleFrame));
         }
         Object unusedInitialResult = null;
-        asyncCallNode.call(JSArguments.createResumeArguments(moduleFrame, promiseCapability, Completion.Type.Normal, unusedInitialResult));
+        JSFunction.callDirectInFunctionRealm(asyncCallNode, JSArguments.createResumeArguments(moduleFrame, promiseCapability, Completion.Type.Normal, unusedInitialResult));
         if (promiseCapability == null) {
             // no capability provided: we are initializing the module.
             return Undefined.instance;

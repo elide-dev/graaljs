@@ -48,6 +48,7 @@
 #include "include/v8-platform.h"
 #include "jni.h"
 #include "microtask_queue.h"
+#include <queue>
 #include <string.h>
 #include <vector>
 #ifdef DEBUG
@@ -127,6 +128,7 @@ enum GraalAccessMethod {
     value_is_wasm_memory_object,
     value_equals,
     value_strict_equals,
+    value_same_value,
     value_instance_of,
     value_type_of,
     value_to_detail_string,
@@ -170,10 +172,12 @@ enum GraalAccessMethod {
     array_buffer_new_buffer,
     array_buffer_new_backing_store,
     array_buffer_byte_length,
+    array_buffer_max_byte_length,
     array_buffer_get_contents,
     array_buffer_view_buffer,
     array_buffer_view_byte_length,
     array_buffer_view_byte_offset,
+    array_buffer_set_detach_key,
     array_buffer_detach,
     array_buffer_was_detached,
     typed_array_length,
@@ -311,6 +315,7 @@ enum GraalAccessMethod {
     boolean_object_new,
     boolean_object_value_of,
     regexp_new,
+    regexp_exec,
     regexp_get_source,
     regexp_get_flags,
     string_empty,
@@ -353,12 +358,14 @@ enum GraalAccessMethod {
     symbol_get_async_dispose,
     symbol_private_for_api,
     symbol_private_new,
+    symbol_is_private,
     promise_result,
     promise_state,
     promise_resolver_new,
     promise_resolver_resolve,
     promise_resolver_reject,
     promise_then,
+    promise_mark_as_handled,
     module_compile,
     module_instantiate,
     module_evaluate,
@@ -415,6 +422,8 @@ enum GraalAccessMethod {
     shared_array_buffer_get_contents,
     shared_array_buffer_externalize,
     shared_array_buffer_byte_length,
+    shared_array_buffer_backing_store_byte_length,
+    shared_array_buffer_byte_length_object,
     script_compiler_compile_function_in_context,
     backing_store_register_callback,
     fixed_array_length,
@@ -459,6 +468,7 @@ public:
     bool AddMessageListener(v8::MessageCallback callback, v8::Local<v8::Value> data);
     void NotifyMessageListener(v8::Local<v8::Message> message, v8::Local<v8::Value> error, jthrowable java_error);
     void SetAbortOnUncaughtExceptionCallback(v8::Isolate::AbortOnUncaughtExceptionCallback callback);
+    bool ShouldAbortOnUncaughtException();
     bool AbortOnUncaughtExceptionCallbackValue();
     void Deinitialize();
     void Deinitialize(bool exit, int status);
@@ -646,6 +656,8 @@ public:
         return abort_on_uncaught_exception_;
     }
 
+    static void Abort();
+
     static inline bool InternalErrorCheckEnabled() {
         return internal_error_check_;
     }
@@ -788,7 +800,6 @@ public:
         }
     }
 
-    static void InitThreadLocals();
     static void SetEnv(const char * name, const char * value);
     static void UnsetEnv(const char * name);
 
@@ -805,7 +816,12 @@ private:
     std::vector<GraalHandleContent*> handles;
     std::vector<std::tuple<GCCallbackType, void*, void*>> prolog_callbacks;
     std::vector<std::tuple<GCCallbackType, void*, void*>> epilog_callbacks;
-    std::vector<std::pair<v8::MicrotaskCallback, void*>> microtasks;
+    struct NativeMicrotask {
+        v8::MicrotaskCallback callback;
+        void* data;
+        jobject embedder_data;
+    };
+    std::queue<NativeMicrotask> microtasks;
     std::vector<GraalValue*> function_template_data;
     std::vector<v8::FunctionCallback> function_template_callbacks;
     JavaVM* jvm_;
@@ -851,6 +867,7 @@ private:
     }
 
     void SetJNIField(GraalAccessField id, jobject holder_class, jobject field_name, const char* sig);
+    void RefreshJNIEnv();
     void InitStackOverflowCheck(intptr_t stack_bottom);
     void RemoveCallback(std::vector<std::tuple<GCCallbackType, void*, void*>>&vector, void* callback);
     void SetTaskRunner(std::shared_ptr<v8::TaskRunner> task_runner);

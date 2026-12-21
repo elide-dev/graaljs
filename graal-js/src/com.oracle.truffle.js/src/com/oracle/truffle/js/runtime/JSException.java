@@ -92,12 +92,17 @@ public final class JSException extends GraalJSException {
     }
 
     private JSException(JSErrorType type, String message, Node originatingNode, JSObject exceptionObj, JSRealm realm, int stackTraceLimit, boolean wasmUncatchableError) {
-        super(message, originatingNode, stackTraceLimit);
+        this(type, message, null, originatingNode, exceptionObj, realm, stackTraceLimit, false, wasmUncatchableError);
+    }
+
+    private JSException(JSErrorType type, String message, Throwable cause, Node originatingNode, JSObject exceptionObj, JSRealm realm, int stackTraceLimit,
+                    boolean isIncompleteSource, boolean wasmUncatchableError) {
+        super(message, cause, originatingNode, stackTraceLimit);
         CompilerAsserts.neverPartOfCompilation("JSException constructor");
         this.type = type;
         this.exceptionObj = exceptionObj;
         this.realm = Objects.requireNonNull(realm);
-        this.isIncompleteSource = false;
+        this.isIncompleteSource = isIncompleteSource;
         this.wasmUncatchableError = wasmUncatchableError;
     }
 
@@ -138,11 +143,13 @@ public final class JSException extends GraalJSException {
         return create(type, message, (Node) null);
     }
 
+    @TruffleBoundary
     public static JSException create(JSErrorType type, String message, Node originatingNode) {
         JSRealm realm = JSRealm.get(originatingNode);
         return fillInStackTrace(new JSException(type, message, originatingNode, null, realm, getStackTraceLimit(realm), false), false);
     }
 
+    @TruffleBoundary
     public static JSException create(JSErrorType type, String message, Throwable cause, Node originatingNode) {
         JSRealm realm = JSRealm.get(originatingNode);
         return fillInStackTrace(new JSException(type, message, cause, originatingNode, realm, getStackTraceLimit(realm), false), false);
@@ -226,6 +233,13 @@ public final class JSException extends GraalJSException {
 
     public JSRealm getRealm() {
         return this.realm;
+    }
+
+    public JSException copyForErrorObject(JSObject errorObj) {
+        JSException copy = new JSException(type, getRawMessage(), getCause(), null, errorObj, realm, getStackTraceLimit(),
+                        isIncompleteSource, wasmUncatchableError);
+        copy.setJSStackTrace(getJSStackTrace());
+        return copy;
     }
 
     public boolean isWasmUncatchableError() {

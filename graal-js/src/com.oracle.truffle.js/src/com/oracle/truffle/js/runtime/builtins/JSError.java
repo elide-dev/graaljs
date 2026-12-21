@@ -54,7 +54,7 @@ import com.oracle.truffle.js.builtins.ErrorPrototypeBuiltins;
 import com.oracle.truffle.js.runtime.GraalJSException;
 import com.oracle.truffle.js.runtime.GraalJSException.JSStackTraceElement;
 import com.oracle.truffle.js.runtime.JSContext;
-import com.oracle.truffle.js.runtime.JSContextOptions;
+import com.oracle.truffle.js.runtime.JSContext.BuiltinFunctionKey;
 import com.oracle.truffle.js.runtime.JSErrorType;
 import com.oracle.truffle.js.runtime.JSException;
 import com.oracle.truffle.js.runtime.JSRealm;
@@ -102,26 +102,7 @@ public final class JSError extends JSNonProxy {
     public static final PropertyProxy STACK_PROXY = new PropertyProxy() {
         @Override
         public Object get(JSDynamicObject store) {
-            Object value = JSObjectUtil.getHiddenProperty(store, FORMATTED_STACK_NAME);
-            if (value == null) {
-                // stack not prepared yet
-                GraalJSException truffleException = getException((JSObject) store);
-                if (truffleException == null) {
-                    value = Undefined.instance;
-                } else {
-                    JSRealm realm = JSRealm.get(null);
-                    value = prepareStack(realm, store, truffleException);
-                }
-                // FORMATTED_STACK_NAME could have been set during invocation
-                // of user-defined Error.prepareStackTrace => do not overwrite it
-                Object currentValue = JSObjectUtil.getHiddenProperty(store, FORMATTED_STACK_NAME);
-                if (currentValue == null) {
-                    JSObjectUtil.putHiddenProperty(store, FORMATTED_STACK_NAME, value);
-                } else {
-                    value = currentValue;
-                }
-            }
-            return value;
+            return getFormattedStack(store);
         }
 
         @Override
@@ -185,7 +166,7 @@ public final class JSError extends JSNonProxy {
 
         JSObject errorPrototype;
         if (ctx.getEcmaScriptVersion() < 6) {
-            errorPrototype = JSErrorObject.create(JSShape.createPrototypeShape(ctx, INSTANCE, proto), proto);
+            errorPrototype = JSES5ErrorPrototypeObject.create(JSShape.createPrototypeShape(ctx, INSTANCE, proto), proto);
             JSObjectUtil.setOrVerifyPrototype(ctx, errorPrototype, proto);
         } else {
             errorPrototype = JSObjectUtil.createOrdinaryPrototypeObject(realm, proto);
@@ -195,26 +176,24 @@ public final class JSError extends JSNonProxy {
 
         if (errorType == JSErrorType.Error) {
             JSObjectUtil.putFunctionsFromContainer(realm, errorPrototype, ErrorPrototypeBuiltins.BUILTINS);
+            if (ctx.isOptionErrorStackAccessor()) {
+                JSObjectUtil.putAccessorsFromContainer(realm, errorPrototype, ErrorPrototypeBuiltins.BUILTINS);
+            }
         }
         return errorPrototype;
     }
 
     public static JSConstructor createErrorConstructor(JSRealm realm, JSErrorType errorType) {
         TruffleString name = Strings.fromJavaString(errorType.toString());
-        JSFunctionObject errorConstructor = realm.lookupFunction(ConstructorBuiltins.BUILTINS, name); // (Type)Error
+        JSFunctionObject errorConstructor = errorType == JSErrorType.Error
+                        ? realm.lookupFunction(ConstructorBuiltins.BUILTINS, name)
+                        : realm.lookupFunctionWithPrototype(ConstructorBuiltins.BUILTINS, name, realm.getErrorConstructor(JSErrorType.Error), realm.getContext().getDerivedErrorConstructorFactory());
         JSDynamicObject classPrototype = JSError.createErrorPrototype(realm, errorType); // (Type)Error.prototype
-        if (errorType != JSErrorType.Error) {
-            JSObject.setPrototype(errorConstructor, realm.getErrorConstructor(JSErrorType.Error));
-        }
         JSObjectUtil.putConstructorProperty(classPrototype, errorConstructor);
         JSObjectUtil.putDataProperty(classPrototype, NAME, name, MESSAGE_ATTRIBUTES);
         JSObjectUtil.putConstructorPrototypeProperty(errorConstructor, classPrototype);
         if (errorType == JSErrorType.Error) {
             JSObjectUtil.putFunctionsFromContainer(realm, errorConstructor, ErrorFunctionBuiltins.BUILTINS);
-            if (realm.getContextOptions().isStackTraceAPI()) {
-                JSObjectUtil.putFunctionFromContainer(realm, errorConstructor, ErrorFunctionBuiltins.BUILTINS, ErrorFunctionBuiltins.ErrorFunction.captureStackTrace.getKey());
-                JSObjectUtil.putDataProperty(errorConstructor, STACK_TRACE_LIMIT_PROPERTY_NAME, JSContextOptions.STACK_TRACE_LIMIT.getValue(realm.getOptions()), JSAttributes.getDefault());
-            }
         }
 
         return new JSConstructor(errorConstructor, classPrototype);
@@ -232,7 +211,10 @@ public final class JSError extends JSNonProxy {
     }
 
     public static JSConstructor createCallSiteConstructor(JSRealm realm) {
-        JSFunctionObject constructor = JSFunction.createNamedEmptyFunction(realm, CALL_SITE_CLASS_NAME);
+        JSContext context = realm.getContext();
+        JSFunctionData functionData = context.getOrCreateBuiltinFunctionData(BuiltinFunctionKey.CallSite,
+                        c -> JSFunctionData.createCallOnly(c, c.getEmptyFunctionCallTarget(), 0, CALL_SITE_CLASS_NAME));
+        JSFunctionObject constructor = JSFunction.create(realm, functionData);
         JSDynamicObject prototype = createCallSitePrototype(realm);
         JSObjectUtil.putConstructorProperty(prototype, constructor);
         JSObjectUtil.putConstructorPrototypeProperty(constructor, prototype);
@@ -266,8 +248,11 @@ public final class JSError extends JSNonProxy {
     @TruffleBoundary
     public static JSDynamicObject setException(JSRealm realm, JSErrorObject errorObj, GraalJSException exception, boolean defaultColumnNumber) {
         errorObj.setException(exception);
-        defineStackProperty(errorObj);
+        initFormattedStack(errorObj);
         JSContext context = realm.getContext();
+        if (!context.isOptionErrorStackAccessor()) {
+            defineStackProperty(errorObj);
+        }
         if (context.isOptionNashornCompatibilityMode()) {
             JSStackTraceElement[] jsStackTrace = exception.getJSStackTrace();
             if (jsStackTrace.length > 0) {
@@ -283,11 +268,41 @@ public final class JSError extends JSNonProxy {
         JSObjectUtil.defineDataProperty(context, errorObj, key, value, JSAttributes.getDefaultNotEnumerable());
     }
 
-    private static void defineStackProperty(JSErrorObject errorObj) {
+    private static void initFormattedStack(JSErrorObject errorObj) {
         assert errorObj.getException() != null;
         // Error.stack is not formatted until it is accessed
         JSObjectUtil.putHiddenProperty(errorObj, FORMATTED_STACK_NAME, null);
+    }
+
+    private static void defineStackProperty(JSErrorObject errorObj) {
         JSObjectUtil.defineProxyProperty(errorObj, JSError.STACK_NAME, JSError.STACK_PROXY, MESSAGE_ATTRIBUTES | JSProperty.PROXY);
+    }
+
+    public static Object getFormattedStack(JSDynamicObject store) {
+        Object value = JSObjectUtil.getHiddenProperty(store, FORMATTED_STACK_NAME);
+        if (value == null) {
+            // stack not prepared yet
+            GraalJSException truffleException = store instanceof JSObject jsObject ? getException(jsObject) : null;
+            if (truffleException == null) {
+                value = Undefined.instance;
+            } else {
+                JSRealm realm = JSRealm.get(null);
+                value = prepareStack(realm, store, truffleException);
+            }
+            // FORMATTED_STACK_NAME could have been set during invocation
+            // of user-defined Error.prepareStackTrace => do not overwrite it
+            Object currentValue = JSObjectUtil.getHiddenProperty(store, FORMATTED_STACK_NAME);
+            if (currentValue == null) {
+                JSObjectUtil.putHiddenProperty(store, FORMATTED_STACK_NAME, value);
+            } else {
+                value = currentValue;
+            }
+        }
+        return value;
+    }
+
+    public static void setFormattedStack(JSDynamicObject store, Object value) {
+        JSObjectUtil.putHiddenProperty(store, FORMATTED_STACK_NAME, value);
     }
 
     // GR-31094 method has deoptimization sources without corresponding deoptimization targets

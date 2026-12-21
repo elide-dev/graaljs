@@ -1,5 +1,5 @@
 /*
- * Copyright (c) 2018, 2025, Oracle and/or its affiliates. All rights reserved.
+ * Copyright (c) 2018, 2026, Oracle and/or its affiliates. All rights reserved.
  * DO NOT ALTER OR REMOVE COPYRIGHT NOTICES OR THIS FILE HEADER.
  *
  * The Universal Permissive License (UPL), Version 1.0
@@ -51,7 +51,6 @@ import com.oracle.truffle.api.profiles.ConditionProfile;
 import com.oracle.truffle.api.source.SourceSection;
 import com.oracle.truffle.api.strings.TruffleString;
 import com.oracle.truffle.js.nodes.JavaScriptNode;
-import com.oracle.truffle.js.nodes.access.CreateIterResultObjectNode;
 import com.oracle.truffle.js.nodes.access.JSReadFrameSlotNode;
 import com.oracle.truffle.js.nodes.access.JSWriteFrameSlotNode;
 import com.oracle.truffle.js.nodes.function.AbstractFunctionRootNode;
@@ -59,8 +58,10 @@ import com.oracle.truffle.js.nodes.function.FunctionBodyNode;
 import com.oracle.truffle.js.nodes.function.SpecializedNewObjectNode;
 import com.oracle.truffle.js.runtime.Errors;
 import com.oracle.truffle.js.runtime.JSArguments;
+import com.oracle.truffle.js.runtime.JSAgent;
 import com.oracle.truffle.js.runtime.JSContext;
 import com.oracle.truffle.js.runtime.JSFrameUtil;
+import com.oracle.truffle.js.runtime.JSRealm;
 import com.oracle.truffle.js.runtime.Strings;
 import com.oracle.truffle.js.runtime.UserScriptException;
 import com.oracle.truffle.js.runtime.builtins.JSFunction;
@@ -68,12 +69,12 @@ import com.oracle.truffle.js.runtime.builtins.JSFunction.GeneratorState;
 import com.oracle.truffle.js.runtime.builtins.JSGenerator;
 import com.oracle.truffle.js.runtime.builtins.JSGeneratorObject;
 import com.oracle.truffle.js.runtime.objects.Completion;
+import com.oracle.truffle.js.runtime.objects.AsyncContext;
 import com.oracle.truffle.js.runtime.objects.ScriptOrModule;
 import com.oracle.truffle.js.runtime.objects.Undefined;
 
 public final class GeneratorBodyNode extends JavaScriptNode {
     private static final class GeneratorRootNode extends AbstractFunctionRootNode {
-        @Child private CreateIterResultObjectNode createIterResultObject;
         @Child private JavaScriptNode functionBody;
         @Child private JSWriteFrameSlotNode writeYieldValue;
         @Child private JSReadFrameSlotNode readYieldResult;
@@ -84,7 +85,6 @@ public final class GeneratorBodyNode extends JavaScriptNode {
         GeneratorRootNode(JSContext context, JavaScriptNode functionBody, JSWriteFrameSlotNode writeYieldValueNode, JSReadFrameSlotNode readYieldResultNode, SourceSection functionSourceSection,
                         TruffleString functionName, ScriptOrModule activeScriptOrModule) {
             super(context.getLanguage(), functionSourceSection, null, activeScriptOrModule);
-            this.createIterResultObject = CreateIterResultObjectNode.create(context);
             this.functionBody = new FunctionBodyNode(functionBody);
             this.writeYieldValue = Objects.requireNonNull(writeYieldValueNode);
             this.readYieldResult = Objects.requireNonNull(readYieldResultNode);
@@ -92,7 +92,7 @@ public final class GeneratorBodyNode extends JavaScriptNode {
         }
 
         @Override
-        protected Object executeInRealm(VirtualFrame frame) {
+        protected Object executeBody(VirtualFrame frame) {
             Object[] arguments = frame.getArguments();
             VirtualFrame generatorFrame = JSArguments.getResumeExecutionContext(arguments);
             JSGeneratorObject generatorObject = (JSGeneratorObject) JSArguments.getResumeGeneratorOrPromiseCapability(arguments);
@@ -102,7 +102,7 @@ public final class GeneratorBodyNode extends JavaScriptNode {
 
             if (completionType == Completion.Type.Normal) {
                 if (GeneratorState.Completed.equals(generatorState)) {
-                    return createIterResultObject.execute(Undefined.instance, true);
+                    return Undefined.instance;
                 }
                 assert GeneratorState.SuspendedStart.equals(generatorState) || GeneratorState.SuspendedYield.equals(generatorState);
             } else {
@@ -114,7 +114,7 @@ public final class GeneratorBodyNode extends JavaScriptNode {
                 }
                 if (GeneratorState.Completed.equals(generatorState)) {
                     if (returnOrExceptionProfile.profile(completion.isReturn())) {
-                        return createIterResultObject.execute(completion.getValue(), true);
+                        return completion.getValue();
                     } else {
                         assert completion.isThrow();
                         throw UserScriptException.create(completion.getValue(), this, getLanguage().getJSContext().getLanguageOptions().stackTraceLimit());
@@ -128,10 +128,16 @@ public final class GeneratorBodyNode extends JavaScriptNode {
             generatorObject.setGeneratorState(generatorState);
 
             writeYieldValue.executeWrite(generatorFrame, value);
-
             try {
-                Object result = functionBody.execute(generatorFrame);
-                return createIterResultObject.execute(result, true);
+                JSAgent agent = JSRealm.get(this).getAgent();
+                AsyncContext previousContextMapping = agent.asyncContextSwap(generatorObject.getAsyncContextMapping());
+                Object result;
+                try {
+                    result = functionBody.execute(generatorFrame);
+                } finally {
+                    agent.asyncContextSwap(previousContextMapping);
+                }
+                return result;
             } catch (YieldException e) {
                 generatorState = GeneratorState.SuspendedYield;
                 return readYieldResult == null ? e.getResult() : readYieldResult.execute(generatorFrame);
@@ -198,6 +204,7 @@ public final class GeneratorBodyNode extends JavaScriptNode {
         generatorObject.setGeneratorState(GeneratorState.SuspendedStart);
         generatorObject.setGeneratorContext(frame.materialize());
         generatorObject.setGeneratorTarget(generatorRootNode.getCallTarget());
+        generatorObject.setAsyncContextMapping(JSRealm.get(this).getAgent().getAsyncContextMapping());
     }
 
     @Override

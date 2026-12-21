@@ -978,7 +978,7 @@ public final class ObjectFunctionBuiltins extends JSBuiltinsContainer.SwitchEnum
         }
 
         protected boolean isNumberNumber(Object a, Object b) {
-            return a instanceof Number && b instanceof Number;
+            return JSRuntime.isNumber(a) && JSRuntime.isNumber(b);
         }
     }
 
@@ -1153,13 +1153,13 @@ public final class ObjectFunctionBuiltins extends JSBuiltinsContainer.SwitchEnum
 
             // AddEntriesFromIterable
             IteratorRecord iteratorRecord = getIteratorNode.execute(this, iterable);
-            try {
-                while (true) {
-                    Object next = iteratorStepNode.execute(iteratorRecord);
-                    if (next == Boolean.FALSE) {
-                        return target;
-                    }
-                    Object nextItem = iteratorValueNode.execute(next);
+            while (true) {
+                Object next = iteratorStepNode.execute(iteratorRecord);
+                if (next == Boolean.FALSE) {
+                    return target;
+                }
+                Object nextItem = iteratorValueNode.execute(next);
+                try {
                     if (!isObjectNode.executeBoolean(nextItem)) {
                         errorBranch.enter(this);
                         throw Errors.createTypeErrorIteratorResultNotObject(nextItem, this);
@@ -1169,11 +1169,11 @@ public final class ObjectFunctionBuiltins extends JSBuiltinsContainer.SwitchEnum
 
                     Object propertyKey = toPropertyKeyNode.execute(k);
                     JSRuntime.createDataPropertyOrThrow(target, propertyKey, v);
+                } catch (AbstractTruffleException ex) {
+                    errorBranch.enter(this);
+                    iteratorCloseNode.executeAbrupt(iteratorRecord);
+                    throw ex;
                 }
-            } catch (AbstractTruffleException ex) {
-                errorBranch.enter(this);
-                iteratorCloseNode.executeAbrupt(iteratorRecord);
-                throw ex;
             }
         }
 
@@ -1211,7 +1211,7 @@ public final class ObjectFunctionBuiltins extends JSBuiltinsContainer.SwitchEnum
                     if (desc.isAccessorDescriptor()) {
                         JSObject.defineOwnProperty(target, key, desc);
                     } else {
-                        JSObjectUtil.defineProxyProperty(target, key, new BoundProperty(source, key, sourceClass), desc.getFlags());
+                        JSObjectUtil.defineInstanceProxyProperty(target, key, new BoundProperty(source, key, sourceClass), desc.getFlags());
                     }
                 }
             }
@@ -1251,7 +1251,7 @@ public final class ObjectFunctionBuiltins extends JSBuiltinsContainer.SwitchEnum
                 if (!extensible) {
                     throw Errors.createTypeErrorNotExtensible(target, tStringKey);
                 }
-                JSObjectUtil.defineProxyProperty(target, tStringKey, new ForeignBoundProperty(source, stringKey), JSAttributes.getDefault());
+                JSObjectUtil.defineInstanceProxyProperty(target, tStringKey, new ForeignBoundProperty(source, stringKey), JSAttributes.getDefault());
             }
         }
 
@@ -1285,7 +1285,7 @@ public final class ObjectFunctionBuiltins extends JSBuiltinsContainer.SwitchEnum
                 }
                 String setKey = beanAccessor("set", beanProperty);
                 String setter = interop.isMemberExisting(source, setKey) ? setKey : null;
-                JSObjectUtil.defineProxyProperty(target, tStringBeanProperty, new ForeignBoundBeanProperty(source, getter, setter), JSAttributes.getDefault());
+                JSObjectUtil.defineInstanceProxyProperty(target, tStringBeanProperty, new ForeignBoundBeanProperty(source, getter, setter), JSAttributes.getDefault());
             }
         }
 

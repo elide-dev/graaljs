@@ -2,6 +2,7 @@
 
 const {
   ArrayPrototypeForEach,
+  ArrayPrototypePush,
   ObjectDefineProperty,
   ObjectFreeze,
   ObjectPrototypeHasOwnProperty,
@@ -28,10 +29,13 @@ const assert = require('internal/assert');
 const { getOptionValue } = require('internal/options');
 const { setOwnProperty, getLazy } = require('internal/util');
 const { inspect } = require('internal/util/inspect');
-
 const lazyTmpdir = getLazy(() => require('os').tmpdir());
 const { join } = path;
-
+const {
+  privateSymbols: {
+    module_first_parent_private_symbol: kFirstModuleParent,
+  },
+} = internalBinding('util');
 const { canParse: URLCanParse } = internalBinding('url');
 const {
   enableCompileCache: _enableCompileCache,
@@ -40,6 +44,7 @@ const {
   flushCompileCache,
 } = internalBinding('modules');
 
+const lazyCJSLoader = getLazy(() => require('internal/modules/cjs/loader'));
 let debug = require('internal/util/debuglog').debuglog('module', (fn) => {
   debug = fn;
 });
@@ -84,7 +89,7 @@ function initializeCjsConditions() {
     ...addonConditions,
     ...userConditions,
   ];
-  if (getOptionValue('--experimental-require-module')) {
+  if (getOptionValue('--require-module')) {
     cjsConditionsArray.push('module-sync');
   }
   ObjectFreeze(cjsConditionsArray);
@@ -160,7 +165,23 @@ function makeRequireFunction(mod) {
    */
   function resolve(request, options) {
     validateString(request, 'request');
-    return Module._resolveFilename(request, mod, false, options);
+    const { resolveForCJSWithHooks } = lazyCJSLoader();
+    // require.resolve() has different behaviors from the internal resolution used by
+    // Module._load:
+    // 1. When the request resolves to a non-existent built-in, it throws MODULE_NOT_FOUND
+    //   instead of UNKNOWN_BUILTIN_MODULE. This is handled by resolveForCJSWithHooks.
+    // 2. If the request is a prefixed built-in, the returned value is also prefixed. This
+    //   is handled below.
+    const { filename, url } = resolveForCJSWithHooks(
+      request, mod, /* isMain */ false, {
+        __proto__: null,
+        shouldSkipModuleHooks: false,
+        requireResolveOptions: options ?? {},
+      });
+    if (url === request && StringPrototypeStartsWith(request, 'node:')) {
+      return url;
+    }
+    return filename;
   }
 
   require.resolve = resolve;
@@ -458,6 +479,17 @@ function getCompileCacheDir() {
   return _getCompileCacheDir() || undefined;
 }
 
+function getRequireStack(parent) {
+  const requireStack = [];
+  for (let cursor = parent;
+    cursor;
+    // TODO(joyeecheung): it makes more sense to use kLastModuleParent here.
+    cursor = cursor[kFirstModuleParent]) {
+    ArrayPrototypePush(requireStack, cursor.filename || cursor.id);
+  }
+  return requireStack;
+}
+
 module.exports = {
   addBuiltinLibsToObject,
   assertBufferSource,
@@ -488,4 +520,5 @@ module.exports = {
     _hasStartedUserESMExecution = true;
   },
   urlToFilename,
+  getRequireStack,
 };

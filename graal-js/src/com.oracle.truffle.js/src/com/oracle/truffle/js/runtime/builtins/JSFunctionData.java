@@ -1,5 +1,5 @@
 /*
- * Copyright (c) 2018, 2023, Oracle and/or its affiliates. All rights reserved.
+ * Copyright (c) 2018, 2026, Oracle and/or its affiliates. All rights reserved.
  * DO NOT ALTER OR REMOVE COPYRIGHT NOTICES OR THIS FILE HEADER.
  *
  * The Universal Permissive License (UPL), Version 1.0
@@ -90,6 +90,8 @@ public final class JSFunctionData {
     private static final int NEEDS_NEW_TARGET = 1 << 9;
     /** Is this a bound function. */
     private static final int IS_BOUND = 1 << 10;
+    /** Is this the entry function data of a module? */
+    private static final int IS_MODULE = 1 << 11;
 
     /** Innermost root node used for lazy creation of the actual call targets. */
     private volatile RootNode rootNode;
@@ -122,9 +124,16 @@ public final class JSFunctionData {
     public static JSFunctionData create(JSContext context, CallTarget callTarget, CallTarget constructTarget, CallTarget constructNewTarget, int length, TruffleString name, boolean isConstructor,
                     boolean isDerived, boolean isStrict, boolean isBuiltin, boolean needsParentFrame, boolean isGenerator, boolean isAsync, boolean isClassConstructor,
                     boolean strictFunctionProperties, boolean needsNewTarget, boolean isBound) {
+        return create(context, callTarget, constructTarget, constructNewTarget, length, name, isConstructor, isDerived, isStrict, isBuiltin, needsParentFrame, isGenerator, isAsync,
+                        isClassConstructor, strictFunctionProperties, needsNewTarget, isBound, false);
+    }
+
+    public static JSFunctionData create(JSContext context, CallTarget callTarget, CallTarget constructTarget, CallTarget constructNewTarget, int length, TruffleString name, boolean isConstructor,
+                    boolean isDerived, boolean isStrict, boolean isBuiltin, boolean needsParentFrame, boolean isGenerator, boolean isAsync, boolean isClassConstructor,
+                    boolean strictFunctionProperties, boolean needsNewTarget, boolean isBound, boolean isModule) {
         int flags = (isConstructor ? IS_CONSTRUCTOR : 0) | (isDerived ? IS_DERIVED : 0) | (isStrict ? IS_STRICT : 0) | (isBuiltin ? IS_BUILTIN : 0) |
                         (needsParentFrame ? NEEDS_PARENT_FRAME : 0) | (isGenerator ? IS_GENERATOR : 0) | (isAsync ? IS_ASYNC : 0) | (isClassConstructor ? IS_CLASS_CONSTRUCTOR : 0) |
-                        (strictFunctionProperties ? STRICT_FUNCTION_PROPERTIES : 0) | (needsNewTarget ? NEEDS_NEW_TARGET : 0) | (isBound ? IS_BOUND : 0);
+                        (strictFunctionProperties ? STRICT_FUNCTION_PROPERTIES : 0) | (needsNewTarget ? NEEDS_NEW_TARGET : 0) | (isBound ? IS_BOUND : 0) | (isModule ? IS_MODULE : 0);
         return create(context, callTarget, constructTarget, constructNewTarget, length, name, flags);
     }
 
@@ -254,6 +263,23 @@ public final class JSFunctionData {
 
     public boolean isBound() {
         return (flags & IS_BOUND) != 0;
+    }
+
+    public boolean callTargetNeedsRealmTransition() {
+        return !isBound();
+    }
+
+    /**
+     * Whether the outer [[Construct]] target must enter the function Realm. ECMAScript and bound
+     * functions use Realm-neutral adapters that enter the target function Realm only when they
+     * invoke the actual function body. Built-in constructors execute their body directly.
+     */
+    public boolean constructTargetNeedsRealmTransition() {
+        return !isBound() && isBuiltin() && isConstructor();
+    }
+
+    public boolean isModule() {
+        return (flags & IS_MODULE) != 0;
     }
 
     public int getFlags() {

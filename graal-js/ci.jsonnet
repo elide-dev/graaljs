@@ -120,10 +120,11 @@ local ci = import '../ci.jsonnet';
 
   local auxEngineCache = {
     suiteimports+:: ['substratevm', 'tools'],
-    nativeimages+:: ['lib:jsvm'],
+    nativeimages+:: ['lib:jsvm', 'native-image'],
     graalvmtests:: '../../graalvm-tests',
     run+: [
-      ['mx', 'build', '--dependencies=GRAALJS_JVM_STANDALONE,GRAALJS_NATIVE_STANDALONE'],
+      ['mx', 'build', '--dependencies=GRAALVM,GRAALJS_JVM_STANDALONE,GRAALJS_NATIVE_STANDALONE'],
+      ['set-export', 'NATIVE_IMAGE_HOME', ['mx', '--quiet', '--no-warning', 'graalvm-home']],
       ['python', self.graalvmtests + '/test.py', '-g', ['mx', '--quiet', '--no-warning', 'paths', '--output', 'GRAALJS_NATIVE_STANDALONE'], '--type=js-native', '--print-revisions', '--keep-on-error', 'test/aux-engine-cache', 'test/repl', 'test/regression', 'test/smoketest'],
       ['python', self.graalvmtests + '/test.py', '-g', ['mx', '--quiet', '--no-warning', 'paths', '--output', 'GRAALJS_JVM_STANDALONE'], '--type=js-jvm', '--print-revisions', '--keep-on-error', 'test/repl', 'test/regression', 'test/smoketest'],
     ],
@@ -156,6 +157,7 @@ local ci = import '../ci.jsonnet';
     graalJs + gateTags('directbytebuffer')                                                   + tier3      + {name: 'directbytebuffer'},
     graalJs + gateTags('cloneuninitialized')                                                 + tier3      + {name: 'cloneuninitialized'},
     graalJs + gateTags('lazytranslation')                                                    + tier3      + {name: 'lazytranslation'},
+    graalJs + gateTags('bci')                                                                + tier3      + {name: 'bci'},
     graalJs + gateTags('shareengine')                                                        + tier3      + {name: 'shareengine'},
     graalJs + gateTags('latestversion')                                                      + tier3      + {name: 'latestversion'},
     graalJs + gateTags('instrument')                                                         + tier2      + {name: 'instrument'},
@@ -179,15 +181,7 @@ local ci = import '../ci.jsonnet';
     graalJs + downstreamSubstratevmEE   + {environment+: {TAGS: 'pgo_collect_js'}}                        + {name: 'pgo-profiles'} +
       promoteToTarget(common.postMerge, [ci.mainGatePlatform]),
   ];
-    generateBuilds(bs, platforms=ci.jdklatestPlatforms, defaultTarget=common.weekly) +
-    # jobs that depend on neither compiler nor substratevm should still run on jdk21
-    generateBuilds([b + {suiteimports:: std.setDiff(std.set(b.suiteimports), std.set(['compiler', 'substratevm']))} for b in bs
-      if std.setInter(std.set(b.suiteimports), std.set(['compiler', 'substratevm'])) == []],
-      platforms=ci.jdk21Platforms, defaultTarget=common.weekly) +
-    # build and test standalones using jdk-latest + bootstrap graalvm jdk21
-    generateBuilds([b for b in bs
-      if std.count(['native-image-smoke-test', 'aux-engine-cache'], b.name) > 0],
-      platforms=ci.jdk21unchainedPlatforms, defaultTarget=common.weekly),
+    generateBuilds(bs, platforms=ci.jdklatestPlatforms, defaultTarget=common.weekly),
 
   // Builds that only need to run on one platform
   local otherBuilds = generateBuilds([

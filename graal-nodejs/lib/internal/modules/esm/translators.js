@@ -14,7 +14,7 @@ const {
   StringPrototypeReplaceAll,
   StringPrototypeSlice,
   StringPrototypeStartsWith,
-  globalThis: { WebAssembly },
+  globalThis,
 } = primordials;
 
 const {
@@ -23,7 +23,6 @@ const {
 
 const { BuiltinModule } = require('internal/bootstrap/realm');
 const assert = require('internal/assert');
-const { readFileSync } = require('fs');
 const { dirname, extname } = require('path');
 const {
   assertBufferSource,
@@ -58,16 +57,7 @@ const { maybeCacheSourceMap } = require('internal/source_map/source_map_cache');
 const moduleWrap = internalBinding('module_wrap');
 const { ModuleWrap, kEvaluationPhase } = moduleWrap;
 
-// Lazy-loading to avoid circular dependencies.
-let getSourceSync;
-/**
- * @param {Parameters<typeof import('./load').getSourceSync>[0]} url
- * @returns {ReturnType<typeof import('./load').getSourceSync>}
- */
-function getSource(url) {
-  getSourceSync ??= require('internal/modules/esm/load').getSourceSync;
-  return getSourceSync(url);
-}
+const { getSourceSync } = require('internal/modules/esm/load');
 
 const { parse: cjsParse } = internalBinding('cjs_lexer');
 
@@ -102,7 +92,11 @@ translators.set('module', function moduleStrategy(url, translateContext, parentU
 
 const { requestTypes: { kRequireInImportedCJS } } = require('internal/modules/esm/utils');
 const kShouldSkipModuleHooks = { __proto__: null, shouldSkipModuleHooks: true };
+const kShouldNotSkipModuleHooks = { __proto__: null, shouldSkipModuleHooks: false };
+
 /**
+ * This may be eventually removed when module.register() reaches end-of-life.
+ *
  * Loads a CommonJS module via the ESM Loader sync CommonJS translator.
  * This translator creates its own version of the `require` function passed into CommonJS modules.
  * Any monkey patches applied to the CommonJS Loader will not affect this module.
@@ -112,9 +106,12 @@ const kShouldSkipModuleHooks = { __proto__: null, shouldSkipModuleHooks: true };
  * @param {string} url - The URL of the module.
  * @param {string} filename - The filename of the module.
  * @param {boolean} isMain - Whether the module is the entrypoint
+ * @param {TranslateContext} translateContext Context for the translator
  */
-function loadCJSModule(module, source, url, filename, isMain) {
-  const compileResult = compileFunctionForCJSLoader(source, filename, false /* is_sea_main */, false);
+function loadCJSModuleWithSpecialRequire(module, source, url, filename, isMain, translateContext) {
+  // Use the full URL as the V8 resource name so that any search params
+  // (e.g. ?node-test-mock) are preserved in coverage reports.
+  const compileResult = compileFunctionForCJSLoader(source, url, false /* is_sea_main */, false);
 
   const { function: compiledWrapper, sourceMapURL, sourceURL } = compileResult;
   // Cache the source map for the cjs module if present.
@@ -123,7 +120,7 @@ function loadCJSModule(module, source, url, filename, isMain) {
   }
   const cascadedLoader = require('internal/modules/esm/loader').getOrInitializeCascadedLoader();
   const __dirname = dirname(filename);
-  // eslint-disable-next-line func-name-matching,func-style
+  // eslint-disable-next-line node-core/func-name-matching,func-style
   const requireFn = function require(specifier) {
     let importAttributes = kEmptyObject;
     if (!StringPrototypeStartsWith(specifier, 'node:') && !BuiltinModule.normalizeRequirableId(specifier)) {
@@ -143,11 +140,11 @@ function loadCJSModule(module, source, url, filename, isMain) {
       specifier = `${pathToFileURL(path)}`;
     }
 
-    // FIXME(node:59666) Currently, the ESM loader re-invents require() here for imported CJS and this
-    // requires a separate cache to be populated as well as introducing several quirks. This is not ideal.
+    // NOTE: This re-invented require() is only used on the loader-hook worker thread.
+    // On the main thread, the authentic require() is used instead (fixed by #60380).
     const request = { specifier, attributes: importAttributes, phase: kEvaluationPhase, __proto__: null };
     const job = cascadedLoader.getOrCreateModuleJob(url, request, kRequireInImportedCJS);
-    job.runSync();
+    job.runSync(module);
     let mod = cjsCache.get(job.url);
     assert(job.module, `Imported CJS module ${url} failed to load module ${job.url} using require() due to race condition`);
 
@@ -172,14 +169,17 @@ function loadCJSModule(module, source, url, filename, isMain) {
   };
   setOwnProperty(requireFn, 'resolve', function resolve(specifier) {
     if (!StringPrototypeStartsWith(specifier, 'node:')) {
-      const path = CJSModule._resolveFilename(specifier, module);
-      if (specifier !== path) {
-        specifier = `${pathToFileURL(path)}`;
+      const {
+        filename, url: resolvedURL,
+      } = resolveForCJSWithHooks(specifier, module, false, kShouldNotSkipModuleHooks);
+      if (specifier !== filename) {
+        specifier = resolvedURL ?? `${pathToFileURL(filename)}`;
       }
     }
 
     const request = { specifier, __proto__: null, attributes: kEmptyObject };
-    const { url: resolvedURL } = cascadedLoader.resolveSync(url, request);
+    // Skip sync hooks in resolveSync since resolveForCJSWithHooks already ran them above.
+    const { url: resolvedURL } = cascadedLoader.resolveSync(url, request, /* shouldSkipSyncHooks */ true);
     return urlToFilename(resolvedURL);
   });
   setOwnProperty(requireFn, 'main', process.mainModule);
@@ -195,21 +195,24 @@ const cjsCache = new SafeMap();
 /**
  * Creates a ModuleWrap object for a CommonJS module.
  * @param {string} url - The URL of the module.
- * @param {{ format: ModuleFormat, source: ModuleSource }} translateContext Context for the translator
+ * @param {import('./loader').TranslateContext} translateContext Context for the translator
  * @param {string|undefined} parentURL URL of the module initiating the module loading for the first time.
  *   Undefined if it's the entry point.
- * @param {typeof loadCJSModule} [loadCJS] - The function to load the CommonJS module.
  * @returns {ModuleWrap} The ModuleWrap object for the CommonJS module.
  */
-function createCJSModuleWrap(url, translateContext, parentURL, loadCJS = loadCJSModule) {
+function createCJSModuleWrap(url, translateContext, parentURL) {
   debug(`Translating CJSModule ${url}`, translateContext);
 
   const { format: sourceFormat } = translateContext;
   let { source } = translateContext;
   const isMain = (parentURL === undefined);
   const filename = urlToFilename(url);
-  // In case the source was not provided by the `load` step, we need fetch it now.
-  source = stringify(source ?? getSource(new URL(url)).source);
+  try {
+    // In case the source was not provided by the `load` step, we need fetch it now.
+    source = stringify(source ?? getSourceSync(new URL(url)).source);
+  } catch {
+    // Continue regardless of error.
+  }
 
   const { exportNames, module } = cjsPreparseModuleExports(filename, source, sourceFormat);
   cjsCache.set(url, module);
@@ -230,7 +233,19 @@ function createCJSModuleWrap(url, translateContext, parentURL, loadCJS = loadCJS
     debug(`Loading CJSModule ${url}`);
 
     if (!module.loaded) {
-      loadCJS(module, source, url, filename, !!isMain);
+      // For backward-compatibility, it's possible for async hooks to return a nullish value for
+      // CJS source associated with a `file:` URL - that usually means the source is not
+      // customized (is loaded by default load) or the hook author wants it to be reloaded
+      // through CJS routine. In this case, the source is obtained by calling the
+      // Module._load().
+      if (translateContext.translatorKey === 'commonjs-sync' ||
+          translateContext.isSourceLoadedSynchronously ||
+          translateContext.source == null) {
+        loadCJSModuleWithModuleLoad(module, source, url, filename, !!isMain, translateContext);
+      } else {  // CommonJS with source customized by async hooks
+        // This may be eventually removed when module.register() reaches end-of-life.
+        loadCJSModuleWithSpecialRequire(module, source, url, filename, !!isMain, translateContext);
+      }
     }
 
     let exports;
@@ -245,7 +260,7 @@ function createCJSModuleWrap(url, translateContext, parentURL, loadCJS = loadCJS
           !ObjectPrototypeHasOwnProperty(exports, exportName)) {
         continue;
       }
-      // We might trigger a getter -> dont fail.
+      // We might trigger a getter -> don't fail.
       let value;
       try {
         value = exports[exportName];
@@ -304,51 +319,73 @@ function createCJSNoSourceModuleWrap(url, parentURL) {
 }
 
 translators.set('commonjs-sync', function requireCommonJS(url, translateContext, parentURL) {
-  return createCJSModuleWrap(url, translateContext, parentURL, loadCJSModuleWithModuleLoad);
+  return createCJSModuleWrap(url, translateContext, parentURL);
 });
 
-// Handle CommonJS modules referenced by `require` calls.
-// This translator function must be sync, as `require` is sync.
+// Handle CommonJS modules referenced by `require` calls using re-invented require.
+// This path is only used by require() from imported CJS customized by the *async*
+// loader hooks.
 translators.set('require-commonjs', (url, translateContext, parentURL) => {
   return createCJSModuleWrap(url, translateContext, parentURL);
 });
 
-// Handle CommonJS modules referenced by `require` calls.
-// This translator function must be sync, as `require` is sync.
+// Handle TypeScript CommonJS modules referenced by `require` calls using re-invented require.
+// This path is only used by require() from imported CJS customized by the *async*
+// loader hooks.
 translators.set('require-commonjs-typescript', (url, translateContext, parentURL) => {
   translateContext.source = stripTypeScriptModuleTypes(stringify(translateContext.source), url);
   return createCJSModuleWrap(url, translateContext, parentURL);
 });
 
 // This goes through Module._load to accommodate monkey-patchers.
-function loadCJSModuleWithModuleLoad(module, source, url, filename, isMain) {
+/**
+ * Loads a CommonJS module through Module._load to accommodate monkey-patchers.
+ * If the module was resolved by synchronous hooks (i.e. not by the default resolver),
+ * passes the pre-resolved information and source to Module._load to avoid
+ * re-resolving and re-loading.
+ * @param {import('internal/modules/cjs/loader').Module} module - The module to load.
+ * @param {string} source - The source code of the module.
+ * @param {string} url - The URL of the module.
+ * @param {string} filename - The filename of the module.
+ * @param {boolean} isMain - Whether the module is the entrypoint
+ * @param {import('./loader').TranslateContext} translateContext Context for the translator
+ */
+function loadCJSModuleWithModuleLoad(module, source, url, filename, isMain, translateContext) {
   assert(module === CJSModule._cache[filename]);
-  // If it gets here in the translators, the hooks must have already been invoked
-  // in the loader. Skip them in the synthetic module evaluation step.
-  wrapModuleLoad(filename, undefined, isMain, kShouldSkipModuleHooks);
+  debug(`loadCJSModuleWithModuleLoad ${url}`);
+  let exports;
+  if (translateContext.isResolvedBySyncHooks) {
+    exports = wrapModuleLoad(filename, undefined, isMain, {
+      __proto__: null,
+      resolved: {
+        __proto__: null,
+        filename,
+        format: translateContext.format,
+        url,
+      },
+      shouldSkipModuleHooks: true,
+      source,
+    });
+  } else {
+    // If it gets here in the translators, the hooks must have already been invoked
+    // in the loader. Skip them in the synthetic module evaluation step.
+    exports = wrapModuleLoad(filename, undefined, isMain, kShouldSkipModuleHooks);
+  }
+
+  // Patched Module._load implementations may return exports without updating the
+  // ESM-created cache entry. Mirror the returned value into the translator-owned
+  // module so the synthetic module namespace observes the loaded exports.
+  if (!module.loaded) {
+    module.exports = exports;
+    module.loaded = true;
+  }
+  module[kModuleExport] = exports;
 }
 
 // Handle CommonJS modules referenced by `import` statements or expressions,
 // or as the initial entry point when the ESM loader handles a CommonJS entry.
 translators.set('commonjs', function commonjsStrategy(url, translateContext, parentURL) {
-  // For backward-compatibility, it's possible to return a nullish value for
-  // CJS source associated with a `file:` URL - that usually means the source is not
-  // customized (is loaded by default load) or the hook author wants it to be reloaded
-  // through CJS routine. In this case, the source is obtained by calling the
-  // monkey-patchable CJS loader.
-  // TODO(joyeecheung): just use wrapModuleLoad and let the CJS loader
-  // invoke the off-thread hooks. Use a special parent to avoid invoking in-thread
-  // hooks twice.
-  const shouldReloadByCJSLoader = (translateContext.shouldBeReloadedByCJSLoader || translateContext.source == null);
-  const cjsLoader = shouldReloadByCJSLoader ? loadCJSModuleWithModuleLoad : loadCJSModule;
-
-  try {
-    // We still need to read the FS to detect the exports.
-    translateContext.source ??= readFileSync(new URL(url), 'utf8');
-  } catch {
-    // Continue regardless of error.
-  }
-  return createCJSModuleWrap(url, translateContext, parentURL, cjsLoader);
+  return createCJSModuleWrap(url, translateContext, parentURL);
 });
 
 /**
@@ -409,7 +446,7 @@ function cjsPreparseModuleExports(filename, source, format) {
       let resolved;
       let format;
       try {
-        ({ format, filename: resolved } = resolveForCJSWithHooks(reexport, module, false));
+        ({ format, filename: resolved } = resolveForCJSWithHooks(reexport, module, false, kShouldNotSkipModuleHooks));
       } catch (e) {
         debug(`Failed to resolve '${reexport}', skipping`, e);
         continue;
@@ -515,6 +552,8 @@ translators.set('json', function jsonStrategy(url, translateContext) {
 const wasmInstances = new SafeWeakMap();
 translators.set('wasm', function(url, translateContext) {
   const { source } = translateContext;
+  // WebAssembly global is not available during snapshot building, so we need to get it lazily.
+  const { WebAssembly } = globalThis;
   assertBufferSource(source, false, 'load');
 
   debug(`Translating WASMModule ${url}`, translateContext);
@@ -523,6 +562,7 @@ translators.set('wasm', function(url, translateContext) {
   try {
     compiled = new WebAssembly.Module(source, {
       builtins: ['js-string'],
+      importedStringConstants: 'wasm:js/string-constants',
     });
   } catch (err) {
     err.message = errPath(url) + ': ' + err.message;
@@ -540,7 +580,7 @@ translators.set('wasm', function(url, translateContext) {
       throw new WebAssembly.LinkError(`Invalid Wasm import "${impt.module}" in ${url}`);
     }
     if (impt.name.startsWith('wasm:') || impt.name.startsWith('wasm-js:')) {
-      throw new WebAssembly.LinkError(`Invalid Wasm import name "${impt.module}" in ${url}`);
+      throw new WebAssembly.LinkError(`Invalid Wasm import name "${impt.name}" in ${url}`);
     }
     importsList.add(impt.module);
   }
@@ -639,4 +679,15 @@ translators.set('module-typescript', function(url, translateContext, parentURL) 
   debug(`Translating TypeScript ${url}`, translateContext);
   translateContext.source = stripTypeScriptModuleTypes(stringify(source), url);
   return FunctionPrototypeCall(translators.get('module'), this, url, translateContext, parentURL);
+});
+
+// Strategy for loading source as text.
+translators.set('text', function textStrategy(url, translateContext) {
+  emitExperimentalWarning('Text import');
+  let { source } = translateContext;
+  assertBufferSource(source, true, 'load');
+  source = stringify(source);
+  return new ModuleWrap(url, undefined, ['default'], function() {
+    this.setExport('default', source);
+  });
 });

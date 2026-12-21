@@ -62,8 +62,10 @@ describe('ArrayBuffer', function () {
     describe('Detach', function () {
         it('should set byteLength to 0', function () {
             var buffer = new ArrayBuffer(10);
+            assert.strictEqual(module.ArrayBuffer_ByteLength(buffer), 10);
             module.ArrayBuffer_Detach(buffer);
             assert.strictEqual(buffer.byteLength, 0);
+            assert.strictEqual(module.ArrayBuffer_ByteLength(buffer), 0);
         });
         it('should set content to null', function () {
             var buffer = new ArrayBuffer(10);
@@ -110,6 +112,13 @@ describe('ArrayBuffer', function () {
             var sum = module.ArrayBuffer_GetBackingStoreSum(buffer);
             assert.strictEqual(sum, 42);
         });
+        it('should track the byte length of a growable shared buffer', function() {
+            var buffer = new SharedArrayBuffer(8, { maxByteLength: 16 });
+            var byteLength = module.ArrayBuffer_GetBackingStoreByteLengthAfterCallback(buffer, function() {
+                buffer.grow(12);
+            });
+            assert.strictEqual(byteLength, 12);
+        });
         if (module.hasJavaInterop()) {
             it('should work on an interop buffer', function() {
                 var buffer = java.nio.ByteBuffer.allocate(6);
@@ -118,6 +127,24 @@ describe('ArrayBuffer', function () {
                 }
                 var sum = module.ArrayBuffer_GetBackingStoreSum(new ArrayBuffer(buffer));
                 assert.strictEqual(sum, 42);
+            });
+            it('should throw a RangeError if an interop buffer shrinks during the copy', function() {
+                const ByteSequence = Java.extend(Java.type('org.graalvm.polyglot.io.ByteSequence'));
+                let length = 4;
+                let nextLength = length;
+                const buffer = new ArrayBuffer(new ByteSequence({
+                    length() {
+                        // Shrink the sequence just after reporting its previous length.
+                        const previousLength = length;
+                        length = nextLength;
+                        return previousLength;
+                    },
+                    byteAt() { return 1; }
+                }));
+                assert.strictEqual(module.ArrayBuffer_GetBackingStoreSum(buffer), 4);
+                nextLength = 2;
+                assert.throws(() => module.ArrayBuffer_GetBackingStoreSum(buffer), RangeError);
+                assert.strictEqual(module.ArrayBuffer_GetBackingStoreSum(buffer), 2);
             });
         }
     });

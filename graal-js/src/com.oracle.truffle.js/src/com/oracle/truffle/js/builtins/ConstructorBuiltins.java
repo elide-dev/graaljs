@@ -48,12 +48,10 @@ import java.util.concurrent.atomic.AtomicReference;
 import org.graalvm.polyglot.io.ByteSequence;
 
 import com.oracle.truffle.api.Assumption;
-import com.oracle.truffle.api.CallTarget;
 import com.oracle.truffle.api.CompilerAsserts;
 import com.oracle.truffle.api.CompilerDirectives;
 import com.oracle.truffle.api.CompilerDirectives.CompilationFinal;
 import com.oracle.truffle.api.CompilerDirectives.TruffleBoundary;
-import com.oracle.truffle.api.RootCallTarget;
 import com.oracle.truffle.api.Truffle;
 import com.oracle.truffle.api.TruffleFile;
 import com.oracle.truffle.api.dsl.Bind;
@@ -66,7 +64,6 @@ import com.oracle.truffle.api.dsl.NeverDefault;
 import com.oracle.truffle.api.dsl.Specialization;
 import com.oracle.truffle.api.exception.AbstractTruffleException;
 import com.oracle.truffle.api.frame.VirtualFrame;
-import com.oracle.truffle.api.interop.ExceptionType;
 import com.oracle.truffle.api.interop.InteropException;
 import com.oracle.truffle.api.interop.InteropLibrary;
 import com.oracle.truffle.api.interop.UnsupportedMessageException;
@@ -74,6 +71,7 @@ import com.oracle.truffle.api.library.CachedLibrary;
 import com.oracle.truffle.api.nodes.Node;
 import com.oracle.truffle.api.nodes.RootNode;
 import com.oracle.truffle.api.object.DynamicObject;
+import com.oracle.truffle.api.profiles.BranchProfile;
 import com.oracle.truffle.api.profiles.InlinedBranchProfile;
 import com.oracle.truffle.api.profiles.InlinedConditionProfile;
 import com.oracle.truffle.api.source.Source;
@@ -167,6 +165,7 @@ import com.oracle.truffle.js.nodes.access.OrdinaryCreateFromConstructorNode;
 import com.oracle.truffle.js.nodes.access.PropertyGetNode;
 import com.oracle.truffle.js.nodes.access.ReadElementNode;
 import com.oracle.truffle.js.nodes.array.ArrayCreateNode;
+import com.oracle.truffle.js.nodes.binary.InstanceofNode.OrdinaryHasInstanceNode;
 import com.oracle.truffle.js.nodes.cast.JSNumericToNumberNode;
 import com.oracle.truffle.js.nodes.cast.JSToBigIntNode;
 import com.oracle.truffle.js.nodes.cast.JSToBooleanNode;
@@ -198,9 +197,12 @@ import com.oracle.truffle.js.nodes.intl.InitializeRelativeTimeFormatNode;
 import com.oracle.truffle.js.nodes.intl.InitializeSegmenterNode;
 import com.oracle.truffle.js.nodes.promise.PromiseResolveThenableNode;
 import com.oracle.truffle.js.nodes.unary.IsCallableNode;
+import com.oracle.truffle.js.nodes.wasm.AddressValueToU64Node;
 import com.oracle.truffle.js.nodes.wasm.ExportByteSourceNode;
-import com.oracle.truffle.js.nodes.wasm.ToWebAssemblyIndexOrSizeNode;
 import com.oracle.truffle.js.nodes.wasm.ToWebAssemblyValueNode;
+import com.oracle.truffle.js.nodes.wasm.WebAssemblyCompileOptionsNode;
+import com.oracle.truffle.js.nodes.wasm.WebAssemblyCompileOptionsNode.WebAssemblyCompileOptions;
+import com.oracle.truffle.js.nodes.wasm.WebAssemblyModuleDecodeNode;
 import com.oracle.truffle.js.runtime.BigInt;
 import com.oracle.truffle.js.runtime.Errors;
 import com.oracle.truffle.js.runtime.Evaluator;
@@ -317,6 +319,7 @@ import com.oracle.truffle.js.runtime.objects.JSObject;
 import com.oracle.truffle.js.runtime.objects.JSObjectUtil;
 import com.oracle.truffle.js.runtime.objects.JSShape;
 import com.oracle.truffle.js.runtime.objects.Null;
+import com.oracle.truffle.js.runtime.objects.PropertyDescriptor;
 import com.oracle.truffle.js.runtime.objects.ScriptOrModule;
 import com.oracle.truffle.js.runtime.objects.Undefined;
 import com.oracle.truffle.js.runtime.util.IntlUtil;
@@ -334,7 +337,7 @@ public final class ConstructorBuiltins extends JSBuiltinsContainer.SwitchEnum<Co
     public static final JSBuiltinsContainer BUILTINS = new ConstructorBuiltins();
 
     protected ConstructorBuiltins() {
-        super(null, Constructor.class);
+        super(Constructor.class);
     }
 
     public enum Constructor implements BuiltinEnum<Constructor> {
@@ -458,7 +461,7 @@ public final class ConstructorBuiltins extends JSBuiltinsContainer.SwitchEnum<Co
 
         @Override
         public boolean isNewTargetConstructor() {
-            return EnumSet.range(Array, ZonedDateTime).contains(this);
+            return this != Proxy && EnumSet.range(Array, ZonedDateTime).contains(this);
         }
 
         @Override
@@ -532,13 +535,13 @@ public final class ConstructorBuiltins extends JSBuiltinsContainer.SwitchEnum<Co
                                 ? ConstructListFormatNodeGen.create(context, builtin, newTarget, args().functionOrNewTarget(newTarget).fixedArgs(2).createArgumentNodes(context))
                                 : createCallRequiresNew(context, builtin);
             case NumberFormat:
-                return ConstructNumberFormatNodeGen.create(context, builtin, newTarget, args().functionOrNewTarget(newTarget).fixedArgs(2).createArgumentNodes(context));
+                return ConstructNumberFormatNodeGen.create(context, builtin, construct, newTarget, args().withThis().functionOrNewTarget(newTarget).fixedArgs(2).createArgumentNodes(context));
             case PluralRules:
                 return construct
                                 ? ConstructPluralRulesNodeGen.create(context, builtin, newTarget, args().functionOrNewTarget(newTarget).fixedArgs(2).createArgumentNodes(context))
                                 : createCallRequiresNew(context, builtin);
             case DateTimeFormat:
-                return ConstructDateTimeFormatNodeGen.create(context, builtin, newTarget, args().functionOrNewTarget(newTarget).fixedArgs(2).createArgumentNodes(context));
+                return ConstructDateTimeFormatNodeGen.create(context, builtin, construct, newTarget, args().withThis().functionOrNewTarget(newTarget).fixedArgs(2).createArgumentNodes(context));
             case RelativeTimeFormat:
                 return construct
                                 ? ConstructRelativeTimeFormatNodeGen.create(context, builtin, newTarget, args().functionOrNewTarget(newTarget).fixedArgs(2).createArgumentNodes(context))
@@ -689,7 +692,7 @@ public final class ConstructorBuiltins extends JSBuiltinsContainer.SwitchEnum<Co
                                 : CallSymbolNodeGen.create(context, builtin, args().fixedArgs(1).createArgumentNodes(context));
             case Proxy:
                 if (construct) {
-                    return ConstructJSProxyNodeGen.create(context, builtin, newTarget, args().functionOrNewTarget(newTarget).fixedArgs(3).createArgumentNodes(context));
+                    return ConstructJSProxyNodeGen.create(context, builtin, args().fixedArgs(2).createArgumentNodes(context));
                 } else {
                     return createCallRequiresNew(context, builtin);
                 }
@@ -772,7 +775,7 @@ public final class ConstructorBuiltins extends JSBuiltinsContainer.SwitchEnum<Co
                                 : createCallRequiresNew(context, builtin);
             case Module:
                 return construct
-                                ? ConstructWebAssemblyModuleNodeGen.create(context, builtin, newTarget, args().functionOrNewTarget(newTarget).fixedArgs(1).createArgumentNodes(context))
+                                ? ConstructWebAssemblyModuleNodeGen.create(context, builtin, newTarget, args().functionOrNewTarget(newTarget).fixedArgs(2).createArgumentNodes(context))
                                 : createCallRequiresNew(context, builtin);
             case Table:
                 return construct
@@ -1062,9 +1065,10 @@ public final class ConstructorBuiltins extends JSBuiltinsContainer.SwitchEnum<Co
         @Specialization
         protected JSBooleanObject constructBoolean(JSDynamicObject newTarget, Object value,
                         @Cached(inline = true) JSToBooleanNode toBoolean) {
+            boolean booleanValue = toBoolean.executeBoolean(this, value);
             JSRealm realm = getRealm();
             JSDynamicObject proto = getPrototype(realm, newTarget);
-            return JSBoolean.create(getContext(), realm, proto, toBoolean.executeBoolean(this, value));
+            return JSBoolean.create(getContext(), realm, proto, booleanValue);
         }
 
         @Override
@@ -1097,8 +1101,9 @@ public final class ConstructorBuiltins extends JSBuiltinsContainer.SwitchEnum<Co
         @Specialization(guards = {"args.length == 0"})
         protected final JSObject constructDateZero(JSDynamicObject newTarget, @SuppressWarnings("unused") Object[] args) {
             JSRealm realm = getRealm();
+            long dateValue = realm.currentTimeMillis();
             JSDynamicObject proto = getPrototype(realm, newTarget);
-            return JSDate.create(getContext(), realm, proto, realm.currentTimeMillis());
+            return JSDate.create(getContext(), realm, proto, dateValue);
         }
 
         protected static Object arg0(Object[] args) {
@@ -1166,9 +1171,10 @@ public final class ConstructorBuiltins extends JSBuiltinsContainer.SwitchEnum<Co
         }
 
         private static double constructorImpl(Object[] args, JSToDoubleNode toDoubleNode) {
-            double[] argsEvaluated = new double[args.length];
+            int usedArgCount = Math.min(args.length, Constructor.Date.getLength());
+            double[] argsEvaluated = new double[usedArgCount];
             boolean isNaN = false;
-            for (int i = 0; i < args.length; i++) {
+            for (int i = 0; i < usedArgCount; i++) {
                 double d = toDoubleNode.executeDouble(args[i]);
                 if (Double.isNaN(d)) {
                     isNaN = true;
@@ -1504,12 +1510,11 @@ public final class ConstructorBuiltins extends JSBuiltinsContainer.SwitchEnum<Co
             if (timeZoneParse.getTimeZoneIANAName() == null) {
                 timeZone = TemporalUtil.formatTimeZoneOffsetString(TemporalUtil.parseTimeZoneOffsetNs(timeZoneParse));
             } else {
-                var identifierRecord = TemporalUtil.getAvailableNamedTimeZoneIdentifier(timeZoneParse.getTimeZoneIANAName());
-                if (identifierRecord == null) {
+                timeZone = TemporalUtil.getAvailableNamedTimeZoneIdentifier(timeZoneParse.getTimeZoneIANAName(), getContext().getLanguageOptions().zoneRulesBasedTimeZones());
+                if (timeZone == null) {
                     errorBranch.enter(this);
                     throw TemporalErrors.createRangeErrorInvalidTimeZoneString();
                 }
-                timeZone = identifierRecord.getFirst();
             }
 
             TruffleString calendar;
@@ -1952,18 +1957,27 @@ public final class ConstructorBuiltins extends JSBuiltinsContainer.SwitchEnum<Co
     public abstract static class ConstructNumberFormatNode extends ConstructWithNewTargetNode {
 
         @Child InitializeNumberFormatNode initializeNumberFormatNode;
+        @Child OrdinaryHasInstanceNode ordinaryHasInstanceNode;
+        private final boolean constructorCall;
 
-        public ConstructNumberFormatNode(JSContext context, JSBuiltin builtin, boolean newTargetCase) {
+        public ConstructNumberFormatNode(JSContext context, JSBuiltin builtin, boolean constructorCall, boolean newTargetCase) {
             super(context, builtin, newTargetCase);
+            this.constructorCall = constructorCall;
             initializeNumberFormatNode = InitializeNumberFormatNode.createInitalizeNumberFormatNode(context);
+            ordinaryHasInstanceNode = OrdinaryHasInstanceNode.create(context);
         }
 
         @Specialization
-        protected JSNumberFormatObject constructNumberFormat(JSDynamicObject newTarget, Object locales, Object options) {
+        protected JSObject constructNumberFormat(Object thisObj, JSDynamicObject newTarget, Object locales, Object options) {
             JSRealm realm = getRealm();
             JSDynamicObject proto = getPrototype(realm, newTarget);
             JSNumberFormatObject numberFormat = JSNumberFormat.create(getContext(), realm, proto);
-            return initializeNumberFormatNode.executeInit(numberFormat, locales, options);
+            JSNumberFormatObject initializedNumberFormat = initializeNumberFormatNode.executeInit(numberFormat, locales, options);
+            if (!constructorCall && thisObj instanceof JSObject thisJSObj && ordinaryHasInstanceNode.executeBoolean(thisJSObj, realm.getNumberFormatConstructor())) {
+                JSRuntime.definePropertyOrThrow(thisJSObj, realm.getIntlFallbackSymbol(), PropertyDescriptor.createData(initializedNumberFormat, false, false, false));
+                return thisJSObj;
+            }
+            return initializedNumberFormat;
         }
 
         @Override
@@ -1999,18 +2013,27 @@ public final class ConstructorBuiltins extends JSBuiltinsContainer.SwitchEnum<Co
     public abstract static class ConstructDateTimeFormatNode extends ConstructWithNewTargetNode {
 
         @Child InitializeDateTimeFormatNode initializeDateTimeFormatNode;
+        @Child OrdinaryHasInstanceNode ordinaryHasInstanceNode;
+        private final boolean constructorCall;
 
-        public ConstructDateTimeFormatNode(JSContext context, JSBuiltin builtin, boolean newTargetCase) {
+        public ConstructDateTimeFormatNode(JSContext context, JSBuiltin builtin, boolean constructorCall, boolean newTargetCase) {
             super(context, builtin, newTargetCase);
+            this.constructorCall = constructorCall;
             initializeDateTimeFormatNode = InitializeDateTimeFormatNode.createAnyDate(context);
+            ordinaryHasInstanceNode = OrdinaryHasInstanceNode.create(context);
         }
 
         @Specialization
-        protected JSDateTimeFormatObject constructDateTimeFormat(JSDynamicObject newTarget, Object locales, Object options) {
+        protected JSObject constructDateTimeFormat(Object thisObj, JSDynamicObject newTarget, Object locales, Object options) {
             JSRealm realm = getRealm();
             JSDynamicObject proto = getPrototype(realm, newTarget);
             JSDateTimeFormatObject dateTimeFormat = JSDateTimeFormat.create(getContext(), realm, proto);
-            return initializeDateTimeFormatNode.initialize(dateTimeFormat, locales, options);
+            JSDateTimeFormatObject initializedDateTimeFormat = initializeDateTimeFormatNode.initialize(dateTimeFormat, locales, options);
+            if (!constructorCall && thisObj instanceof JSObject thisJSObj && ordinaryHasInstanceNode.executeBoolean(thisJSObj, realm.getDateTimeFormatConstructor())) {
+                JSRuntime.definePropertyOrThrow(thisJSObj, realm.getIntlFallbackSymbol(), PropertyDescriptor.createData(initializedDateTimeFormat, false, false, false));
+                return thisJSObj;
+            }
+            return initializedDateTimeFormat;
         }
 
         @Override
@@ -2112,9 +2135,9 @@ public final class ConstructorBuiltins extends JSBuiltinsContainer.SwitchEnum<Co
         protected JSNumberObject constructNumber(JSDynamicObject newTarget, Object[] args,
                         @Cached JSToNumericNode toNumericNode,
                         @Cached JSNumericToNumberNode toNumberFromNumericNode) {
+            Number number = toNumberFromNumericNode.executeNumeric(toNumericNode.execute(args[0]));
             JSRealm realm = getRealm();
             JSDynamicObject proto = getPrototype(realm, newTarget);
-            Number number = toNumberFromNumericNode.executeNumeric(toNumericNode.execute(args[0]));
             return JSNumber.create(getContext(), realm, proto, number);
         }
 
@@ -2847,14 +2870,14 @@ public final class ConstructorBuiltins extends JSBuiltinsContainer.SwitchEnum<Co
     }
 
     @ImportStatic(value = {JSProxy.class})
-    public abstract static class ConstructJSProxyNode extends ConstructWithNewTargetNode {
+    public abstract static class ConstructJSProxyNode extends JSBuiltinNode {
 
-        public ConstructJSProxyNode(JSContext context, JSBuiltin builtin, boolean isNewTargetCase) {
-            super(context, builtin, isNewTargetCase);
+        public ConstructJSProxyNode(JSContext context, JSBuiltin builtin) {
+            super(context, builtin);
         }
 
         @Specialization
-        protected final JSObject constructJSProxy(JSDynamicObject newTarget, Object target, Object handler,
+        protected final JSObject constructJSProxy(Object target, Object handler,
                         @Cached InlinedConditionProfile targetNonObject,
                         @Cached InlinedConditionProfile handlerNonObject) {
             if (targetNonObject.profile(this, !JSGuards.isTruffleObject(target) || target instanceof Symbol || target == Undefined.instance || target == Null.instance ||
@@ -2866,16 +2889,10 @@ public final class ConstructorBuiltins extends JSBuiltinsContainer.SwitchEnum<Co
             }
             JSDynamicObject handlerObj = (JSDynamicObject) handler;
             JSRealm realm = getRealm();
-            JSDynamicObject proto = getPrototype(realm, newTarget);
-            return JSProxy.create(getContext(), realm, proto, target, handlerObj);
+            return JSProxy.create(getContext(), realm, target, handlerObj);
         }
 
-        @Override
-        protected JSDynamicObject getIntrinsicDefaultProto(JSRealm realm) {
-            return realm.getProxyPrototype();
-        }
-
-        public abstract JSDynamicObject execute(JSDynamicObject newTarget, Object target, Object handler);
+        public abstract JSDynamicObject execute(Object target, Object handler);
     }
 
     @ImportStatic(JSConfig.class)
@@ -2986,13 +3003,13 @@ public final class ConstructorBuiltins extends JSBuiltinsContainer.SwitchEnum<Co
             }
             IteratorRecord iter = getIteratorNode.execute(node, iterable);
 
-            try {
-                while (true) {
-                    Object next = iteratorStep(iter);
-                    if (next == Boolean.FALSE) {
-                        break;
-                    }
-                    Object nextItem = getIteratorValue(next);
+            while (true) {
+                Object next = iteratorStep(iter);
+                if (next == Boolean.FALSE) {
+                    break;
+                }
+                Object nextItem = getIteratorValue(next);
+                try {
                     if (!isObjectNode.executeBoolean(nextItem)) {
                         errorBranch.enter(node);
                         throw Errors.createTypeErrorIteratorResultNotObject(nextItem, this);
@@ -3000,10 +3017,10 @@ public final class ConstructorBuiltins extends JSBuiltinsContainer.SwitchEnum<Co
                     Object k = readElementNode.executeWithTargetAndIndex(nextItem, 0);
                     Object v = readElementNode.executeWithTargetAndIndex(nextItem, 1);
                     call(mapObj, adder, k, v);
+                } catch (AbstractTruffleException ex) {
+                    iteratorCloseAbrupt(iter);
+                    throw ex;
                 }
-            } catch (AbstractTruffleException ex) {
-                iteratorCloseAbrupt(iter);
-                throw ex;
             }
 
             return mapObj;
@@ -3051,18 +3068,18 @@ public final class ConstructorBuiltins extends JSBuiltinsContainer.SwitchEnum<Co
             }
             IteratorRecord iter = getIteratorNode.execute(node, iterable);
 
-            try {
-                while (true) {
-                    Object next = iteratorStep(iter);
-                    if (next == Boolean.FALSE) {
-                        break;
-                    }
-                    Object nextValue = getIteratorValue(next);
-                    call(setObj, adder, nextValue);
+            while (true) {
+                Object next = iteratorStep(iter);
+                if (next == Boolean.FALSE) {
+                    break;
                 }
-            } catch (AbstractTruffleException ex) {
-                iteratorCloseAbrupt(iter);
-                throw ex;
+                Object nextValue = getIteratorValue(next);
+                try {
+                    call(setObj, adder, nextValue);
+                } catch (AbstractTruffleException ex) {
+                    iteratorCloseAbrupt(iter);
+                    throw ex;
+                }
             }
 
             return setObj;
@@ -3325,31 +3342,26 @@ public final class ConstructorBuiltins extends JSBuiltinsContainer.SwitchEnum<Co
 
     public abstract static class ConstructWebAssemblyModuleNode extends ConstructWithNewTargetNode {
         @Child ExportByteSourceNode exportByteSourceNode;
+        @Child WebAssemblyCompileOptionsNode compileOptionsNode;
+        @Child WebAssemblyModuleDecodeNode moduleDecodeNode;
+        private final BranchProfile errorBranch = BranchProfile.create();
 
         public ConstructWebAssemblyModuleNode(JSContext context, JSBuiltin builtin, boolean newTargetCase) {
             super(context, builtin, newTargetCase);
             this.exportByteSourceNode = ExportByteSourceNode.create(context, "WebAssembly.Module(): Argument 0 must be a buffer source", "WebAssembly.Module(): BufferSource argument is empty");
+            this.compileOptionsNode = WebAssemblyCompileOptionsNode.create(context);
+            this.moduleDecodeNode = WebAssemblyModuleDecodeNode.create();
         }
 
         @Specialization
-        protected JSObject constructModule(JSDynamicObject newTarget, Object bytes) {
+        protected JSObject constructModule(JSDynamicObject newTarget, Object bytes, Object options) {
+            exportByteSourceNode.validate(bytes);
+            WebAssemblyCompileOptions compileOptions = compileOptionsNode.execute(options);
             ByteSequence byteSource = exportByteSourceNode.execute(bytes);
+            compileOptions.checkForDuplicateBuiltins(this, errorBranch);
             JSRealm realm = getRealm();
-            Source wasmSource = WebAssemblyBuiltins.buildSource(byteSource);
-            Object wasmModule;
-            try {
-                wasmModule = WebAssemblyBuiltins.moduleDecode(realm, wasmSource);
-            } catch (AbstractTruffleException tex) {
-                try {
-                    ExceptionType type = InteropLibrary.getUncached(tex).getExceptionType(tex);
-                    if (type == ExceptionType.PARSE_ERROR) {
-                        throw Errors.createWasmCompileError(tex, this);
-                    }
-                } catch (UnsupportedMessageException ex) {
-                    throw Errors.shouldNotReachHere(ex);
-                }
-                throw tex;
-            }
+            Source wasmSource = WebAssemblyBuiltins.buildSource(byteSource, compileOptions);
+            Object wasmModule = moduleDecodeNode.execute(realm, wasmSource);
             JSDynamicObject proto = getPrototype(realm, newTarget);
             return JSWebAssemblyModule.create(getContext(), realm, proto, wasmModule, wasmSource);
         }
@@ -3411,13 +3423,13 @@ public final class ConstructorBuiltins extends JSBuiltinsContainer.SwitchEnum<Co
     }
 
     public abstract static class ConstructWebAssemblyMemoryNode extends ConstructWithNewTargetNode {
-
         @Child IsObjectNode isObjectNode;
         @Child PropertyGetNode getInitialNode;
         @Child PropertyGetNode getMaximumNode;
+        @Child PropertyGetNode getAddressNode;
         @Child GetBooleanOptionNode getSharedNode;
-        @Child ToWebAssemblyIndexOrSizeNode toInitialSizeNode;
-        @Child ToWebAssemblyIndexOrSizeNode toMaximumSizeNode;
+        @Child AddressValueToU64Node toInitialSizeNode;
+        @Child AddressValueToU64Node toMaximumSizeNode;
         @Child InteropLibrary memAllocLib;
 
         public ConstructWebAssemblyMemoryNode(JSContext context, JSBuiltin builtin, boolean newTargetCase) {
@@ -3425,56 +3437,82 @@ public final class ConstructorBuiltins extends JSBuiltinsContainer.SwitchEnum<Co
             this.isObjectNode = IsObjectNode.create();
             this.getInitialNode = PropertyGetNode.create(Strings.INITIAL, context);
             this.getMaximumNode = PropertyGetNode.create(Strings.MAXIMUM, context);
+            this.getAddressNode = PropertyGetNode.create(Strings.ADDRESS, context);
             this.getSharedNode = GetBooleanOptionNode.create(context, Strings.SHARED, false);
-            this.toInitialSizeNode = ToWebAssemblyIndexOrSizeNode.create("WebAssembly.Memory(): Property 'initial'");
-            this.toMaximumSizeNode = ToWebAssemblyIndexOrSizeNode.create("WebAssembly.Memory(): Property 'maximum'");
+            this.toInitialSizeNode = AddressValueToU64Node.create("WebAssembly.Memory(): Property 'initial'");
+            this.toMaximumSizeNode = AddressValueToU64Node.create("WebAssembly.Memory(): Property 'maximum'");
             this.memAllocLib = InteropLibrary.getFactory().createDispatched(JSConfig.InteropLibraryLimit);
         }
 
         @Specialization
         protected JSObject constructMemory(JSDynamicObject newTarget, Object descriptor,
-                        @Cached InlinedConditionProfile isShared) {
+                        @Cached JSToStringNode toStringNode,
+                        @Cached TruffleString.ToJavaStringNode toJavaString,
+                        @Cached InlinedConditionProfile isShared,
+                        @Cached InlinedBranchProfile errorBranch) {
             if (!isObjectNode.executeBoolean(descriptor)) {
+                errorBranch.enter(this);
                 throw Errors.createTypeError("WebAssembly.Memory(): Argument 0 must be a memory descriptor", this);
+            }
+            Object address = getAddressNode.getValue(descriptor);
+            String addressType = address == Undefined.instance ? "i32" : toJavaString.execute(toStringNode.executeString(address));
+            boolean addressType64;
+            if ("i32".equals(addressType)) {
+                addressType64 = false;
+            } else if ("i64".equals(addressType)) {
+                addressType64 = true;
+            } else {
+                errorBranch.enter(this);
+                throw Errors.createTypeError("WebAssembly.Memory(): Descriptor property 'address' must be 'i32' or 'i64'", this);
             }
             Object initial = getInitialNode.getValue(descriptor);
             if (initial == Undefined.instance) {
+                errorBranch.enter(this);
                 throw Errors.createTypeError("WebAssembly.Memory(): Property 'initial' is required", this);
             }
-            int initialInt = toInitialSizeNode.executeInt(initial);
-            if (initialInt > JSWebAssemblyMemory.MAX_MEMORY_SIZE) {
-                throw Errors.createRangeErrorFormat("WebAssembly.Memory(): Property 'initial': value %d is above the upper bound %d", this, initialInt, JSWebAssemblyMemory.MAX_MEMORY_SIZE);
+            long initialSize = toInitialSizeNode.execute(initial, addressType64);
+            long memorySizeLimit = addressType64 ? JSWebAssemblyMemory.MAX_MEMORY_64_SIZE : JSWebAssemblyMemory.MAX_MEMORY_SIZE;
+            if (Long.compareUnsigned(initialSize, memorySizeLimit) > 0) {
+                errorBranch.enter(this);
+                throw Errors.createRangeErrorFormat("WebAssembly.Memory(): Property 'initial': value %s is above the upper bound %d", this,
+                                JSRuntime.longToUnsignedString(initialSize), memorySizeLimit);
+            }
+            long declaredMaximum;
+            Object maximum = getMaximumNode.getValue(descriptor);
+            if (maximum == Undefined.instance) {
+                declaredMaximum = JSWebAssemblyMemory.NO_MAXIMUM;
+            } else {
+                declaredMaximum = toMaximumSizeNode.execute(maximum, addressType64);
+                if (Long.compareUnsigned(initialSize, declaredMaximum) > 0) {
+                    errorBranch.enter(this);
+                    throw Errors.createRangeErrorFormat("WebAssembly.Memory(): Property 'maximum': value %s is below the lower bound %s", this,
+                                    JSRuntime.longToUnsignedString(declaredMaximum), JSRuntime.longToUnsignedString(initialSize));
+                }
+                if (Long.compareUnsigned(declaredMaximum, memorySizeLimit) > 0) {
+                    errorBranch.enter(this);
+                    throw Errors.createRangeErrorFormat("WebAssembly.Memory(): Property 'maximum': value %s is above the upper bound %d", this,
+                                    JSRuntime.longToUnsignedString(declaredMaximum), memorySizeLimit);
+                }
             }
             Boolean shared = getSharedNode.executeValue(descriptor);
             boolean sharedBoolean = isShared.profile(this, Boolean.TRUE.equals(shared));
-            int maximumInt;
-            Object maximum = getMaximumNode.getValue(descriptor);
-            if (maximum == Undefined.instance) {
-                if (sharedBoolean) {
-                    throw Errors.createTypeError("WebAssembly.Memory(): Property 'maximum' is required for shared memory", this);
-                }
-                maximumInt = JSWebAssemblyMemory.MAX_MEMORY_SIZE;
-            } else {
-                maximumInt = toMaximumSizeNode.executeInt(maximum);
-                if (maximumInt < initialInt) {
-                    throw Errors.createRangeErrorFormat("WebAssembly.Memory(): Property 'maximum': value %d is below the lower bound %d", this, maximumInt, initialInt);
-                }
-                if (maximumInt > JSWebAssemblyMemory.MAX_MEMORY_SIZE) {
-                    throw Errors.createRangeErrorFormat("WebAssembly.Memory(): Property 'maximum': value %d is above the upper bound %d", this, maximumInt, JSWebAssemblyMemory.MAX_MEMORY_SIZE);
-                }
+            if (sharedBoolean && maximum == Undefined.instance) {
+                errorBranch.enter(this);
+                throw Errors.createTypeError("WebAssembly.Memory(): Property 'maximum' is required for shared memory", this);
             }
             JSRealm realm = getRealm();
             Object wasmMemory;
             try {
                 Object createMemory = realm.getWASMMemAlloc();
-                wasmMemory = memAllocLib.execute(createMemory, initialInt, maximumInt, sharedBoolean);
+                wasmMemory = memAllocLib.execute(createMemory, initialSize, declaredMaximum, sharedBoolean, addressType64);
             } catch (AbstractTruffleException tex) {
+                errorBranch.enter(this);
                 throw createCouldNotAllocateMemoryError(tex);
             } catch (InteropException ex) {
                 throw Errors.shouldNotReachHere(ex);
             }
             JSDynamicObject proto = getPrototype(realm, newTarget);
-            return JSWebAssemblyMemory.create(getContext(), realm, proto, wasmMemory, sharedBoolean);
+            return JSWebAssemblyMemory.create(getContext(), realm, proto, wasmMemory, sharedBoolean, declaredMaximum, addressType64);
         }
 
         @Override
@@ -3489,15 +3527,15 @@ public final class ConstructorBuiltins extends JSBuiltinsContainer.SwitchEnum<Co
 
     }
 
+    @ImportStatic(JSConfig.class)
     public abstract static class ConstructWebAssemblyTableNode extends ConstructWithNewTargetNode {
-
         @Child IsObjectNode isObjectNode;
         @Child PropertyGetNode getElementNode;
         @Child PropertyGetNode getInitialNode;
         @Child PropertyGetNode getMaximumNode;
-        @Child ToWebAssemblyIndexOrSizeNode toInitialSizeNode;
-        @Child ToWebAssemblyIndexOrSizeNode toMaximumSizeNode;
-        @Child InteropLibrary tableAllocLib;
+        @Child PropertyGetNode getAddressNode;
+        @Child AddressValueToU64Node toInitialSizeNode;
+        @Child AddressValueToU64Node toMaximumSizeNode;
 
         public ConstructWebAssemblyTableNode(JSContext context, JSBuiltin builtin, boolean newTargetCase) {
             super(context, builtin, newTargetCase);
@@ -3505,16 +3543,17 @@ public final class ConstructorBuiltins extends JSBuiltinsContainer.SwitchEnum<Co
             this.getElementNode = PropertyGetNode.create(Strings.ELEMENT, context);
             this.getInitialNode = PropertyGetNode.create(Strings.INITIAL, context);
             this.getMaximumNode = PropertyGetNode.create(Strings.MAXIMUM, context);
-            this.toInitialSizeNode = ToWebAssemblyIndexOrSizeNode.create("WebAssembly.Table(): Property 'initial'");
-            this.toMaximumSizeNode = ToWebAssemblyIndexOrSizeNode.create("WebAssembly.Table(): Property 'maximum'");
-            this.tableAllocLib = InteropLibrary.getFactory().createDispatched(JSConfig.InteropLibraryLimit);
+            this.getAddressNode = PropertyGetNode.create(Strings.ADDRESS, context);
+            this.toInitialSizeNode = AddressValueToU64Node.create("WebAssembly.Table(): Property 'initial'");
+            this.toMaximumSizeNode = AddressValueToU64Node.create("WebAssembly.Table(): Property 'maximum'");
         }
 
         @Specialization
         protected JSObject constructTable(JSDynamicObject newTarget, Object descriptor, Object[] args,
                         @Cached JSToStringNode toStringNode,
                         @Cached TruffleString.ToJavaStringNode toJavaString,
-                        @Cached ToWebAssemblyValueNode toWebAssemblyValueNode) {
+                        @Cached ToWebAssemblyValueNode toWebAssemblyValueNode,
+                        @CachedLibrary(limit = "InteropLibraryLimit") InteropLibrary tableAllocLib) {
             if (!isObjectNode.executeBoolean(descriptor)) {
                 throw Errors.createTypeError("WebAssembly.Table(): Argument 0 must be a table descriptor", this);
             }
@@ -3523,25 +3562,35 @@ public final class ConstructorBuiltins extends JSBuiltinsContainer.SwitchEnum<Co
             if (elementKind == null) {
                 throw Errors.createTypeError("WebAssembly.Table(): Descriptor property 'element' must be 'anyfunc' or 'externref'", this);
             }
+            Object address = getAddressNode.getValue(descriptor);
+            String addressType = address == Undefined.instance ? "i32" : toJavaString.execute(toStringNode.executeString(address));
+            boolean indexType64;
+            if ("i32".equals(addressType)) {
+                indexType64 = false;
+            } else if ("i64".equals(addressType)) {
+                indexType64 = true;
+            } else {
+                throw Errors.createTypeError("WebAssembly.Table(): Descriptor property 'address' must be 'i32' or 'i64'", this);
+            }
             Object initial = getInitialNode.getValue(descriptor);
             if (initial == Undefined.instance) {
                 throw Errors.createTypeError("WebAssembly.Table(): Property 'initial' is required", this);
             }
-            int initialInt = toInitialSizeNode.executeInt(initial);
-            if (initialInt > JSWebAssemblyTable.MAX_TABLE_SIZE) {
-                throw Errors.createRangeErrorFormat("WebAssembly.Table(): Property 'initial': value %d is above the upper bound %d", this, initialInt, JSWebAssemblyTable.MAX_TABLE_SIZE);
+            long initialSize = toInitialSizeNode.execute(initial, indexType64);
+            if (Long.compareUnsigned(initialSize, JSWebAssemblyTable.MAX_TABLE_SIZE) > 0) {
+                throw Errors.createRangeErrorFormat("WebAssembly.Table(): Property 'initial': value %d is above the upper bound %d", this, initialSize, JSWebAssemblyTable.MAX_TABLE_SIZE);
             }
-            int maximumInt;
+            long maximumSize;
             Object maximum = getMaximumNode.getValue(descriptor);
             if (maximum == Undefined.instance) {
-                maximumInt = JSWebAssemblyTable.MAX_TABLE_SIZE;
+                maximumSize = JSWebAssemblyTable.MAX_TABLE_SIZE;
             } else {
-                maximumInt = toMaximumSizeNode.executeInt(maximum);
-                if (initialInt > maximumInt) {
-                    throw Errors.createRangeErrorFormat("WebAssembly.Table(): Property 'maximum': value %d is below the lower bound %d", this, maximumInt, initialInt);
+                maximumSize = toMaximumSizeNode.execute(maximum, indexType64);
+                if (Long.compareUnsigned(initialSize, maximumSize) > 0) {
+                    throw Errors.createRangeErrorFormat("WebAssembly.Table(): Property 'maximum': value %d is below the lower bound %d", this, maximumSize, initialSize);
                 }
-                if (maximumInt > JSWebAssemblyTable.MAX_TABLE_SIZE) {
-                    throw Errors.createRangeErrorFormat("WebAssembly.Table(): Property 'maximum': value %d is above the upper bound %d", this, maximumInt, JSWebAssemblyTable.MAX_TABLE_SIZE);
+                if (Long.compareUnsigned(maximumSize, JSWebAssemblyTable.MAX_TABLE_SIZE) > 0) {
+                    throw Errors.createRangeErrorFormat("WebAssembly.Table(): Property 'maximum': value %d is above the upper bound %d", this, maximumSize, JSWebAssemblyTable.MAX_TABLE_SIZE);
                 }
             }
             final JSRealm realm = getRealm();
@@ -3554,12 +3603,12 @@ public final class ConstructorBuiltins extends JSBuiltinsContainer.SwitchEnum<Co
             Object wasmTable;
             try {
                 Object createTable = realm.getWASMTableAlloc();
-                wasmTable = tableAllocLib.execute(createTable, initialInt, maximumInt, elementKind.toString(), wasmValue);
+                wasmTable = tableAllocLib.execute(createTable, initialSize, maximumSize, elementKind.toString(), wasmValue, indexType64);
             } catch (InteropException ex) {
                 throw Errors.shouldNotReachHere(ex);
             }
             JSDynamicObject proto = getPrototype(realm, newTarget);
-            return JSWebAssemblyTable.create(getContext(), realm, proto, wasmTable, elementKind);
+            return JSWebAssemblyTable.create(getContext(), realm, proto, wasmTable, elementKind, indexType64);
         }
 
         @Override
@@ -3881,11 +3930,10 @@ public final class ConstructorBuiltins extends JSBuiltinsContainer.SwitchEnum<Co
                 return null;
             }
             JSFunctionObject function = (JSFunctionObject) functionParam;
-            CallTarget callTarget = JSFunction.getCallTarget(function);
-            if (!(callTarget instanceof RootCallTarget)) {
+            RootNode rootNode = JSFunction.getFunctionRootNode(function);
+            if (rootNode == null) {
                 return null;
             }
-            RootNode rootNode = ((RootCallTarget) callTarget).getRootNode();
             SourceSection sourceSection = rootNode.getSourceSection();
             if (sourceSection == null || !sourceSection.isAvailable() || sourceSection.getSource().isInternal()) {
                 return null;
@@ -3904,7 +3952,7 @@ public final class ConstructorBuiltins extends JSBuiltinsContainer.SwitchEnum<Co
                         if (i != 0) {
                             sb.append(',');
                         }
-                        Object json = JSFunction.call(stringify, Undefined.instance, new Object[]{argument});
+                        Object json = JSFunction.callInFunctionRealm(stringify, Undefined.instance, new Object[]{argument});
                         sb.append(JSRuntime.toString(json));
                     }
                 } else {

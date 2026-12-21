@@ -87,7 +87,6 @@ import com.oracle.truffle.js.nodes.access.IteratorCompleteUnaryNode;
 import com.oracle.truffle.js.nodes.access.IteratorGetNextValueNode;
 import com.oracle.truffle.js.nodes.access.IteratorIsDoneNode;
 import com.oracle.truffle.js.nodes.access.IteratorNextUnaryNode;
-import com.oracle.truffle.js.nodes.access.IteratorSetDoneNode;
 import com.oracle.truffle.js.nodes.access.IteratorToArrayNode;
 import com.oracle.truffle.js.nodes.access.IteratorValueNode;
 import com.oracle.truffle.js.nodes.access.JSConstantNode;
@@ -161,6 +160,7 @@ import com.oracle.truffle.js.nodes.cast.JSToNumericNode;
 import com.oracle.truffle.js.nodes.cast.JSToObjectNode;
 import com.oracle.truffle.js.nodes.cast.JSToPropertyKeyNode.JSToPropertyKeyWrapperNode;
 import com.oracle.truffle.js.nodes.cast.JSToStringNode.JSToStringWrapperNode;
+import com.oracle.truffle.js.nodes.cast.ToArrayIndexWrapperNode;
 import com.oracle.truffle.js.nodes.cast.WithStatementToObjectNode;
 import com.oracle.truffle.js.nodes.control.AbstractBlockNode;
 import com.oracle.truffle.js.nodes.control.AsyncDisposeResourcesWrapperNode;
@@ -171,13 +171,14 @@ import com.oracle.truffle.js.nodes.control.AsyncIteratorCloseWrapperNode;
 import com.oracle.truffle.js.nodes.control.AwaitNode;
 import com.oracle.truffle.js.nodes.control.BreakNode;
 import com.oracle.truffle.js.nodes.control.BreakTarget;
-import com.oracle.truffle.js.nodes.control.CreateDisposeCapabilityNode;
 import com.oracle.truffle.js.nodes.control.ContinueNode;
 import com.oracle.truffle.js.nodes.control.ContinueTarget;
 import com.oracle.truffle.js.nodes.control.ContinueTargetNode;
+import com.oracle.truffle.js.nodes.control.CreateDisposeCapabilityNode;
 import com.oracle.truffle.js.nodes.control.DebuggerNode;
 import com.oracle.truffle.js.nodes.control.DeletePropertyNode;
 import com.oracle.truffle.js.nodes.control.DirectBreakTargetNode;
+import com.oracle.truffle.js.nodes.control.DirectContinueTargetNode;
 import com.oracle.truffle.js.nodes.control.DisposeResourcesWrapperNode;
 import com.oracle.truffle.js.nodes.control.EmptyNode;
 import com.oracle.truffle.js.nodes.control.ExprBlockNode;
@@ -208,6 +209,7 @@ import com.oracle.truffle.js.nodes.control.WithNode;
 import com.oracle.truffle.js.nodes.control.YieldNode;
 import com.oracle.truffle.js.nodes.function.AbstractBodyNode;
 import com.oracle.truffle.js.nodes.function.AbstractFunctionArgumentsNode;
+import com.oracle.truffle.js.nodes.function.AbstractFunctionRootNode;
 import com.oracle.truffle.js.nodes.function.BlockScopeNode;
 import com.oracle.truffle.js.nodes.function.CallApplyArgumentsNode;
 import com.oracle.truffle.js.nodes.function.ClassDefinitionNode;
@@ -242,10 +244,10 @@ import com.oracle.truffle.js.runtime.JSConfig;
 import com.oracle.truffle.js.runtime.JSContext;
 import com.oracle.truffle.js.runtime.JSErrorType;
 import com.oracle.truffle.js.runtime.JSFrameUtil;
-import com.oracle.truffle.js.runtime.JavaScriptRealmBoundaryRootNode;
 import com.oracle.truffle.js.runtime.JavaScriptRootNode;
 import com.oracle.truffle.js.runtime.SafeInteger;
 import com.oracle.truffle.js.runtime.Strings;
+import com.oracle.truffle.js.runtime.SuppressFBWarnings;
 import com.oracle.truffle.js.runtime.builtins.JSFunction;
 import com.oracle.truffle.js.runtime.builtins.JSFunctionData;
 import com.oracle.truffle.js.runtime.builtins.JSFunctionObject;
@@ -258,6 +260,10 @@ import com.oracle.truffle.js.runtime.util.InternalSlotId;
 public class NodeFactory {
 
     private static final NodeFactory FACTORY = new NodeFactory();
+
+    @SuppressFBWarnings(value = "SING_SINGLETON_HAS_NONPRIVATE_CONSTRUCTOR", justification = "Constructor must be visible to generated proxy support.")
+    protected NodeFactory() {
+    }
 
     public enum BinaryOperation {
         ADD,
@@ -351,7 +357,7 @@ public class NodeFactory {
     public JavaScriptNode createBinary(JSContext context, BinaryOperation operation, JavaScriptNode left, JavaScriptNode right) {
         switch (operation) {
             case ADD:
-                return JSAddNode.create(left, right, false);
+                return JSAddNode.create(left, right);
             case SUBTRACT:
                 return JSSubtractNode.create(left, right, false);
             case MULTIPLY:
@@ -399,7 +405,7 @@ public class NodeFactory {
             case INSTANCEOF:
                 return InstanceofNode.create(context, left, right);
             case IN:
-                return InNode.create(context, left, right);
+                return InNode.create(left, right);
             case DUAL:
                 return DualNode.create(left, right);
             case INCREMENT:
@@ -611,6 +617,10 @@ public class NodeFactory {
         return ContinueTargetNode.create(block, continueTarget);
     }
 
+    public DirectContinueTargetNode createDirectContinueTarget(JavaScriptNode block) {
+        return DirectContinueTargetNode.create(block);
+    }
+
     public DirectBreakTargetNode createDirectBreakTarget(JavaScriptNode block) {
         return DirectBreakTargetNode.create(block);
     }
@@ -653,6 +663,10 @@ public class NodeFactory {
 
     public JavaScriptNode createReadLexicalGlobal(TruffleString name, boolean hasTemporalDeadZone, JSContext context) {
         return GlobalPropertyNode.createLexicalGlobal(context, name, hasTemporalDeadZone);
+    }
+
+    public WritePropertyNode createWriteLexicalGlobal(TruffleString name, JavaScriptNode rhs, boolean hasTemporalDeadZone, JSContext context, boolean required) {
+        return WritePropertyNode.createLexicalGlobal(context, name, rhs, hasTemporalDeadZone, required);
     }
 
     public JavaScriptNode createGlobalScope(JSContext context) {
@@ -729,9 +743,9 @@ public class NodeFactory {
     }
 
     public JavaScriptNode createFunctionCall(@SuppressWarnings("unused") JSContext context, JavaScriptNode expression, JavaScriptNode[] arguments) {
-        if (expression instanceof PropertyNode || expression instanceof ReadElementNode || expression instanceof WithVarWrapperNode || expression instanceof PrivateFieldGetNode ||
-                        expression instanceof OptionalChainNode.ShortCircuitTargetableNode || expression instanceof OptionalChainNode.OptionalTargetableNode) {
-            assert !(expression instanceof PropertyNode) || ((PropertyNode) expression).isMethod();
+        JavaScriptNode reference = unwrapOptionalCallReference(expression);
+        if (reference instanceof PropertyNode || reference instanceof ReadElementNode || reference instanceof WithVarWrapperNode || reference instanceof PrivateFieldGetNode) {
+            assert !(reference instanceof PropertyNode) || ((PropertyNode) reference).isMethod();
             return JSFunctionCallNode.createInvoke((JSTargetableNode) expression, arguments, false, false);
         } else if (expression instanceof JSTargetableWrapperNode) {
             JavaScriptNode function = ((JSTargetableWrapperNode) expression).getDelegate();
@@ -747,6 +761,23 @@ public class NodeFactory {
                 ((GlobalScopeVarWrapperNode) function).setMethod();
             }
             return JSFunctionCallNode.createCall(function, target, arguments, false, false);
+        }
+    }
+
+    /**
+     * Optional wrappers preserve the call receiver of the underlying reference. Being targetable
+     * only describes how a lookup is evaluated; it does not imply that its target is a receiver.
+     */
+    private static JavaScriptNode unwrapOptionalCallReference(JavaScriptNode expression) {
+        JavaScriptNode reference = expression;
+        while (true) {
+            if (reference instanceof OptionalChainNode.ShortCircuitTargetableNode shortCircuit) {
+                reference = shortCircuit.getExpressionNode();
+            } else if (reference instanceof OptionalChainNode.OptionalTargetableNode optional) {
+                reference = optional.getDelegateNode();
+            } else {
+                return reference;
+            }
         }
     }
 
@@ -845,6 +876,10 @@ public class NodeFactory {
         return ConstantVariableWriteNode.create(rhs, doThrow, name);
     }
 
+    public ConstantVariableWriteNode createWriteConstantVariable(JavaScriptNode rhs, boolean doThrow, Object name, JavaScriptNode tdzCheck) {
+        return ConstantVariableWriteNode.create(rhs, doThrow, name, tdzCheck);
+    }
+
     public JSTargetableNode createReadGlobalProperty(JSContext context, TruffleString name) {
         return GlobalPropertyNode.createPropertyNode(context, name);
     }
@@ -908,27 +943,27 @@ public class NodeFactory {
     /**
      * @param functionNode used by snapshot recording.
      */
-    public JSFunctionExpressionNode createFunctionExpression(JSFunctionData function, FunctionRootNode functionNode, JSFrameSlot blockScopeSlot) {
+    public JSFunctionExpressionNode createFunctionExpression(JSFunctionData function, JavaScriptRootNode functionNode, JSFrameSlot blockScopeSlot) {
         return JSFunctionExpressionNode.create(function, blockScopeSlot);
     }
 
     /**
      * @param functionNode used by snapshot recording.
      */
-    public JSFunctionExpressionNode createFunctionExpressionLexicalThis(JSFunctionData function, FunctionRootNode functionNode, JSFrameSlot blockScopeSlot, JavaScriptNode thisNode) {
+    public JSFunctionExpressionNode createFunctionExpressionLexicalThis(JSFunctionData function, JavaScriptRootNode functionNode, JSFrameSlot blockScopeSlot, JavaScriptNode thisNode) {
         return JSFunctionExpressionNode.createLexicalThis(function, blockScopeSlot, thisNode);
     }
 
-    public JavaScriptNode createPrepareThisBinding(JSContext context, JavaScriptNode child) {
-        return JSPrepareThisNode.createPrepareThisBinding(context, child);
+    public JavaScriptNode createPrepareThisBinding() {
+        return JSPrepareThisNode.create();
     }
 
     public JavaScriptNode createGlobalObject() {
         return GlobalObjectNode.create();
     }
 
-    public JavaScriptNode createArgumentsObjectNode(JSContext context, boolean unmapped, int leadingArgumentCount) {
-        return ArgumentsObjectNode.create(context, unmapped, leadingArgumentCount);
+    public JavaScriptNode createArgumentsObjectNode(JSContext context, boolean unmapped, int leadingArgumentCount, int parameterCount) {
+        return ArgumentsObjectNode.create(context, unmapped, leadingArgumentCount, parameterCount);
     }
 
     public JavaScriptNode createThrowError(JSErrorType errorType, TruffleString message) {
@@ -1023,8 +1058,7 @@ public class NodeFactory {
     public JSFunctionData createFunctionData(JSContext context, int length, TruffleString name, boolean isConstructor, boolean isDerived, boolean isStrict, boolean isBuiltin, boolean needsParentFrame,
                     boolean isGenerator, boolean isAsync, boolean isClassConstructor, boolean strictProperties, boolean needsNewTarget) {
         return JSFunctionData.create(context, null, null, null, length, name, isConstructor, isDerived, isStrict, isBuiltin, needsParentFrame, isGenerator, isAsync,
-                        isClassConstructor,
-                        strictProperties, needsNewTarget, false);
+                        isClassConstructor, strictProperties, needsNewTarget, false);
     }
 
     public JavaScriptNode createAwait(JSContext context, JSFrameSlot stateSlot, JavaScriptNode expression,
@@ -1128,10 +1162,6 @@ public class NodeFactory {
         return IteratorGetNextValueNode.create(context, iterator, doneNode, setDoneOnError, readValue);
     }
 
-    public JavaScriptNode createIteratorSetDone(JavaScriptNode iterator, JavaScriptNode isDone) {
-        return IteratorSetDoneNode.create(iterator, isDone);
-    }
-
     public JavaScriptNode createIteratorIsDone(JavaScriptNode iterator) {
         return IteratorIsDoneNode.create(iterator);
     }
@@ -1166,6 +1196,10 @@ public class NodeFactory {
         return SuperPropertyReferenceNode.create(delegate, target);
     }
 
+    public JSTargetableNode createSuperPropertyReference(JavaScriptNode delegate, JavaScriptNode target, JavaScriptNode propertyKey) {
+        return SuperPropertyReferenceNode.create(delegate, target, propertyKey);
+    }
+
     public JSTargetableNode createTargetableWrapper(JavaScriptNode delegate, JavaScriptNode target) {
         return JSTargetableWrapperNode.create(delegate, target);
     }
@@ -1196,9 +1230,9 @@ public class NodeFactory {
     }
 
     public JavaScriptRootNode createConstructorRequiresNewRoot(JSFunctionData functionData, SourceSection sourceSection) {
-        return new JavaScriptRealmBoundaryRootNode(functionData.getContext().getLanguage(), sourceSection) {
+        return new AbstractFunctionRootNode(functionData.getContext().getLanguage(), sourceSection) {
             @Override
-            protected Object executeInRealm(VirtualFrame frame) {
+            protected Object executeBody(VirtualFrame frame) {
                 JSFunctionObject constructor = JSFrameUtil.getFunctionObject(frame);
                 TruffleString className = JSFunction.getFunctionData(constructor).getName();
                 throw Errors.createTypeErrorClassConstructorRequiresNew(className, this);
@@ -1267,12 +1301,14 @@ public class NodeFactory {
         return CallApplyArgumentsNode.create(callNode);
     }
 
-    public JavaScriptNode createGuardDisconnectedArgumentRead(int index, ReadElementNode readElementNode, JavaScriptNode argumentsArray, JSFrameSlot slot) {
-        return JSGuardDisconnectedArgumentRead.create(index, readElementNode, argumentsArray, (TruffleString) slot.getIdentifier());
+    public JavaScriptNode createGuardDisconnectedArgumentRead(int index, ReadElementNode readElementNode, JavaScriptNode argumentsArray, JavaScriptNode readUnconnectedArgumentNode,
+                    JSFrameSlot slot) {
+        return JSGuardDisconnectedArgumentRead.create(index, readElementNode, argumentsArray, readUnconnectedArgumentNode, (TruffleString) slot.getIdentifier());
     }
 
-    public JavaScriptNode createGuardDisconnectedArgumentWrite(int index, WriteElementNode argumentsArrayAccess, JavaScriptNode argumentsArray, JavaScriptNode rhs, JSFrameSlot slot) {
-        return JSGuardDisconnectedArgumentWrite.create(index, argumentsArrayAccess, argumentsArray, rhs, (TruffleString) slot.getIdentifier());
+    public JavaScriptNode createGuardDisconnectedArgumentWrite(int index, WriteElementNode argumentsArrayAccess, JavaScriptNode argumentsArray, JavaScriptNode rhs,
+                    JSWriteFrameSlotNode writeUnconnectedArgumentNode, JSFrameSlot slot) {
+        return JSGuardDisconnectedArgumentWrite.create(index, argumentsArrayAccess, argumentsArray, rhs, writeUnconnectedArgumentNode, (TruffleString) slot.getIdentifier());
     }
 
     public JavaScriptNode createModuleBody(JavaScriptNode moduleBody) {
@@ -1329,30 +1365,29 @@ public class NodeFactory {
         return NewPrivateNameNode.create(Strings.toJavaString(description));
     }
 
-    public JavaScriptNode createPrivateFieldGet(JSContext context, JavaScriptNode target, JavaScriptNode key) {
-        return PrivateFieldGetNode.create(target, key, context);
+    public JavaScriptNode createPrivateFieldGet(JSContext context, JavaScriptNode target, JavaScriptNode key, TruffleString keyName) {
+        return PrivateFieldGetNode.create(target, key, context, keyName);
     }
 
-    public JavaScriptNode createPrivateFieldSet(JSContext context, JavaScriptNode targetNode, JavaScriptNode indexNode, JavaScriptNode valueNode) {
-        return PrivateFieldSetNode.create(targetNode, indexNode, valueNode, context);
+    public JavaScriptNode createPrivateFieldSet(JSContext context, JavaScriptNode targetNode, JavaScriptNode indexNode, JavaScriptNode valueNode, TruffleString keyName) {
+        return PrivateFieldSetNode.create(targetNode, indexNode, valueNode, context, keyName);
     }
 
     public ObjectLiteralMemberNode createPrivateFieldMember(JavaScriptNode keyNode, boolean isStatic, JavaScriptNode valueNode, JSWriteFrameSlotNode writePrivateNode) {
         return ObjectLiteralNode.newPrivateFieldMember(keyNode, isStatic, valueNode, writePrivateNode);
     }
 
-    public ObjectLiteralMemberNode createPrivateMethodMember(TruffleString privateName, boolean isStatic, JavaScriptNode valueNode, JSWriteFrameSlotNode writePrivateNode, int privateBrandSlotIndex) {
-        return ObjectLiteralNode.newPrivateMethodMember(privateName, isStatic, valueNode, writePrivateNode, privateBrandSlotIndex);
+    public ObjectLiteralMemberNode createPrivateMethodMember(TruffleString privateName, boolean isStatic, JavaScriptNode valueNode, JSWriteFrameSlotNode writePrivateNode) {
+        return ObjectLiteralNode.newPrivateMethodMember(privateName, isStatic, valueNode, writePrivateNode);
     }
 
-    public ObjectLiteralMemberNode createPrivateAccessorMember(boolean isStatic, JavaScriptNode getterNode, JavaScriptNode setterNode, JSWriteFrameSlotNode writePrivateNode,
-                    int privateBrandSlotIndex) {
-        return ObjectLiteralNode.newPrivateAccessorMember(isStatic, getterNode, setterNode, writePrivateNode, privateBrandSlotIndex);
+    public ObjectLiteralMemberNode createPrivateAccessorMember(boolean isStatic, JavaScriptNode getterNode, JavaScriptNode setterNode, JSWriteFrameSlotNode writePrivateNode) {
+        return ObjectLiteralNode.newPrivateAccessorMember(isStatic, getterNode, setterNode, writePrivateNode);
     }
 
     public ObjectLiteralMemberNode createPrivateAutoAccessorMember(boolean isStatic, JavaScriptNode valueNode,
-                    JSWriteFrameSlotNode writePrivateAccessor, JavaScriptNode storageKey, int privateBrandSlotIndex) {
-        return ObjectLiteralNode.newPrivateAutoAccessorMember(isStatic, valueNode, writePrivateAccessor, storageKey, privateBrandSlotIndex);
+                    JSWriteFrameSlotNode writePrivateAccessor, JavaScriptNode storageKey) {
+        return ObjectLiteralNode.newPrivateAutoAccessorMember(isStatic, valueNode, writePrivateAccessor, storageKey);
     }
 
     public JavaScriptNode createPrivateBrandCheck(JavaScriptNode targetNode, JavaScriptNode brandNode) {
@@ -1361,6 +1396,10 @@ public class NodeFactory {
 
     public JavaScriptNode createGetPrivateBrand(JSContext context, JavaScriptNode constructorNode) {
         return JSAndNode.create(constructorNode, PropertyNode.createGetHidden(context, constructorNode, JSFunction.PRIVATE_BRAND_ID));
+    }
+
+    public JavaScriptNode createToArrayIndexNoString(JavaScriptNode key) {
+        return ToArrayIndexWrapperNode.create(key);
     }
 
     public JavaScriptNode createToPropertyKey(JavaScriptNode key) {

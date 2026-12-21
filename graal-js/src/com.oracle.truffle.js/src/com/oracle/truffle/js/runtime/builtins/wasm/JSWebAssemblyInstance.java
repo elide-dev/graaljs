@@ -40,7 +40,6 @@
  */
 package com.oracle.truffle.js.runtime.builtins.wasm;
 
-import java.util.Arrays;
 import java.util.Map;
 import java.util.concurrent.ConcurrentHashMap;
 
@@ -172,12 +171,19 @@ public final class JSWebAssemblyInstance extends JSNonProxy implements JSConstru
                     value = JSWebAssemblyGlobal.create(context, realm, externval, valueType, mutable);
                 } else if (Strings.MEMORY.equals(externtype)) {
                     TruffleString type = asTString(exportInterop.readMember(exportInfo, "type"));
-                    final boolean shared = Strings.regionEquals(type, 0, Strings.SHARED, 0, 6);
-                    value = JSWebAssemblyMemory.create(context, realm, externval, shared);
+                    String memoryType = type.toJavaStringUncached();
+                    boolean addressType64 = memoryType.startsWith("i64 ");
+                    String memoryLimits = addressType64 || memoryType.startsWith("i32 ") ? memoryType.substring(4) : memoryType;
+                    int separator = memoryLimits.indexOf(' ');
+                    boolean shared = memoryLimits.startsWith("shared");
+                    long maximum = separator >= 0 ? Long.parseUnsignedLong(memoryLimits.substring(separator + 1)) : JSWebAssemblyMemory.NO_MAXIMUM;
+                    value = JSWebAssemblyMemory.create(context, realm, externval, shared, maximum, addressType64);
                 } else if (Strings.TABLE.equals(externtype)) {
                     TruffleString typeStr = asTString(exportInterop.readMember(exportInfo, "type"));
-                    WebAssemblyType type = WebAssemblyType.lookup(typeStr.toJavaStringUncached());
-                    value = JSWebAssemblyTable.create(context, realm, externval, type);
+                    String tableType = typeStr.toJavaStringUncached();
+                    boolean indexType64 = tableType.startsWith("i64 ");
+                    WebAssemblyType type = WebAssemblyType.lookup(tableType.substring(4));
+                    value = JSWebAssemblyTable.create(context, realm, externval, type, indexType64);
                 } else if (Strings.TAG.equals(externtype)) {
                     TruffleString typeStr = asTString(exportInterop.readMember(exportInfo, "type"));
                     WebAssemblyType[] tagType = parseWasmFunctionTypeInfo(context, typeStr).paramTypes();
@@ -213,6 +219,7 @@ public final class JSWebAssemblyInstance extends JSNonProxy implements JSConstru
         return result;
     }
 
+    @TruffleBoundary
     private static WasmFunctionTypeInfo parseWasmFunctionTypeInfo(JSContext context, TruffleString typeInfo) {
         int idxOpen = Strings.indexOf(typeInfo, '(');
         int idxClose = Strings.indexOf(typeInfo, ')');
@@ -220,11 +227,19 @@ public final class JSWebAssemblyInstance extends JSNonProxy implements JSConstru
         TruffleString returnTypes = Strings.lazySubstring(typeInfo, idxClose + 1);
         WebAssemblyType[] paramTypes = parseTypeSequence(context, argTypes);
         WebAssemblyType[] resultTypes = parseTypeSequence(context, returnTypes);
-        boolean anyReturnTypeIsI64 = Arrays.asList(resultTypes).contains(WebAssemblyType.i64);
-        boolean anyArgTypeIsI64 = Arrays.asList(paramTypes).contains(WebAssemblyType.i64);
-        boolean anyReturnTypeIsV128 = Arrays.asList(resultTypes).contains(WebAssemblyType.v128);
-        boolean anyArgTypeIsV128 = Arrays.asList(paramTypes).contains(WebAssemblyType.v128);
-        return new WasmFunctionTypeInfo(paramTypes, resultTypes, anyReturnTypeIsI64 || anyArgTypeIsI64, anyReturnTypeIsV128 || anyArgTypeIsV128);
+        boolean anyTypeIsI64 = containsType(resultTypes, WebAssemblyType.i64) || containsType(paramTypes, WebAssemblyType.i64);
+        boolean anyTypeIsV128 = containsType(resultTypes, WebAssemblyType.v128) || containsType(paramTypes, WebAssemblyType.v128);
+        boolean anyTypeIsExnref = containsType(resultTypes, WebAssemblyType.exnref) || containsType(paramTypes, WebAssemblyType.exnref);
+        return new WasmFunctionTypeInfo(paramTypes, resultTypes, anyTypeIsI64, anyTypeIsV128, anyTypeIsExnref);
+    }
+
+    private static boolean containsType(WebAssemblyType[] types, WebAssemblyType test) {
+        for (WebAssemblyType type : types) {
+            if (type == test) {
+                return true;
+            }
+        }
+        return false;
     }
 
     private static WebAssemblyType[] parseTypeSequence(JSContext context, TruffleString typeString) {
@@ -271,11 +286,12 @@ public final class JSWebAssemblyInstance extends JSNonProxy implements JSConstru
 
         @Override
         public Object execute(VirtualFrame frame) {
-            if ((!context.getLanguageOptions().wasmBigInt() && type.anyTypeIsI64()) || type.anyTypeIsV128()) {
+            if ((!context.getLanguageOptions().wasmBigInt() && type.anyTypeIsI64()) || type.anyTypeIsV128() || type.anyTypeIsExnref()) {
                 throw Errors.createTypeError("wasm function signature contains illegal type");
             }
             int argCount = type.paramLength();
-            int returnLength = type.resultLength();
+            WebAssemblyType[] resultTypes = type.resultTypes();
+            int returnLength = resultTypes.length;
 
             Object[] frameArguments = frame.getArguments();
             Object[] wasmArgs = convertArgsToWasm(frameArguments, argCount);
@@ -307,11 +323,11 @@ public final class JSWebAssemblyInstance extends JSNonProxy implements JSConstru
                 if (returnLength == 0) {
                     return Undefined.instance;
                 } else if (returnLength == 1) {
-                    return toJSValueNode.execute(wasmResult);
+                    return toJSValueNode.execute(wasmResult, resultTypes[0]);
                 } else {
                     Object[] values = new Object[returnLength];
                     for (int i = 0; i < returnLength; i++) {
-                        values[i] = toJSValueNode.execute(readArrayElementLib.readArrayElement(wasmResult, i));
+                        values[i] = toJSValueNode.execute(readArrayElementLib.readArrayElement(wasmResult, i), resultTypes[i]);
                     }
                     return JSArray.createConstantObjectArray(context, realm, values);
                 }
@@ -351,7 +367,7 @@ public final class JSWebAssemblyInstance extends JSNonProxy implements JSConstru
                 if (tagAddr == realm.getJSTagAddr()) {
                     // Unwrap JS exception
                     Object exnRef = exnAddrInterop.readArrayElement(exnAddr, 0);
-                    throw JSRuntime.getException(exnRef, this);
+                    throw JSRuntime.getException(toJSValueNode.execute(exnRef, WebAssemblyType.externref), this);
                 }
                 // Rethrow WasmRuntimeException as WebAssembly.Exception object
                 JSWebAssemblyExceptionObject exnObj;

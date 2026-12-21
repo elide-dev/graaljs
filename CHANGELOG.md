@@ -5,7 +5,34 @@ The main focus is on user-observable behavior of the engine.
 Changelog may include unreleased versions.
 See [release calendar](https://www.graalvm.org/release-calendar/) for release dates.
 
-## Version 25.1.0
+## Version 25.7
+* Added support for [WebAssembly JS String Builtins](https://github.com/WebAssembly/js-string-builtins), including the `builtins: ["js-string"]` and `importedStringConstants` compile options.
+* Added a new bytecode interpreter, available behind the experimental option `--js.bci=true`. The AST interpreter remains the default.
+* Contexts using the `CONSTRAINED` sandbox policy or stricter now default to the `en-US` locale and UTC time zone instead of host defaults. Explicit `js.locale` and `Context.Builder.timeZone` settings are preserved.
+* With the `CONSTRAINED` sandbox policy or stricter, a `sourceURL` directive with an `internal:` prefix no longer marks guest code as internal or excludes it from statement limits. The legacy behavior is preserved with the `TRUSTED` policy. Embedders can still mark sources internal with `Source.Builder.internal(true)`.
+* Updated Node.js to version 24.24.0.
+* ScriptEngine: The `engine` and `context` global variables no longer keep the `ScriptEngine` and `ScriptContext` they refer to alive, so an unreferenced script engine and its polyglot `Context` can now be garbage collected. As a consequence, JavaScript code that runs after the application has dropped these references may find `engine` or `context` to be `undefined`. To avoid this, keep a strong reference to the `ScriptEngine` (and to any custom `ScriptContext`) for as long as JavaScript code may access these variables. Both globals are now accessor properties, assigning to them works as before. The internal `polyglot.context` binding is no longer visible as a global variable to scripts evaluated with a custom `ScriptContext`.
+
+## Version 25.6
+* Updated Node.js to version 24.22.3.
+
+## Version 25.5.5
+* Added `js.foreign-object-prototype=specialized-only` mode to make generic foreign objects inherit directly from `Object.prototype`, improving compatibility with `Object.getPrototypeOf(foreign) === Object.prototype` checks. Specialized foreign prototypes and the existing `true` (default) and `false` modes are unchanged.
+* Updated Node.js to version 24.22.1.
+
+## Version 25.4.4
+* Implemented the [`Await Dictionary`](https://github.com/tc39/proposal-await-dictionary) proposal. It is available in ECMAScript staging mode (`--js.ecmascript-version=staging`).
+
+## Version 25.3.4
+* Implemented the [`Iterator Includes`](https://github.com/tc39/proposal-iterator-includes) proposal. It is available in ECMAScript staging mode (`--js.ecmascript-version=staging`).
+* Implemented the [`Iterator Join`](https://github.com/tc39/proposal-iterator-join) proposal. It is available in ECMAScript staging mode (`--js.ecmascript-version=staging`).
+* Implemented the [`Iterator Chunking`](https://github.com/tc39/proposal-iterator-chunking) proposal. It is available in ECMAScript staging mode (`--js.ecmascript-version=staging`).
+* Updated Node.js to version 24.18.1.
+
+## Version 25.2.4
+* Updated Node.js to version 24.17.0.
+
+## Version 25.1.3
 * ECMAScript 2026 mode/features enabled by default.
 * Removed support and builds for macOS x86-64 (darwin-amd64).
 * Added an experimental option `js.crypto` that provides `getRandomValues()` and `randomUUID()` from the [Web Crypto API](https://w3c.github.io/webcrypto/#crypto-interface).
@@ -18,6 +45,7 @@ See [release calendar](https://www.graalvm.org/release-calendar/) for release da
 * Implemented the [`Joint Iteration`](https://github.com/tc39/proposal-joint-iteration) proposal. It is available in ECMAScript staging mode (`--js.ecmascript-version=staging`).
 * Implemented the [`Import Text`](https://github.com/tc39/proposal-import-text) proposal. It is available behind the experimental option (`--js.import-text`).
 * Implemented the [`Import Bytes`](https://github.com/tc39/proposal-import-bytes) proposal. It is available behind the experimental option (`--js.import-bytes`).
+* Implemented the [`Error Stack Accessor`](https://github.com/tc39/proposal-error-stack-accessor) proposal. It is available behind the experimental option (`--js.error-stack-accessor`).
 * Removed support for legacy import assertions (`import ... assert {type: "..."}`) and the `--js.import-assertions` option; use import attributes (`import ... with {type: "..."}`, option `--js.import-attributes`) instead.
 
 ## Version 25.0.0

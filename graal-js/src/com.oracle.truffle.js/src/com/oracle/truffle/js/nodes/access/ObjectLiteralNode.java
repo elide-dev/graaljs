@@ -49,6 +49,7 @@ import com.oracle.truffle.api.CompilerDirectives;
 import com.oracle.truffle.api.CompilerDirectives.TruffleBoundary;
 import com.oracle.truffle.api.dsl.Cached;
 import com.oracle.truffle.api.dsl.Idempotent;
+import com.oracle.truffle.api.dsl.NeverDefault;
 import com.oracle.truffle.api.dsl.Specialization;
 import com.oracle.truffle.api.frame.Frame;
 import com.oracle.truffle.api.frame.VirtualFrame;
@@ -325,15 +326,6 @@ public final class ObjectLiteralNode extends JavaScriptNode {
             return true;
         }
 
-        public final ScopeFrameNode getPrivateScopeNode() {
-            return writePrivateNode.getLevelFrameNode();
-        }
-
-        public final int getPrivateMemberSlotIndex() {
-            return writePrivateNode.getSlotIndex();
-        }
-
-        public abstract int getPrivateBrandSlotIndex();
     }
 
     private abstract static class CachingObjectLiteralMemberNode extends ClassElementNode {
@@ -493,7 +485,7 @@ public final class ObjectLiteralNode extends JavaScriptNode {
         }
 
         @TruffleBoundary
-        public HiddenKey createBackingStorageKey(Object key) {
+        public static HiddenKey createBackingStorageKey(Object key) {
             return new HiddenKey(JSRuntime.safeToString(key) + ACCESSOR_STORAGE);
         }
     }
@@ -936,11 +928,6 @@ public final class ObjectLiteralNode extends JavaScriptNode {
         }
 
         @Override
-        public int getPrivateBrandSlotIndex() {
-            return -1;
-        }
-
-        @Override
         protected ObjectLiteralMemberNode copyUninitialized(Set<Class<? extends Tag>> materializedTags) {
             return new PrivateFieldMemberNode(JavaScriptNode.cloneUninitialized(keyNode, materializedTags), isStatic, JavaScriptNode.cloneUninitialized(valueNode, materializedTags),
                             JavaScriptNode.cloneUninitialized(writePrivateNode, materializedTags));
@@ -951,19 +938,12 @@ public final class ObjectLiteralNode extends JavaScriptNode {
         @Child private JavaScriptNode valueNode;
 
         private final TruffleString privateName;
-        private final int privateBrandSlotIndex;
 
-        PrivateMethodMemberNode(TruffleString privateName, boolean isStatic, JavaScriptNode valueNode, JSWriteFrameSlotNode writePrivateNode, int privateBrandSlotIndex) {
+        PrivateMethodMemberNode(TruffleString privateName, boolean isStatic, JavaScriptNode valueNode, JSWriteFrameSlotNode writePrivateNode) {
             super(isStatic, false, writePrivateNode);
             this.privateName = privateName;
             this.valueNode = valueNode;
             this.writePrivateNode = writePrivateNode;
-            this.privateBrandSlotIndex = privateBrandSlotIndex;
-        }
-
-        @Override
-        public int getPrivateBrandSlotIndex() {
-            return privateBrandSlotIndex;
         }
 
         @Override
@@ -980,7 +960,7 @@ public final class ObjectLiteralNode extends JavaScriptNode {
         @Override
         protected ObjectLiteralMemberNode copyUninitialized(Set<Class<? extends Tag>> materializedTags) {
             return new PrivateMethodMemberNode(privateName, isStatic, JavaScriptNode.cloneUninitialized(valueNode, materializedTags),
-                            JavaScriptNode.cloneUninitialized(writePrivateNode, materializedTags), privateBrandSlotIndex);
+                            JavaScriptNode.cloneUninitialized(writePrivateNode, materializedTags));
         }
     }
 
@@ -988,19 +968,11 @@ public final class ObjectLiteralNode extends JavaScriptNode {
         @Child private JavaScriptNode getterNode;
         @Child private JavaScriptNode setterNode;
 
-        private final int privateBrandSlotIndex;
-
-        PrivateAccessorMemberNode(boolean isStatic, JavaScriptNode getterNode, JavaScriptNode setterNode, JSWriteFrameSlotNode writePrivateNode, int privateBrandSlotIndex) {
+        PrivateAccessorMemberNode(boolean isStatic, JavaScriptNode getterNode, JavaScriptNode setterNode, JSWriteFrameSlotNode writePrivateNode) {
             super(isStatic, false, writePrivateNode);
             this.getterNode = getterNode;
             this.setterNode = setterNode;
             this.writePrivateNode = writePrivateNode;
-            this.privateBrandSlotIndex = privateBrandSlotIndex;
-        }
-
-        @Override
-        public int getPrivateBrandSlotIndex() {
-            return privateBrandSlotIndex;
         }
 
         @Override
@@ -1054,7 +1026,7 @@ public final class ObjectLiteralNode extends JavaScriptNode {
         @Override
         protected ObjectLiteralMemberNode copyUninitialized(Set<Class<? extends Tag>> materializedTags) {
             return new PrivateAccessorMemberNode(isStatic, JavaScriptNode.cloneUninitialized(getterNode, materializedTags), JavaScriptNode.cloneUninitialized(setterNode, materializedTags),
-                            JavaScriptNode.cloneUninitialized(writePrivateNode, materializedTags), privateBrandSlotIndex);
+                            JavaScriptNode.cloneUninitialized(writePrivateNode, materializedTags));
         }
     }
 
@@ -1065,16 +1037,14 @@ public final class ObjectLiteralNode extends JavaScriptNode {
         @Child private JavaScriptNode storageKeyNode;
         @Child private DynamicObject.PutNode backingStorageMagicSetNode;
 
-        private final int privateBrandSlotIndex;
         private final JSFunctionData getterFunctionData;
         private final JSFunctionData setterFunctionData;
 
         PrivateAutoAccessorMemberNode(boolean isStatic, JavaScriptNode valueNode,
-                        JSWriteFrameSlotNode writePrivateAccessorNode, JavaScriptNode storageKeyNode, int privateBrandSlot) {
+                        JSWriteFrameSlotNode writePrivateAccessorNode, JavaScriptNode storageKeyNode) {
             super(isStatic, false, writePrivateAccessorNode);
             this.valueNode = valueNode;
             this.storageKeyNode = storageKeyNode;
-            this.privateBrandSlotIndex = privateBrandSlot;
             JSContext context = getLanguage().getJSContext();
             this.backingStorageMagicSetNode = DynamicObject.PutNode.create();
             this.setterFunctionData = createAutoAccessorSetFunctionData(context);
@@ -1093,12 +1063,11 @@ public final class ObjectLiteralNode extends JavaScriptNode {
             return ClassElementDefinitionRecord.createPrivateAutoAccessor(accessorKey, storageKey, value, getter, setter, decorators);
         }
 
-        /**
-         * Nothing to do: private accessor frame slot has already been assigned and actual field
-         * value initialization will be performed by {@link InitializeInstanceElementsNode}.
-         */
         @Override
         public void defineClassElement(VirtualFrame frame, JSObject homeObject, ClassElementDefinitionRecord classElement) {
+            // Decorators may replace the getter or setter after the private binding is initialized.
+            // Update the binding so private access uses the decorated accessor.
+            writePrivateNode.executeWrite(frame, new Accessor(classElement.getGetter(), classElement.getSetter()));
         }
 
         private static HiddenKey checkAutoAccessorTarget(VirtualFrame frame, DynamicObject.GetNode getStorageKeyNode, DynamicObject.ContainsKeyNode containsBackingStorageKey, Object thiz) {
@@ -1160,17 +1129,11 @@ public final class ObjectLiteralNode extends JavaScriptNode {
         }
 
         @Override
-        public int getPrivateBrandSlotIndex() {
-            return privateBrandSlotIndex;
-        }
-
-        @Override
         protected ObjectLiteralMemberNode copyUninitialized(Set<Class<? extends Tag>> materializedTags) {
             return new PrivateAutoAccessorMemberNode(isStatic,
                             JavaScriptNode.cloneUninitialized(valueNode, materializedTags),
                             JavaScriptNode.cloneUninitialized(writePrivateNode, materializedTags),
-                            JavaScriptNode.cloneUninitialized(storageKeyNode, materializedTags),
-                            privateBrandSlotIndex);
+                            JavaScriptNode.cloneUninitialized(storageKeyNode, materializedTags));
         }
     }
 
@@ -1200,6 +1163,35 @@ public final class ObjectLiteralNode extends JavaScriptNode {
 
     public static ObjectLiteralMemberNode newDataMember(TruffleString name, boolean isStatic, boolean enumerable, JavaScriptNode valueNode, boolean isField) {
         return new ObjectLiteralDataMemberNode(name, isStatic, enumerable ? JSAttributes.getDefault() : JSAttributes.getDefaultNotEnumerable(), valueNode, isField);
+    }
+
+    public static ClassElementDefinitionRecord createPublicAutoAccessor(JSRealm realm, Object key, Object value,
+                    DynamicObject.PutNode backingStorageMagicSetNode, JSFunctionData getterFunctionData, JSFunctionData setterFunctionData, Object[] decorators) {
+        HiddenKey backingStorageKey = AutoAccessorDataMemberNode.createBackingStorageKey(key);
+        JSFunctionObject setter = JSFunction.create(realm, setterFunctionData);
+        backingStorageMagicSetNode.execute(setter, AutoAccessorDataMemberNode.STORAGE_KEY_MAGIC, backingStorageKey);
+        JSFunctionObject getter = JSFunction.create(realm, getterFunctionData);
+        backingStorageMagicSetNode.execute(getter, AutoAccessorDataMemberNode.STORAGE_KEY_MAGIC, backingStorageKey);
+        return ClassElementDefinitionRecord.createPublicAutoAccessor(key, backingStorageKey, value, getter, setter, false, decorators);
+    }
+
+    public static ClassElementDefinitionRecord createPrivateAutoAccessor(JSRealm realm, Object key, HiddenKey backingStorageKey, Object value,
+                    DynamicObject.PutNode backingStorageMagicSetNode, JSFunctionData getterFunctionData, JSFunctionData setterFunctionData, Object[] decorators) {
+        JSFunctionObject setter = JSFunction.create(realm, setterFunctionData);
+        backingStorageMagicSetNode.execute(setter, AutoAccessorDataMemberNode.STORAGE_KEY_MAGIC, backingStorageKey);
+        JSFunctionObject getter = JSFunction.create(realm, getterFunctionData);
+        backingStorageMagicSetNode.execute(getter, AutoAccessorDataMemberNode.STORAGE_KEY_MAGIC, backingStorageKey);
+        return ClassElementDefinitionRecord.createPrivateAutoAccessor(key, backingStorageKey, value, getter, setter, decorators);
+    }
+
+    @NeverDefault
+    public static JSFunctionData createAutoAccessorGetterFunctionData(JSContext context) {
+        return AutoAccessorDataMemberNode.createAutoAccessorGetFunctionData(context);
+    }
+
+    @NeverDefault
+    public static JSFunctionData createAutoAccessorSetterFunctionData(JSContext context) {
+        return AutoAccessorDataMemberNode.createAutoAccessorSetFunctionData(context);
     }
 
     public static ObjectLiteralMemberNode newAutoAccessor(TruffleString name, boolean isStatic, boolean enumerable, JavaScriptNode valueNode) {
@@ -1240,19 +1232,17 @@ public final class ObjectLiteralNode extends JavaScriptNode {
         return new PrivateFieldMemberNode(name, isStatic, valueNode, writePrivateNode);
     }
 
-    public static ObjectLiteralMemberNode newPrivateMethodMember(TruffleString privateName, boolean isStatic, JavaScriptNode valueNode, JSWriteFrameSlotNode writePrivateNode,
-                    int privateBrandSlotIndex) {
-        return new PrivateMethodMemberNode(privateName, isStatic, valueNode, writePrivateNode, privateBrandSlotIndex);
+    public static ObjectLiteralMemberNode newPrivateMethodMember(TruffleString privateName, boolean isStatic, JavaScriptNode valueNode, JSWriteFrameSlotNode writePrivateNode) {
+        return new PrivateMethodMemberNode(privateName, isStatic, valueNode, writePrivateNode);
     }
 
-    public static ObjectLiteralMemberNode newPrivateAccessorMember(boolean isStatic, JavaScriptNode getterNode, JavaScriptNode setterNode, JSWriteFrameSlotNode writePrivateNode,
-                    int privateBrandSlotIndex) {
-        return new PrivateAccessorMemberNode(isStatic, getterNode, setterNode, writePrivateNode, privateBrandSlotIndex);
+    public static ObjectLiteralMemberNode newPrivateAccessorMember(boolean isStatic, JavaScriptNode getterNode, JavaScriptNode setterNode, JSWriteFrameSlotNode writePrivateNode) {
+        return new PrivateAccessorMemberNode(isStatic, getterNode, setterNode, writePrivateNode);
     }
 
     public static ObjectLiteralMemberNode newPrivateAutoAccessorMember(boolean isStatic, JavaScriptNode valueNode,
-                    JSWriteFrameSlotNode writePrivateAccessor, JavaScriptNode storageKey, int privateBrandSlotIndex) {
-        return new PrivateAutoAccessorMemberNode(isStatic, valueNode, writePrivateAccessor, storageKey, privateBrandSlotIndex);
+                    JSWriteFrameSlotNode writePrivateAccessor, JavaScriptNode storageKey) {
+        return new PrivateAutoAccessorMemberNode(isStatic, valueNode, writePrivateAccessor, storageKey);
     }
 
     public static ObjectLiteralMemberNode newProtoMember(TruffleString name, boolean isStatic, JavaScriptNode valueNode) {

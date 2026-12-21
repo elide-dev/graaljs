@@ -51,6 +51,7 @@ import java.util.Map;
 import java.util.Objects;
 import java.util.Set;
 import java.util.concurrent.ConcurrentHashMap;
+import java.util.concurrent.ConcurrentMap;
 import java.util.concurrent.atomic.AtomicInteger;
 import java.util.function.Function;
 
@@ -65,6 +66,7 @@ import com.oracle.truffle.api.RootCallTarget;
 import com.oracle.truffle.api.Truffle;
 import com.oracle.truffle.api.TruffleLanguage;
 import com.oracle.truffle.api.TruffleLanguage.ContextReference;
+import com.oracle.truffle.api.dsl.Bind;
 import com.oracle.truffle.api.dsl.Idempotent;
 import com.oracle.truffle.api.dsl.NeverDefault;
 import com.oracle.truffle.api.dsl.NonIdempotent;
@@ -79,10 +81,11 @@ import com.oracle.truffle.js.lang.JavaScriptLanguage;
 import com.oracle.truffle.js.nodes.ThrowTypeErrorRootNode;
 import com.oracle.truffle.js.nodes.access.GetPrototypeNode;
 import com.oracle.truffle.js.nodes.cast.JSToObjectNode;
+import com.oracle.truffle.js.nodes.function.JSBuiltin;
+import com.oracle.truffle.js.nodes.interop.ForeignObjectPrototypeNode;
 import com.oracle.truffle.js.nodes.promise.BuiltinPromiseRejectionTracker;
 import com.oracle.truffle.js.runtime.array.TypedArray;
 import com.oracle.truffle.js.runtime.array.TypedArrayFactory;
-import com.oracle.truffle.js.runtime.builtins.Builtin;
 import com.oracle.truffle.js.runtime.builtins.JSAdapter;
 import com.oracle.truffle.js.runtime.builtins.JSArgumentsArray;
 import com.oracle.truffle.js.runtime.builtins.JSArray;
@@ -182,6 +185,7 @@ import com.oracle.truffle.js.runtime.util.StableContextOptionValue;
 import com.oracle.truffle.js.runtime.util.TRegexUtil;
 import com.oracle.truffle.js.runtime.util.TimeProfiler;
 
+@Bind.DefaultExpression("get($node)")
 public class JSContext {
 
     private static final VarHandle FUNCTION_DATA_ARRAY_VAR_HANDLE = MethodHandles.arrayElementVarHandle(JSFunctionData[].class);
@@ -274,7 +278,9 @@ public class JSContext {
     public final JSFunctionData symbolSpeciesThisGetterFunctionData;
     public final JSFunctionData symbolIteratorThisGetterFunctionData;
 
+    @SuppressFBWarnings(value = "UWF_UNWRITTEN_FIELD", justification = "written via VarHandle compareAndSet") //
     private volatile CallTarget notConstructibleCallTargetCache;
+    @SuppressFBWarnings(value = "UWF_UNWRITTEN_FIELD", justification = "written via VarHandle compareAndSet") //
     private volatile CallTarget generatorNotConstructibleCallTargetCache;
 
     private static final VarHandle notConstructibleCallTargetVarHandle;
@@ -283,15 +289,18 @@ public class JSContext {
     // Used to track singleton symbols allocations across aux engine cache runs.
     private Object symbolUsageMarker = new Object();
 
-    private final Map<Symbol, Boolean> unregisteredSymbols = ConcurrentWeakIdentityHashMap.create();
+    // Used to clear inverted maps from Symbols before storing the aux engine cache. Track
+    // only Symbols that actually acquired an inverted map to avoid scanning every Symbol allocation.
+    private final Map<Symbol, Boolean> symbolsWithInvertedMaps = ConcurrentWeakIdentityHashMap.create();
 
     @TruffleBoundary
-    public void unregisteredSymbolCreated(Symbol symbol) {
-        unregisteredSymbols.put(symbol, Boolean.TRUE);
+    void symbolInvertedMapCreated(Symbol symbol) {
+        symbolsWithInvertedMaps.put(symbol, Boolean.TRUE);
     }
 
     public void clearSymbolInvertedMaps() {
-        unregisteredSymbols.forEach((symbol, unused) -> symbol.clearInvertedMap());
+        symbolsWithInvertedMaps.forEach((symbol, unused) -> symbol.clearInvertedMap());
+        symbolsWithInvertedMaps.clear();
     }
 
     public void resetSymbolUsageMarker() {
@@ -365,8 +374,10 @@ public class JSContext {
         AsyncIteratorFindWithResult,
         AsyncGeneratorAwaitReturnFulfilled,
         AsyncGeneratorAwaitReturnRejected,
+        AsyncContextSnapshotWrap,
         Crypto,
         Empty,
+        CallSite,
         IteratorConcat,
         IteratorMap,
         IteratorFilter,
@@ -374,6 +385,8 @@ public class JSContext {
         IteratorDrop,
         IteratorIndexed,
         IteratorFlatMap,
+        IteratorChunks,
+        IteratorWindows,
         IteratorZip,
         CollatorCompare,
         DateTimeFormatFormat,
@@ -389,6 +402,9 @@ public class JSContext {
         PromiseAllResolveElement,
         PromiseAllSettledResolveElement,
         PromiseAllSettledRejectElement,
+        PromiseAllKeyedResolveElement,
+        PromiseAllSettledKeyedResolveElement,
+        PromiseAllSettledKeyedRejectElement,
         PromiseAnyRejectElement,
         PromiseThenFinally,
         PromiseCatchFinally,
@@ -432,6 +448,7 @@ public class JSContext {
     }
 
     @CompilationFinal(dimensions = 1) private final JSFunctionData[] builtinFunctionData;
+    @CompilationFinal(dimensions = 1) private final JSFunctionData[] builtinFunctionDataTable;
 
     final JSFunctionData throwTypeErrorFunctionData;
     final JSFunctionData throwTypeErrorRestrictedPropertyFunctionData;
@@ -450,16 +467,14 @@ public class JSContext {
 
     @CompilationFinal private AllocationReporter allocationReporter;
 
-    private final JSLanguageOptions languageOptions;
-    private final JSParserOptions parserOptions;
+    /* May be replaced once when a preinitialized context is patched. */
+    @CompilationFinal private JSLanguageOptions languageOptions;
+    @CompilationFinal private JSParserOptions parserOptions;
 
     private final StableContextOptionValue<Boolean> optionRegexpStaticResult;
     private final StableContextOptionValue<Boolean> optionV8CompatibilityMode;
     private final StableContextOptionValue<Boolean> optionDirectByteBuffer;
     private final StableContextOptionValue<Long> optionTimerResolution;
-
-    private final Map<Builtin, JSFunctionData> builtinFunctionDataMap = new ConcurrentHashMap<>();
-    private final Map<TruffleString, JSFunctionData> namedEmptyFunctionsDataMap = new ConcurrentHashMap<>();
 
     private final JSPrototypeData nullPrototypeData = new JSPrototypeData();
     private final JSPrototypeData inObjectPrototypeData = new JSPrototypeData();
@@ -476,10 +491,20 @@ public class JSContext {
     private final JSFunctionFactory boundFunctionFactory;
     private final JSFunctionFactory wrappedFunctionFactory;
 
+    private final JSFunctionFactory derivedErrorConstructorFactory;
+    private final JSFunctionFactory derivedFunctionConstructorFactory;
+    private final JSFunctionFactory derivedTypedArrayConstructorFactory;
+    private final JSFunctionFactory derivedAbstractModuleSourceConstructorFactory;
+
     static final PrototypeSupplier functionPrototypeSupplier = JSRealm::getFunctionPrototype;
     static final PrototypeSupplier asyncFunctionPrototypeSupplier = JSRealm::getAsyncFunctionPrototype;
     static final PrototypeSupplier generatorFunctionPrototypeSupplier = JSRealm::getGeneratorFunctionPrototype;
     static final PrototypeSupplier asyncGeneratorFunctionPrototypeSupplier = JSRealm::getAsyncGeneratorFunctionPrototype;
+
+    static final PrototypeSupplier errorConstructorSupplier = realm -> realm.getErrorConstructor(JSErrorType.Error);
+    static final PrototypeSupplier functionConstructorSupplier = JSRealm::getFunctionConstructor;
+    static final PrototypeSupplier typedArrayConstructorSupplier = JSRealm::getTypedArrayConstructor;
+    static final PrototypeSupplier abstractModuleSourceConstructorSupplier = JSRealm::getAbstractModuleSourceConstructor;
 
     private final JSObjectFactory ordinaryObjectFactory;
     private final JSObjectFactory arrayFactory;
@@ -595,11 +620,16 @@ public class JSContext {
 
     private final JSWebAssemblyInstance.Cache webAssemblyCache;
 
+    @SuppressFBWarnings(value = "UWF_UNWRITTEN_FIELD", justification = "written via VarHandle compareAndSet") //
+    private volatile Map<JSBuiltin, JSFunctionData> builtinFunctionDataFallback;
+    private static final VarHandle builtinFunctionDataFallbackVarHandle;
+
     static {
         MethodHandles.Lookup lookup = MethodHandles.lookup();
         try {
             notConstructibleCallTargetVarHandle = lookup.findVarHandle(JSContext.class, "notConstructibleCallTargetCache", CallTarget.class);
             generatorNotConstructibleCallTargetVarHandle = lookup.findVarHandle(JSContext.class, "generatorNotConstructibleCallTargetCache", CallTarget.class);
+            builtinFunctionDataFallbackVarHandle = lookup.findVarHandle(JSContext.class, "builtinFunctionDataFallback", Map.class);
         } catch (NoSuchFieldException | IllegalAccessException e) {
             throw Errors.shouldNotReachHere(e);
         }
@@ -654,6 +684,7 @@ public class JSContext {
         this.symbolIteratorThisGetterFunctionData = JSFunctionData.createCallOnly(this, createReadFrameThisCallTarget(lang, SYMBOL_ITERATOR_NAME), 0, SYMBOL_ITERATOR_NAME);
 
         this.builtinFunctionData = new JSFunctionData[BuiltinFunctionKey.values().length];
+        this.builtinFunctionDataTable = new JSFunctionData[JSBuiltin.BUILTIN_FUNCTION_DATA_TABLE_SIZE];
 
         this.timeProfiler = languageOptions.profileTime() ? new TimeProfiler() : null;
 
@@ -683,6 +714,11 @@ public class JSContext {
 
         this.boundFunctionFactory = builder.function(functionPrototypeSupplier, true, false, false, true, false);
         this.wrappedFunctionFactory = builder.function(functionPrototypeSupplier, true, false, false, true, false);
+
+        this.derivedErrorConstructorFactory = builder.function(errorConstructorSupplier, getEcmaScriptVersion() >= 6, false, false, false, false);
+        this.derivedFunctionConstructorFactory = builder.function(functionConstructorSupplier, true, false, false, false, false);
+        this.derivedTypedArrayConstructorFactory = builder.function(typedArrayConstructorSupplier, getEcmaScriptVersion() >= 6, false, false, false, false);
+        this.derivedAbstractModuleSourceConstructorFactory = builder.function(abstractModuleSourceConstructorSupplier, true, false, false, false, false);
 
         this.ordinaryObjectFactory = builder.create(JSOrdinary.INSTANCE);
         this.arrayFactory = builder.create(JSArray.INSTANCE);
@@ -720,8 +756,11 @@ public class JSContext {
         this.sharedArrayBufferFactory = isOptionSharedArrayBuffer() ? builder.create(JSSharedArrayBuffer.INSTANCE) : null;
         this.interopArrayBufferFactory = builder.create(JSArrayBuffer.INTEROP_INSTANCE);
         this.finalizationRegistryFactory = builder.create(JSFinalizationRegistry.INSTANCE);
-        this.typedArrayFactories = new JSObjectFactory[TypedArray.factories(this).length];
-        for (TypedArrayFactory factory : TypedArray.factories(this)) {
+        this.typedArrayFactories = new JSObjectFactory[TypedArrayFactory.NUMBER_OF_ELEMENT_TYPES];
+        for (TypedArrayFactory factory : TypedArray.factories()) {
+            if (!factory.isEnabled(this)) {
+                continue;
+            }
             typedArrayFactories[factory.getFactoryIndex()] = builder.create(factory, (c, p) -> JSArrayBufferView.makeInitialArrayBufferViewShape(c, p));
         }
 
@@ -857,13 +896,14 @@ public class JSContext {
         return regExpStaticResultUnusedAssumption;
     }
 
+    @Idempotent
     public final Assumption getGlobalObjectPristineAssumption() {
         return globalObjectPristineAssumption;
     }
 
     public static JSContext createContext(Evaluator evaluator, JavaScriptLanguage language, TruffleLanguage.Env env) {
         JSContextOptions contextOptions = JSContextOptions.fromOptionValues(env.getSandboxPolicy(), env.getOptions());
-        JSLanguageOptions languageOptions = JSLanguageOptions.fromContextOptions(contextOptions);
+        JSLanguageOptions languageOptions = JSLanguageOptions.fromContextOptions(env.getSandboxPolicy(), contextOptions);
         JSContext context = new JSContext(evaluator, language, languageOptions, env);
         if (!env.isPreInitialization()) {
             context.updateStableOptions(contextOptions, StableContextOptionValue.UpdateKind.INITIALIZE);
@@ -968,6 +1008,10 @@ public class JSContext {
     }
 
     public final void signalAsyncWaiterRecordUsage() {
+        invalidatePromiseQueueNotUsedAssumption();
+    }
+
+    public final void signalAsyncTaskUsage() {
         invalidatePromiseQueueNotUsedAssumption();
     }
 
@@ -1463,10 +1507,6 @@ public class JSContext {
         return emptyFunctionCallTarget;
     }
 
-    public JSFunctionData getNamedEmptyFunctionData(TruffleString name) {
-        return namedEmptyFunctionsDataMap.computeIfAbsent(name, k -> JSFunctionData.createCallOnly(this, emptyFunctionCallTarget, 0, name));
-    }
-
     /** CallTarget for an empty function that returns undefined. */
     private static CallTarget createEmptyFunctionCallTarget(JavaScriptLanguage lang) {
         return new JavaScriptRootNode(lang) {
@@ -1655,6 +1695,10 @@ public class JSContext {
         return languageOptions.nashornCompatibilityMode();
     }
 
+    public boolean isOptionErrorStackAccessor() {
+        return languageOptions.errorStackAccessor();
+    }
+
     public boolean isOptionMleBuiltin() {
         return languageOptions.isMLEMode();
     }
@@ -1827,14 +1871,43 @@ public class JSContext {
         return Objects.requireNonNull(functionData);
     }
 
-    public final JSFunctionData getBuiltinFunctionData(Builtin key) {
+    public final JSFunctionData getBuiltinFunctionData(JSBuiltin builtin) {
         CompilerAsserts.neverPartOfCompilation();
-        return builtinFunctionDataMap.get(key);
+        int index = builtin.getIndex();
+        if (index < builtinFunctionDataTable.length) {
+            return builtinFunctionDataTable[index];
+        }
+        return getBuiltinFunctionDataFallback(builtin);
     }
 
-    public final void putBuiltinFunctionData(Builtin key, JSFunctionData functionData) {
+    private JSFunctionData getBuiltinFunctionDataFallback(JSBuiltin builtin) {
+        var fallbackMap = builtinFunctionDataFallback;
+        return fallbackMap == null ? null : fallbackMap.get(builtin);
+    }
+
+    public final JSFunctionData getOrInsertBuiltinFunctionData(JSBuiltin builtin, JSFunctionData newFunctionData) {
         CompilerAsserts.neverPartOfCompilation();
-        builtinFunctionDataMap.putIfAbsent(key, functionData);
+        int index = builtin.getIndex();
+        if (index < builtinFunctionDataTable.length) {
+            JSFunctionData functionData = newFunctionData;
+            if (!FUNCTION_DATA_ARRAY_VAR_HANDLE.compareAndSet(builtinFunctionDataTable, index, (JSFunctionData) null, functionData)) {
+                functionData = (JSFunctionData) FUNCTION_DATA_ARRAY_VAR_HANDLE.getVolatile(builtinFunctionDataTable, index);
+            }
+            return Objects.requireNonNull(functionData);
+        }
+        return getOrInsertBuiltinFunctionDataFallback(builtin, newFunctionData);
+    }
+
+    private JSFunctionData getOrInsertBuiltinFunctionDataFallback(JSBuiltin builtin, JSFunctionData newFunctionData) {
+        var fallbackMap = builtinFunctionDataFallback;
+        if (fallbackMap == null) {
+            fallbackMap = new ConcurrentHashMap<>();
+            if (!builtinFunctionDataFallbackVarHandle.compareAndSet(this, (ConcurrentMap<JSBuiltin, JSFunctionData>) null, fallbackMap)) {
+                fallbackMap = builtinFunctionDataFallback;
+            }
+        }
+        JSFunctionData functionData = fallbackMap.putIfAbsent(builtin, newFunctionData);
+        return functionData == null ? newFunctionData : functionData;
     }
 
     public final boolean neverCreatedChildRealms() {
@@ -1851,6 +1924,14 @@ public class JSContext {
 
     public JSLanguageOptions getLanguageOptions() {
         return languageOptions;
+    }
+
+    void patchLanguageAndParserOptions(JSLanguageOptions newLanguageOptions) {
+        CompilerAsserts.neverPartOfCompilation();
+        if (!languageOptions.equals(newLanguageOptions)) {
+            languageOptions = newLanguageOptions;
+            parserOptions = JSParserOptions.fromLanguageOptions(newLanguageOptions);
+        }
     }
 
     @Idempotent
@@ -1887,6 +1968,22 @@ public class JSContext {
                 return functionFactory;
             }
         }
+    }
+
+    public JSFunctionFactory getDerivedFunctionConstructorFactory() {
+        return derivedFunctionConstructorFactory;
+    }
+
+    public JSFunctionFactory getDerivedErrorConstructorFactory() {
+        return derivedErrorConstructorFactory;
+    }
+
+    public JSFunctionFactory getDerivedTypedArrayConstructorFactory() {
+        return derivedTypedArrayConstructorFactory;
+    }
+
+    public JSFunctionFactory getDerivedAbstractModuleSourceConstructorFactory() {
+        return derivedAbstractModuleSourceConstructorFactory;
     }
 
     public JSFunctionFactory getBoundFunctionFactory(JSFunctionData functionData) {
@@ -1946,12 +2043,16 @@ public class JSContext {
         CallTarget callTarget = new JavaScriptRootNode(getLanguage()) {
             @Child private JSToObjectNode toObjectNode = JSToObjectNode.create();
             @Child private GetPrototypeNode getPrototypeNode = GetPrototypeNode.create();
+            @Child private ForeignObjectPrototypeNode foreignObjectPrototypeNode = ForeignObjectPrototypeNode.create();
 
             @Override
             public Object execute(VirtualFrame frame) {
                 Object obj = toObjectNode.execute(JSArguments.getThisObject(frame.getArguments()));
                 if (JSDynamicObject.isJSDynamicObject(obj)) {
                     return getPrototypeNode.execute(obj);
+                }
+                if (JSRuntime.isForeignObject(obj) && getLanguageOptions().hasForeignObjectPrototype()) {
+                    return foreignObjectPrototypeNode.execute(obj);
                 }
                 return Null.instance;
             }

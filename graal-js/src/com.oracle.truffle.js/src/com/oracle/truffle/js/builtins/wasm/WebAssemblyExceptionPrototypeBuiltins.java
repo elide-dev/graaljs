@@ -58,6 +58,7 @@ import com.oracle.truffle.js.runtime.builtins.wasm.JSWebAssemblyExceptionObject;
 import com.oracle.truffle.js.runtime.builtins.wasm.JSWebAssemblyMemory;
 import com.oracle.truffle.js.runtime.builtins.wasm.JSWebAssemblyTagObject;
 import com.oracle.truffle.js.runtime.builtins.wasm.WebAssemblyType;
+import com.oracle.truffle.js.runtime.objects.Undefined;
 
 public class WebAssemblyExceptionPrototypeBuiltins extends JSBuiltinsContainer.SwitchEnum<WebAssemblyExceptionPrototypeBuiltins.WebAssemblyExceptionPrototype> {
 
@@ -144,6 +145,10 @@ public class WebAssemblyExceptionPrototypeBuiltins extends JSBuiltinsContainer.S
                 errorBranch.enter(this);
                 throw Errors.createTypeError("WebAssembly.Exception.getArg(): First argument does not match the exception tag", this);
             }
+            if (index == Undefined.instance) {
+                errorBranch.enter(this);
+                throw Errors.createTypeError("WebAssembly.Exception.getArg(): Index must be convertible to a valid number", this);
+            }
             long indexAsLong = toIndexNode.executeLong(index);
             if (Long.compareUnsigned(indexAsLong, exn.payload().length) >= 0) {
                 errorBranch.enter(this);
@@ -158,7 +163,7 @@ public class WebAssemblyExceptionPrototypeBuiltins extends JSBuiltinsContainer.S
                 errorBranch.enter(this);
                 throw Errors.createTypeError("WebAssembly.Exception.getArg(): Invalid type exnref", this);
             }
-            return toJSValueNode.execute(exn.payload()[i]);
+            return toJSValueNode.execute(exn.payload()[i], type);
         }
 
         @TruffleBoundary

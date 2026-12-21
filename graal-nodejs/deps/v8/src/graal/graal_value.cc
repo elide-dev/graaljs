@@ -83,6 +83,10 @@
 #include "graal_string-inl.h"
 #include "graal_symbol-inl.h"
 
+bool GraalValue::IsValue() const {
+    return !IsPrivate();
+}
+
 bool GraalValue::IsObject() const {
     return false;
 }
@@ -353,9 +357,13 @@ v8::Maybe<int64_t> GraalValue::IntegerValue(v8::Local<v8::Context> context) cons
         if (pending) env->ExceptionClear();
         JNI_CALL(jlong, java_result, graal_isolate, GraalAccessMethod::value_integer_value, Long, GetJavaObject());
         if (env->ExceptionCheck()) {
+            if (pending) env->DeleteLocalRef(pending);
             return v8::Nothing<int64_t>();
         }
-        if (pending) env->Throw(pending);
+        if (pending) {
+            env->Throw(pending);
+            env->DeleteLocalRef(pending);
+        }
         result = java_result;
     }
     return v8::Just<int64_t>(result);
@@ -501,6 +509,13 @@ bool GraalValue::StrictEquals(v8::Local<v8::Value> that) const {
     GraalValue* graal_that = reinterpret_cast<GraalValue*> (*that);
     jobject java_that = graal_that->GetJavaObject();
     JNI_CALL(jboolean, result, Isolate(), GraalAccessMethod::value_strict_equals, Boolean, GetJavaObject(), java_that);
+    return result;
+}
+
+bool GraalValue::SameValue(v8::Local<v8::Value> that) const {
+    GraalValue* graal_that = reinterpret_cast<GraalValue*> (*that);
+    jobject java_that = graal_that->GetJavaObject();
+    JNI_CALL(jboolean, result, Isolate(), GraalAccessMethod::value_same_value, Boolean, GetJavaObject(), java_that);
     return result;
 }
 

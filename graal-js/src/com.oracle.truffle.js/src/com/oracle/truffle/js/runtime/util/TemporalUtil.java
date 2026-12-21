@@ -96,6 +96,8 @@ import java.math.BigDecimal;
 import java.math.BigInteger;
 import java.math.MathContext;
 import java.time.Year;
+import java.time.ZoneId;
+import java.time.ZoneOffset;
 import java.util.ArrayList;
 import java.util.List;
 import java.util.Map;
@@ -139,6 +141,7 @@ import com.oracle.truffle.js.runtime.JSContext;
 import com.oracle.truffle.js.runtime.JSRealm;
 import com.oracle.truffle.js.runtime.JSRuntime;
 import com.oracle.truffle.js.runtime.Strings;
+import com.oracle.truffle.js.runtime.SuppressFBWarnings;
 import com.oracle.truffle.js.runtime.builtins.JSDate;
 import com.oracle.truffle.js.runtime.builtins.JSOrdinary;
 import com.oracle.truffle.js.runtime.builtins.intl.JSDateTimeFormat;
@@ -702,6 +705,7 @@ public final class TemporalUtil {
         }
     }
 
+    @SuppressFBWarnings(value = "FE", justification = "Equality is only asserted after both strict less-than cases were handled; this is an intentional halfway check.")
     public static double applyUnsignedRoundingMode(double x, double r1, double r2, UnsignedRoundingMode urm) {
         assert urm != UnsignedRoundingMode.EMPTY;
         if (x == r1) {
@@ -1167,9 +1171,9 @@ public final class TemporalUtil {
     }
 
     @TruffleBoundary
-    public static Pair<TruffleString, TruffleString> getAvailableNamedTimeZoneIdentifier(TruffleString timeZone) {
-        Pair<String, String> pair = JSDateTimeFormat.getAvailableNamedTimeZoneIdentifier(Strings.toJavaString(timeZone));
-        return (pair == null) ? null : new Pair<>(Strings.fromJavaString(pair.getFirst()), Strings.fromJavaString(pair.getSecond()));
+    public static TruffleString getAvailableNamedTimeZoneIdentifier(TruffleString timeZone, boolean zoneRulesBasedTimeZones) {
+        Pair<String, String> pair = JSDateTimeFormat.getAvailableNamedTimeZoneIdentifier(Strings.toJavaString(timeZone), zoneRulesBasedTimeZones);
+        return pair == null ? null : Strings.fromJavaString(pair.getFirst());
     }
 
     public static boolean isoDateWithinLimits(int year, int month, int day) {
@@ -1379,7 +1383,7 @@ public final class TemporalUtil {
 
     @TruffleBoundary
     public static JSTemporalPlainDateObject nonISODateAdd(JSContext context, JSRealm realm, TruffleString calendar, JSTemporalPlainDateObject isoDate, JSTemporalDurationObject duration,
-                    @SuppressWarnings("unused") Overflow overflow, Node node, InlinedBranchProfile errorBranch) {
+                    Overflow overflow, Node node, InlinedBranchProfile errorBranch) {
         Calendar cal = IntlUtil.getCalendar(calendar, isoDate.getYear(), isoDate.getMonth(), isoDate.getDay());
         int years = (int) duration.getYears();
         int months = (int) duration.getMonths();
@@ -1392,12 +1396,63 @@ public final class TemporalUtil {
             }
         }
 
-        cal.add(Calendar.EXTENDED_YEAR, years);
+        if (years != 0) {
+            cal = addCalendarYears(calendar, cal, years, overflow);
+        }
+
         cal.add(Calendar.ORDINAL_MONTH, months);
         cal.add(Calendar.DAY_OF_MONTH, (int) (duration.getDays() + 7 * duration.getWeeks()));
 
         long ms = cal.getTimeInMillis();
         return JSTemporalPlainDate.create(context, realm, JSDate.yearFromTime(ms), JSDate.monthFromTime(ms) + 1, JSDate.dateFromTime(ms), calendar, node, errorBranch);
+    }
+
+    private static Calendar addCalendarYears(TruffleString calendar, Calendar cal, int years, Overflow overflow) {
+        int targetYear = IntlUtil.getExtendedYear(cal) + years;
+        String monthCode = cal.getTemporalMonthCode();
+        int day = cal.get(Calendar.DAY_OF_MONTH);
+
+        Calendar result = IntlUtil.getCalendar(calendar);
+        result.clear();
+        IntlUtil.setExtendedYear(result, targetYear);
+        setTemporalMonthCodeOrConstrain(result, monthCode, overflow);
+        int maxDay = IntlUtil.getCalendarFieldMax(result, Calendar.DAY_OF_MONTH);
+        if (day > maxDay) {
+            if (overflow == Overflow.REJECT) {
+                throw Errors.createRangeError("Invalid day");
+            }
+            assert overflow == Overflow.CONSTRAIN;
+            day = maxDay;
+        }
+        result.set(Calendar.DAY_OF_MONTH, day);
+        return result;
+    }
+
+    private static void setTemporalMonthCodeOrConstrain(Calendar cal, String monthCode, Overflow overflow) {
+        int extendedYear = IntlUtil.getExtendedYear(cal);
+        cal.setTemporalMonthCode(monthCode);
+        if (!monthCode.equals(cal.getTemporalMonthCode())) {
+            // monthCode does not exist in extendedYear
+            if (overflow == Overflow.REJECT) {
+                throw Errors.createRangeError("Invalid monthCode");
+            } else if (monthCode.length() == 4) { // is leap month
+                assert overflow == Overflow.CONSTRAIN;
+                // leap month does not exist in extendedYear
+                // => constrain to non-leap month
+                String nonLeapMonthCode;
+                if (cal instanceof HebrewCalendar && "M05L".equals(monthCode)) {
+                    nonLeapMonthCode = "M06";
+                } else {
+                    nonLeapMonthCode = monthCode.substring(0, 3);
+                }
+                // the setting of non-existing leap month could have
+                // rolled the year to the next one => restore the original value
+                if (extendedYear != IntlUtil.getExtendedYear(cal)) {
+                    IntlUtil.setExtendedYear(cal, extendedYear);
+                }
+                cal.setTemporalMonthCode(nonLeapMonthCode);
+            }
+        }
     }
 
     // This method implements CalendarDateUntil() operation. Unfortunately,
@@ -1464,16 +1519,12 @@ public final class TemporalUtil {
         int months = 0;
         Calendar intermediate;
         if (largestUnit == Unit.YEAR || largestUnit == Unit.MONTH) {
-            int oneDay = one.get(Calendar.DAY_OF_MONTH);
-
             int candidateYears = IntlUtil.getExtendedYear(two) - IntlUtil.getExtendedYear(one);
             if (candidateYears != 0) {
                 candidateYears -= sign;
             }
             while (true) {
-                Calendar oneTemp = (Calendar) one.clone();
-                oneTemp.add(Calendar.EXTENDED_YEAR, candidateYears);
-                if (nonISODateSurpasses(sign, oneTemp, oneDay, two)) {
+                if (nonISODateSurpasses(calendar, sign, one, two, candidateYears, 0)) {
                     break;
                 }
                 years = candidateYears;
@@ -1481,13 +1532,9 @@ public final class TemporalUtil {
             }
 
             int candidateMonths = sign;
-            intermediate = (Calendar) one.clone();
-            intermediate.add(Calendar.EXTENDED_YEAR, years);
-            intermediate.add(Calendar.ORDINAL_MONTH, candidateMonths);
-            while (!nonISODateSurpasses(sign, intermediate, oneDay, two)) {
+            while (!nonISODateSurpasses(calendar, sign, one, two, years, candidateMonths)) {
                 months = candidateMonths;
                 candidateMonths += sign;
-                intermediate.add(Calendar.ORDINAL_MONTH, sign);
             }
             if (largestUnit == Unit.MONTH) {
                 months += 12 * years;
@@ -1521,23 +1568,45 @@ public final class TemporalUtil {
         }
     }
 
-    private static boolean nonISODateSurpasses(int sign, Calendar one, int d1, Calendar two) {
-        int y1 = IntlUtil.getExtendedYear(one);
-        int y2 = IntlUtil.getExtendedYear(two);
-        if (y1 != y2) {
-            return (sign * (y1 - y2) > 0);
+    // Implements the NonISODateSurpasses(..., 0, 0)
+    private static boolean nonISODateSurpasses(TruffleString calendar, int sign, Calendar fromIsoDate, Calendar toIsoDate, int years, int months) {
+        int y0 = IntlUtil.getExtendedYear(fromIsoDate) + years;
+        String monthCode = fromIsoDate.getTemporalMonthCode();
+        int day = fromIsoDate.get(Calendar.DAY_OF_MONTH);
+        if (compareSurpasses(sign, y0, monthCode, day, toIsoDate)) {
+            return true;
         }
-        int m1 = one.get(Calendar.ORDINAL_MONTH);
-        int m2 = two.get(Calendar.ORDINAL_MONTH);
-        if (m1 != m2) {
-            return (sign * (m1 - m2) > 0);
+        Calendar monthsAdded = IntlUtil.getCalendar(calendar);
+        monthsAdded.clear();
+        IntlUtil.setExtendedYear(monthsAdded, y0);
+        setTemporalMonthCodeOrConstrain(monthsAdded, monthCode, Overflow.CONSTRAIN);
+        monthsAdded.set(Calendar.DAY_OF_MONTH, 1);
+        monthsAdded.add(Calendar.ORDINAL_MONTH, months);
+        return compareSurpasses(sign, IntlUtil.getExtendedYear(monthsAdded), monthsAdded.get(Calendar.ORDINAL_MONTH) + 1, day, toIsoDate);
+    }
+
+    private static boolean compareSurpasses(int sign, int year, String monthCode, int day, Calendar target) {
+        int targetYear = IntlUtil.getExtendedYear(target);
+        if (year != targetYear) {
+            return sign * (year - targetYear) > 0;
         }
-        int d2 = two.get(Calendar.DAY_OF_MONTH);
-        if (d1 != d2) {
-            return (sign * (d1 - d2) > 0);
-        } else {
-            return false;
+        int monthCodeComparison = monthCode.compareTo(target.getTemporalMonthCode());
+        if (monthCodeComparison != 0) {
+            return sign * monthCodeComparison > 0;
         }
+        return sign * (day - target.get(Calendar.DAY_OF_MONTH)) > 0;
+    }
+
+    private static boolean compareSurpasses(int sign, int year, int month, int day, Calendar target) {
+        int targetYear = IntlUtil.getExtendedYear(target);
+        if (year != targetYear) {
+            return sign * (year - targetYear) > 0;
+        }
+        int targetMonth = target.get(Calendar.ORDINAL_MONTH) + 1;
+        if (month != targetMonth) {
+            return sign * (month - targetMonth) > 0;
+        }
+        return sign * (day - target.get(Calendar.DAY_OF_MONTH)) > 0;
     }
 
     @TruffleBoundary
@@ -2229,16 +2298,6 @@ public final class TemporalUtil {
         return ns;
     }
 
-    public static JSTemporalDurationObject toDateDurationRecordWithoutTime(JSContext context, JSRealm realm, JSTemporalDurationObject duration, Node node, InlinedBranchProfile errorBranch) {
-        // ToInternalDurationRecordWith24HourDays
-        BigInt timeDuration = normalizeTimeDuration(duration.getHours(), duration.getMinutes(), duration.getSeconds(), duration.getMilliseconds(), duration.getMicroseconds(),
-                        duration.getNanoseconds());
-        timeDuration = add24HourDaysToNormalizedTimeDuration(timeDuration, duration.getDays());
-
-        BigInt days = timeDuration.divide(BI_NS_PER_DAY);
-        return JSTemporalDuration.createTemporalDuration(context, realm, duration.getYears(), duration.getMonths(), duration.getWeeks(), days.doubleValue(), 0, 0, 0, 0, 0, 0, node, errorBranch);
-    }
-
     @TruffleBoundary
     public static BigInt add24HourDaysToNormalizedTimeDuration(BigInt timeDurationTotalNanoseconds, double days) {
         assert JSRuntime.isIntegralNumber(days) : days;
@@ -2342,28 +2401,14 @@ public final class TemporalUtil {
         return norm;
     }
 
-    /**
-     * RoundTimeDuration result.
-     */
-    public record NormalizedDurationWithTotalRecord(NormalizedDurationRecord normalizedDuration, double total) {
+    public static BigInt roundTimeDuration(BigInt timeDuration, int increment, Unit unit, RoundingMode roundingMode) {
+        assert !unit.isCalendarUnit() : unit;
+        return roundTimeDurationToIncrement(timeDuration, unit.getLengthInNanoseconds(), increment, roundingMode);
     }
 
-    public static NormalizedDurationWithTotalRecord roundTimeDuration(double days0, BigInt norm0, int increment, Unit unit, RoundingMode roundingMode) {
+    public static double totalTimeDuration(BigInt norm, Unit unit) {
         assert !unit.isCalendarUnit() : unit;
-        double days = days0;
-        BigInt norm = norm0;
-        double total;
-        if (unit == Unit.DAY) {
-            double fractionalDays = days + divideNormalizedTimeDurationAsDouble(norm, NS_PER_DAY_LONG);
-            days = roundNumberToIncrement(fractionalDays, increment, roundingMode);
-            total = fractionalDays;
-            norm = zeroTimeDuration();
-        } else {
-            long divisor = unit.getLengthInNanoseconds();
-            total = divideNormalizedTimeDurationAsDouble(norm, divisor);
-            norm = roundTimeDurationToIncrement(norm, divisor, increment, roundingMode);
-        }
-        return new NormalizedDurationWithTotalRecord(createNormalizedDurationRecord(0, 0, 0, days, norm), total);
+        return divideNormalizedTimeDurationAsDouble(norm, unit.getLengthInNanoseconds());
     }
 
     @TruffleBoundary
@@ -2617,10 +2662,10 @@ public final class TemporalUtil {
         return true;
     }
 
-    public static JSTemporalDateTimeRecord systemDateTime(JSRealm realm, Object temporalTimeZoneLike, ToTemporalTimeZoneIdentifierNode toTimeZoneIdentifier) {
+    public static JSTemporalDateTimeRecord systemDateTime(JSRealm realm, Object temporalTimeZoneLike, ToTemporalTimeZoneIdentifierNode toTimeZoneIdentifier, boolean zoneRulesBasedTimeZones) {
         TruffleString timeZone;
         if (temporalTimeZoneLike == Undefined.instance) {
-            timeZone = systemTimeZoneIdentifier(realm);
+            timeZone = systemTimeZoneIdentifier(realm, zoneRulesBasedTimeZones);
         } else {
             timeZone = toTimeZoneIdentifier.execute(temporalTimeZoneLike);
         }
@@ -2711,8 +2756,21 @@ public final class TemporalUtil {
         return ns;
     }
 
-    public static TruffleString systemTimeZoneIdentifier(JSRealm realm) {
-        return Strings.fromJavaString(realm.getLocalTimeZoneId().getId());
+    @TruffleBoundary
+    public static TruffleString systemTimeZoneIdentifier(JSRealm realm, boolean zoneRulesBasedTimeZones) {
+        ZoneId zone = realm.getLocalTimeZoneId();
+        Pair<String, String> identifier = JSDateTimeFormat.getAvailableNamedTimeZoneIdentifier(zone.getId(), zoneRulesBasedTimeZones);
+        if (identifier != null) {
+            return Strings.fromJavaString(identifier.getSecond());
+        }
+        // Normalization also handles Java's prefixed fixed offsets, such as "UTC+05:30".
+        if (zone.normalized() instanceof ZoneOffset offset && !ZoneOffset.UTC.equals(offset)) {
+            int offsetSeconds = offset.getTotalSeconds();
+            return offsetSeconds % 60 == 0 ? Strings.fromJavaString(offset.getId()) : formatISOTimeZoneOffsetString(offsetSeconds * JSRealm.NANOSECONDS_PER_SECOND);
+        }
+        // A zero offset is UTC. For unrecognized zones with varying or unavailable rules,
+        // UTC is the fallback because Temporal has no equivalent identifier.
+        return UTC;
     }
 
     public static boolean isTemporalInstant(Object obj) {
@@ -2758,17 +2816,10 @@ public final class TemporalUtil {
         return result; // spec return type: BigInt
     }
 
-    /**
-     * DifferenceInstant result.
-     */
-    public record NormalizedTimeDurationWithTotalRecord(BigInt normalizedTimeDuration, double total) {
-    }
-
     @TruffleBoundary
-    public static NormalizedTimeDurationWithTotalRecord differenceInstant(BigInt ns1, BigInt ns2, int roundingIncrement, Unit smallestUnit, RoundingMode roundingMode) {
+    public static BigInt differenceInstant(BigInt ns1, BigInt ns2, int roundingIncrement, Unit smallestUnit, RoundingMode roundingMode) {
         BigInt difference = normalizedTimeDurationFromEpochNanosecondsDifference(ns2, ns1);
-        var roundRecord = roundTimeDuration(0, difference, roundingIncrement, smallestUnit, roundingMode);
-        return new NormalizedTimeDurationWithTotalRecord(roundRecord.normalizedDuration().normalizedTimeTotalNanoseconds(), roundRecord.total());
+        return roundTimeDuration(difference, roundingIncrement, smallestUnit, roundingMode);
     }
 
     @TruffleBoundary
@@ -3195,12 +3246,17 @@ public final class TemporalUtil {
                 if (numOffsetTwo) {
                     return false;
                 } else {
-                    TruffleString primaryOne = getAvailableNamedTimeZoneIdentifier(timeZoneOne).getSecond();
-                    TruffleString primaryTwo = getAvailableNamedTimeZoneIdentifier(timeZoneTwo).getSecond();
-                    return Boundaries.equals(primaryOne, primaryTwo);
+                    return namedTimeZoneEquals(timeZoneOne, timeZoneTwo);
                 }
             }
         }
+    }
+
+    @TruffleBoundary
+    private static boolean namedTimeZoneEquals(TruffleString timeZoneOne, TruffleString timeZoneTwo) {
+        String primaryOne = JSDateTimeFormat.getPrimaryTimeZoneIdentifier(Strings.toJavaString(timeZoneOne));
+        String primaryTwo = JSDateTimeFormat.getPrimaryTimeZoneIdentifier(Strings.toJavaString(timeZoneTwo));
+        return primaryOne.equals(primaryTwo);
     }
 
     public static TruffleString consolidateCalendars(TruffleString one, TruffleString two, ToTemporalCalendarIdentifierNode toCalendarIdentifier) {
@@ -3421,7 +3477,7 @@ public final class TemporalUtil {
                     if (eraSet) { // both era and eraYear set
                         Integer canonicalEra = IntlUtil.canonicalizeEraInCalendar(cal, (TruffleString) era);
                         if (canonicalEra == null) {
-                            throw Errors.createTypeError("Invalid era");
+                            throw Errors.createRangeError("Invalid era");
                         }
                         if (year != Undefined.instance) {
                             // year should be consistent with era and eraYear
@@ -3572,31 +3628,8 @@ public final class TemporalUtil {
                 }
                 IntlUtil.setOrdinalMonth(cal, newValue);
             } else {
-                int extendedYear = IntlUtil.getExtendedYear(cal);
                 String monthCodeStr = monthCode.toString();
-                cal.setTemporalMonthCode(monthCodeStr);
-                if (!monthCodeStr.equals(cal.getTemporalMonthCode())) {
-                    // monthCode does not exist in extendedYear
-                    if (overflow == Overflow.REJECT) {
-                        throw Errors.createRangeError("Invalid monthCode");
-                    } else if (monthCodeStr.length() == 4) { // is leap month
-                        assert overflow == Overflow.CONSTRAIN;
-                        // leap month does not exist in extendedYear
-                        // => constrain to non-leap month
-                        String nonLeapMonthCode;
-                        if (cal instanceof HebrewCalendar && "M05L".equals(monthCodeStr)) {
-                            nonLeapMonthCode = "M06";
-                        } else {
-                            nonLeapMonthCode = monthCodeStr.substring(0, 3);
-                        }
-                        // the setting of non existing leap month could have
-                        // rolled the year to the next one => restore the original value
-                        if (extendedYear != IntlUtil.getExtendedYear(cal)) {
-                            IntlUtil.setExtendedYear(cal, extendedYear);
-                        }
-                        cal.setTemporalMonthCode(nonLeapMonthCode);
-                    }
-                }
+                setTemporalMonthCodeOrConstrain(cal, monthCodeStr, overflow);
             }
             int maxDay = IntlUtil.getCalendarFieldMax(cal, Calendar.DAY_OF_MONTH);
             if (maxDay < day) {

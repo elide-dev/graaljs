@@ -44,6 +44,8 @@ import org.graalvm.options.OptionValues;
 import org.graalvm.polyglot.SandboxPolicy;
 
 import com.oracle.truffle.api.CompilerAsserts;
+import com.oracle.truffle.api.bytecode.BytecodeConfig;
+import com.oracle.truffle.js.runtime.JSContextOptions.ForeignObjectPrototypeMode;
 import com.oracle.truffle.js.runtime.JSContextOptions.UnhandledRejectionsTrackingMode;
 
 /**
@@ -55,6 +57,7 @@ import com.oracle.truffle.js.runtime.JSContextOptions.UnhandledRejectionsTrackin
  * @see JSParserOptions
  */
 public record JSLanguageOptions(
+                SandboxPolicy sandboxPolicy,
                 int ecmaScriptVersion,
                 boolean strict,
                 boolean annexB,
@@ -77,7 +80,7 @@ public record JSLanguageOptions(
                 boolean regexStepExecution,
                 boolean regexAlwaysEager,
                 boolean scriptEngineGlobalScopeImport,
-                boolean hasForeignObjectPrototype,
+                ForeignObjectPrototypeMode foreignObjectPrototypeMode,
                 boolean hasForeignHashProperties,
                 long functionArgumentsLimit,
                 boolean test262Mode,
@@ -130,15 +133,25 @@ public record JSLanguageOptions(
                 boolean constAsVar,
                 boolean profileTime,
                 boolean arrayElementsAmongMembers,
+                boolean errorStackAccessor,
                 boolean stackTraceAPI,
                 boolean worker,
-                String locale) {
+                String locale,
+                BytecodeConfig bytecodeConfig) {
 
-    public static JSLanguageOptions fromOptionValues(SandboxPolicy sandboxPolicy, OptionValues optionValues) {
-        return fromContextOptions(JSContextOptions.fromOptionValues(sandboxPolicy, optionValues));
+    public boolean bytecodeInterpreter() {
+        return bytecodeConfig != null;
     }
 
-    public static JSLanguageOptions fromContextOptions(JSContextOptions options) {
+    public boolean hasForeignObjectPrototype() {
+        return foreignObjectPrototypeMode != ForeignObjectPrototypeMode.NONE;
+    }
+
+    public static JSLanguageOptions fromOptionValues(SandboxPolicy sandboxPolicy, OptionValues optionValues) {
+        return fromContextOptions(sandboxPolicy, JSContextOptions.fromOptionValues(sandboxPolicy, optionValues));
+    }
+
+    public static JSLanguageOptions fromContextOptions(SandboxPolicy sandboxPolicy, JSContextOptions options) {
         CompilerAsserts.neverPartOfCompilation();
         boolean nashornCompatibilityMode = options.isNashornCompatibilityMode();
         int ecmascriptVersion = options.getEcmaScriptVersion();
@@ -159,7 +172,7 @@ public record JSLanguageOptions(
         boolean regexStepExecution = options.isRegexStepExecution();
         boolean regexAlwaysEager = options.isRegexAlwaysEager();
         boolean scriptEngineGlobalScopeImport = options.isScriptEngineGlobalScopeImport();
-        boolean hasForeignObjectPrototype = options.hasForeignObjectPrototype();
+        ForeignObjectPrototypeMode foreignObjectPrototypeMode = options.getForeignObjectPrototypeMode();
         boolean hasForeignHashProperties = options.hasForeignHashProperties();
         long functionArgumentsLimit = options.getFunctionArgumentsLimit();
         boolean test262Mode = options.isTest262Mode();
@@ -215,11 +228,14 @@ public record JSLanguageOptions(
         boolean constAsVar = options.isConstAsVar();
         boolean profileTime = options.isProfileTime();
         boolean arrayElementsAmongMembers = options.isArrayElementsAmongMembers();
+        boolean errorStackAccessor = options.isErrorStackAccessor();
         boolean stackTraceAPI = options.isStackTraceAPI();
         boolean worker = options.isWorker();
         String locale = options.getLocale();
+        BytecodeConfig bytecodeConfig = options.getBytecodeConfig();
 
         return new JSLanguageOptions(
+                        sandboxPolicy,
                         ecmascriptVersion,
                         strict,
                         annexB,
@@ -242,7 +258,7 @@ public record JSLanguageOptions(
                         regexStepExecution,
                         regexAlwaysEager,
                         scriptEngineGlobalScopeImport,
-                        hasForeignObjectPrototype,
+                        foreignObjectPrototypeMode,
                         hasForeignHashProperties,
                         functionArgumentsLimit,
                         test262Mode,
@@ -295,9 +311,11 @@ public record JSLanguageOptions(
                         constAsVar,
                         profileTime,
                         arrayElementsAmongMembers,
+                        errorStackAccessor,
                         stackTraceAPI,
                         worker,
-                        locale);
+                        locale,
+                        bytecodeConfig);
     }
 
 }

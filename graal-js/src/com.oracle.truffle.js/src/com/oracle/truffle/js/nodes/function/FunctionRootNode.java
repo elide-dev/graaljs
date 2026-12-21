@@ -1,5 +1,5 @@
 /*
- * Copyright (c) 2018, 2024, Oracle and/or its affiliates. All rights reserved.
+ * Copyright (c) 2018, 2026, Oracle and/or its affiliates. All rights reserved.
  * DO NOT ALTER OR REMOVE COPYRIGHT NOTICES OR THIS FILE HEADER.
  *
  * The Universal Permissive License (UPL), Version 1.0
@@ -151,7 +151,7 @@ public final class FunctionRootNode extends AbstractFunctionRootNode implements 
     }
 
     @Override
-    protected Object executeInRealm(VirtualFrame frame) {
+    protected Object executeBody(VirtualFrame frame) {
         return body.execute(frame);
     }
 
@@ -174,17 +174,8 @@ public final class FunctionRootNode extends AbstractFunctionRootNode implements 
 
     @Override
     protected boolean countsTowardsStackTraceLimit() {
-        // Always called from a TruffleBoundary method when omitting stack trace elements.
-        if (CompilerDirectives.inInterpreter()) {
-            JSFunctionData omitUntil = OMIT_FROM_STACK_TRACE.get();
-            if (omitUntil != null) {
-                if (omitUntil == this.functionData) {
-                    OMIT_FROM_STACK_TRACE.set(null);
-                }
-                return false;
-            }
-        } else {
-            assert OMIT_FROM_STACK_TRACE.get() == null;
+        if (isOmittedFromStackTrace(functionData)) {
+            return false;
         }
         if (body instanceof JSBuiltinNode) {
             return ((JSBuiltinNode) body).countsTowardsStackTraceLimit();
@@ -197,12 +188,32 @@ public final class FunctionRootNode extends AbstractFunctionRootNode implements 
         OMIT_FROM_STACK_TRACE.set(until);
     }
 
+    /**
+     * Applies Error-constructor stack-frame omission to every JavaScript function root, including
+     * bytecode roots.
+     */
+    public static boolean isOmittedFromStackTrace(JSFunctionData functionData) {
+        // Always called from a TruffleBoundary method when omitting stack trace elements.
+        if (CompilerDirectives.inInterpreter()) {
+            JSFunctionData omitUntil = OMIT_FROM_STACK_TRACE.get();
+            if (omitUntil != null) {
+                if (omitUntil == functionData) {
+                    OMIT_FROM_STACK_TRACE.set(null);
+                }
+                return true;
+            }
+        } else {
+            assert OMIT_FROM_STACK_TRACE.get() == null;
+        }
+        return false;
+    }
+
     @Override
     public void initializeCallTarget(JSFunctionData fd, Target target, CallTarget rootTarget) {
         initializeFunctionDataCallTarget(fd, target, rootTarget, this);
     }
 
-    private static void initializeFunctionDataCallTarget(JSFunctionData functionData, JSFunctionData.Target target, CallTarget rootTarget, FunctionRootNode functionRoot) {
+    public static void initializeFunctionDataCallTarget(JSFunctionData functionData, JSFunctionData.Target target, CallTarget rootTarget, JavaScriptRootNode functionRoot) {
         NodeFactory factory = NodeFactory.getDefaultInstance();
         if (target == JSFunctionData.Target.Call) {
             CallTarget functionCallTarget;

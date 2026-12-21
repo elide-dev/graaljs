@@ -1,5 +1,5 @@
 /*
- * Copyright (c) 2018, 2025, Oracle and/or its affiliates. All rights reserved.
+ * Copyright (c) 2018, 2026, Oracle and/or its affiliates. All rights reserved.
  * DO NOT ALTER OR REMOVE COPYRIGHT NOTICES OR THIS FILE HEADER.
  *
  * The Universal Permissive License (UPL), Version 1.0
@@ -47,6 +47,7 @@ import java.util.List;
 
 import com.oracle.truffle.api.nodes.Node;
 import com.oracle.truffle.js.runtime.JSConfig;
+import com.oracle.truffle.js.runtime.JSRuntime;
 import com.oracle.truffle.js.runtime.array.DynamicArray;
 import com.oracle.truffle.js.runtime.array.ScriptArray;
 import com.oracle.truffle.js.runtime.objects.JSDynamicObject;
@@ -123,25 +124,31 @@ public final class ConstantObjectArray extends AbstractConstantArray {
 
     @Override
     public long nextElementIndex(JSDynamicObject object, long index0) {
+        assert index0 >= -1;
         if (!holes) {
             return super.nextElementIndex(object, index0);
         }
-        int index = (int) index0;
-        do {
+        int length = lengthInt(object);
+        if (index0 >= length - 1L) {
+            return JSRuntime.MAX_SAFE_INTEGER_LONG;
+        }
+        int index = (int) (index0 + 1);
+        while (index < length && isEmpty(object, index)) {
             index++;
-        } while (index < super.lastElementIndex(object) && isEmpty(object, index));
-        return index;
+        }
+        return index < length ? index : JSRuntime.MAX_SAFE_INTEGER_LONG;
     }
 
     @Override
     public long previousElementIndex(JSDynamicObject object, long index0) {
+        assert index0 >= 0;
         if (!holes) {
             return super.previousElementIndex(object, index0);
         }
-        int index = (int) index0;
-        do {
+        int index = (int) Math.min(index0, lengthInt(object)) - 1;
+        while (index >= 0 && isEmpty(object, index)) {
             index--;
-        } while (index >= super.firstElementIndex(object) && isEmpty(object, index));
+        }
         return index;
     }
 
@@ -200,8 +207,9 @@ public final class ConstantObjectArray extends AbstractConstantArray {
         Object[] array = getArray(object);
         AbstractObjectArray newArray;
         if (holes) {
-            int arrayOffset = (int) firstElementIndex(object);
-            int usedLength = (int) lastElementIndex(object) + 1 - arrayOffset;
+            int lastElementIndex = (int) lastElementIndex(object);
+            int arrayOffset = lastElementIndex < 0 ? 0 : (int) firstElementIndex(object);
+            int usedLength = lastElementIndex + 1 - arrayOffset;
             int holeCount = countHoles(object);
             newArray = HolesObjectArray.makeHolesObjectArray(object, array.length, ArrayCopy.objectToObject(array), 0, arrayOffset, usedLength, holeCount, integrityLevel);
         } else {
@@ -239,6 +247,9 @@ public final class ConstantObjectArray extends AbstractConstantArray {
     public ScriptArray removeRangeImpl(JSDynamicObject object, long start, long end) {
         Object[] array = getArray(object);
         if ((array.length - (end - start)) == 0) {
+            // Keep the constant-array backing store from retaining removed elements after the
+            // array becomes empty.
+            arraySetArray(object, ScriptArray.EMPTY_OBJECT_ARRAY);
             AbstractConstantEmptyArray.setCapacity(object, 0);
         } else {
             Object[] newArray = new Object[array.length - (int) (end - start)];

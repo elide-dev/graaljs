@@ -333,7 +333,7 @@ public final class ArrayPrototypeBuiltins extends JSBuiltinsContainer.SwitchEnum
             case fill:
                 return JSArrayFillNodeGen.create(context, builtin, false, args().withThis().fixedArgs(3).createArgumentNodes(context));
             case copyWithin:
-                return JSArrayCopyWithinNodeGen.create(context, builtin, false, args().withThis().fixedArgs(3).createArgumentNodes(context));
+                return JSArrayCopyWithinNodeGen.create(context, builtin, args().withThis().fixedArgs(3).createArgumentNodes(context));
             case keys:
                 return JSArrayIteratorNodeGen.create(context, builtin, JSRuntime.ITERATION_KIND_KEY, args().withThis().createArgumentNodes(context));
             case values:
@@ -514,7 +514,12 @@ public final class ArrayPrototypeBuiltins extends JSBuiltinsContainer.SwitchEnum
 
         private JSTypedArrayObject typedArraySpeciesCreateImpl(boolean writeAccessMode, JSTypedArrayObject thisObj, Object... args) {
             var constr = speciesConstructor(thisObj, getDefaultConstructor(getRealm(), thisObj));
-            return typedArrayCreateImpl(writeAccessMode, constr, args);
+            JSTypedArrayObject result = typedArrayCreateImpl(writeAccessMode, constr, args);
+            if (JSArrayBufferView.isBigIntArrayBufferView(result) != JSArrayBufferView.isBigIntArrayBufferView(thisObj)) {
+                errorBranch.enter();
+                throw Errors.createTypeErrorCannotMixBigIntWithOtherTypes(this);
+            }
+            return result;
         }
 
         protected final JSTypedArrayObject typedArrayCreateSameType(JSTypedArrayObject thisObj, Object... args) {
@@ -1962,7 +1967,7 @@ public final class ArrayPrototypeBuiltins extends JSBuiltinsContainer.SwitchEnum
                             @Bind Node node,
                             @Cached @Shared GetPrototypeNode getPrototypeNode,
                             @Cached @Shared InlinedConditionProfile arrayElementwise) {
-                if (arrayElementwise.profile(node, parent.mustUseElementwise(array, len, cachedArrayType.cast(arrayType), getPrototypeNode))) {
+                if (arrayElementwise.profile(node, parent.mustUseElementwise(array, len, len - actualDeleteCount + itemCount, cachedArrayType.cast(arrayType), getPrototypeNode))) {
                     parent.spliceJSArrayElementwise(array, len, actualStart, actualDeleteCount, itemCount);
                 } else {
                     parent.spliceJSArrayBlockwise(array, actualStart, actualDeleteCount, itemCount, cachedArrayType.cast(arrayType));
@@ -1974,7 +1979,7 @@ public final class ArrayPrototypeBuiltins extends JSBuiltinsContainer.SwitchEnum
                             @Bind Node node,
                             @Cached @Shared GetPrototypeNode getPrototypeNode,
                             @Cached @Shared InlinedConditionProfile arrayElementwise) {
-                if (arrayElementwise.profile(node, parent.mustUseElementwise(array, len, arrayType, getPrototypeNode))) {
+                if (arrayElementwise.profile(node, parent.mustUseElementwise(array, len, len - actualDeleteCount + itemCount, arrayType, getPrototypeNode))) {
                     parent.spliceJSArrayElementwise(array, len, actualStart, actualDeleteCount, itemCount);
                 } else {
                     parent.spliceJSArrayBlockwise(array, actualStart, actualDeleteCount, itemCount, arrayType);
@@ -1982,8 +1987,8 @@ public final class ArrayPrototypeBuiltins extends JSBuiltinsContainer.SwitchEnum
             }
         }
 
-        final boolean mustUseElementwise(JSDynamicObject obj, long expectedLength, ScriptArray array, GetPrototypeNode getPrototypeNode) {
-            return array.isLengthNotWritable() ||
+        final boolean mustUseElementwise(JSDynamicObject obj, long expectedLength, long newLength, ScriptArray array, GetPrototypeNode getPrototypeNode) {
+            return newLength > JSRuntime.MAX_ARRAY_LENGTH || array.isLengthNotWritable() || !array.isExtensible() ||
                             getPrototypeNode.execute(obj) != getRealm().getArrayPrototype() ||
                             !getContext().getArrayPrototypeNoElementsAssumption().isValid() ||
                             (!getContext().getFastArrayAssumption().isValid() && JSSlowArray.isJSSlowArray(obj)) ||
@@ -2948,8 +2953,8 @@ public final class ArrayPrototypeBuiltins extends JSBuiltinsContainer.SwitchEnum
 
         @Child private DeletePropertyNode deletePropertyNode; // DeletePropertyOrThrow
 
-        public JSArrayCopyWithinNode(JSContext context, JSBuiltin builtin, boolean isTypedArrayImplementation) {
-            super(context, builtin, isTypedArrayImplementation);
+        public JSArrayCopyWithinNode(JSContext context, JSBuiltin builtin) {
+            super(context, builtin);
             this.deletePropertyNode = DeletePropertyNode.create(THROW_ERROR);
         }
 
@@ -2958,7 +2963,7 @@ public final class ArrayPrototypeBuiltins extends JSBuiltinsContainer.SwitchEnum
                         @Cached InlinedConditionProfile offsetProfile1,
                         @Cached InlinedConditionProfile offsetProfile2,
                         @Cached InlinedConditionProfile offsetProfile3) {
-            Object obj = toObjectOrValidateTypedArray(thisObj, true);
+            Object obj = toObject(thisObj);
             long len = getLength(obj);
             long to = JSRuntime.getOffset(toIntegerAsLong(target), len, this, offsetProfile1);
             long from = JSRuntime.getOffset(toIntegerAsLong(start), len, this, offsetProfile2);
@@ -2972,12 +2977,6 @@ public final class ArrayPrototypeBuiltins extends JSBuiltinsContainer.SwitchEnum
             long count = Math.min(finalIdx - from, len - to);
             long expectedCount = count;
             if (count > 0) {
-                if (isTypedArrayImplementation) {
-                    checkOutOfBounds((JSTypedArrayObject) thisObj);
-                    len = getLength(obj);
-                    count = Math.min(count, Math.min(len - to, len - from));
-                }
-
                 long direction;
                 if (from < to && to < (from + count)) {
                     direction = -1;
@@ -2988,7 +2987,7 @@ public final class ArrayPrototypeBuiltins extends JSBuiltinsContainer.SwitchEnum
                 }
 
                 while (count > 0) {
-                    if (isTypedArrayImplementation || hasProperty(obj, from)) {
+                    if (hasProperty(obj, from)) {
                         Object fromVal = read(obj, from);
                         write(obj, to, fromVal);
                     } else {

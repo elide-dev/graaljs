@@ -45,11 +45,9 @@ import java.util.Map;
 import com.oracle.truffle.api.CompilerAsserts;
 import com.oracle.truffle.api.CompilerDirectives.TruffleBoundary;
 import com.oracle.truffle.api.strings.TruffleString;
-import com.oracle.truffle.js.runtime.Errors;
 import com.oracle.truffle.js.runtime.JSRuntime;
 import com.oracle.truffle.js.runtime.Strings;
 import com.oracle.truffle.js.runtime.array.ScriptArray;
-import com.oracle.truffle.js.runtime.objects.JSAttributes;
 import com.oracle.truffle.js.runtime.objects.JSDynamicObject;
 import com.oracle.truffle.js.runtime.objects.JSObject;
 import com.oracle.truffle.js.runtime.objects.JSObjectUtil;
@@ -72,23 +70,19 @@ public abstract class JSAbstractArgumentsArray extends JSAbstractArray {
     @TruffleBoundary
     @Override
     public boolean delete(JSDynamicObject thisObj, long index, boolean isStrict, boolean resultWhenNotPresent) {
-        if (isMappedArguments(thisObj)) {
-            makeSlowArray(thisObj);
-            return JSObject.delete(thisObj, index, isStrict, resultWhenNotPresent);
-        } else {
+        if (!isMappedArguments(thisObj) || !isIndexConnected(thisObj, index)) {
             return super.delete(thisObj, index, isStrict, resultWhenNotPresent);
         }
-    }
-
-    @TruffleBoundary
-    @Override
-    public boolean delete(JSDynamicObject thisObj, Object key, boolean isStrict, boolean resultWhenNotPresent) {
-        long index = JSRuntime.propertyKeyToArrayIndex(key);
-        if (index >= 0 && JSRuntime.isArrayIndex(index)) {
-            return delete(thisObj, index, isStrict, resultWhenNotPresent);
-        } else {
-            return super.delete(thisObj, key, isStrict, resultWhenNotPresent);
+        ScriptArray arrayType = arrayGetArrayType(thisObj);
+        if (!arrayType.hasElement(thisObj, index)) {
+            return resultWhenNotPresent;
         }
+        Object oldValue = arrayType.getElement(thisObj, index);
+        boolean wasDeleted = super.delete(thisObj, index, isStrict, resultWhenNotPresent);
+        if (wasDeleted) {
+            disconnectIndex(thisObj, index, oldValue);
+        }
+        return wasDeleted;
     }
 
     protected static boolean isMappedArguments(JSDynamicObject thisObj) {
@@ -112,8 +106,12 @@ public abstract class JSAbstractArgumentsArray extends JSAbstractArray {
     }
 
     public static int getConnectedArgumentCount(JSDynamicObject argumentsArray) {
-        assert JSArgumentsArray.isJSArgumentsObject(argumentsArray);
         return ((JSArgumentsObject.Mapped) argumentsArray).getConnectedArgumentCount();
+    }
+
+    public static boolean isIndexConnected(JSDynamicObject argumentsArray, long index) {
+        return 0 <= index && index < getConnectedArgumentCount(argumentsArray) &&
+                        (!hasDisconnectedIndices(argumentsArray) || !wasIndexDisconnected(argumentsArray, index));
     }
 
     @TruffleBoundary
@@ -145,6 +143,7 @@ public abstract class JSAbstractArgumentsArray extends JSAbstractArray {
 
     @TruffleBoundary
     public static void disconnectIndex(JSDynamicObject argumentsArray, long index, Object oldValue) {
+        assert isIndexConnected(argumentsArray, index);
         if (!hasDisconnectedIndices(argumentsArray)) {
             JSArgumentsArray.INSTANCE.makeSlowArray(argumentsArray);
         }
@@ -158,54 +157,30 @@ public abstract class JSAbstractArgumentsArray extends JSAbstractArray {
     @TruffleBoundary
     @Override
     public boolean defineOwnProperty(JSDynamicObject thisObj, Object key, PropertyDescriptor descriptor, boolean doThrow) {
-        boolean isMappedArguments = isMappedArguments(thisObj);
+        PropertyDescriptor current = getOwnProperty(thisObj, key);
         long index = JSRuntime.propertyKeyToArrayIndex(key);
-        Object oldValue = null;
-        boolean isIndexConnected = false;
-        if (index >= 0) {
+        if (JSRuntime.isArrayIndex(index)) {
             makeSlowArray(thisObj);
-            isIndexConnected = isMappedArguments && !wasIndexDisconnected(thisObj, index);
-            oldValue = super.get(thisObj, index);
-
             ScriptArray arrayType = arrayGetArrayType(thisObj);
             if (arrayType.hasElement(thisObj, index)) {
-                // apply the default attributes to the property first
-                JSObjectUtil.defineDataProperty(thisObj, key, oldValue, JSAttributes.getDefault());
-                if (arrayType.canDeleteElement(thisObj, index, false)) {
-                    arraySetArrayType(thisObj, arrayType.deleteElement(thisObj, index, false));
-                }
+                assert current != null && current.isDataDescriptor();
+                // Move the property to ordinary storage, preserving sealed and frozen attributes.
+                JSObjectUtil.defineDataProperty(thisObj, key, current.getValue(), current.getFlags());
+                arraySetArrayType(thisObj, arrayType.deleteElementImpl(thisObj, index, false));
             }
         }
 
-        boolean allowed = DefinePropertyUtil.ordinaryDefineOwnProperty(thisObj, key, descriptor, doThrow);
-        if (!allowed) {
-            return DefinePropertyUtil.reject(doThrow, "not allowed to defineProperty on an arguments object");
+        if (!DefinePropertyUtil.validateAndApplyPropertyDescriptor(thisObj, key, JSObject.isExtensible(thisObj), descriptor, current, doThrow)) {
+            return false;
         }
 
-        if (isIndexConnected) {
-            definePropertyMapped(thisObj, (TruffleString) key, descriptor, index, oldValue, thisObj);
+        // A connected parameter shares the data property's value until its mapping is removed.
+        if (isMappedArguments(thisObj) && isIndexConnected(thisObj, index) && (descriptor.isAccessorDescriptor() || !descriptor.getIfHasWritable(true))) {
+            assert current != null && current.isDataDescriptor();
+            Object parameterValue = descriptor.hasValue() ? descriptor.getValue() : current.getValue();
+            disconnectIndex(thisObj, index, parameterValue);
         }
         return true;
-    }
-
-    @TruffleBoundary
-    private static void definePropertyMapped(JSDynamicObject thisObj, TruffleString name, PropertyDescriptor descriptor, long index, Object oldValueParam, JSDynamicObject obj) {
-        if (descriptor.isAccessorDescriptor()) {
-            disconnectIndex(thisObj, index, oldValueParam);
-        } else {
-            Object oldValue = oldValueParam;
-            if (descriptor.hasValue()) {
-                Object value = descriptor.getValue();
-                JSObject.set(obj, name, value);
-                oldValue = value;
-            }
-            if (descriptor.hasWritable()) {
-                Object value = descriptor.getWritable();
-                if (Boolean.FALSE.equals(value)) {
-                    disconnectIndex(thisObj, index, oldValue);
-                }
-            }
-        }
     }
 
     @TruffleBoundary
@@ -218,14 +193,8 @@ public abstract class JSAbstractArgumentsArray extends JSAbstractArray {
             return null;
         }
         long index = JSRuntime.propertyKeyToArrayIndex(key);
-        if (index >= 0) {
-            boolean isMapped = JSArgumentsArray.isJSFastArgumentsObject(thisObj) || (isMappedArguments(thisObj) && !wasIndexDisconnected(thisObj, index));
-            if (isMapped) {
-                desc.setValue(super.get(thisObj, index));
-            }
-        }
-        if (desc.isDataDescriptor() && CALLER.equals(key) && desc.getValue() instanceof JSFunctionObject function && JSFunction.isStrict(function)) {
-            throw Errors.createTypeError("caller not allowed in strict mode");
+        if (index >= 0 && isMappedArguments(thisObj) && isIndexConnected(thisObj, index)) {
+            desc.setValue(super.get(thisObj, index));
         }
         return desc;
     }

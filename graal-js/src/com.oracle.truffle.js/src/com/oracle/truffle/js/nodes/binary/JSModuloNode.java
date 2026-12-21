@@ -1,5 +1,5 @@
 /*
- * Copyright (c) 2018, 2024, Oracle and/or its affiliates. All rights reserved.
+ * Copyright (c) 2018, 2026, Oracle and/or its affiliates. All rights reserved.
  * DO NOT ALTER OR REMOVE COPYRIGHT NOTICES OR THIS FILE HEADER.
  *
  * The Universal Permissive License (UPL), Version 1.0
@@ -43,9 +43,11 @@ package com.oracle.truffle.js.nodes.binary;
 import java.util.Set;
 
 import com.oracle.truffle.api.HostCompilerDirectives.InliningCutoff;
+import com.oracle.truffle.api.bytecode.OperationProxy;
 import com.oracle.truffle.api.dsl.Bind;
 import com.oracle.truffle.api.dsl.Cached;
 import com.oracle.truffle.api.dsl.Cached.Exclusive;
+import com.oracle.truffle.api.dsl.NeverDefault;
 import com.oracle.truffle.api.dsl.Specialization;
 import com.oracle.truffle.api.instrumentation.Tag;
 import com.oracle.truffle.api.nodes.Node;
@@ -56,8 +58,10 @@ import com.oracle.truffle.js.nodes.JavaScriptNode;
 import com.oracle.truffle.js.nodes.cast.JSToNumericNode;
 import com.oracle.truffle.js.runtime.BigInt;
 import com.oracle.truffle.js.runtime.Errors;
+import com.oracle.truffle.js.runtime.JSRuntime;
 import com.oracle.truffle.js.runtime.Strings;
 
+@OperationProxy.Proxyable
 @NodeInfo(shortName = "%")
 public abstract class JSModuloNode extends JSBinaryNode {
 
@@ -69,77 +73,79 @@ public abstract class JSModuloNode extends JSBinaryNode {
         return JSModuloNodeGen.create(left, right);
     }
 
+    @NeverDefault
     public static JSModuloNode create() {
         return create(null, null);
     }
 
     public abstract Object execute(Object a, Object b);
 
-    static boolean isPowOf2(int b) {
+    public static boolean isPowOf2(int b) {
         return (b > 0) && (b & (b - 1)) == 0;
     }
 
-    @Specialization(rewriteOn = ArithmeticException.class, guards = "isPowOf2(b)")
-    protected int doIntPow2(int a, int b,
-                    @Cached @Exclusive InlinedBranchProfile negativeBranch,
-                    @Cached @Exclusive InlinedBranchProfile negativeZeroBranch) {
-        int mask = b - 1;
-        int result;
-        if (a < 0) {
-            negativeBranch.enter(this);
-            result = -(-a & mask);
-            if (result == 0) {
-                negativeZeroBranch.enter(this);
-                throw new ArithmeticException();
-            }
-        } else {
-            result = a & mask;
-        }
-        return result;
+    @Specialization(guards = {"a >= 0", "isPowOf2(b)"})
+    public static int doIntPow2(int a, int b) {
+        return a & (b - 1);
     }
 
-    @Specialization(rewriteOn = ArithmeticException.class, guards = "!isPowOf2(b)")
-    protected int doInt(int a, int b,
-                    @Cached @Exclusive InlinedBranchProfile specialBranch) {
-        int result = a % b;
-        if (result == 0) {
-            specialBranch.enter(this);
-            if (a < 0) {
-                throw new ArithmeticException();
-            }
-        }
-        return result;
-    }
-
-    @Specialization
-    protected double doDouble(double a, double b) {
+    @Specialization(guards = {"a >= 0", "!isPowOf2(b)"}, rewriteOn = ArithmeticException.class)
+    public static int doInt(int a, int b) {
         return a % b;
     }
 
-    @Specialization(guards = "isBigIntZero(b)")
-    protected void doBigIntegerZeroDivision(@SuppressWarnings("unused") BigInt a, @SuppressWarnings("unused") BigInt b) {
-        throw Errors.createRangeError("Remainder of zero division");
+    @Specialization(guards = "a < 0", rewriteOn = ArithmeticException.class)
+    public static int doIntNegative(int a, int b) {
+        int result = isPowOf2(b) ? -(-a & (b - 1)) : a % b;
+        if (result == 0) {
+            throw arithmeticException();
+        }
+        return result;
+    }
+
+    public static boolean isNonNegativeSafeInteger(long a) {
+        return a >= 0 && a <= JSRuntime.MAX_SAFE_INTEGER_LONG;
+    }
+
+    /**
+     * The remainder of a non-negative safe integer and an int is the same whether it is computed
+     * with integers or, as for other long values, with doubles. It is never negative zero.
+     */
+    @Specialization(guards = {"isNonNegativeSafeInteger(a)", "b != 0"})
+    public static int doLongAndInt(long a, int b) {
+        return (int) (a % b);
+    }
+
+    @Specialization
+    public static double doDouble(double a, double b) {
+        return a % b;
     }
 
     @Specialization(guards = {"!isBigIntZero(b)"})
-    protected BigInt doBigInteger(BigInt a, BigInt b) {
+    public static BigInt doBigInteger(BigInt a, BigInt b) {
         return a.remainder(b);
+    }
+
+    @Specialization(guards = "isBigIntZero(b)")
+    public static Object doBigIntegerZeroDivision(@SuppressWarnings("unused") BigInt a, @SuppressWarnings("unused") BigInt b,
+                    @Bind Node node) {
+        throw Errors.createRangeError("Remainder of zero division", node);
     }
 
     @InliningCutoff
     @Specialization(guards = {"hasOverloadedOperators(a) || hasOverloadedOperators(b)"})
-    protected Object doOverloaded(Object a, Object b,
+    public static Object doOverloaded(Object a, Object b,
                     @Cached("createNumeric(getOverloadedOperatorName())") JSOverloadedBinaryNode overloadedOperatorNode) {
         return overloadedOperatorNode.execute(a, b);
     }
 
-    protected TruffleString getOverloadedOperatorName() {
+    public static TruffleString getOverloadedOperatorName() {
         return Strings.SYMBOL_PERCENT;
     }
 
-    @Specialization(guards = {"!hasOverloadedOperators(a)", "!hasOverloadedOperators(b)"}, replaces = {"doInt", "doDouble", "doBigIntegerZeroDivision",
-                    "doBigInteger"})
-    protected static Object doGeneric(Object a, Object b,
+    @Specialization(guards = {"!hasOverloadedOperators(a)", "!hasOverloadedOperators(b)"}, replaces = {
+                    "doInt", "doIntNegative", "doLongAndInt", "doDouble", "doBigInteger", "doBigIntegerZeroDivision"})
+    public static Object doGeneric(Object a, Object b,
                     @Bind Node node,
                     @Cached JSModuloNode nestedModuloNode,
                     @Cached JSToNumericNode toNumeric1Node,

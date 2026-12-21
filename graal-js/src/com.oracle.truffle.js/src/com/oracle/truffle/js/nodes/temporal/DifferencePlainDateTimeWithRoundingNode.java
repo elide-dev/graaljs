@@ -1,5 +1,5 @@
 /*
- * Copyright (c) 2024, 2025, Oracle and/or its affiliates. All rights reserved.
+ * Copyright (c) 2024, 2026, Oracle and/or its affiliates. All rights reserved.
  * DO NOT ALTER OR REMOVE COPYRIGHT NOTICES OR THIS FILE HEADER.
  *
  * The Universal Permissive License (UPL), Version 1.0
@@ -53,7 +53,6 @@ import com.oracle.truffle.js.runtime.builtins.temporal.ISODateTimeRecord;
 import com.oracle.truffle.js.runtime.builtins.temporal.JSTemporalDurationRecord;
 import com.oracle.truffle.js.runtime.builtins.temporal.JSTemporalPlainDateObject;
 import com.oracle.truffle.js.runtime.builtins.temporal.NormalizedDurationRecord;
-import com.oracle.truffle.js.runtime.builtins.temporal.TemporalDurationWithTotalRecord;
 import com.oracle.truffle.js.runtime.builtins.temporal.TimeDurationRecord;
 import com.oracle.truffle.js.runtime.util.TemporalConstants;
 import com.oracle.truffle.js.runtime.util.TemporalErrors;
@@ -70,13 +69,13 @@ public abstract class DifferencePlainDateTimeWithRoundingNode extends JavaScript
     protected DifferencePlainDateTimeWithRoundingNode() {
     }
 
-    public abstract TemporalDurationWithTotalRecord execute(
+    public abstract JSTemporalDurationRecord execute(
                     JSTemporalPlainDateObject plainDate1, int h1, int min1, int s1, int ms1, int mus1, int ns1,
                     int y2, int mon2, int d2, int h2, int min2, int s2, int ms2, int mus2, int ns2,
                     TruffleString calendar, Unit largestUnit, int roundingIncrement, Unit smallestUnit, RoundingMode roundingMode);
 
     @Specialization
-    static TemporalDurationWithTotalRecord differencePlainDateTimeWithRounding(
+    static JSTemporalDurationRecord differencePlainDateTimeWithRounding(
                     JSTemporalPlainDateObject plainDate1, int h1, int min1, int s1, int ms1, int mus1, int ns1,
                     int y2, int mon2, int d2, int h2, int min2, int s2, int ms2, int mus2, int ns2,
                     TruffleString calendar, Unit largestUnit, int roundingIncrement, Unit smallestUnit, RoundingMode roundingMode,
@@ -90,7 +89,7 @@ public abstract class DifferencePlainDateTimeWithRoundingNode extends JavaScript
         if (TemporalUtil.compareISODateTime(
                         y1, mon1, d1, h1, min1, s1, ms1, mus1, ns1,
                         y2, mon2, d2, h2, min2, s2, ms2, mus2, ns2) == 0) {
-            return new TemporalDurationWithTotalRecord(JSTemporalDurationRecord.createZero(), 0);
+            return JSTemporalDurationRecord.createZero();
         }
 
         if (!TemporalUtil.isoDateTimeWithinLimits(y1, mon1, d1, h1, min1, s1, ms1, mus1, ns1) || !TemporalUtil.isoDateTimeWithinLimits(y2, mon2, d2, h2, min2, s2, ms2, mus2, ns2)) {
@@ -105,16 +104,14 @@ public abstract class DifferencePlainDateTimeWithRoundingNode extends JavaScript
         if (smallestUnit == Unit.NANOSECOND && roundingIncrement == 1) {
             BigInt normWithDays = TemporalUtil.add24HourDaysToNormalizedTimeDuration(diff.normalizedTimeTotalNanoseconds(), diff.days());
             TimeDurationRecord timeResult = TemporalUtil.balanceTimeDuration(normWithDays, largestUnit);
-            double total = normWithDays.doubleValue();
-            var durationRecord = JSTemporalDurationRecord.createWeeks(diff.years(), diff.months(), diff.weeks(), diff.days(),
+            return JSTemporalDurationRecord.createWeeks(diff.years(), diff.months(), diff.weeks(), diff.days(),
                             timeResult.hours(), timeResult.minutes(), timeResult.seconds(),
                             timeResult.milliseconds(), timeResult.microseconds(), timeResult.nanoseconds());
-            return new TemporalDurationWithTotalRecord(durationRecord, total);
         }
 
         ISODateTimeRecord dateTime = new ISODateTimeRecord(y1, mon1, d1, h1, min1, s1, ms1, mus1, ns1);
         BigInt originEpochNs = TemporalUtil.getUTCEpochNanoseconds(y1, mon1, d1, h1, min1, s1, ms1, mus1, ns1);
         BigInt destEpochNs = TemporalUtil.getUTCEpochNanoseconds(y2, mon2, d2, h2, min2, s2, ms2, mus2, ns2);
-        return roundRelativeDuration.execute(diff, originEpochNs, destEpochNs, dateTime, calendar, null, largestUnit, roundingIncrement, smallestUnit, roundingMode);
+        return roundRelativeDuration.execute(diff, originEpochNs, destEpochNs, dateTime, null, calendar, largestUnit, roundingIncrement, smallestUnit, roundingMode);
     }
 }

@@ -18,7 +18,6 @@ const {
   ERR_ASYNC_CALLBACK,
   ERR_ASYNC_TYPE,
   ERR_INVALID_ASYNC_ID,
-  ERR_INVALID_ARG_TYPE,
   ERR_INVALID_ARG_VALUE,
 } = require('internal/errors').codes;
 const {
@@ -26,6 +25,7 @@ const {
   kEmptyObject,
 } = require('internal/util');
 const {
+  validateBoolean,
   validateFunction,
   validateString,
 } = require('internal/validators');
@@ -55,7 +55,6 @@ const {
   emitBefore,
   emitAfter,
   emitDestroy,
-  enabledHooksExist,
   initHooksExist,
   destroyHooksExist,
 } = internal_async_hooks;
@@ -86,8 +85,8 @@ class AsyncHook {
       throw new ERR_ASYNC_CALLBACK('hook.destroy');
     if (promiseResolve !== undefined && typeof promiseResolve !== 'function')
       throw new ERR_ASYNC_CALLBACK('hook.promiseResolve');
-    if (trackPromises !== undefined && typeof trackPromises !== 'boolean') {
-      throw new ERR_INVALID_ARG_TYPE('trackPromises', 'boolean', trackPromises);
+    if (trackPromises !== undefined) {
+      validateBoolean(trackPromises, 'trackPromises');
     }
 
     this[init_symbol] = init;
@@ -203,7 +202,7 @@ class AsyncResource {
     this[trigger_async_id_symbol] = triggerAsyncId;
 
     if (initHooksExist()) {
-      if (enabledHooksExist() && type.length === 0) {
+      if (type.length === 0) {
         throw new ERR_ASYNC_TYPE(type);
       }
 

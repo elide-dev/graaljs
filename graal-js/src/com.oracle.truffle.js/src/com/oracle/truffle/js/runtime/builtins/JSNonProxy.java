@@ -509,24 +509,50 @@ public abstract class JSNonProxy extends JSClass {
             return true;
         }
 
-        for (Property property : JSDynamicObject.getPropertyArray(thisObj)) {
-            if (!property.isHidden()) {
-                int oldFlags = property.getFlags();
-                int newFlags = oldFlags | JSAttributes.NOT_CONFIGURABLE;
-                if (freeze && ((oldFlags & JSProperty.ACCESSOR) == 0)) {
-                    newFlags |= JSAttributes.NOT_WRITABLE;
-                }
-                if (newFlags != oldFlags) {
-                    Object key = property.getKey();
-                    JSDynamicObject.setPropertyFlags(thisObj, key, newFlags);
-                    assert JSDynamicObject.getPropertyFlags(thisObj, key, JSProperty.MISSING) == newFlags;
-                }
+        Property[] properties = JSDynamicObject.getPropertyArray(thisObj);
+        int changedCount = 0;
+        Property lastChanged = null;
+        for (Property property : properties) {
+            if (property.isHidden()) {
+                continue;
+            }
+            if (property.getFlags() != applyIntegrityLevelPropertyFlags(property.getFlags(), freeze)) {
+                changedCount++;
+                lastChanged = property;
             }
         }
-        assert testSealedProperties(thisObj) && (!freeze || testFrozenProperties(thisObj));
+        if (changedCount == 1) {
+            int newFlags = applyIntegrityLevelPropertyFlags(lastChanged.getFlags(), freeze);
+            JSDynamicObject.setPropertyFlags(thisObj, lastChanged.getKey(), newFlags);
+        } else if (changedCount > 1) {
+            Object[] keys = new Object[changedCount];
+            int[] flags = new int[changedCount];
+            int index = 0;
+            for (Property property : properties) {
+                if (property.isHidden()) {
+                    continue;
+                }
+                int newFlags = applyIntegrityLevelPropertyFlags(property.getFlags(), freeze);
+                if (newFlags != property.getFlags()) {
+                    keys[index] = property.getKey();
+                    flags[index] = newFlags;
+                    index++;
+                }
+            }
+            JSDynamicObject.setAllPropertyFlags(thisObj, keys, flags);
+        }
+        assert freeze ? testFrozenProperties(thisObj) : testSealedProperties(thisObj);
         boolean result = ordinaryPreventExtensions(thisObj, JSShape.SEALED_FLAG | (freeze ? JSShape.FROZEN_FLAG : 0));
         assert result && thisObj.testIntegrityLevel(freeze);
         return true;
+    }
+
+    private static int applyIntegrityLevelPropertyFlags(int propertyFlags, boolean freeze) {
+        int flags = propertyFlags | JSAttributes.NOT_CONFIGURABLE;
+        if (freeze && (flags & JSProperty.ACCESSOR) == 0) {
+            flags |= JSAttributes.NOT_WRITABLE;
+        }
+        return flags;
     }
 
     public static boolean testIntegrityLevelFast(JSDynamicObject obj, boolean frozen) {
@@ -541,7 +567,7 @@ public abstract class JSNonProxy extends JSClass {
             }
         }
         if ((objectFlags & JSShape.NOT_EXTENSIBLE_FLAG) != 0) {
-            return testSealedProperties(obj) && (!frozen || testFrozenProperties(obj));
+            return frozen ? testFrozenProperties(obj) : testSealedProperties(obj);
         } else {
             return false;
         }
@@ -560,12 +586,15 @@ public abstract class JSNonProxy extends JSClass {
         }
 
         int newFlags = objectFlags | JSShape.NOT_EXTENSIBLE_FLAG | extraFlags;
-        // add sealed/frozen flags if properties already have appropriate attributes.
-        if ((newFlags & JSShape.SEALED_FLAG) == 0 && testSealedProperties(thisObj)) {
-            newFlags |= JSShape.SEALED_FLAG;
-        }
-        if ((newFlags & JSShape.SEALED_FLAG) != 0 && (newFlags & JSShape.FROZEN_FLAG) == 0 && testFrozenProperties(thisObj)) {
-            newFlags |= JSShape.FROZEN_FLAG;
+        // Infer sealed/frozen flags from shape properties only for ordinary own-property semantics.
+        // Exotic objects may have additional properties, such as strategy-backed array elements.
+        if (JSShape.usesOrdinaryGetOwnProperty(thisObj.getShape())) {
+            if ((newFlags & JSShape.SEALED_FLAG) == 0 && testSealedProperties(thisObj)) {
+                newFlags |= JSShape.SEALED_FLAG;
+            }
+            if ((newFlags & JSShape.SEALED_FLAG) != 0 && (newFlags & JSShape.FROZEN_FLAG) == 0 && testFrozenProperties(thisObj)) {
+                newFlags |= JSShape.FROZEN_FLAG;
+            }
         }
         if (newFlags != objectFlags) {
             JSDynamicObject.setObjectFlags(thisObj, newFlags);
@@ -581,7 +610,8 @@ public abstract class JSNonProxy extends JSClass {
 
     @TruffleBoundary
     private static boolean testFrozenProperties(JSDynamicObject thisObj) {
-        return JSDynamicObject.testProperties(thisObj, p -> p.isHidden() || (p.getFlags() & JSProperty.ACCESSOR) != 0 || (p.getFlags() & JSAttributes.NOT_WRITABLE) != 0);
+        return JSDynamicObject.testProperties(thisObj, p -> p.isHidden() ||
+                        ((p.getFlags() & JSAttributes.NOT_CONFIGURABLE) != 0 && (p.getFlags() & (JSProperty.ACCESSOR | JSAttributes.NOT_WRITABLE)) != 0));
     }
 
     @Override
@@ -629,18 +659,21 @@ public abstract class JSNonProxy extends JSClass {
     }
 
     /**
-     * If this object is an Array instance, the %Array.prototype%, or an Array subclass prototype,
-     * changing the prototype invalidates the assumption that there are no elements on the prototype
-     * chain of arrays, unless the new prototype is either already marked and vetted, or null.
+     * Changing the prototype of an Array or arguments instance, %Array.prototype%, or an Array
+     * subclass prototype invalidates the no-elements assumption unless the new prototype is already
+     * marked and vetted, or null.
      */
     private static void validatePrototypeAssumptions(JSDynamicObject thisObj, JSDynamicObject newPrototype) {
-        if (JSShape.isArrayPrototypeOrDerivative(thisObj) || JSArray.isJSArray(thisObj)) {
+        boolean isArrayPrototype = JSShape.isArrayPrototypeOrDerivative(thisObj);
+        boolean isArgumentsObject = JSArgumentsArray.isJSArgumentsObject(thisObj);
+        if (isArrayPrototype || JSArray.isJSArray(thisObj) || isArgumentsObject) {
             /*
              * Setting the prototype to *null* is always OK. If [[SetPrototypeOf]] is ever called
              * with another prototype object, we'll repeat this check anyway.
              */
             if (newPrototype != Null.instance && !JSShape.hasNoElementsAssumption(newPrototype)) {
-                String reason = JSShape.isArrayPrototypeOrDerivative(newPrototype) ? "Prototype of Array prototype changed" : "Prototype of Array changed";
+                String reason = isArgumentsObject ? "Prototype of arguments object changed"
+                                : isArrayPrototype ? "Prototype of Array prototype changed" : "Prototype of Array changed";
                 JSObject.getJSContext(thisObj).getArrayPrototypeNoElementsAssumption().invalidate(reason);
             }
         }

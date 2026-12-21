@@ -1,5 +1,5 @@
 /*
- * Copyright (c) 2018, 2024, Oracle and/or its affiliates. All rights reserved.
+ * Copyright (c) 2018, 2026, Oracle and/or its affiliates. All rights reserved.
  * DO NOT ALTER OR REMOVE COPYRIGHT NOTICES OR THIS FILE HEADER.
  *
  * The Universal Permissive License (UPL), Version 1.0
@@ -46,6 +46,7 @@ import java.util.Locale;
 import java.util.Map;
 
 import com.oracle.truffle.js.runtime.JSConfig;
+import com.oracle.truffle.js.runtime.JSContextOptions;
 
 public class SuiteConfig {
 
@@ -280,10 +281,16 @@ public class SuiteConfig {
         return timeZone;
     }
 
+    public boolean isBytecodeInterpreter() {
+        String mode = System.getProperty("polyglot." + JSContextOptions.USE_BCI_NAME, JSContextOptions.USE_BCI.getDefaultValue());
+        return !mode.isEmpty() && !mode.equalsIgnoreCase("false");
+    }
+
     public void addCommonOptions(Map<String, String> options) {
         if (isCompile()) {
             options.put("engine.CompileImmediately", "true");
             options.put("engine.BackgroundCompilation", "false");
+            options.put("engine.Mode", "latency");
         }
         if (isInstrument()) {
             options.put("TestInstrument", "true");

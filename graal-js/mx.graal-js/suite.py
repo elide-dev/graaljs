@@ -1,11 +1,11 @@
 # pylint: disable=line-too-long
 suite = {
-  "mxversion" : "7.65.0",
+  "mxversion" : "7.82.0",
 
   "name" : "graal-js",
 
-  "version" : "25.1.0",
-  "release" : False,
+  "version_from" : "regex",
+  "release_from" : "regex",
   "groupId" : "org.graalvm.js",
   "url" : "https://www.graalvm.org/javascript",
   "developer" : {
@@ -15,9 +15,9 @@ suite = {
     "organizationUrl" : "https://www.graalvm.org/",
   },
   "scm" : {
-    "url" : "https://github.com/graalvm/graaljs",
-    "read" : "https://github.com/graalvm/graaljs.git",
-    "write" : "git@github.com:graalvm/graaljs.git",
+    "url" : "https://github.com/oracle/graaljs",
+    "read" : "https://github.com/oracle/graaljs.git",
+    "write" : "git@github.com:oracle/graaljs.git",
   },
 
   "imports" : {
@@ -25,7 +25,7 @@ suite = {
         {
            "name" : "regex",
            "subdir" : True,
-           "version" : "ebe1bd8b6c224cd737b6c11a19283750fa9a2a0e",
+           "version" : "5a89e2e591c26e881c3c72a37031ee607e6840b5",
            "urls" : [
                 {"url" : "https://github.com/oracle/graal.git", "kind" : "git"},
             ]
@@ -357,6 +357,7 @@ suite = {
         "sdk:POLYGLOT",
         "mx:JUNIT",
         "GRAALJS",
+        "truffle:TRUFFLE_TEST",
       ],
       "requires" : [
         "java.scripting",
@@ -441,6 +442,11 @@ suite = {
       "liblang_relpath": "../lib/<lib:jsvm>",
       "default_vm_args": [
         "--vm.-enable-native-access=org.graalvm.shadowed.jline",
+      ],
+      "multitarget": [
+        {"os": ["linux"], "libc": ["glibc", "default"], "compiler": ["llvm-toolchain", "host", "*"]},
+        {"os": ["linux"], "libc": ["musl"], "variant": ["swcfi"]},
+        {"os": ["windows", "darwin"], "libc": ["default"]},
       ],
     },
 
@@ -655,6 +661,7 @@ suite = {
         "sdk:POLYGLOT",
         "GRAALJS",
         "GRAALJS_SCRIPTENGINE",
+        "truffle:TRUFFLE_TEST",
       ],
       "maven" : False,
     },
@@ -754,9 +761,6 @@ suite = {
         "./": [
           "file:README.md",
         ],
-        "bin/": [
-          "file:mx.graal-js/graalvm_launchers/<cmd:js-polyglot-get>",
-        ]
       },
     },
 
@@ -792,7 +796,7 @@ suite = {
           "extracted-dependency:GRAALJS_GRAALVM_SUPPORT",
           "dependency:graaljs_licenses/*",
         ],
-        "bin/<exe:js>": "dependency:graaljs_thin_launcher",
+        "bin/<exe:js>": "dependency:graaljs_thin_launcher/<os>-<arch>/<multitarget_libc_selection>/<exe:graaljs_thin_launcher>",
         "release": "dependency:sdk:STANDALONE_JAVA_HOME/release",
       },
     },
@@ -819,6 +823,7 @@ suite = {
         "./": [
           "dependency:GRAALJS_STANDALONE_COMMON/*",
         ],
+        "bin/<cmd:js-polyglot-get>": "file:mx.graal-js/graalvm_launchers/<cmd:js-polyglot-get>",
         "jvm/": {
           "source_type": "dependency",
           "dependency": "sdk:STANDALONE_JAVA_HOME",
@@ -862,6 +867,7 @@ suite = {
     "GRAALJS_JVM_STANDALONE_RELEASE_ARCHIVE": {
         "class": "DeliverableStandaloneArchive",
         "platformDependent": True,
+        "deploy": False,
         "standalone_dist": "GRAALJS_JVM_STANDALONE",
         "community_archive_name": "graaljs-community-jvm",
         "enterprise_archive_name": "graaljs-jvm",
@@ -877,6 +883,7 @@ suite = {
       ],
       "distDependencies" : [
         "sdk:POLYGLOT",
+        "truffle:TRUFFLE_RUNTIME",
         "GRAALJS"
       ],
       "testDistribution": True,

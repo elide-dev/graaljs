@@ -15,6 +15,7 @@ const {
   ReflectApply,
   Symbol,
   SymbolFor,
+  SymbolToStringTag,
 } = primordials;
 
 const {
@@ -149,7 +150,13 @@ ObjectDefineProperty(
 function oninit() {
   initNodeEventTarget(this);
   // Graal.js: initialize support for Java objects in messages
-  this.sharedMemMessaging = SharedMemMessagingInit();
+  ObjectDefineProperty(this, 'sharedMemMessaging', {
+    __proto__: null,
+    value: SharedMemMessagingInit(),
+    writable: true,
+    configurable: true,
+    enumerable: false,
+  });
   setupPortReferencing(this, this, 'message');
   this[kCurrentlyReceivingPorts] = undefined;
 }
@@ -200,7 +207,7 @@ ObjectDefineProperty(MessagePort.prototype, inspect.custom, {
   __proto__: null,
   enumerable: false,
   writable: false,
-  value: function inspect() {  // eslint-disable-line func-name-matching
+  value: function inspect() {
     let ref;
     try {
       // This may throw when `this` does not refer to a native object,
@@ -216,6 +223,22 @@ ObjectDefineProperty(MessagePort.prototype, inspect.custom, {
                         },
                         this);
   },
+});
+
+ObjectDefineProperty(MessagePort.prototype, SymbolToStringTag, {
+  __proto__: null,
+  writable: false,
+  enumerable: false,
+  configurable: true,
+  value: 'MessagePort',
+});
+
+ObjectDefineProperty(MessageChannel.prototype, SymbolToStringTag, {
+  __proto__: null,
+  writable: false,
+  enumerable: false,
+  configurable: true,
+  value: 'MessageChannel',
 });
 
 function setupPortReferencing(port, eventEmitter, eventName) {
@@ -471,6 +494,13 @@ class BroadcastChannel extends EventTarget {
 }
 
 ObjectDefineProperties(BroadcastChannel.prototype, {
+  [SymbolToStringTag]: {
+    __proto__: null,
+    writable: false,
+    enumerable: false,
+    configurable: true,
+    value: 'BroadcastChannel',
+  },
   name: kEnumerableProperty,
   close: kEnumerableProperty,
   postMessage: kEnumerableProperty,

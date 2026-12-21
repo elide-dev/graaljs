@@ -182,6 +182,7 @@ namespace v8 {
                     JNI_CALL(jobject, java_compiled_module, graal_isolate, GraalAccessMethod::wasm_module_object_get_compiled_module, Object, java_module);
                     JNIEnv* env = graal_isolate->GetJNIEnv();
                     java_module_ = env->NewGlobalRef(java_compiled_module);
+                    env->DeleteLocalRef(java_compiled_module);
                 }
                 ~NativeModule() {
                     GraalIsolate* graal_isolate = CurrentIsolate();
@@ -208,12 +209,15 @@ namespace v8 {
     }
 
     Maybe<bool> ArrayBuffer::Detach(Local<v8::Value> key) {
-        reinterpret_cast<GraalArrayBuffer*> (this)->Detach();
-        return Just(true);
+        return reinterpret_cast<GraalArrayBuffer*> (this)->Detach(key);
     }
 
     bool ArrayBuffer::WasDetached() const {
         return reinterpret_cast<const GraalArrayBuffer*> (this)->WasDetached();
+    }
+
+    void ArrayBuffer::SetDetachKey(v8::Local<v8::Value> key) {
+        reinterpret_cast<GraalArrayBuffer*> (this)->SetDetachKey(key);
     }
 
     Local<ArrayBuffer> ArrayBuffer::New(Isolate* isolate, size_t byte_length, BackingStoreInitializationMode initialization_mode) {
@@ -680,6 +684,10 @@ namespace v8 {
         return reinterpret_cast<GraalIsolate*> (this)->ThrowException(exception);
     }
 
+    bool Isolate::HasPendingException() {
+        return reinterpret_cast<GraalIsolate*> (this)->GetJNIEnv()->ExceptionCheck();
+    }
+
     void Locker::Initialize(Isolate* isolate) {
         GraalIsolate* graal_isolate = reinterpret_cast<GraalIsolate*> (isolate);
 #ifdef __POSIX__
@@ -687,6 +695,8 @@ namespace v8 {
 #else
         WaitForSingleObject(graal_isolate->lock_, INFINITE);
 #endif
+        // A Locker can transfer an isolate to a different native thread.
+        graal_isolate->RefreshJNIEnv();
         graal_isolate->lock_owner_ = this;
         isolate_ = reinterpret_cast<internal::Isolate*> (isolate);
     }
@@ -838,11 +848,13 @@ namespace v8 {
     }
 
     Maybe<bool> Object::Set(Local<Context> context, uint32_t index, Local<Value> value) {
-        return Just(reinterpret_cast<GraalObject*> (this)->Set(index, value));
+        bool success = reinterpret_cast<GraalObject*> (this)->Set(index, value);
+        return GetIsolate()->HasPendingException() ? Nothing<bool>() : Just(success);
     }
 
     Maybe<bool> Object::Set(Local<Context> context, Local<Value> key, Local<Value> value) {
-        return Just(reinterpret_cast<GraalObject*> (this)->Set(key, value));
+        bool success = reinterpret_cast<GraalObject*> (this)->Set(key, value);
+        return GetIsolate()->HasPendingException() ? Nothing<bool>() : Just(success);
     }
 
     Maybe<bool> Object::SetLazyDataProperty(
@@ -1055,8 +1067,11 @@ namespace v8 {
 
     Local<Value> TryCatch::ReThrow() {
         rethrow_ = true;
-        exception_ = nullptr;
         GraalIsolate* graal_isolate = reinterpret_cast<GraalIsolate*> (i_isolate_);
+        if (exception_ != nullptr) {
+            graal_isolate->GetJNIEnv()->DeleteLocalRef((jobject) exception_);
+            exception_ = nullptr;
+        }
         if (!graal_isolate->GetJNIEnv()->ExceptionCheck()) {
             graal_isolate->ThrowException(Null(i_isolate_));
         }
@@ -1082,11 +1097,15 @@ namespace v8 {
                 Local<v8::Message> message = Message();
                 env->ExceptionClear();
                 graal_isolate->NotifyMessageListener(message, exception, java_exception);
+                env->DeleteLocalRef(java_exception);
             } else if (REPORT_CAUGHT_EXCEPTIONS) {
                 env->ExceptionDescribe();
             } else {
                 env->ExceptionClear();
             }
+        }
+        if (exception_ != nullptr) {
+            graal_isolate->GetJNIEnv()->DeleteLocalRef((jobject) exception_);
         }
     }
 
@@ -1204,7 +1223,6 @@ namespace v8 {
 
     bool V8::Initialize(int build_config) {
         TRACE
-        GraalIsolate::InitThreadLocals();
         return true;
     }
 
@@ -1270,8 +1288,6 @@ namespace v8 {
         bool show_help = false;
         bool use_jvm = false;
         bool use_native = false;
-        bool show_jvm_warning = false;
-        bool show_native_warning = false;
         std::string vm_args;
 
         int unprocessed = 0;
@@ -1286,20 +1302,7 @@ namespace v8 {
                 classpath = arg + sizeof ("--vm.classpath") - 1;
             } else if (!strncmp(arg, "--vm.cp", sizeof ("--vm.cp") - 1)) {
                 classpath = arg + sizeof ("--vm.cp") - 1;
-            } else if (!strncmp(arg, "--jvm.classpath", sizeof ("--jvm.classpath") - 1)) {
-                show_jvm_warning = true;
-                classpath = arg + sizeof ("--jvm.classpath") - 1;
-            } else if (!strncmp(arg, "--jvm.cp", sizeof ("--jvm.cp") - 1)) {
-                show_jvm_warning = true;
-                classpath = arg + sizeof ("--jvm.cp") - 1;
-            } else if (!strncmp(arg, "--vm.", sizeof ("--vm.") - 1) || !strncmp(arg, "--jvm.", sizeof ("--jvm.") - 1) || (!strncmp(arg, "--native.", sizeof ("--native.") - 1) && strcmp(arg, "--native.help"))) {
-                if (arg[2] == 'j') {
-                    use_jvm = true;
-                    show_jvm_warning = true;
-                } else if (arg[2] == 'n') {
-                    use_native = true;
-                    show_native_warning = true;
-                }
+            } else if (!strncmp(arg, "--vm.", sizeof ("--vm.") - 1)) {
                 const char *trailing = strchr(arg, '.') + 1;
                 if (!vm_args.empty()) {
                     vm_args.append(" ");
@@ -1360,12 +1363,6 @@ namespace v8 {
             // claim that we understood and processed all command line options
             // (we have termined already if we encountered an unknown option)
             *argc = 1;
-        }
-        if (show_jvm_warning) {
-            fprintf(stderr, "'--jvm.*' options are deprecated, use '--vm.*' instead.\n");
-        }
-        if (show_native_warning) {
-            fprintf(stderr, "'--native.*' options are deprecated, use '--vm.*' instead.\n");
         }
         if (show_help) {
             // show help and terminate
@@ -1486,9 +1483,13 @@ namespace v8 {
         if (pending) env->ExceptionClear();
         int32_t result = graal_value->Int32Value();
         if (env->ExceptionCheck()) {
+            if (pending) env->DeleteLocalRef(pending);
             return Nothing<int32_t>();
         } else {
-            if (pending) env->Throw(pending);
+            if (pending) {
+                env->Throw(pending);
+                env->DeleteLocalRef(pending);
+            }
             return Just<int32_t>(result);
         }
     }
@@ -1500,9 +1501,13 @@ namespace v8 {
         if (pending) env->ExceptionClear();
         uint32_t result = graal_value->Uint32Value();
         if (env->ExceptionCheck()) {
+            if (pending) env->DeleteLocalRef(pending);
             return Nothing<uint32_t>();
         } else {
-            if (pending) env->Throw(pending);
+            if (pending) {
+                env->Throw(pending);
+                env->DeleteLocalRef(pending);
+            }
             return Just<uint32_t>(result);
         }
     }
@@ -1522,9 +1527,13 @@ namespace v8 {
         if (pending) env->ExceptionClear();
         double result = graal_value->NumberValue();
         if (env->ExceptionCheck()) {
+            if (pending) env->DeleteLocalRef(pending);
             return Nothing<double>();
         } else {
-            if (pending) env->Throw(pending);
+            if (pending) {
+                env->Throw(pending);
+                env->DeleteLocalRef(pending);
+            }
             return Just<double>(result);
         }
     }
@@ -1696,11 +1705,15 @@ namespace v8 {
             // Restore the original pending exception (unless we managed
             // to generate a new one from the call above already)
             if (env->ExceptionCheck()) {
+                if (exception_object != nullptr) {
+                    env->DeleteLocalRef(exception_object);
+                }
                 exception_object = env->ExceptionOccurred();
             } else {
                 env->Throw(java_exception);
             }
             GraalValue* graal_exception = GraalValue::FromJavaObject(graal_isolate, exception_object);
+            env->DeleteLocalRef(java_exception);
             Value* v8_exception = reinterpret_cast<Value*> (graal_exception);
             return Local<Value>::New(i_isolate_, v8_exception);
         } else {
@@ -1721,10 +1734,13 @@ namespace v8 {
             // (and hope that the value returned by the callback
             // is the same as if we asked when the exception was thrown).
             // See fatal_try_catch.HasCaught() in node.cc
-            abort();
+            GraalIsolate::Abort();
         }
         if (rethrow_) {
-            return !env->IsSameObject((jobject) exception_, env->ExceptionOccurred());
+            jobject java_exception = env->ExceptionOccurred();
+            bool caught = !env->IsSameObject((jobject) exception_, java_exception);
+            env->DeleteLocalRef(java_exception);
+            return caught;
         } else {
             return env->ExceptionCheck();
         }
@@ -1732,8 +1748,10 @@ namespace v8 {
 
     bool TryCatch::HasTerminated() const {
         GraalIsolate* graal_isolate = reinterpret_cast<GraalIsolate*> (i_isolate_);
-        jobject java_exception = graal_isolate->GetJNIEnv()->ExceptionOccurred();
+        JNIEnv* env = graal_isolate->GetJNIEnv();
+        jobject java_exception = env->ExceptionOccurred();
         JNI_CALL(jboolean, terminated, graal_isolate, GraalAccessMethod::try_catch_has_terminated, Boolean, java_exception);
+        env->DeleteLocalRef(java_exception);
         return terminated;
     }
 
@@ -2702,6 +2720,7 @@ namespace v8 {
         void* address = private_->delegate->ReallocateBufferMemory(nullptr, size, nullptr);
         jobject buffer = env->NewDirectByteBuffer(address, size);
         JNI_CALL_VOID(graal_isolate, GraalAccessMethod::value_serializer_release, private_->serializer, buffer);
+        env->DeleteLocalRef(buffer);
         return {(uint8_t*) address, (size_t) size};
     }
 
@@ -3046,8 +3065,7 @@ namespace v8 {
     }
 
     bool Value::SameValue(Local<Value> that) const {
-        TRACE
-        return false;
+        return reinterpret_cast<const GraalValue*> (this)->SameValue(that);
     }
 
     int Object::GetIdentityHash() {
@@ -3244,6 +3262,7 @@ namespace v8 {
         }
 
         jobject java_function = graal_isolate->GetJNIEnv()->GetObjectArrayElement((jobjectArray) java_array, 0);
+        env->DeleteLocalRef(java_array);
         GraalFunction* graal_function = GraalFunction::Allocate(graal_isolate, java_function);
         Function* v8_function = reinterpret_cast<Function*> (graal_function);
         return Local<Function>::New(isolate, v8_function);
@@ -3630,6 +3649,24 @@ namespace v8 {
         return std::unique_ptr<v8::BackingStore>(reinterpret_cast<v8::BackingStore*>(new GraalBackingStore(java_store, data, byte_length)));
     }
 
+    std::unique_ptr<BackingStore> SharedArrayBuffer::NewBackingStore(void* data, size_t byte_length, v8::BackingStore::DeleterCallback deleter, void* deleter_data) {
+        GraalIsolate* graal_isolate = CurrentIsolate();
+        jobject java_store;
+        if (data == nullptr) {
+            java_store = nullptr;
+        } else {
+            JNIEnv* env = graal_isolate->GetJNIEnv();
+            jobject java_buffer = env->NewDirectByteBuffer(data, byte_length);
+            java_store = env->NewGlobalRef(java_buffer);
+            env->DeleteLocalRef(java_buffer);
+
+            JNI_CALL_VOID(graal_isolate, GraalAccessMethod::backing_store_register_callback, java_store, (jlong) data, (jint) byte_length, (jlong) deleter_data, (jlong) deleter);
+        }
+
+        return std::unique_ptr<v8::BackingStore>(reinterpret_cast<v8::BackingStore*>(
+                        new GraalBackingStore(java_store, data, byte_length, byte_length, true, false, nullptr)));
+    }
+
     std::shared_ptr<BackingStore> ArrayBuffer::GetBackingStore() {
         return reinterpret_cast<GraalArrayBuffer*> (this)->GetBackingStore();
     }
@@ -3647,7 +3684,11 @@ namespace v8 {
 
     BackingStore::~BackingStore() {
         const GraalBackingStore* graal_store = reinterpret_cast<const GraalBackingStore*> (this);
+        jobject java_shared_byte_length = graal_store->GetJavaSharedByteLength();
         jobject java_store = graal_store->GetJavaStore();
+        if (java_shared_byte_length != nullptr) {
+            CurrentIsolate()->GetJNIEnv()->DeleteGlobalRef(java_shared_byte_length);
+        }
         if (java_store != nullptr) {
             CurrentIsolate()->GetJNIEnv()->DeleteGlobalRef(java_store);
         }
@@ -3656,9 +3697,13 @@ namespace v8 {
     Local<SharedArrayBuffer> SharedArrayBuffer::New(Isolate* isolate, std::shared_ptr<BackingStore> backing_store) {
         GraalIsolate* graal_isolate = reinterpret_cast<GraalIsolate*> (isolate);
         jobject java_context = graal_isolate->CurrentJavaContext();
-        jobject java_store = reinterpret_cast<GraalBackingStore*> (backing_store.get())->GetJavaStore();
+        GraalBackingStore* graal_store = reinterpret_cast<GraalBackingStore*> (backing_store.get());
+        jobject java_store = graal_store->GetJavaStore();
+        jobject java_shared_byte_length = graal_store->GetJavaSharedByteLength();
         void* data = backing_store->Data();
-        JNI_CALL(jobject, java_array_buffer, isolate, GraalAccessMethod::shared_array_buffer_new, Object, java_context, java_store, (jlong) data);
+        jlong max_byte_length = backing_store->IsResizableByUserJavaScript() ? (jlong) backing_store->MaxByteLength() : -1;
+        JNI_CALL(jobject, java_array_buffer, isolate, GraalAccessMethod::shared_array_buffer_new, Object, java_context, java_store, java_shared_byte_length,
+                        (jlong) data, (jlong) backing_store->ByteLength(), max_byte_length);
         GraalArrayBuffer* graal_object = GraalArrayBuffer::Allocate(graal_isolate, java_array_buffer, true, true);
         SharedArrayBuffer* v8_object = reinterpret_cast<SharedArrayBuffer*> (graal_object);
         return Local<SharedArrayBuffer>::New(isolate, v8_object);
@@ -3672,15 +3717,27 @@ namespace v8 {
         JNIEnv* env = graal_isolate->GetJNIEnv();
         void* pointer = nullptr;
         size_t byte_length = 0;
+        size_t max_byte_length = 0;
+        bool resizable = false;
         jobject java_store = NULL;
+        jobject java_shared_byte_length = NULL;
         if (java_buffer != nullptr) {
             pointer = env->GetDirectBufferAddress(java_buffer);
             JNI_CALL_VOID(graal_isolate, GraalAccessMethod::shared_array_buffer_externalize, java_array_buffer, (jlong) pointer);
-            byte_length = env->GetDirectBufferCapacity(java_buffer);
+            byte_length = ByteLength();
+            JNI_CALL(jlong, java_max_byte_length, graal_isolate, GraalAccessMethod::array_buffer_max_byte_length, Long, java_array_buffer);
+            resizable = java_max_byte_length >= 0;
+            max_byte_length = resizable ? (size_t) java_max_byte_length : byte_length;
+            if (resizable) {
+                JNI_CALL(jobject, local_java_shared_byte_length, graal_isolate, GraalAccessMethod::shared_array_buffer_byte_length_object, Object, java_array_buffer);
+                java_shared_byte_length = env->NewGlobalRef(local_java_shared_byte_length);
+                env->DeleteLocalRef(local_java_shared_byte_length);
+            }
             java_store = env->NewGlobalRef(java_buffer);
             env->DeleteLocalRef(java_buffer);
         }
-        return std::shared_ptr<v8::BackingStore>(reinterpret_cast<v8::BackingStore*>(new GraalBackingStore(java_store, pointer, byte_length)));
+        return std::shared_ptr<v8::BackingStore>(reinterpret_cast<v8::BackingStore*>(
+                        new GraalBackingStore(java_store, pointer, byte_length, max_byte_length, true, resizable, java_shared_byte_length)));
     }
 
     CompiledWasmModule WasmModuleObject::GetCompiledModule() {
@@ -3721,14 +3778,18 @@ namespace v8 {
     void Isolate::DateTimeConfigurationChangeNotification(TimeZoneDetection time_zone_detection) {
         // Note: per-process env var lock is still being held by RealEnvStore at this point.
         GraalIsolate* graal_isolate = reinterpret_cast<GraalIsolate*>(this);
+        JNIEnv* env = graal_isolate->GetJNIEnv();
         jstring tz_java_string = NULL;
         if (time_zone_detection == TimeZoneDetection::kRedetect) {
             std::unique_ptr<const char[]> tz_cstr = GetEnv("TZ");
             if (tz_cstr) {
-                tz_java_string = graal_isolate->GetJNIEnv()->NewStringUTF(tz_cstr.get());
+                tz_java_string = env->NewStringUTF(tz_cstr.get());
             }
         }
         JNI_CALL_VOID(graal_isolate, GraalAccessMethod::date_time_configuration_change_notification, (jint) time_zone_detection, tz_java_string);
+        if (tz_java_string != nullptr) {
+            env->DeleteLocalRef(tz_java_string);
+        }
     }
 
     std::unique_ptr<MicrotaskQueue> MicrotaskQueue::New(Isolate* isolate, MicrotasksPolicy policy) {
@@ -3768,6 +3829,11 @@ namespace v8 {
             Isolate* isolate, Local<Context> context,
             Local<Promise::Resolver> promise_resolver, MeasureMemoryMode mode) {
         return std::unique_ptr<MeasureMemoryDelegate> (new DefaultMeasureMemoryDelegate(promise_resolver, mode));
+    }
+
+    size_t V8::GetWasmMemoryReservationSizeInBytes(WasmMemoryType type, size_t byte_capacity) {
+        TRACE
+        return 0;
     }
 
     bool V8::EnableWebAssemblyTrapHandler(bool use_v8_signal_handler) {
@@ -4182,7 +4248,8 @@ namespace v8 {
         void* data = env->GetDirectBufferAddress(java_buffer);
         jobject java_store = env->NewGlobalRef(java_buffer);
         env->DeleteLocalRef(java_buffer);
-        std::unique_ptr<BackingStore> backing_store = std::unique_ptr<BackingStore>(reinterpret_cast<BackingStore*>(new GraalBackingStore(java_store, data, byte_length)));
+        std::unique_ptr<BackingStore> backing_store = std::unique_ptr<BackingStore>(reinterpret_cast<BackingStore*>(
+                        new GraalBackingStore(java_store, data, byte_length, byte_length, true, false, nullptr)));
         return New(isolate, std::move(backing_store));
     }
 
@@ -4209,12 +4276,19 @@ namespace v8 {
     }
 
     bool Data::IsValue() const {
-        TRACE
-        return true;
+        return reinterpret_cast<const GraalData*> (this)->IsValue();
+    }
+
+    bool Data::IsPrivate() const {
+        return reinterpret_cast<const GraalData*> (this)->IsPrivate();
+    }
+
+    bool Data::IsModule() const {
+        return reinterpret_cast<const GraalData*> (this)->IsModule();
     }
 
     bool Data::IsModuleRequest() const {
-        return reinterpret_cast<const GraalData*>(this)->IsModuleRequest();
+        return reinterpret_cast<const GraalData*> (this)->IsModuleRequest();
     }
 
     AllocationProfile* HeapProfiler::GetAllocationProfile() {
@@ -4223,8 +4297,15 @@ namespace v8 {
     }
 
     size_t BackingStore::MaxByteLength() const {
-        TRACE
-        return this->ByteLength();
+        return reinterpret_cast<const GraalBackingStore*> (this)->MaxByteLength();
+    }
+
+    bool BackingStore::IsShared() const {
+        return reinterpret_cast<const GraalBackingStore*> (this)->IsShared();
+    }
+
+    bool BackingStore::IsResizableByUserJavaScript() const {
+        return reinterpret_cast<const GraalBackingStore*> (this)->IsResizableByUserJavaScript();
     }
 
     ModuleImportPhase ModuleRequest::GetPhase() const {
@@ -4265,13 +4346,29 @@ namespace v8 {
     }
 
     MaybeLocal<Array> Array::New(Local<Context> context, size_t length, std::function<MaybeLocal<v8::Value>()> next_value_callback) {
-        TRACE
-        return Local<Array>();
+        GraalContext* graal_context = reinterpret_cast<GraalContext*> (*context);
+        GraalIsolate* graal_isolate = graal_context->Isolate();
+        JNIEnv* env = graal_isolate->GetJNIEnv();
+        jobjectArray java_elements = env->NewObjectArray(length, graal_isolate->GetObjectClass(), NULL);
+        for (size_t i = 0; i < length; i++) {
+            Local<Value> value;
+            if (!next_value_callback().ToLocal(&value)) {
+                env->DeleteLocalRef(java_elements);
+                return {};
+            }
+            jobject java_element = reinterpret_cast<GraalValue*> (*value)->GetJavaObject();
+            env->SetObjectArrayElement(java_elements, i, java_element);
+        }
+        jobject java_context = graal_context->GetJavaObject();
+        JNI_CALL(jobject, java_array, graal_isolate, GraalAccessMethod::array_new_from_elements, Object, java_context, java_elements);
+        env->DeleteLocalRef(java_elements);
+        GraalArray* graal_array = GraalArray::Allocate(graal_isolate, java_array);
+        v8::Array* v8_array = reinterpret_cast<v8::Array*> (graal_array);
+        return v8::Local<v8::Array>::New(context->GetIsolate(), v8_array);
     }
 
     MaybeLocal<Object> RegExp::Exec(Local<Context> context, Local<String> subject) {
-        TRACE
-        return Local<Object>();
+        return reinterpret_cast<GraalRegExp*> (this)->Exec(context, subject);
     }
 
     Maybe<bool> Object::SetNativeDataProperty(
@@ -4295,6 +4392,10 @@ namespace v8 {
     }
 
     void Promise::MarkAsHandled() {
+        reinterpret_cast<GraalPromise*> (this)->MarkAsHandled();
+    }
+
+    void Promise::MarkAsSilent() {
         TRACE
     }
 

@@ -17,8 +17,8 @@ Applications can freely import and use NPM packages, including native ones.
 
 As of GraalVM for JDK 21, the GraalVM Node.js runtime is available as a separate distribution.
 Two standalone runtime options are available for both Oracle GraalVM and GraalVM Community Edition: a Native Image compiled launcher or a JVM-based runtime.
-To distinguish between them, the GraalVM Community Edition version has the suffix `-community` in the name: `graaljs-community-<version>-<os>-<arch>.tar.gz`, `graalnodejs-community-<version>-<os>-<arch>.tar.gz`.
-A standalone that comes with a JVM has a `-jvm` suffix in a name.
+To distinguish between them, the GraalVM Community Edition version has the suffix `-community` in the name: `graaljs-community-<version>-<os>-<arch>.tar.gz`, `graalnode24-community-<version>-<os>-<arch>.tar.gz`.
+A GraalVM Node.js standalone archive includes the Node.js major version in its name, for example `graalnode24`; a standalone that comes with a JVM has a `-jvm` suffix in its name.
 
 To enable the GraalVM Node.js runtime, install the Node.js distribution based on Oracle GraalVM or GraalVM Community Edition for your operating system.
 
@@ -161,7 +161,7 @@ The most notable examples show how:
 2. [Java objects can be shared between Node.js worker threads](https://github.com/graalvm/graaljs/blob/master/graal-nodejs/test/graal/unit/javaMessages.js).
 3. [JavaScript `Promise` objects can be used to `await` on messages from workers, using Java objects to bind promises to worker messages](https://github.com/graalvm/graaljs/blob/master/graal-nodejs/test/graal/unit/workerInteropPromises.js).
 
-## Frequently Asked Questions
+## Node.js FAQ
 
 ### Is GraalVM's Node.js runtime compatible with the original Node implementation?
 GraalVM's Node.js runtime is largely compatible with the original Node.js (based on the V8 engine).
@@ -207,4 +207,3 @@ For more details, see [Installing `npm` Packages Globally](NodeJS.md#installing-
 ### Related Documentation
 
 * [Differences Between `node` Native Launcher and a Java `Context`](NodeJSVSJavaScriptContext.md)
-

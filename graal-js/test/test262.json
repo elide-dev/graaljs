@@ -2030,102 +2030,6 @@
     "status" : "SKIP",
     "comment" : "Long-running generated Unicode tests."
   }, {
-    "filePath" : "built-ins/Temporal/Duration/compare/relativeto-propertybag-invalid-offset-string.js",
-    "status" : "FAIL",
-    "comment" : "new failures 2026-01-09"
-  }, {
-    "filePath" : "built-ins/Temporal/Duration/compare/relativeto-string-invalid.js",
-    "status" : "FAIL",
-    "comment" : "new failures 2026-03-22"
-  }, {
-    "filePath" : "built-ins/Temporal/Duration/from/argument-string-invalid.js",
-    "status" : "FAIL",
-    "comment" : "new failures 2026-03-22"
-  }, {
-    "filePath" : "built-ins/Temporal/Duration/prototype/round/case-where-relativeto-affects-rounding-mode-half-even.js",
-    "status" : "FAIL",
-    "comment" : "new failures 2026-03-22"
-  }, {
-    "filePath" : "built-ins/Temporal/Duration/prototype/round/relativeto-propertybag-invalid-offset-string.js",
-    "status" : "FAIL",
-    "comment" : "new failures 2026-01-09"
-  }, {
-    "filePath" : "built-ins/Temporal/Duration/prototype/round/relativeto-string-invalid.js",
-    "status" : "FAIL",
-    "comment" : "new failures 2026-03-22"
-  }, {
-    "filePath" : "built-ins/Temporal/Duration/prototype/round/rounding-window.js",
-    "status" : "FAIL",
-    "comment" : "new failures 2026-01-09"
-  }, {
-    "filePath" : "built-ins/Temporal/Duration/prototype/total/relativeto-propertybag-invalid-offset-string.js",
-    "status" : "FAIL",
-    "comment" : "new failures 2026-01-09"
-  }, {
-    "filePath" : "built-ins/Temporal/Duration/prototype/total/relativeto-string-invalid.js",
-    "status" : "FAIL",
-    "comment" : "new failures 2026-03-22"
-  }, {
-    "filePath" : "built-ins/Temporal/Duration/prototype/total/rounding-window.js",
-    "status" : "FAIL",
-    "comment" : "new failures 2026-01-09"
-  }, {
-    "filePath" : "built-ins/Temporal/Instant/from/argument-string-invalid.js",
-    "status" : "FAIL",
-    "comment" : "new failures 2026-01-09"
-  }, {
-    "filePath" : "built-ins/Temporal/PlainDate/from/argument-string-invalid.js",
-    "status" : "FAIL",
-    "comment" : "new failures 2026-01-09"
-  }, {
-    "filePath" : "built-ins/Temporal/PlainDateTime/from/argument-string-invalid.js",
-    "status" : "FAIL",
-    "comment" : "new failures 2026-01-09"
-  }, {
-    "filePath" : "built-ins/Temporal/PlainTime/from/argument-string-invalid.js",
-    "status" : "FAIL",
-    "comment" : "new failures 2026-01-09"
-  }, {
-    "filePath" : "built-ins/Temporal/PlainYearMonth/prototype/add/argument-lower-units.js",
-    "status" : "FAIL",
-    "comment" : "new failures 2026-03-22"
-  }, {
-    "filePath" : "built-ins/Temporal/PlainYearMonth/prototype/add/options-read-before-algorithmic-validation.js",
-    "status" : "FAIL",
-    "comment" : "new failures 2026-03-22"
-  }, {
-    "filePath" : "built-ins/Temporal/PlainYearMonth/prototype/add/overflow.js",
-    "status" : "FAIL",
-    "comment" : "new failures 2026-03-22"
-  }, {
-    "filePath" : "built-ins/Temporal/PlainYearMonth/prototype/add/subtract-from-last-representable-month.js",
-    "status" : "FAIL",
-    "comment" : "new failures 2026-03-22"
-  }, {
-    "filePath" : "built-ins/Temporal/PlainYearMonth/prototype/subtract/argument-lower-units.js",
-    "status" : "FAIL",
-    "comment" : "new failures 2026-03-22"
-  }, {
-    "filePath" : "built-ins/Temporal/PlainYearMonth/prototype/subtract/options-read-before-algorithmic-validation.js",
-    "status" : "FAIL",
-    "comment" : "new failures 2026-03-22"
-  }, {
-    "filePath" : "built-ins/Temporal/PlainYearMonth/prototype/subtract/overflow.js",
-    "status" : "FAIL",
-    "comment" : "new failures 2026-03-22"
-  }, {
-    "filePath" : "built-ins/Temporal/PlainYearMonth/prototype/subtract/subtract-from-last-representable-month.js",
-    "status" : "FAIL",
-    "comment" : "new failures 2026-03-22"
-  }, {
-    "filePath" : "built-ins/Temporal/ZonedDateTime/from/argument-string-invalid.js",
-    "status" : "FAIL",
-    "comment" : "new failures 2026-01-09"
-  }, {
-    "filePath" : "built-ins/Temporal/ZonedDateTime/from/offset-string-invalid.js",
-    "status" : "FAIL",
-    "comment" : "new failures 2026-01-09"
-  }, {
     "filePath" : "built-ins/TypedArray/prototype/set/typedarray-arg-set-values-same-buffer-other-type.js",
     "status" : "PASS",
     "statusOverrides" : {
@@ -2133,97 +2037,86 @@
     },
     "comment" : "Incorrect test (assumes little endian platform), see https://github.com/tc39/test262/issues/757"
   }, {
+    "filePath" : "built-ins/TypedArray/prototype/slice/speciesctor-return-same-buffer-with-offset.js",
+    "status" : "PASS",
+    "statusOverrides" : {
+      "STAGING" : "FAIL"
+    },
+    "comment" : "Incorrect test: has 'mutable' expectations even for TAs over immutable buffers."
+  }, {
+    "filePath" : "built-ins/TypedArrayConstructors/internals/GetOwnProperty/BigInt/index-prop-desc.js",
+    "status" : "PASS",
+    "statusOverrides" : {
+      "STAGING" : "FAIL"
+    },
+    "comment" : "Incorrect test: has 'mutable' expectations even for TAs over immutable buffers."
+  }, {
+    "filePath" : "built-ins/TypedArrayConstructors/internals/GetOwnProperty/index-prop-desc.js",
+    "status" : "PASS",
+    "statusOverrides" : {
+      "STAGING" : "FAIL"
+    },
+    "comment" : "Incorrect test: has 'mutable' expectations even for TAs over immutable buffers."
+  }, {
+    "filePath" : "built-ins/TypedArrayConstructors/internals/Set/bigint-tonumber.js",
+    "status" : "PASS",
+    "statusOverrides" : {
+      "STAGING" : "FAIL"
+    },
+    "comment" : "Incorrect test: has 'mutable' expectations even for TAs over immutable buffers."
+  }, {
+    "filePath" : "built-ins/TypedArrayConstructors/internals/Set/BigInt/null-tobigint.js",
+    "status" : "PASS",
+    "statusOverrides" : {
+      "STAGING" : "FAIL"
+    },
+    "comment" : "Incorrect test: has 'mutable' expectations even for TAs over immutable buffers."
+  }, {
+    "filePath" : "built-ins/TypedArrayConstructors/internals/Set/BigInt/number-tobigint.js",
+    "status" : "PASS",
+    "statusOverrides" : {
+      "STAGING" : "FAIL"
+    },
+    "comment" : "Incorrect test: has 'mutable' expectations even for TAs over immutable buffers."
+  }, {
+    "filePath" : "built-ins/TypedArrayConstructors/internals/Set/BigInt/string-nan-tobigint.js",
+    "status" : "PASS",
+    "statusOverrides" : {
+      "STAGING" : "FAIL"
+    },
+    "comment" : "Incorrect test: has 'mutable' expectations even for TAs over immutable buffers."
+  }, {
+    "filePath" : "built-ins/TypedArrayConstructors/internals/Set/BigInt/symbol-tobigint.js",
+    "status" : "PASS",
+    "statusOverrides" : {
+      "STAGING" : "FAIL"
+    },
+    "comment" : "Incorrect test: has 'mutable' expectations even for TAs over immutable buffers."
+  }, {
+    "filePath" : "built-ins/TypedArrayConstructors/internals/Set/BigInt/tonumber-value-throws.js",
+    "status" : "PASS",
+    "statusOverrides" : {
+      "STAGING" : "FAIL"
+    },
+    "comment" : "Incorrect test: has 'mutable' expectations even for TAs over immutable buffers."
+  }, {
+    "filePath" : "built-ins/TypedArrayConstructors/internals/Set/BigInt/undefined-tobigint.js",
+    "status" : "PASS",
+    "statusOverrides" : {
+      "STAGING" : "FAIL"
+    },
+    "comment" : "Incorrect test: has 'mutable' expectations even for TAs over immutable buffers."
+  }, {
+    "filePath" : "built-ins/TypedArrayConstructors/internals/Set/tonumber-value-throws.js",
+    "status" : "PASS",
+    "statusOverrides" : {
+      "STAGING" : "FAIL"
+    },
+    "comment" : "Incorrect test: has 'mutable' expectations even for TAs over immutable buffers."
+  }, {
     "filePath" : "intl402/DateTimeFormat/prototype/format/numbering-system.js",
     "status" : "FAIL",
     "comment" : "Problematic test - expects AM suffix with a plain (not narrow) space, see https://github.com/tc39/test262/pull/4276#issuecomment-2544146574"
-  }, {
-    "filePath" : "intl402/DateTimeFormat/prototype/format/temporal-objects-ignore-timezone.js",
-    "status" : "FAIL",
-    "comment" : "new failures 2026-03-22"
-  }, {
-    "filePath" : "intl402/DateTimeFormat/prototype/format/temporal-objects-no-time-clip-non-latin-numerals.js",
-    "status" : "FAIL",
-    "comment" : "new failures 2026-03-22"
-  }, {
-    "filePath" : "intl402/DateTimeFormat/prototype/format/temporal-objects-no-time-clip-weekday.js",
-    "status" : "FAIL",
-    "comment" : "new failures 2026-03-22"
-  }, {
-    "filePath" : "intl402/DateTimeFormat/prototype/format/temporal-objects-no-time-clip.js",
-    "status" : "FAIL",
-    "comment" : "new failures 2026-03-22"
-  }, {
-    "filePath" : "intl402/DateTimeFormat/prototype/format/temporal-plaindatetime-formatting-timezonename.js",
-    "status" : "FAIL",
-    "comment" : "new failures 2026-03-22"
-  }, {
-    "filePath" : "intl402/DateTimeFormat/prototype/format/temporal-plaintime-formatting-timezonename.js",
-    "status" : "FAIL",
-    "comment" : "new failures 2026-03-22"
-  }, {
-    "filePath" : "intl402/DateTimeFormat/prototype/formatRange/temporal-objects-ignore-timezone.js",
-    "status" : "FAIL",
-    "comment" : "new failures 2026-03-22"
-  }, {
-    "filePath" : "intl402/DateTimeFormat/prototype/formatRange/temporal-objects-no-time-clip-weekday.js",
-    "status" : "FAIL",
-    "comment" : "new failures 2026-03-22"
-  }, {
-    "filePath" : "intl402/DateTimeFormat/prototype/formatRange/temporal-objects-no-time-clip.js",
-    "status" : "FAIL",
-    "comment" : "new failures 2026-03-22"
-  }, {
-    "filePath" : "intl402/DateTimeFormat/prototype/formatRange/temporal-plaindatetime-formatting-timezonename.js",
-    "status" : "FAIL",
-    "comment" : "new failures 2026-03-22"
-  }, {
-    "filePath" : "intl402/DateTimeFormat/prototype/formatRange/temporal-plaintime-formatting-timezonename.js",
-    "status" : "FAIL",
-    "comment" : "new failures 2026-03-22"
-  }, {
-    "filePath" : "intl402/DateTimeFormat/prototype/formatRangeToParts/temporal-objects-ignore-timezone.js",
-    "status" : "FAIL",
-    "comment" : "new failures 2026-03-22"
-  }, {
-    "filePath" : "intl402/DateTimeFormat/prototype/formatRangeToParts/temporal-objects-no-time-clip-weekday.js",
-    "status" : "FAIL",
-    "comment" : "new failures 2026-03-22"
-  }, {
-    "filePath" : "intl402/DateTimeFormat/prototype/formatRangeToParts/temporal-objects-no-time-clip.js",
-    "status" : "FAIL",
-    "comment" : "new failures 2026-03-22"
-  }, {
-    "filePath" : "intl402/DateTimeFormat/prototype/formatRangeToParts/temporal-plaindatetime-formatting-timezonename.js",
-    "status" : "FAIL",
-    "comment" : "new failures 2026-03-22"
-  }, {
-    "filePath" : "intl402/DateTimeFormat/prototype/formatRangeToParts/temporal-plaintime-formatting-timezonename.js",
-    "status" : "FAIL",
-    "comment" : "new failures 2026-03-22"
-  }, {
-    "filePath" : "intl402/DateTimeFormat/prototype/formatToParts/temporal-objects-ignore-timezone.js",
-    "status" : "FAIL",
-    "comment" : "new failures 2026-03-22"
-  }, {
-    "filePath" : "intl402/DateTimeFormat/prototype/formatToParts/temporal-objects-no-time-clip-weekday.js",
-    "status" : "FAIL",
-    "comment" : "new failures 2026-03-22"
-  }, {
-    "filePath" : "intl402/DateTimeFormat/prototype/formatToParts/temporal-objects-no-time-clip.js",
-    "status" : "FAIL",
-    "comment" : "new failures 2026-03-22"
-  }, {
-    "filePath" : "intl402/DateTimeFormat/prototype/formatToParts/temporal-plaindatetime-formatting-timezonename.js",
-    "status" : "FAIL",
-    "comment" : "new failures 2026-03-22"
-  }, {
-    "filePath" : "intl402/DateTimeFormat/prototype/formatToParts/temporal-plaintime-formatting-timezonename.js",
-    "status" : "FAIL",
-    "comment" : "new failures 2026-03-22"
-  }, {
-    "filePath" : "intl402/DateTimeFormat/prototype/resolvedOptions/hourCycle-default.js",
-    "status" : "FAIL",
-    "comment" : "new failures 2024-03-15"
   }, {
     "filePath" : "intl402/Intl/getCanonicalLocales/canonicalized-tags.js",
     "status" : "PASS",
@@ -2239,10 +2132,6 @@
     },
     "comment" : "Long-running in compile mode"
   }, {
-    "filePath" : "intl402/Intl/supportedValuesOf/timeZones-include-non-continental.js",
-    "status" : "FAIL",
-    "comment" : "new failures 2025-05-08"
-  }, {
     "filePath" : "intl402/language-tags-canonicalized.js",
     "status" : "PASS",
     "statusOverrides" : {
@@ -2257,189 +2146,25 @@
     },
     "comment" : "Long-running in compile mode"
   }, {
-    "filePath" : "intl402/Temporal/Instant/prototype/toLocaleString/hourcycle.js",
-    "status" : "FAIL",
-    "comment" : "new failures 2026-01-09"
-  }, {
-    "filePath" : "intl402/Temporal/PlainDate/from/calendar-invalid-era-with-era-year.js",
-    "status" : "FAIL",
-    "comment" : "new failures 2026-01-09"
-  }, {
-    "filePath" : "intl402/Temporal/PlainDate/from/calendar-invalid-era.js",
-    "status" : "FAIL",
-    "comment" : "new failures 2026-01-09"
-  }, {
-    "filePath" : "intl402/Temporal/PlainDate/from/japanese-pre-meiji.js",
-    "status" : "FAIL",
-    "comment" : "new failures 2026-03-22"
-  }, {
-    "filePath" : "intl402/Temporal/PlainDate/prototype/add/leap-month-chinese-numerical-months.js",
-    "status" : "FAIL",
-    "comment" : "new failures 2026-03-22"
-  }, {
-    "filePath" : "intl402/Temporal/PlainDate/prototype/add/leap-month-dangi-numerical-months.js",
-    "status" : "FAIL",
-    "comment" : "new failures 2026-03-22"
-  }, {
-    "filePath" : "intl402/Temporal/PlainDate/prototype/add/leap-month-hebrew-numerical-months.js",
-    "status" : "FAIL",
-    "comment" : "new failures 2026-03-22"
-  }, {
     "filePath" : "intl402/Temporal/PlainDate/prototype/monthCode/chinese-calendar-dates.js",
     "status" : "FAIL",
-    "comment" : "new failures 2026-01-09"
-  }, {
-    "filePath" : "intl402/Temporal/PlainDate/prototype/since/leap-year-since.js",
-    "status" : "FAIL",
-    "comment" : "new failures 2026-01-09"
-  }, {
-    "filePath" : "intl402/Temporal/PlainDate/prototype/subtract/leap-month-chinese-numerical-months.js",
-    "status" : "FAIL",
-    "comment" : "new failures 2026-03-22"
-  }, {
-    "filePath" : "intl402/Temporal/PlainDate/prototype/subtract/leap-month-dangi-numerical-months.js",
-    "status" : "FAIL",
-    "comment" : "new failures 2026-03-22"
-  }, {
-    "filePath" : "intl402/Temporal/PlainDate/prototype/subtract/leap-month-hebrew-numerical-months.js",
-    "status" : "FAIL",
-    "comment" : "new failures 2026-03-22"
-  }, {
-    "filePath" : "intl402/Temporal/PlainDate/prototype/toLocaleString/ignore-timezone.js",
-    "status" : "FAIL",
-    "comment" : "new failures 2026-03-22"
-  }, {
-    "filePath" : "intl402/Temporal/PlainDateTime/from/calendar-invalid-era-with-era-year.js",
-    "status" : "FAIL",
-    "comment" : "new failures 2026-01-09"
-  }, {
-    "filePath" : "intl402/Temporal/PlainDateTime/from/calendar-invalid-era.js",
-    "status" : "FAIL",
-    "comment" : "new failures 2026-01-09"
-  }, {
-    "filePath" : "intl402/Temporal/PlainDateTime/prototype/add/leap-month-chinese-numerical-months.js",
-    "status" : "FAIL",
-    "comment" : "new failures 2026-03-22"
-  }, {
-    "filePath" : "intl402/Temporal/PlainDateTime/prototype/add/leap-month-dangi-numerical-months.js",
-    "status" : "FAIL",
-    "comment" : "new failures 2026-03-22"
-  }, {
-    "filePath" : "intl402/Temporal/PlainDateTime/prototype/add/leap-month-hebrew-numerical-months.js",
-    "status" : "FAIL",
-    "comment" : "new failures 2026-03-22"
+    "comment" : "Caused by ICU-23274: ICU4J mislabels the 1987 Chinese leap month"
   }, {
     "filePath" : "intl402/Temporal/PlainDateTime/prototype/monthCode/chinese-calendar-dates.js",
     "status" : "FAIL",
-    "comment" : "new failures 2026-01-09"
-  }, {
-    "filePath" : "intl402/Temporal/PlainDateTime/prototype/since/leap-year-since.js",
-    "status" : "FAIL",
-    "comment" : "new failures 2026-01-09"
-  }, {
-    "filePath" : "intl402/Temporal/PlainDateTime/prototype/subtract/leap-month-chinese-numerical-months.js",
-    "status" : "FAIL",
-    "comment" : "new failures 2026-03-22"
-  }, {
-    "filePath" : "intl402/Temporal/PlainDateTime/prototype/subtract/leap-month-dangi-numerical-months.js",
-    "status" : "FAIL",
-    "comment" : "new failures 2026-03-22"
-  }, {
-    "filePath" : "intl402/Temporal/PlainDateTime/prototype/subtract/leap-month-hebrew-numerical-months.js",
-    "status" : "FAIL",
-    "comment" : "new failures 2026-03-22"
-  }, {
-    "filePath" : "intl402/Temporal/PlainDateTime/prototype/toLocaleString/hourcycle.js",
-    "status" : "FAIL",
-    "comment" : "new failures 2026-01-09"
-  }, {
-    "filePath" : "intl402/Temporal/PlainDateTime/prototype/toLocaleString/ignore-timezone.js",
-    "status" : "FAIL",
-    "comment" : "new failures 2026-03-22"
+    "comment" : "Caused by ICU-23274: ICU4J mislabels the 1987 Chinese leap month"
   }, {
     "filePath" : "intl402/Temporal/PlainMonthDay/prototype/monthCode/chinese-calendar-dates.js",
     "status" : "FAIL",
-    "comment" : "new failures 2026-01-09"
-  }, {
-    "filePath" : "intl402/Temporal/PlainMonthDay/prototype/toLocaleString/basic.js",
-    "status" : "FAIL",
-    "comment" : "new failures 2026-03-22"
-  }, {
-    "filePath" : "intl402/Temporal/PlainTime/prototype/toLocaleString/hourcycle.js",
-    "status" : "FAIL",
-    "comment" : "new failures 2026-01-09"
-  }, {
-    "filePath" : "intl402/Temporal/PlainYearMonth/prototype/add/leap-month-chinese-numerical-months.js",
-    "status" : "FAIL",
-    "comment" : "new failures 2026-03-22"
-  }, {
-    "filePath" : "intl402/Temporal/PlainYearMonth/prototype/add/leap-month-dangi-numerical-months.js",
-    "status" : "FAIL",
-    "comment" : "new failures 2026-03-22"
-  }, {
-    "filePath" : "intl402/Temporal/PlainYearMonth/prototype/add/leap-month-hebrew-numerical-months.js",
-    "status" : "FAIL",
-    "comment" : "new failures 2026-03-22"
+    "comment" : "Caused by ICU-23274: ICU4J mislabels the 1987 Chinese leap month"
   }, {
     "filePath" : "intl402/Temporal/PlainYearMonth/prototype/monthCode/chinese-calendar-dates.js",
     "status" : "FAIL",
-    "comment" : "new failures 2026-01-09"
-  }, {
-    "filePath" : "intl402/Temporal/PlainYearMonth/prototype/subtract/leap-month-chinese-numerical-months.js",
-    "status" : "FAIL",
-    "comment" : "new failures 2026-03-22"
-  }, {
-    "filePath" : "intl402/Temporal/PlainYearMonth/prototype/subtract/leap-month-dangi-numerical-months.js",
-    "status" : "FAIL",
-    "comment" : "new failures 2026-03-22"
-  }, {
-    "filePath" : "intl402/Temporal/PlainYearMonth/prototype/subtract/leap-month-hebrew-numerical-months.js",
-    "status" : "FAIL",
-    "comment" : "new failures 2026-03-22"
-  }, {
-    "filePath" : "intl402/Temporal/ZonedDateTime/from/calendar-invalid-era-with-era-year.js",
-    "status" : "FAIL",
-    "comment" : "new failures 2026-01-09"
-  }, {
-    "filePath" : "intl402/Temporal/ZonedDateTime/from/calendar-invalid-era.js",
-    "status" : "FAIL",
-    "comment" : "new failures 2026-01-09"
-  }, {
-    "filePath" : "intl402/Temporal/ZonedDateTime/prototype/add/leap-month-chinese-numerical-months.js",
-    "status" : "FAIL",
-    "comment" : "new failures 2026-03-22"
-  }, {
-    "filePath" : "intl402/Temporal/ZonedDateTime/prototype/add/leap-month-dangi-numerical-months.js",
-    "status" : "FAIL",
-    "comment" : "new failures 2026-03-22"
-  }, {
-    "filePath" : "intl402/Temporal/ZonedDateTime/prototype/add/leap-month-hebrew-numerical-months.js",
-    "status" : "FAIL",
-    "comment" : "new failures 2026-03-22"
+    "comment" : "Caused by ICU-23274: ICU4J mislabels the 1987 Chinese leap month"
   }, {
     "filePath" : "intl402/Temporal/ZonedDateTime/prototype/monthCode/chinese-calendar-dates.js",
     "status" : "FAIL",
-    "comment" : "new failures 2026-01-09"
-  }, {
-    "filePath" : "intl402/Temporal/ZonedDateTime/prototype/since/leap-year-since.js",
-    "status" : "FAIL",
-    "comment" : "new failures 2026-01-09"
-  }, {
-    "filePath" : "intl402/Temporal/ZonedDateTime/prototype/subtract/leap-month-chinese-numerical-months.js",
-    "status" : "FAIL",
-    "comment" : "new failures 2026-03-22"
-  }, {
-    "filePath" : "intl402/Temporal/ZonedDateTime/prototype/subtract/leap-month-dangi-numerical-months.js",
-    "status" : "FAIL",
-    "comment" : "new failures 2026-03-22"
-  }, {
-    "filePath" : "intl402/Temporal/ZonedDateTime/prototype/subtract/leap-month-hebrew-numerical-months.js",
-    "status" : "FAIL",
-    "comment" : "new failures 2026-03-22"
-  }, {
-    "filePath" : "intl402/Temporal/ZonedDateTime/prototype/toLocaleString/hourcycle.js",
-    "status" : "FAIL",
-    "comment" : "new failures 2026-01-09"
+    "comment" : "Caused by ICU-23274: ICU4J mislabels the 1987 Chinese leap month"
   }, {
     "filePath" : "language/comments/S7.4_A5.js",
     "status" : "PASS",
@@ -2454,14 +2179,6 @@
       "COMPILE_IMMEDIATELY" : "SKIP"
     },
     "comment" : "Long-running in compile mode"
-  }, {
-    "filePath" : "language/import/import-defer/evaluation-triggers/ignore-super-property-set-exported.js",
-    "status" : "FAIL",
-    "comment" : "Incorrect test: Expects `super.exported = 14` not to trigger module evaluation when `this` is deferred module namespace object; see https://github.com/tc39/test262/issues/4980"
-  }, {
-    "filePath" : "language/import/import-defer/evaluation-triggers/ignore-super-property-set-not-exported.js",
-    "status" : "FAIL",
-    "comment" : "Incorrect test: Expects `super.notExported = 14` not to trigger module evaluation when `this` is deferred module namespace object; see https://github.com/tc39/test262/issues/4980"
   }, {
     "filePath" : "language/line-terminators/invalid-comment-single-cr.js",
     "status" : "PASS",
@@ -2540,39 +2257,15 @@
     },
     "comment" : "nonextensible-applies-to-private proposal"
   }, {
-    "filePath" : "staging/sm/Array/from-iterator-close.js",
-    "status" : "FAIL",
-    "comment" : "new failures 2025-01-23"
-  }, {
     "filePath" : "staging/sm/Array/length-truncate-nonconfigurable-sparse.js",
     "status" : "SKIP",
     "comment" : "Long running test"
-  }, {
-    "filePath" : "staging/sm/class/strictExecution.js",
-    "status" : "FAIL",
-    "comment" : "new failures 2025-01-23"
-  }, {
-    "filePath" : "staging/sm/class/superPropDelete.js",
-    "status" : "FAIL",
-    "comment" : "new failures 2025-01-23"
-  }, {
-    "filePath" : "staging/sm/class/superPropOrdering.js",
-    "status" : "FAIL",
-    "comment" : "new failures 2025-01-23"
   }, {
     "filePath" : "staging/sm/Date/non-iso.js",
     "status" : "FAIL",
     "comment" : "Expects new Date('<some non-ecma date>').getTime() to be NaN, but parsing of non-ecma dates is implementation specific"
   }, {
     "filePath" : "staging/sm/Date/two-digit-years.js",
-    "status" : "FAIL",
-    "comment" : "new failures 2025-01-23"
-  }, {
-    "filePath" : "staging/sm/expressions/destructuring-pattern-parenthesized.js",
-    "status" : "FAIL",
-    "comment" : "new failures 2025-01-23"
-  }, {
-    "filePath" : "staging/sm/expressions/short-circuit-compound-assignment-property-key-evaluation.js",
     "status" : "FAIL",
     "comment" : "new failures 2025-01-23"
   }, {
@@ -2604,31 +2297,11 @@
     "status" : "FAIL",
     "comment" : "new failures 2025-01-23"
   }, {
-    "filePath" : "staging/sm/Function/return-finally.js",
-    "status" : "FAIL",
-    "comment" : "new failures 2025-01-23"
-  }, {
-    "filePath" : "staging/sm/generators/return-finally.js",
-    "status" : "FAIL",
-    "comment" : "new failures 2025-01-23"
-  }, {
     "filePath" : "staging/sm/JSON/parse-with-source.js",
     "ecmaVersion" : {
       "minVersion" : 17
     },
     "comment" : "requires json-parse-with-source"
-  }, {
-    "filePath" : "staging/sm/lexical-environment/block-scoped-functions-annex-b-label.js",
-    "status" : "FAIL",
-    "comment" : "new failures 2025-01-23"
-  }, {
-    "filePath" : "staging/sm/lexical-environment/block-scoped-functions-deprecated-redecl.js",
-    "status" : "FAIL",
-    "comment" : "new failures 2025-01-23"
-  }, {
-    "filePath" : "staging/sm/Map/constructor-iterator-close.js",
-    "status" : "FAIL",
-    "comment" : "new failures 2025-01-23"
   }, {
     "filePath" : "staging/sm/Math/exp-exact.js",
     "status" : "PASS",
@@ -2679,10 +2352,6 @@
     "filePath" : "staging/sm/regress/regress-586482-4.js",
     "status" : "FAIL",
     "comment" : "Test of non-standard 'caller' property"
-  }, {
-    "filePath" : "staging/sm/statements/arrow-function-in-for-statement-head.js",
-    "status" : "FAIL",
-    "comment" : "new failures 2025-01-23"
   }, {
     "filePath" : "staging/sm/String/string-code-point-upper-lower-mapping.js",
     "javaVersion" : {

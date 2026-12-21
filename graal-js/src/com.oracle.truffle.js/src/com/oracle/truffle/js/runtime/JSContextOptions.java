@@ -66,6 +66,7 @@ import com.oracle.truffle.api.CompilerAsserts;
 import com.oracle.truffle.api.CompilerDirectives.CompilationFinal;
 import com.oracle.truffle.api.Option;
 import com.oracle.truffle.api.TruffleOptionDescriptors;
+import com.oracle.truffle.api.bytecode.BytecodeConfig;
 import com.oracle.truffle.js.builtins.CryptoBuiltins;
 import com.oracle.truffle.js.lang.JavaScriptLanguage;
 import com.oracle.truffle.js.runtime.util.UTS35Validator;
@@ -153,7 +154,7 @@ public final class JSContextOptions {
 
     public static final String SHEBANG_NAME = JS_OPTION_PREFIX + "shebang";
     @Option(name = SHEBANG_NAME, category = OptionCategory.USER, help = "Allow parsing files starting with #!.") //
-    public static final OptionKey<Boolean> SHEBANG = new OptionKey<>(false);
+    public static final OptionKey<Boolean> SHEBANG = new OptionKey<>(true);
 
     public static final String STRICT_NAME = JS_OPTION_PREFIX + "strict";
     @Option(name = STRICT_NAME, category = OptionCategory.USER, stability = OptionStability.STABLE, sandbox = SandboxPolicy.UNTRUSTED, help = "Enforce strict mode.") //
@@ -174,12 +175,12 @@ public final class JSContextOptions {
 
     public static final String REGEXP_MATCH_INDICES_NAME = JS_OPTION_PREFIX + "regexp-match-indices";
     @Option(name = REGEXP_MATCH_INDICES_NAME, category = OptionCategory.USER, help = "Enable RegExp Match Indices property.", deprecated = true) //
-    public static final OptionKey<Boolean> REGEXP_MATCH_INDICES = new OptionKey<>(false);
+    public static final OptionKey<Boolean> REGEXP_MATCH_INDICES = new OptionKey<>(true);
     @CompilationFinal private boolean regexpMatchIndices;
 
     public static final String REGEXP_UNICODE_SETS_NAME = JS_OPTION_PREFIX + "regexp-unicode-sets";
     @Option(name = REGEXP_UNICODE_SETS_NAME, category = OptionCategory.USER, help = "Enable RegExp Unicode sets proposal (v flag).") //
-    public static final OptionKey<Boolean> REGEXP_UNICODE_SETS = new OptionKey<>(false);
+    public static final OptionKey<Boolean> REGEXP_UNICODE_SETS = new OptionKey<>(true);
     @CompilationFinal private boolean regexpUnicodeSets;
 
     public static final String REGEXP_STATIC_RESULT_NAME = JS_OPTION_PREFIX + "regexp-static-result";
@@ -255,8 +256,8 @@ public final class JSContextOptions {
 
     public static final String TIMER_RESOLUTION_NAME = JS_OPTION_PREFIX + "timer-resolution";
     @Option(name = TIMER_RESOLUTION_NAME, category = OptionCategory.USER, stability = OptionStability.STABLE, sandbox = SandboxPolicy.UNTRUSTED, usageSyntax = "<nanoseconds>", //
-                    help = "Resolution of timers (performance.now() and Date built-ins) in nanoseconds. Fuzzy time is used when set to 0.") //
-    public static final OptionKey<Long> TIMER_RESOLUTION = new OptionKey<>(1000000L);
+                    help = "Resolution of timers (performance.now() and Date built-ins) in nanoseconds.") //
+    public static final OptionKey<Long> TIMER_RESOLUTION = new OptionKey<>(1000000L, positiveLong());
     @CompilationFinal private long timerResolution;
 
     public static final String AGENT_CAN_BLOCK_NAME = JS_OPTION_PREFIX + "agent-can-block";
@@ -408,7 +409,7 @@ public final class JSContextOptions {
 
     public static final String CLASS_FIELDS_NAME = JS_OPTION_PREFIX + "class-fields";
     @Option(name = CLASS_FIELDS_NAME, category = OptionCategory.USER, help = "Enable the class public and private fields proposal.") //
-    public static final OptionKey<Boolean> CLASS_FIELDS = new OptionKey<>(false);
+    public static final OptionKey<Boolean> CLASS_FIELDS = new OptionKey<>(true);
     public static final int CLASS_FIELDS_ES_VERSION = JSConfig.ECMAScript2021;
 
     public static final String REGEX_DUMP_AUTOMATA_NAME = JS_OPTION_PREFIX + "regex.dump-automata";
@@ -434,10 +435,32 @@ public final class JSContextOptions {
     public static final OptionKey<Boolean> SCRIPT_ENGINE_GLOBAL_SCOPE_IMPORT = new OptionKey<>(false);
     @CompilationFinal private boolean scriptEngineGlobalScopeImport;
 
+    public enum ForeignObjectPrototypeMode {
+        NONE,
+        DEFAULT,
+        SPECIALIZED_ONLY;
+
+        @Override
+        public String toString() {
+            return switch (this) {
+                case NONE -> "false";
+                case DEFAULT -> "true";
+                case SPECIALIZED_ONLY -> "specialized-only";
+            };
+        }
+    }
+
     public static final String FOREIGN_OBJECT_PROTOTYPE_NAME = JS_OPTION_PREFIX + "foreign-object-prototype";
-    @Option(name = FOREIGN_OBJECT_PROTOTYPE_NAME, category = OptionCategory.EXPERT, stability = OptionStability.STABLE, help = "Non-JS objects have prototype (Object/Function/Array.prototype) set.") //
-    public static final OptionKey<Boolean> FOREIGN_OBJECT_PROTOTYPE = new OptionKey<>(true);
-    @CompilationFinal private boolean hasForeignObjectPrototype;
+    @Option(name = FOREIGN_OBJECT_PROTOTYPE_NAME, category = OptionCategory.EXPERT, stability = OptionStability.STABLE, usageSyntax = "true|false|specialized-only", help = "Set prototypes for non-JS objects. " +
+                    "'true' uses intermediate foreign prototypes (default), 'false' disables them, and 'specialized-only' uses Object.prototype directly for generic foreign objects while preserving specialized foreign prototypes.") //
+    public static final OptionKey<ForeignObjectPrototypeMode> FOREIGN_OBJECT_PROTOTYPE = new OptionKey<>(ForeignObjectPrototypeMode.DEFAULT,
+                    new OptionType<>("foreign-object-prototype", value -> switch (value) {
+                        case "false" -> ForeignObjectPrototypeMode.NONE;
+                        case "true" -> ForeignObjectPrototypeMode.DEFAULT;
+                        case "specialized-only" -> ForeignObjectPrototypeMode.SPECIALIZED_ONLY;
+                        default -> throw new IllegalArgumentException("Expected one of 'true', 'false', or 'specialized-only'.");
+                    }));
+    @CompilationFinal private ForeignObjectPrototypeMode foreignObjectPrototypeMode;
 
     public static final String FOREIGN_HASH_PROPERTIES_NAME = JS_OPTION_PREFIX + "foreign-hash-properties";
     @Option(name = FOREIGN_HASH_PROPERTIES_NAME, category = OptionCategory.EXPERT, help = "Allow getting/setting non-JS hash entries using the `[]` and `.` operators.") //
@@ -467,7 +490,7 @@ public final class JSContextOptions {
 
     public static final String LOCALE_NAME = JS_OPTION_PREFIX + "locale";
     @Option(name = LOCALE_NAME, category = OptionCategory.EXPERT, stability = OptionStability.STABLE, sandbox = SandboxPolicy.UNTRUSTED, usageSyntax = "<locale>", //
-                    help = "Set the default locale (Unicode BCP 47 locale identifier) to be used for locale-sensitive operations. If empty, Locale.getDefault() will be used.") //
+                    help = "Set the default locale (Unicode BCP 47 locale identifier) to be used for locale-sensitive operations. If empty, en-US is used with CONSTRAINED or stricter sandbox policies, and Locale.getDefault() is used otherwise.") //
     public static final OptionKey<String> LOCALE = new OptionKey<>("", new OptionType<>("Locale", new Function<>() {
         @Override
         public String apply(String tag) {
@@ -478,6 +501,7 @@ public final class JSContextOptions {
             }
         }
     }));
+    @CompilationFinal private String locale;
 
     public static final String FUNCTION_CONSTRUCTOR_CACHE_SIZE_NAME = JS_OPTION_PREFIX + "function-constructor-cache-size";
     @Option(name = FUNCTION_CONSTRUCTOR_CACHE_SIZE_NAME, category = OptionCategory.EXPERT, usageSyntax = "<int>", help = "Maximum size of the parsing cache used by the Function constructor to avoid re-parsing known sources.") //
@@ -566,9 +590,8 @@ public final class JSContextOptions {
     @CompilationFinal private int functionCacheLimit;
 
     public static final String TOP_LEVEL_AWAIT_NAME = JS_OPTION_PREFIX + "top-level-await";
-    @Option(name = TOP_LEVEL_AWAIT_NAME, category = OptionCategory.EXPERT, help = "Enable top-level-await.")
-    // defaulting to ecmascript-version>=2022
-    protected static final OptionKey<Boolean> TOP_LEVEL_AWAIT = new OptionKey<>(false);
+    @Option(name = TOP_LEVEL_AWAIT_NAME, category = OptionCategory.EXPERT, help = "Enable top-level-await.") //
+    protected static final OptionKey<Boolean> TOP_LEVEL_AWAIT = new OptionKey<>(true);
     @CompilationFinal private boolean topLevelAwait;
 
     public static final String USE_UTC_FOR_LEGACY_DATES_NAME = JS_OPTION_PREFIX + "use-utc-for-legacy-dates";
@@ -583,12 +606,12 @@ public final class JSContextOptions {
 
     public static final String NEW_SET_METHODS_NAME = JS_OPTION_PREFIX + "new-set-methods";
     @Option(name = NEW_SET_METHODS_NAME, category = OptionCategory.EXPERT, help = "Enable new Set methods.") //
-    public static final OptionKey<Boolean> NEW_SET_METHODS = new OptionKey<>(false);
+    public static final OptionKey<Boolean> NEW_SET_METHODS = new OptionKey<>(true);
     @CompilationFinal private boolean newSetMethods;
 
     public static final String ATOMICS_WAIT_ASYNC_NAME = JS_OPTION_PREFIX + "atomics-wait-async";
     @Option(name = ATOMICS_WAIT_ASYNC_NAME, category = OptionCategory.EXPERT, help = "Enable Atomics.waitAsync.") //
-    public static final OptionKey<Boolean> ATOMICS_WAIT_ASYNC = new OptionKey<>(false);
+    public static final OptionKey<Boolean> ATOMICS_WAIT_ASYNC = new OptionKey<>(true);
     @CompilationFinal private boolean atomicsWaitAsync;
 
     public static final String TEMPORAL_NAME = JS_OPTION_PREFIX + "temporal";
@@ -598,7 +621,7 @@ public final class JSContextOptions {
 
     public static final String ITERATOR_HELPERS_NAME = JS_OPTION_PREFIX + "iterator-helpers";
     @Option(name = ITERATOR_HELPERS_NAME, category = OptionCategory.EXPERT, help = "Enable JavaScript Iterator Helpers API.") //
-    public static final OptionKey<Boolean> ITERATOR_HELPERS = new OptionKey<>(false);
+    public static final OptionKey<Boolean> ITERATOR_HELPERS = new OptionKey<>(true);
     @CompilationFinal private boolean iteratorHelpers;
 
     public static final String ASYNC_ITERATOR_HELPERS_NAME = JS_OPTION_PREFIX + "async-iterator-helpers";
@@ -641,6 +664,11 @@ public final class JSContextOptions {
     public static final OptionKey<Boolean> STACK_TRACE_API = new OptionKey<>(false);
     @CompilationFinal private boolean stackTraceAPI;
 
+    public static final String ERROR_STACK_ACCESSOR_NAME = JS_OPTION_PREFIX + "error-stack-accessor";
+    @Option(name = ERROR_STACK_ACCESSOR_NAME, category = OptionCategory.EXPERT, help = "Enable Error Stack Accessor proposal.") //
+    public static final OptionKey<Boolean> ERROR_STACK_ACCESSOR = new OptionKey<>(false);
+    @CompilationFinal private boolean errorStackAccessor;
+
     public static final String WORKER_NAME = JS_OPTION_PREFIX + "worker";
     @Option(name = WORKER_NAME, category = OptionCategory.EXPERT, help = "Enable Worker API.") //
     public static final OptionKey<Boolean> WORKER = new OptionKey<>(false);
@@ -677,17 +705,17 @@ public final class JSContextOptions {
     public static final String ERROR_CAUSE_NAME = JS_OPTION_PREFIX + "error-cause";
     @Option(name = ERROR_CAUSE_NAME, category = OptionCategory.EXPERT, help = "" +
                     "Enable the error cause proposal. Allows an error to be chained with a cause using the optional options parameter.") //
-    public static final OptionKey<Boolean> ERROR_CAUSE = new OptionKey<>(false);
+    public static final OptionKey<Boolean> ERROR_CAUSE = new OptionKey<>(true);
     @CompilationFinal private boolean errorCause;
 
     public static final String IMPORT_ATTRIBUTES_NAME = JS_OPTION_PREFIX + "import-attributes";
     @Option(name = IMPORT_ATTRIBUTES_NAME, category = OptionCategory.USER, help = "Enable import attributes") //
-    public static final OptionKey<Boolean> IMPORT_ATTRIBUTES = new OptionKey<>(false);
+    public static final OptionKey<Boolean> IMPORT_ATTRIBUTES = new OptionKey<>(true);
     @CompilationFinal private boolean importAttributes;
 
     public static final String JSON_MODULES_NAME = JS_OPTION_PREFIX + "json-modules";
     @Option(name = JSON_MODULES_NAME, category = OptionCategory.USER, help = "Enable loading of json modules") //
-    public static final OptionKey<Boolean> JSON_MODULES = new OptionKey<>(false);
+    public static final OptionKey<Boolean> JSON_MODULES = new OptionKey<>(true);
     @CompilationFinal private boolean jsonModules;
 
     public static final String IMPORT_TEXT_NAME = JS_OPTION_PREFIX + "import-text";
@@ -726,7 +754,7 @@ public final class JSContextOptions {
 
     public static final String PRIVATE_FIELDS_IN_NAME = JS_OPTION_PREFIX + "private-fields-in";
     @Option(name = PRIVATE_FIELDS_IN_NAME, category = OptionCategory.USER, help = "Enable private field in in operator") //
-    public static final OptionKey<Boolean> PRIVATE_FIELDS_IN = new OptionKey<>(false);
+    public static final OptionKey<Boolean> PRIVATE_FIELDS_IN = new OptionKey<>(true);
     @CompilationFinal private boolean privateFieldsIn;
 
     public static final String ESM_BARE_SPECIFIER_RELATIVE_LOOKUP_NAME = JS_OPTION_PREFIX + "esm-bare-specifier-relative-lookup";
@@ -765,6 +793,11 @@ public final class JSContextOptions {
     public static final OptionKey<Boolean> TEXT_ENCODING = new OptionKey<>(false);
     @CompilationFinal private boolean textEncoding;
 
+    public static final String USE_BCI_NAME = JS_OPTION_PREFIX + "bci";
+    @Option(name = USE_BCI_NAME, category = OptionCategory.EXPERT, help = "Use Bytecode Interpreter (false, true, default, with_source, complete)") //
+    public static final OptionKey<String> USE_BCI = new OptionKey<>("false");
+    @CompilationFinal private BytecodeConfig bytecodeConfig;
+
     private static OptionType<Integer> integerRange(int min, int max) {
         return new OptionType<>("Integer", sv -> {
             try {
@@ -775,6 +808,20 @@ public final class JSContextOptions {
                 return iv;
             } catch (NumberFormatException e) {
                 throw new IllegalArgumentException(String.format(Locale.ROOT, "Value \"%s\" is not an integer in the range [%d, %d].", sv, min, max));
+            }
+        });
+    }
+
+    private static OptionType<Long> positiveLong() {
+        return new OptionType<>("Long", sv -> {
+            try {
+                long lv = Long.parseLong(sv);
+                if (lv <= 0) {
+                    throw new NumberFormatException();
+                }
+                return lv;
+            } catch (NumberFormatException e) {
+                throw new IllegalArgumentException(String.format(Locale.ROOT, "Value \"%s\" is not a positive integer.", sv));
             }
         });
     }
@@ -817,6 +864,10 @@ public final class JSContextOptions {
         this.zoneRulesBasedTimeZones = readBooleanOption(ZONE_RULES_BASED_TIME_ZONES);
         this.timerResolution = optionValues.hasBeenSet(TIMER_RESOLUTION) ? readLongOption(TIMER_RESOLUTION)
                         : sandboxPolicy.isStricterOrEqual(SandboxPolicy.UNTRUSTED) ? TimeUnit.SECONDS.toNanos(1) : TIMER_RESOLUTION.getDefaultValue();
+        this.locale = LOCALE.getValue(optionValues);
+        if (locale.isEmpty() && sandboxPolicy.isStricterOrEqual(SandboxPolicy.CONSTRAINED)) {
+            this.locale = "en-US";
+        }
         this.agentCanBlock = readBooleanOption(AGENT_CAN_BLOCK);
         this.awaitOptimization = readBooleanOption(AWAIT_OPTIMIZATION);
         this.allowEval = readBooleanOption(ALLOW_EVAL) && !readBooleanOption(DISABLE_EVAL);
@@ -825,7 +876,7 @@ public final class JSContextOptions {
         this.regexStepExecution = readBooleanOption(REGEX_STEP_EXECUTION);
         this.regexAlwaysEager = readBooleanOption(REGEX_ALWAYS_EAGER);
         this.scriptEngineGlobalScopeImport = readBooleanOption(SCRIPT_ENGINE_GLOBAL_SCOPE_IMPORT);
-        this.hasForeignObjectPrototype = readBooleanOption(FOREIGN_OBJECT_PROTOTYPE);
+        this.foreignObjectPrototypeMode = FOREIGN_OBJECT_PROTOTYPE.getValue(optionValues);
         this.hasForeignHashProperties = readBooleanOption(FOREIGN_HASH_PROPERTIES);
         this.functionArgumentsLimit = readLongOption(FUNCTION_ARGUMENTS_LIMIT);
         this.test262Mode = readBooleanOption(TEST262_MODE);
@@ -856,8 +907,9 @@ public final class JSContextOptions {
                         (this.asyncIteratorHelpers || readBooleanOption(ITERATOR_HELPERS, JSConfig.ECMAScript2025));
         this.shadowRealm = getEcmaScriptVersion() >= JSConfig.ECMAScript2015 && readBooleanOption(SHADOW_REALM);
         this.asyncContext = readBooleanOption(ASYNC_CONTEXT);
-        this.explicitResourceManagement = EXPLICIT_RESOURCE_MANAGEMENT.hasBeenSet(optionValues) ? readBooleanOption(EXPLICIT_RESOURCE_MANAGEMENT)
-                        : (v8CompatibilityMode || getEcmaScriptVersion() == JSConfig.StagingECMAScriptVersion);
+        this.explicitResourceManagement = getEcmaScriptVersion() >= JSConfig.ECMAScript2018 &&
+                        (EXPLICIT_RESOURCE_MANAGEMENT.hasBeenSet(optionValues) ? readBooleanOption(EXPLICIT_RESOURCE_MANAGEMENT)
+                                        : (v8CompatibilityMode || getEcmaScriptVersion() == JSConfig.StagingECMAScriptVersion));
         this.operatorOverloading = readBooleanOption(OPERATOR_OVERLOADING);
         this.errorCause = readBooleanOption(ERROR_CAUSE, JSConfig.ECMAScript2022);
         this.importAttributes = readBooleanOption(IMPORT_ATTRIBUTES, JSConfig.ECMAScript2025);
@@ -880,8 +932,16 @@ public final class JSContextOptions {
         this.v8Intrinsics = readBooleanOption(V8_INTRINSICS);
         this.arrayElementsAmongMembers = readBooleanOption(ARRAY_ELEMENTS_AMONG_MEMBERS);
         this.stackTraceAPI = STACK_TRACE_API.hasBeenSet(optionValues) ? readBooleanOption(STACK_TRACE_API) : (v8CompatibilityMode || nashornCompatibilityMode);
+        this.errorStackAccessor = readBooleanOption(ERROR_STACK_ACCESSOR);
         this.worker = WORKER.hasBeenSet(optionValues) ? readBooleanOption(WORKER) : testV8Mode;
         this.textEncoding = readBooleanOption(TEXT_ENCODING);
+        this.bytecodeConfig = (switch (USE_BCI.getValue(optionValues).toLowerCase(Locale.ROOT)) {
+            case "default" -> BytecodeConfig.DEFAULT;
+            case "with_source", "true" -> BytecodeConfig.WITH_SOURCE;
+            case "complete" -> BytecodeConfig.COMPLETE;
+            case "false", "" -> null;
+            default -> throw new IllegalArgumentException("Unexpected value: " + USE_BCI.getValue(optionValues));
+        });
     }
 
     private UnhandledRejectionsTrackingMode readUnhandledRejectionsMode() {
@@ -1053,7 +1113,11 @@ public final class JSContextOptions {
     }
 
     public boolean hasForeignObjectPrototype() {
-        return hasForeignObjectPrototype;
+        return foreignObjectPrototypeMode != ForeignObjectPrototypeMode.NONE;
+    }
+
+    public ForeignObjectPrototypeMode getForeignObjectPrototypeMode() {
+        return foreignObjectPrototypeMode;
     }
 
     public boolean hasForeignHashProperties() {
@@ -1172,7 +1236,7 @@ public final class JSContextOptions {
     }
 
     public String getLocale() {
-        return LOCALE.getValue(optionValues);
+        return locale;
     }
 
     public String getCharset() {
@@ -1390,8 +1454,16 @@ public final class JSContextOptions {
         return stackTraceAPI;
     }
 
+    public boolean isErrorStackAccessor() {
+        return errorStackAccessor;
+    }
+
     public short getFrequencyBasedPropertyCacheLimit() {
         return frequencyBasedPropertyCacheLimit;
+    }
+
+    public BytecodeConfig getBytecodeConfig() {
+        return bytecodeConfig;
     }
 
     public boolean isTextEncoding() {

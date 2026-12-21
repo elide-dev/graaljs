@@ -1,5 +1,5 @@
 /*
- * Copyright (c) 2020, 2023, Oracle and/or its affiliates. All rights reserved.
+ * Copyright (c) 2020, 2026, Oracle and/or its affiliates. All rights reserved.
  * DO NOT ALTER OR REMOVE COPYRIGHT NOTICES OR THIS FILE HEADER.
  *
  * The Universal Permissive License (UPL), Version 1.0
@@ -50,13 +50,17 @@ import com.oracle.truffle.api.profiles.BranchProfile;
 import com.oracle.truffle.js.builtins.JSBuiltinsContainer;
 import com.oracle.truffle.js.builtins.wasm.WebAssemblyMemoryPrototypeBuiltinsFactory.WebAssemblyMemoryGetBufferNodeGen;
 import com.oracle.truffle.js.builtins.wasm.WebAssemblyMemoryPrototypeBuiltinsFactory.WebAssemblyMemoryGrowNodeGen;
+import com.oracle.truffle.js.builtins.wasm.WebAssemblyMemoryPrototypeBuiltinsFactory.WebAssemblyMemoryToFixedLengthBufferNodeGen;
+import com.oracle.truffle.js.builtins.wasm.WebAssemblyMemoryPrototypeBuiltinsFactory.WebAssemblyMemoryToResizableBufferNodeGen;
 import com.oracle.truffle.js.nodes.function.JSBuiltin;
 import com.oracle.truffle.js.nodes.function.JSBuiltinNode;
-import com.oracle.truffle.js.nodes.wasm.ToWebAssemblyIndexOrSizeNode;
+import com.oracle.truffle.js.nodes.wasm.AddressValueToU64Node;
+import com.oracle.truffle.js.runtime.BigInt;
 import com.oracle.truffle.js.runtime.Errors;
 import com.oracle.truffle.js.runtime.JSConfig;
 import com.oracle.truffle.js.runtime.JSContext;
 import com.oracle.truffle.js.runtime.JSRealm;
+import com.oracle.truffle.js.runtime.JSRuntime;
 import com.oracle.truffle.js.runtime.builtins.BuiltinEnum;
 import com.oracle.truffle.js.runtime.builtins.JSArrayBufferObject;
 import com.oracle.truffle.js.runtime.builtins.wasm.JSWebAssemblyMemory;
@@ -72,6 +76,8 @@ public class WebAssemblyMemoryPrototypeBuiltins extends JSBuiltinsContainer.Swit
 
     public enum WebAssemblyMemoryPrototype implements BuiltinEnum<WebAssemblyMemoryPrototype> {
         grow(1),
+        toFixedLengthBuffer(0),
+        toResizableBuffer(0),
         buffer(0);
 
         private final int length;
@@ -101,6 +107,10 @@ public class WebAssemblyMemoryPrototypeBuiltins extends JSBuiltinsContainer.Swit
         switch (builtinEnum) {
             case grow:
                 return WebAssemblyMemoryGrowNodeGen.create(context, builtin, args().withThis().fixedArgs(1).createArgumentNodes(context));
+            case toFixedLengthBuffer:
+                return WebAssemblyMemoryToFixedLengthBufferNodeGen.create(context, builtin, args().withThis().createArgumentNodes(context));
+            case toResizableBuffer:
+                return WebAssemblyMemoryToResizableBufferNodeGen.create(context, builtin, args().withThis().createArgumentNodes(context));
             case buffer:
                 return WebAssemblyMemoryGetBufferNodeGen.create(context, builtin, args().withThis().createArgumentNodes(context));
         }
@@ -108,13 +118,13 @@ public class WebAssemblyMemoryPrototypeBuiltins extends JSBuiltinsContainer.Swit
     }
 
     public abstract static class WebAssemblyMemoryGrowNode extends JSBuiltinNode {
-        @Child ToWebAssemblyIndexOrSizeNode toDeltaNode;
+        @Child AddressValueToU64Node toDeltaNode;
         private final BranchProfile errorBranch = BranchProfile.create();
         @Child InteropLibrary memGrowLib = InteropLibrary.getFactory().createDispatched(JSConfig.InteropLibraryLimit);
 
         public WebAssemblyMemoryGrowNode(JSContext context, JSBuiltin builtin) {
             super(context, builtin);
-            this.toDeltaNode = ToWebAssemblyIndexOrSizeNode.create("WebAssembly.Memory.grow(): Argument 0");
+            this.toDeltaNode = AddressValueToU64Node.create("WebAssembly.Memory.grow(): Argument 0");
         }
 
         @Specialization
@@ -125,19 +135,56 @@ public class WebAssemblyMemoryPrototypeBuiltins extends JSBuiltinsContainer.Swit
             }
             JSWebAssemblyMemoryObject memory = (JSWebAssemblyMemoryObject) thiz;
             JSRealm realm = getRealm();
-            int deltaInt = toDeltaNode.executeInt(delta);
+            long deltaSize = toDeltaNode.execute(delta, memory.hasAddressType64());
             Object wasmMemory = memory.getWASMMemory();
             try {
                 Object growFn = realm.getWASMMemGrow();
-                return memGrowLib.execute(growFn, wasmMemory, deltaInt);
+                Object previousSize = memGrowLib.execute(growFn, wasmMemory, deltaSize);
+                return memory.hasAddressType64() ? BigInt.valueOfUnsigned(JSRuntime.longValue((Number) previousSize)) : previousSize;
             } catch (InteropException ex) {
                 throw Errors.shouldNotReachHere(ex);
             } catch (AbstractTruffleException ex) {
                 errorBranch.enter();
-                throw Errors.createRangeError(ex, this);
+                throw Errors.createRangeError("WebAssembly.Memory.grow(): Unable to grow instance memory", ex, this);
             }
         }
 
+    }
+
+    public abstract static class WebAssemblyMemoryToFixedLengthBufferNode extends JSBuiltinNode {
+
+        public WebAssemblyMemoryToFixedLengthBufferNode(JSContext context, JSBuiltin builtin) {
+            super(context, builtin);
+        }
+
+        @Specialization
+        protected JSArrayBufferObject toFixedLengthBuffer(JSWebAssemblyMemoryObject memory) {
+            return memory.toFixedLengthBuffer(getContext(), getRealm());
+        }
+
+        @TruffleBoundary
+        @Fallback
+        protected Object doIncompatibleReceiver(@SuppressWarnings("unused") Object thisObj) {
+            throw Errors.createTypeError("WebAssembly.Memory.toFixedLengthBuffer(): Receiver is not a WebAssembly.Memory", this);
+        }
+    }
+
+    public abstract static class WebAssemblyMemoryToResizableBufferNode extends JSBuiltinNode {
+
+        public WebAssemblyMemoryToResizableBufferNode(JSContext context, JSBuiltin builtin) {
+            super(context, builtin);
+        }
+
+        @Specialization
+        protected JSArrayBufferObject toResizableBuffer(JSWebAssemblyMemoryObject memory) {
+            return memory.toResizableBuffer(getContext(), getRealm());
+        }
+
+        @TruffleBoundary
+        @Fallback
+        protected Object doIncompatibleReceiver(@SuppressWarnings("unused") Object thisObj) {
+            throw Errors.createTypeError("WebAssembly.Memory.toResizableBuffer(): Receiver is not a WebAssembly.Memory", this);
+        }
     }
 
     public abstract static class WebAssemblyMemoryGetBufferNode extends JSBuiltinNode {

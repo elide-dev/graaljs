@@ -81,6 +81,7 @@ import com.oracle.truffle.api.TruffleContext;
 import com.oracle.truffle.api.TruffleFile;
 import com.oracle.truffle.api.TruffleLanguage;
 import com.oracle.truffle.api.TruffleLanguage.ContextReference;
+import com.oracle.truffle.api.dsl.Bind;
 import com.oracle.truffle.api.frame.VirtualFrame;
 import com.oracle.truffle.api.interop.InteropException;
 import com.oracle.truffle.api.interop.InteropLibrary;
@@ -91,6 +92,7 @@ import com.oracle.truffle.api.profiles.InlinedBranchProfile;
 import com.oracle.truffle.api.source.Source;
 import com.oracle.truffle.api.strings.TruffleString;
 import com.oracle.truffle.js.builtins.AbstractModuleSourcePrototype;
+import com.oracle.truffle.js.builtins.AsyncIteratorPrototypeBuiltins;
 import com.oracle.truffle.js.builtins.AsyncIteratorHelperPrototypeBuiltins;
 import com.oracle.truffle.js.builtins.AtomicsBuiltins;
 import com.oracle.truffle.js.builtins.ConsoleBuiltins;
@@ -98,6 +100,7 @@ import com.oracle.truffle.js.builtins.ConstructorBuiltins;
 import com.oracle.truffle.js.builtins.CryptoBuiltins;
 import com.oracle.truffle.js.builtins.DatePrototypeBuiltins;
 import com.oracle.truffle.js.builtins.DebugBuiltins;
+import com.oracle.truffle.js.builtins.ErrorFunctionBuiltins;
 import com.oracle.truffle.js.builtins.GlobalBuiltins;
 import com.oracle.truffle.js.builtins.IteratorHelperPrototypeBuiltins;
 import com.oracle.truffle.js.builtins.IteratorPrototypeBuiltins;
@@ -146,6 +149,7 @@ import com.oracle.truffle.js.runtime.builtins.JSError;
 import com.oracle.truffle.js.runtime.builtins.JSFinalizationRegistry;
 import com.oracle.truffle.js.runtime.builtins.JSFunction;
 import com.oracle.truffle.js.runtime.builtins.JSFunctionData;
+import com.oracle.truffle.js.runtime.builtins.JSFunctionFactory;
 import com.oracle.truffle.js.runtime.builtins.JSFunctionObject;
 import com.oracle.truffle.js.runtime.builtins.JSGlobal;
 import com.oracle.truffle.js.runtime.builtins.JSIterator;
@@ -179,7 +183,9 @@ import com.oracle.truffle.js.runtime.builtins.asynccontext.JSAsyncContext;
 import com.oracle.truffle.js.runtime.builtins.asynccontext.JSAsyncContextSnapshot;
 import com.oracle.truffle.js.runtime.builtins.asynccontext.JSAsyncContextVariable;
 import com.oracle.truffle.js.runtime.builtins.intl.JSCollator;
+import com.oracle.truffle.js.runtime.builtins.intl.JSCollatorObject;
 import com.oracle.truffle.js.runtime.builtins.intl.JSDateTimeFormat;
+import com.oracle.truffle.js.runtime.builtins.intl.JSDateTimeFormatObject;
 import com.oracle.truffle.js.runtime.builtins.intl.JSDisplayNames;
 import com.oracle.truffle.js.runtime.builtins.intl.JSDurationFormat;
 import com.oracle.truffle.js.runtime.builtins.intl.JSIntl;
@@ -206,6 +212,7 @@ import com.oracle.truffle.js.runtime.builtins.wasm.JSWebAssemblyMemoryGrowCallba
 import com.oracle.truffle.js.runtime.builtins.wasm.JSWebAssemblyMemoryNotifyCallback;
 import com.oracle.truffle.js.runtime.builtins.wasm.JSWebAssemblyMemoryWaitCallback;
 import com.oracle.truffle.js.runtime.builtins.wasm.JSWebAssemblyModule;
+import com.oracle.truffle.js.runtime.builtins.wasm.JSWebAssemblyStringLengthCheckCallback;
 import com.oracle.truffle.js.runtime.builtins.wasm.JSWebAssemblyTable;
 import com.oracle.truffle.js.runtime.builtins.wasm.JSWebAssemblyTag;
 import com.oracle.truffle.js.runtime.builtins.wasm.JSWebAssemblyTagObject;
@@ -238,6 +245,8 @@ import com.oracle.truffle.js.runtime.util.TemporalConstants;
 /**
  * Container for JavaScript globals (i.e. an ECMAScript 6 Realm object).
  */
+@SuppressFBWarnings(value = "AT", justification = "JSRealm mutable state is accessed by the owning JavaScript agent; these fields are not cross-thread synchronization primitives.")
+@Bind.DefaultExpression("get($node)")
 public class JSRealm {
 
     public static final TruffleString POLYGLOT_CLASS_NAME = Strings.constant("Polyglot");
@@ -247,10 +256,10 @@ public class JSRealm {
     public static final TruffleString REALM_BUILTIN_CLASS_NAME = Strings.constant("Realm");
     public static final TruffleString ARGUMENTS_NAME = Strings.ARGUMENTS;
     public static final TruffleString JAVA_CLASS_NAME = Strings.constant("Java");
-    public static final TruffleString JAVA_CLASS_NAME_NASHORN_COMPAT = Strings.constant("JavaNashornCompat");
     public static final TruffleString DEBUG_CLASS_NAME = Strings.constant("Debug");
     public static final TruffleString CONSOLE_CLASS_NAME = Strings.constant("Console");
     public static final TruffleString SYMBOL_ITERATOR_NAME = Strings.constant("[Symbol.iterator]");
+    public static final TruffleString INTL_LEGACY_CONSTRUCTED_SYMBOL = Strings.constant("IntlLegacyConstructedSymbol");
     public static final TruffleString MLE_CLASS_NAME = Strings.constant("MLE");
 
     private static final TruffleString GRAALVM_VERSION = Strings.fromJavaString(HomeFinder.getInstance().getVersion());
@@ -419,13 +428,18 @@ public class JSRealm {
 
     private final JSFunctionObject promiseConstructor;
     private final JSDynamicObject promisePrototype;
-    /** Promise.all function object, null in ES5 mode. */
+    /** Promise combinator function objects, null when unavailable in the selected ECMAScript version. */
     private JSFunctionObject promiseAllFunctionObject;
+    private JSFunctionObject promiseAllSettledFunctionObject;
+    private JSFunctionObject promiseAllKeyedFunctionObject;
+    private JSFunctionObject promiseAllSettledKeyedFunctionObject;
     /** Promise.resolve function object, null in ES5 mode. */
     private JSFunctionObject promiseResolveFunctionObject;
     private Object unhandledPromiseRejectionHandler;
 
     private final JSDynamicObject ordinaryHasInstanceFunction;
+    // Unlike well-known symbols, the ECMA-402 [[FallbackSymbol]] is realm-specific.
+    private final Symbol intlFallbackSymbol;
 
     @CompilationFinal private JSDynamicObject javaPackageToPrimitiveFunction;
 
@@ -487,6 +501,8 @@ public class JSRealm {
     private final Object wasmIsFunc;
     private final Object wasmMemAlloc;
     private final Object wasmMemGrow;
+    private final Object wasmMemMax;
+    private final Object wasmMemHasAddressType64;
     private final Object wasmMemAsByteBuffer;
     private final Object wasmGlobalAlloc;
     private final Object wasmGlobalRead;
@@ -560,12 +576,38 @@ public class JSRealm {
     private DateFormat jsShortTimeLocalFormat;
     private DateFormat jsDateToStringFormat;
 
+    private record LocaleCacheEntry<T>(Object locales, T value) {
+        private LocaleCacheEntry {
+            assert locales == Undefined.instance || locales instanceof TruffleString;
+        }
+
+        private static <T> T lookup(LocaleCacheEntry<T> entry, Object locales, TruffleString.EqualNode equalsNode) {
+            assert locales == Undefined.instance || locales instanceof TruffleString;
+            if (entry != null && (entry.locales() == locales ||
+                            (entry.locales() instanceof TruffleString cachedLocale && locales instanceof TruffleString locale && Strings.equals(equalsNode, cachedLocale, locale)))) {
+                return entry.value();
+            }
+            return null;
+        }
+    }
+
+    /** String.prototype.localeCompare collator with undefined options for the last cacheable locale. */
+    private LocaleCacheEntry<JSCollatorObject> collatorCache;
+
+    public enum DateTimeFormatCacheType {
+        DATE,
+        TIME,
+        DATE_TIME
+    }
+
+    /** Date.prototype.toLocale*String formatters with undefined options, one locale per type. */
+    private LocaleCacheEntry<JSDateTimeFormatObject>[] dateTimeFormatCache;
+
     public static final long NANOSECONDS_PER_MILLISECOND = 1000000;
     public static final long NANOSECONDS_PER_SECOND = 1000 * NANOSECONDS_PER_MILLISECOND;
     private SplittableRandom splittableRandom;
     private long nanoToZeroTimeOffset;
     private long nanoTimeOrigin;
-    private long lastFuzzyTime = Long.MIN_VALUE;
 
     /**
      * This {@link Random} field stores an instance of {@link SecureRandom}. This is to avoid making
@@ -772,8 +814,8 @@ public class JSRealm {
         ctor = JSArrayBuffer.createConstructor(this);
         this.arrayBufferConstructor = ctor.getFunctionObject();
         this.arrayBufferPrototype = ctor.getPrototype();
-        this.typedArrayConstructors = new JSFunctionObject[TypedArray.factories(context).length];
-        this.typedArrayPrototypes = new JSDynamicObject[TypedArray.factories(context).length];
+        this.typedArrayConstructors = new JSFunctionObject[TypedArrayFactory.NUMBER_OF_ELEMENT_TYPES];
+        this.typedArrayPrototypes = new JSDynamicObject[TypedArrayFactory.NUMBER_OF_ELEMENT_TYPES];
         initializeTypedArrayConstructors();
         ctor = JSDataView.createConstructor(this);
         this.dataViewConstructor = ctor.getFunctionObject();
@@ -828,6 +870,7 @@ public class JSRealm {
         this.stringIteratorPrototype = es6 ? JSStringIterator.INSTANCE.createPrototype(this, iteratorConstructor) : null;
         this.regExpStringIteratorPrototype = ecmaScriptVersion >= JSConfig.ECMAScript2019 ? createRegExpStringIteratorPrototype() : null;
 
+        this.intlFallbackSymbol = Symbol.create(INTL_LEGACY_CONSTRUCTED_SYMBOL);
         ctor = JSCollator.createConstructor(this);
         this.collatorConstructor = ctor.getFunctionObject();
         this.collatorPrototype = ctor.getPrototype();
@@ -929,7 +972,7 @@ public class JSRealm {
             this.finalizationRegistryPrototype = null;
         }
 
-        if (context.isOptionExplicitResourceManagement()) {
+        if (env.isPreInitialization() || context.isOptionExplicitResourceManagement()) {
             ctor = JSDisposableStack.createConstructor(this);
             this.disposableStackConstructor = ctor.getFunctionObject();
             this.disposableStackPrototype = ctor.getPrototype();
@@ -994,6 +1037,8 @@ public class JSRealm {
                 wasmIsFunc = wasmInterop.readMember(wasmObject, "is_func");
                 wasmMemAlloc = wasmInterop.readMember(wasmObject, "mem_alloc");
                 wasmMemGrow = wasmInterop.readMember(wasmObject, "mem_grow");
+                wasmMemMax = wasmInterop.readMember(wasmObject, "mem_max");
+                wasmMemHasAddressType64 = wasmInterop.readMember(wasmObject, "mem_has_address_type_64");
                 wasmGlobalAlloc = wasmInterop.readMember(wasmObject, "global_alloc");
                 wasmGlobalRead = wasmInterop.readMember(wasmObject, "global_read");
                 wasmGlobalWrite = wasmInterop.readMember(wasmObject, "global_write");
@@ -1016,6 +1061,7 @@ public class JSRealm {
                 settersInterop.execute(wasmInterop.readMember(wasmObject, "mem_set_grow_callback"), new JSWebAssemblyMemoryGrowCallback(this));
                 settersInterop.execute(wasmInterop.readMember(wasmObject, "mem_set_notify_callback"), new JSWebAssemblyMemoryNotifyCallback(this, context));
                 settersInterop.execute(wasmInterop.readMember(wasmObject, "mem_set_wait_callback"), new JSWebAssemblyMemoryWaitCallback(this, context));
+                settersInterop.execute(wasmInterop.readMember(wasmObject, "js_string_set_length_check_callback"), new JSWebAssemblyStringLengthCheckCallback());
             } catch (InteropException ex) {
                 throw Errors.shouldNotReachHere(ex);
             }
@@ -1054,6 +1100,8 @@ public class JSRealm {
             this.wasmIsFunc = null;
             this.wasmMemAlloc = null;
             this.wasmMemGrow = null;
+            this.wasmMemMax = null;
+            this.wasmMemHasAddressType64 = null;
             this.wasmMemAsByteBuffer = null;
             this.wasmGlobalAlloc = null;
             this.wasmGlobalRead = null;
@@ -1196,7 +1244,8 @@ public class JSRealm {
         this.foreignBooleanPrototype = JSOrdinary.createInit(this, this.booleanPrototype);
         this.foreignErrorPrototype = JSError.createForeignErrorPrototype(this);
         this.foreignFunctionPrototype = JSOrdinary.createInit(this, this.functionPrototype);
-        this.foreignObjectPrototype = JSOrdinary.createInit(this, this.objectPrototype);
+        this.foreignObjectPrototype = context.getLanguageOptions().foreignObjectPrototypeMode() == JSContextOptions.ForeignObjectPrototypeMode.SPECIALIZED_ONLY ? this.objectPrototype
+                        : JSOrdinary.createInit(this, this.objectPrototype);
     }
 
     private void initializeTypedArrayConstructors() {
@@ -1204,7 +1253,10 @@ public class JSRealm {
         typedArrayConstructor = taConst.getFunctionObject();
         typedArrayPrototype = taConst.getPrototype();
 
-        for (TypedArrayFactory factory : TypedArray.factories(context)) {
+        for (TypedArrayFactory factory : TypedArray.factories()) {
+            if (!factory.isEnabled(context)) {
+                continue;
+            }
             JSConstructor constructor = JSArrayBufferView.createConstructor(this, factory, taConst);
             typedArrayConstructors[factory.getFactoryIndex()] = constructor.getFunctionObject();
             typedArrayPrototypes[factory.getFactoryIndex()] = constructor.getPrototype();
@@ -1269,11 +1321,11 @@ public class JSRealm {
         return JSFunction.create(this, functionData);
     }
 
-    public final JSFunctionObject lookupFunctionWithPrototype(JSBuiltinsContainer container, Object key, JSDynamicObject prototype) {
+    public final JSFunctionObject lookupFunctionWithPrototype(JSBuiltinsContainer container, Object key, JSDynamicObject prototype, JSFunctionFactory factory) {
         assert JSRuntime.isPropertyKey(key);
         Builtin builtin = Objects.requireNonNull(container.lookupFunctionByKey(key));
         JSFunctionData functionData = builtin.createFunctionData(context);
-        return JSFunction.createWithPrototype(this, functionData, prototype);
+        return JSFunction.createWithPrototype(factory, this, functionData, prototype);
     }
 
     public final Accessor lookupAccessor(JSBuiltinsContainer container, Object key) {
@@ -1834,6 +1886,18 @@ public class JSRealm {
         return promiseAllFunctionObject;
     }
 
+    public final JSFunctionObject getPromiseAllSettledFunctionObject() {
+        return promiseAllSettledFunctionObject;
+    }
+
+    public final JSFunctionObject getPromiseAllKeyedFunctionObject() {
+        return promiseAllKeyedFunctionObject;
+    }
+
+    public final JSFunctionObject getPromiseAllSettledKeyedFunctionObject() {
+        return promiseAllSettledKeyedFunctionObject;
+    }
+
     public final JSFunctionObject getPromiseResolveFunctionObject() {
         return promiseResolveFunctionObject;
     }
@@ -2029,9 +2093,6 @@ public class JSRealm {
                     }
                     break;
                 case SuppressedError:
-                    if (getContextOptions().isExplicitResourceManagement()) {
-                        putGlobalProperty(Strings.fromJavaString(type.name()), getErrorConstructor(type));
-                    }
                     break;
                 default:
                     putGlobalProperty(Strings.fromJavaString(type.name()), getErrorConstructor(type));
@@ -2040,7 +2101,10 @@ public class JSRealm {
         }
 
         putGlobalProperty(JSArrayBuffer.CLASS_NAME, getArrayBufferConstructor());
-        for (TypedArrayFactory factory : TypedArray.factories(context)) {
+        for (TypedArrayFactory factory : TypedArray.factories()) {
+            if (!factory.isEnabled(context)) {
+                continue;
+            }
             putGlobalProperty(factory.getName(), getArrayBufferViewConstructor(factory));
         }
         putGlobalProperty(JSDataView.CLASS_NAME, getDataViewConstructor());
@@ -2097,6 +2161,13 @@ public class JSRealm {
             putGlobalProperty(JSProxy.CLASS_NAME, getProxyConstructor());
             putGlobalProperty(JSPromise.CLASS_NAME, getPromiseConstructor());
             this.promiseAllFunctionObject = (JSFunctionObject) JSObject.get(getPromiseConstructor(), Strings.ALL);
+            if (context.getEcmaScriptVersion() >= JSConfig.ECMAScript2020) {
+                this.promiseAllSettledFunctionObject = (JSFunctionObject) JSObject.get(getPromiseConstructor(), Strings.ALL_SETTLED);
+            }
+            if (context.getEcmaScriptVersion() >= JSConfig.StagingECMAScriptVersion) {
+                this.promiseAllKeyedFunctionObject = (JSFunctionObject) JSObject.get(getPromiseConstructor(), Strings.ALL_KEYED);
+                this.promiseAllSettledKeyedFunctionObject = (JSFunctionObject) JSObject.get(getPromiseConstructor(), Strings.ALL_SETTLED_KEYED);
+            }
             this.promiseResolveFunctionObject = (JSFunctionObject) JSObject.get(getPromiseConstructor(), Strings.RESOLVE);
         }
         if (getContextOptions().isIteratorHelpers()) {
@@ -2118,10 +2189,6 @@ public class JSRealm {
         if (context.getEcmaScriptVersion() >= JSConfig.ECMAScript2021) {
             putGlobalProperty(JSWeakRef.CLASS_NAME, getWeakRefConstructor());
             putGlobalProperty(JSFinalizationRegistry.CLASS_NAME, getFinalizationRegistryConstructor());
-        }
-        if (getContextOptions().isExplicitResourceManagement()) {
-            putGlobalProperty(JSDisposableStack.CLASS_NAME, getDisposableStackConstructor());
-            putGlobalProperty(JSAsyncDisposableStack.CLASS_NAME, getAsyncDisposableStackConstructor());
         }
         if (getContextOptions().isGraalBuiltin()) {
             putGraalObject();
@@ -2149,7 +2216,7 @@ public class JSRealm {
             putGlobalProperty(JSWorker.CLASS_NAME, getWorkerConstructor());
         }
         if (getContextOptions().isAsyncContext()) {
-            putGlobalProperty(JSAsyncContext.NAMESPACE_NAME, JSAsyncContext.create(this));
+            putGlobalProperty(JSAsyncContext.CLASS_NAME, JSAsyncContext.create(this));
         }
         if (getContextOptions().isTextEncoding()) {
             putGlobalProperty(JSTextEncoder.CLASS_NAME, textEncoderConstructor);
@@ -2274,11 +2341,35 @@ public class JSRealm {
         addPrintGlobals();
         addCryptoGlobal();
         addPerformanceGlobal();
+        addStackTraceAPI();
+        addExplicitResourceManagement();
 
         if (isJavaInteropEnabled()) {
             setupJavaInterop();
         }
         addCommonJSGlobals();
+    }
+
+    private void addStackTraceAPI() {
+        if (getContextOptions().isStackTraceAPI()) {
+            JSFunctionObject errorConstructor = getErrorConstructor(JSErrorType.Error);
+            JSObjectUtil.putFunctionFromContainer(this, errorConstructor, ErrorFunctionBuiltins.BUILTINS, ErrorFunctionBuiltins.ErrorFunction.captureStackTrace.getKey());
+            JSObjectUtil.putDataProperty(errorConstructor, JSError.STACK_TRACE_LIMIT_PROPERTY_NAME, JSContextOptions.STACK_TRACE_LIMIT.getValue(getOptions()), JSAttributes.getDefault());
+        }
+    }
+
+    private void addExplicitResourceManagement() {
+        if (getContextOptions().isExplicitResourceManagement()) {
+            putGlobalProperty(Strings.fromJavaString(JSErrorType.SuppressedError.name()), getErrorConstructor(JSErrorType.SuppressedError));
+            putGlobalProperty(JSDisposableStack.CLASS_NAME, getDisposableStackConstructor());
+            putGlobalProperty(JSAsyncDisposableStack.CLASS_NAME, getAsyncDisposableStackConstructor());
+
+            putSymbolProperty(getSymbolConstructor(), Strings.DISPOSE, Symbol.SYMBOL_DISPOSE);
+            putSymbolProperty(getSymbolConstructor(), Strings.ASYNC_DISPOSE, Symbol.SYMBOL_ASYNC_DISPOSE);
+
+            JSObjectUtil.putFunctionFromContainer(this, getIteratorPrototype(), IteratorPrototypeBuiltins.BUILTINS, Symbol.SYMBOL_DISPOSE);
+            JSObjectUtil.putFunctionFromContainer(this, getAsyncIteratorPrototype(), AsyncIteratorPrototypeBuiltins.BUILTINS, Symbol.SYMBOL_ASYNC_DISPOSE);
+        }
     }
 
     private void addGlobalGlobal() {
@@ -2428,7 +2519,7 @@ public class JSRealm {
         JSObjectUtil.putDataProperty(receiver, key, value, JSAttributes.getDefaultNotEnumerable());
     }
 
-    private void setupPredefinedSymbols(JSDynamicObject symbolFunction) {
+    private static void setupPredefinedSymbols(JSDynamicObject symbolFunction) {
         putSymbolProperty(symbolFunction, Strings.HAS_INSTANCE, Symbol.SYMBOL_HAS_INSTANCE);
         putSymbolProperty(symbolFunction, Strings.IS_CONCAT_SPREADABLE, Symbol.SYMBOL_IS_CONCAT_SPREADABLE);
         putSymbolProperty(symbolFunction, Strings.ITERATOR, Symbol.SYMBOL_ITERATOR);
@@ -2442,10 +2533,6 @@ public class JSRealm {
         putSymbolProperty(symbolFunction, Strings.TO_STRING_TAG, Symbol.SYMBOL_TO_STRING_TAG);
         putSymbolProperty(symbolFunction, Strings.TO_PRIMITIVE, Symbol.SYMBOL_TO_PRIMITIVE);
         putSymbolProperty(symbolFunction, Strings.UNSCOPABLES, Symbol.SYMBOL_UNSCOPABLES);
-        if (getContextOptions().isExplicitResourceManagement()) {
-            putSymbolProperty(symbolFunction, Strings.DISPOSE, Symbol.SYMBOL_DISPOSE);
-            putSymbolProperty(symbolFunction, Strings.ASYNC_DISPOSE, Symbol.SYMBOL_ASYNC_DISPOSE);
-        }
     }
 
     private static void putSymbolProperty(JSDynamicObject symbolFunction, TruffleString name, Symbol symbol) {
@@ -2518,9 +2605,6 @@ public class JSRealm {
     private JSDynamicObject createIteratorPrototype() {
         JSObject prototype = JSObjectUtil.createOrdinaryPrototypeObject(this, this.getObjectPrototype());
         JSObjectUtil.putDataProperty(prototype, Symbol.SYMBOL_ITERATOR, createIteratorPrototypeSymbolIteratorFunction(this), JSAttributes.getDefaultNotEnumerable());
-        if (getContextOptions().isExplicitResourceManagement()) {
-            JSObjectUtil.putFunctionFromContainer(this, prototype, IteratorPrototypeBuiltins.BUILTINS, Symbol.SYMBOL_DISPOSE);
-        }
         return prototype;
     }
 
@@ -2782,6 +2866,10 @@ public class JSRealm {
         return ordinaryHasInstanceFunction;
     }
 
+    public final Symbol getIntlFallbackSymbol() {
+        return intlFallbackSymbol;
+    }
+
     public final JSFunctionObject getJSAdapterConstructor() {
         return jsAdapterConstructor;
     }
@@ -2801,6 +2889,7 @@ public class JSRealm {
         truffleLanguageEnv = newEnv;
         getContext().setAllocationReporter(newEnv);
         getContextOptions().setOptionValues(newEnv.getSandboxPolicy(), newEnv.getOptions());
+        getContext().patchLanguageAndParserOptions(JSLanguageOptions.fromContextOptions(newEnv.getSandboxPolicy(), contextOptions));
         getContext().updateStableOptions(contextOptions, StableContextOptionValue.UpdateKind.PATCH);
 
         setOutputStreamsFromEnv(newEnv);
@@ -2816,6 +2905,8 @@ public class JSRealm {
         if (localTimeZoneId != null) {
             localTimeZoneId = getTimeZoneFromEnv();
         }
+        collatorCache = null;
+        dateTimeFormatCache = null;
         initTimeOffsetAndRandom();
 
         // Patch the RegExp constructor's static result properties
@@ -2986,17 +3077,22 @@ public class JSRealm {
     }
 
     /**
-     * The current time in nanoseconds precision (with fuzzed resolution for security reasons).
+     * The current time in nanoseconds precision with the configured timer resolution.
      * Counted from the start of the application, as required by Node.js' `performance.now()`.
      */
     public long nanoTime() {
-        long ns = System.nanoTime() + nanoToZeroTimeOffset;
+        long ns = getNanoTime() + nanoToZeroTimeOffset;
         return updateResolution(ns);
     }
 
+    @TruffleBoundary
+    private static long getNanoTime() {
+        return System.nanoTime();
+    }
+
     /**
-     * The current time in nanoseconds precision (with fuzzed resolution for security reasons). Wall
-     * clock time, to be in the same range as ECMAScript's `Date.now()`.
+     * The current time in nanoseconds precision with the configured timer resolution. Wall clock
+     * time, to be in the same range as ECMAScript's `Date.now()`.
      */
     public long nanoTimeWallClock() {
         Instant instant = Instant.now();
@@ -3009,22 +3105,9 @@ public class JSRealm {
     }
 
     private long updateResolution(long nanos) {
-        long ns = nanos;
         long resolution = getContext().getTimerResolution();
-        if (resolution > 0) {
-            return Math.floorDiv(ns, resolution) * resolution;
-        } else {
-            // fuzzy time
-            long fuzz = splittableRandom.nextLong(NANOSECONDS_PER_MILLISECOND) + 1;
-            ns = ns - ns % fuzz;
-            long last = lastFuzzyTime;
-            if (ns > last) {
-                lastFuzzyTime = ns;
-                return ns;
-            } else {
-                return last;
-            }
-        }
+        assert resolution > 0;
+        return Math.floorDiv(nanos, resolution) * resolution;
     }
 
     @TruffleBoundary
@@ -3110,7 +3193,6 @@ public class JSRealm {
         splittableRandom = new SplittableRandom();
         nanoToZeroTimeOffset = -System.nanoTime();
         nanoTimeOrigin = nanoTimeWallClock();
-        lastFuzzyTime = Long.MIN_VALUE;
     }
 
     public final SecureRandom getSecureRandom() {
@@ -3319,6 +3401,14 @@ public class JSRealm {
         return wasmMemGrow;
     }
 
+    public Object getWASMMemMax() {
+        return wasmMemMax;
+    }
+
+    public Object getWASMMemHasAddressType64() {
+        return wasmMemHasAddressType64;
+    }
+
     public Object getWASMGlobalAlloc() {
         return wasmGlobalAlloc;
     }
@@ -3439,6 +3529,28 @@ public class JSRealm {
 
     public JSDynamicObject getForeignIteratorPrototype() {
         return foreignIteratorPrototype;
+    }
+
+    public JSCollatorObject getCachedCollator(Object locales, TruffleString.EqualNode equalsNode) {
+        return LocaleCacheEntry.lookup(collatorCache, locales, equalsNode);
+    }
+
+    public void setCachedCollator(Object locales, JSCollatorObject collator) {
+        collatorCache = new LocaleCacheEntry<>(locales, collator);
+    }
+
+    public JSDateTimeFormatObject getCachedDateTimeFormat(DateTimeFormatCacheType type, Object locales, TruffleString.EqualNode equalsNode) {
+        LocaleCacheEntry<JSDateTimeFormatObject> entry = dateTimeFormatCache == null ? null : dateTimeFormatCache[type.ordinal()];
+        return LocaleCacheEntry.lookup(entry, locales, equalsNode);
+    }
+
+    public void setCachedDateTimeFormat(DateTimeFormatCacheType type, Object locales, JSDateTimeFormatObject formatter) {
+        if (dateTimeFormatCache == null) {
+            @SuppressWarnings("unchecked")
+            var cache = (LocaleCacheEntry<JSDateTimeFormatObject>[]) new LocaleCacheEntry<?>[DateTimeFormatCacheType.values().length];
+            dateTimeFormatCache = cache;
+        }
+        dateTimeFormatCache[type.ordinal()] = new LocaleCacheEntry<>(locales, formatter);
     }
 
     public DateFormat getJSDateISOFormat(double time) {
@@ -3569,6 +3681,7 @@ public class JSRealm {
         jsShortTimeLocalFormat = null;
         jsShortDateFormat = null;
         jsShortDateLocalFormat = null;
+        dateTimeFormatCache = null;
     }
 
     /**

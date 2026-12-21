@@ -185,6 +185,9 @@ public final class JSArrayBufferView extends JSNonProxy {
     public boolean set(JSDynamicObject thisObj, long index, Object value, Object receiver, boolean isStrict, Node encapsulatingNode) {
         JSTypedArrayObject thisArray = (JSTypedArrayObject) thisObj;
         if (thisArray.getArrayBuffer().isImmutable()) {
+            if (isStrict) {
+                throw Errors.createTypeErrorImmutableBuffer();
+            }
             return false;
         }
         if (thisObj == receiver) {
@@ -367,8 +370,8 @@ public final class JSArrayBufferView extends JSNonProxy {
     }
 
     public static JSConstructor createConstructor(JSRealm realm, TypedArrayFactory factory, JSConstructor taConstructor) {
-        JSFunctionObject arrayBufferViewConstructor = realm.lookupFunction(ConstructorBuiltins.BUILTINS, factory.getName());
-        JSObject.setPrototype(arrayBufferViewConstructor, taConstructor.getFunctionObject());
+        JSFunctionObject arrayBufferViewConstructor = realm.lookupFunctionWithPrototype(ConstructorBuiltins.BUILTINS, factory.getName(), taConstructor.getFunctionObject(),
+                        realm.getContext().getDerivedTypedArrayConstructorFactory());
 
         JSObject arrayBufferViewPrototype = createArrayBufferViewPrototype(realm, arrayBufferViewConstructor, factory.getBytesPerElement(), factory, taConstructor.getPrototype());
         JSObjectUtil.putConstructorPrototypeProperty(arrayBufferViewConstructor, arrayBufferViewPrototype);

@@ -1,5 +1,5 @@
 /*
- * Copyright (c) 2018, 2025, Oracle and/or its affiliates. All rights reserved.
+ * Copyright (c) 2018, 2026, Oracle and/or its affiliates. All rights reserved.
  * DO NOT ALTER OR REMOVE COPYRIGHT NOTICES OR THIS FILE HEADER.
  *
  * The Universal Permissive License (UPL), Version 1.0
@@ -116,7 +116,6 @@ import com.oracle.truffle.js.runtime.Strings;
 import com.oracle.truffle.js.runtime.Symbol;
 import com.oracle.truffle.js.runtime.array.ScriptArray;
 import com.oracle.truffle.js.runtime.array.ScriptArray.CreateWritableProfileAccess;
-import com.oracle.truffle.js.runtime.array.SparseArray;
 import com.oracle.truffle.js.runtime.array.TypedArray;
 import com.oracle.truffle.js.runtime.array.TypedArray.AbstractUint8ClampedArray;
 import com.oracle.truffle.js.runtime.array.TypedArray.TypedBigIntArray;
@@ -170,6 +169,7 @@ public class WriteElementNode extends JSTargetableNode {
     final JSContext context;
     final boolean isStrict;
     final boolean writeOwn;
+    final boolean superProperty;
     @CompilationFinal private byte indexState;
     private static final byte INDEX_INT = 1;
     private static final byte INDEX_OBJECT = 2;
@@ -179,23 +179,29 @@ public class WriteElementNode extends JSTargetableNode {
 
     @NeverDefault
     public static WriteElementNode create(JSContext context, boolean isStrict) {
-        return create(null, null, null, context, isStrict, false);
+        return create(null, null, null, context, isStrict, false, false);
     }
 
     @NeverDefault
     public static WriteElementNode create(JSContext context, boolean isStrict, boolean writeOwn) {
-        return create(null, null, null, context, isStrict, writeOwn);
+        return create(null, null, null, context, isStrict, writeOwn, false);
+    }
+
+    @NeverDefault
+    public static WriteElementNode create(JSContext context, boolean isStrict, boolean writeOwn, boolean superProperty) {
+        return create(null, null, null, context, isStrict, writeOwn, superProperty);
     }
 
     public static WriteElementNode create(JavaScriptNode targetNode, JavaScriptNode indexNode, JavaScriptNode valueNode, JSContext context, boolean isStrict) {
-        return create(targetNode, indexNode, valueNode, context, isStrict, false);
+        return create(targetNode, indexNode, valueNode, context, isStrict, false, false);
     }
 
-    private static WriteElementNode create(JavaScriptNode targetNode, JavaScriptNode indexNode, JavaScriptNode valueNode, JSContext context, boolean isStrict, boolean writeOwn) {
-        return new WriteElementNode(targetNode, indexNode, valueNode, context, isStrict, writeOwn);
+    protected static WriteElementNode create(JavaScriptNode targetNode, JavaScriptNode indexNode, JavaScriptNode valueNode, JSContext context, boolean isStrict, boolean writeOwn,
+                    boolean superProperty) {
+        return new WriteElementNode(targetNode, indexNode, valueNode, context, isStrict, writeOwn, superProperty);
     }
 
-    protected WriteElementNode(JavaScriptNode targetNode, JavaScriptNode indexNode, JavaScriptNode valueNode, JSContext context, boolean isStrict, boolean writeOwn) {
+    protected WriteElementNode(JavaScriptNode targetNode, JavaScriptNode indexNode, JavaScriptNode valueNode, JSContext context, boolean isStrict, boolean writeOwn, boolean superProperty) {
         // ToPropertyKey conversion should not be performed by indexNode
         // (we need to RequireObjectCoercible(target) before this conversion)
         assert !(indexNode instanceof JSToPropertyKeyWrapperNode);
@@ -206,6 +212,7 @@ public class WriteElementNode extends JSTargetableNode {
         this.context = context;
         this.isStrict = isStrict;
         this.writeOwn = writeOwn;
+        this.superProperty = superProperty || targetNode instanceof SuperPropertyReferenceNode;
     }
 
     @Override
@@ -248,7 +255,7 @@ public class WriteElementNode extends JSTargetableNode {
     }
 
     protected WriteElementNode createMaterialized(JavaScriptNode newTarget, JavaScriptNode newIndex, JavaScriptNode newValue) {
-        return WriteElementNode.create(newTarget, newIndex, newValue, getContext(), isStrict(), writeOwn());
+        return WriteElementNode.create(newTarget, newIndex, newValue, getContext(), isStrict(), writeOwn(), superProperty);
     }
 
     @Override
@@ -279,6 +286,7 @@ public class WriteElementNode extends JSTargetableNode {
         return executeWithTarget(frame, target, target);
     }
 
+    @Override
     public Object executeWithTarget(VirtualFrame frame, Object target, Object receiver) {
         byte is = indexState;
         if (is == 0) {
@@ -554,7 +562,7 @@ public class WriteElementNode extends JSTargetableNode {
                 ScriptArray array = JSObject.getArray(targetObject);
 
                 if (intOrStringIndexIf.profile(this, JSRuntime.isArrayIndex(index))) {
-                    if (!arrayDispatch.executeSetArray(this, targetObject, array, index, value, root)) {
+                    if (targetObject != receiver || !arrayDispatch.executeSetArray(this, targetObject, array, index, value, root)) {
                         setPropertyGenericEvaluatedIndex(targetObject, index, value, receiver, root);
                     }
                 } else {
@@ -577,7 +585,7 @@ public class WriteElementNode extends JSTargetableNode {
 
                 if (intOrStringIndexIf.profile(this, objIndex instanceof Long)) {
                     long longIndex = (Long) objIndex;
-                    if (!arrayDispatch.executeSetArray(this, targetObject, array, longIndex, value, root)) {
+                    if (targetObject != receiver || !arrayDispatch.executeSetArray(this, targetObject, array, longIndex, value, root)) {
                         setPropertyGenericEvaluatedIndex(targetObject, longIndex, value, receiver, root);
                     }
                 } else {
@@ -602,11 +610,19 @@ public class WriteElementNode extends JSTargetableNode {
         }
 
         private void setPropertyGenericEvaluatedIndex(JSDynamicObject targetObject, long index, Object value, Object receiver, WriteElementNode root) {
-            JSObject.setWithReceiver(targetObject, index, value, receiver, root.isStrict, jsclassProfile, root);
+            if (root.writeOwn) {
+                JSRuntime.createDataProperty(targetObject, Strings.fromLong(index), value, root.isStrict);
+            } else {
+                JSObject.setWithReceiver(targetObject, index, value, receiver, root.isStrict, jsclassProfile, root);
+            }
         }
 
         private void setPropertyGenericEvaluatedStringOrSymbol(JSDynamicObject targetObject, Object key, Object value, Object receiver, WriteElementNode root) {
-            JSObject.setWithReceiver(targetObject, key, value, receiver, root.isStrict, jsclassProfile, root);
+            if (root.writeOwn) {
+                JSRuntime.createDataProperty(targetObject, key, value, root.isStrict);
+            } else {
+                JSObject.setWithReceiver(targetObject, key, value, receiver, root.isStrict, jsclassProfile, root);
+            }
         }
 
         private void setPropertyGeneric(JSDynamicObject targetObject, Object index, Object value, Object receiver, WriteElementNode root) {
@@ -773,14 +789,12 @@ public class WriteElementNode extends JSTargetableNode {
         @Specialization
         protected boolean doLazyRegexResultArray(JSDynamicObject target, LazyRegexResultArray lazyRegexResultArray, long index, Object value, WriteElementNode root,
                         @Cached InlinedConditionProfile inBoundsIf) {
-            ScriptArray newArray = lazyRegexResultArray.createWritable(root.context, target, index, value,
-                            lazyRegexResultNode, lazyRegexResultOriginalInputNode, null, substringNode, getStartNode, getEndNode);
             if (inBoundsIf.profile(this, index >= 0 && index < 0x7fff_ffff)) {
+                ScriptArray newArray = lazyRegexResultArray.createWritable(root.context, target, index, value,
+                                lazyRegexResultNode, lazyRegexResultOriginalInputNode, null, substringNode, getStartNode, getEndNode);
                 return setArrayAndWrite(newArray, target, index, value, root);
-            } else {
-                arraySetArrayType(target, SparseArray.makeSparseArray(target, newArray).setElement(target, index, value, root.isStrict));
-                return true;
             }
+            return false;
         }
     }
 
@@ -796,14 +810,12 @@ public class WriteElementNode extends JSTargetableNode {
         @Specialization
         protected boolean doLazyRegexResultIndicesArray(JSDynamicObject target, LazyRegexResultIndicesArray lazyRegexResultIndicesArray, long index, Object value, WriteElementNode root,
                         @Cached InlinedConditionProfile inBoundsIf) {
-            ScriptArray newArray = lazyRegexResultIndicesArray.createWritable(root.context, target, index, value,
-                            null, getStartNode, getEndNode);
             if (inBoundsIf.profile(this, index >= 0 && index < 0x7fff_ffff)) {
+                ScriptArray newArray = lazyRegexResultIndicesArray.createWritable(root.context, target, index, value,
+                                null, getStartNode, getEndNode);
                 return setArrayAndWrite(newArray, target, index, value, root);
-            } else {
-                arraySetArrayType(target, SparseArray.makeSparseArray(target, newArray).setElement(target, index, value, root.isStrict));
-                return true;
             }
+            return false;
         }
     }
 
@@ -838,10 +850,9 @@ public class WriteElementNode extends JSTargetableNode {
                     newArray = constantArray.createWriteableObject(target, index, value, this, createWritableProfile);
                 }
                 return setArrayAndWrite(newArray, target, index, value, root);
-            } else {
-                arraySetArrayType(target, SparseArray.makeSparseArray(target, constantArray).setElement(target, index, value, root.isStrict));
-                return true;
             }
+            // Sparse writes may need to consult the prototype chain.
+            return false;
         }
     }
 
@@ -921,7 +932,7 @@ public class WriteElementNode extends JSTargetableNode {
             if (inBoundsFastIf.profile(this, intArray.isInBoundsFast(target, index) && !mightTransferToNonContiguous(intArray, target, index))) {
                 intArray.setInBoundsFast(target, iIndex, intValue);
                 return true;
-            } else if (inBoundsIf.profile(this, intArray.isInBounds(target, iIndex) && !mightTransferToNonContiguous(intArray, target, index))) {
+            } else if (inBoundsIf.profile(this, intArray.isInBounds(target, index) && !mightTransferToNonContiguous(intArray, target, index))) {
                 intArray.setInBounds(target, iIndex, intValue, this, setSupportedProfile);
                 return true;
             } else if (supportedNonZeroIf.profile(this, intArray.isSupported(target, index) && !mightTransferToNonContiguous(intArray, target, index))) {
@@ -1007,7 +1018,7 @@ public class WriteElementNode extends JSTargetableNode {
             if (inBoundsFastIf.profile(this, doubleArray.isInBoundsFast(target, index) && !mightTransferToNonContiguous(doubleArray, target, index))) {
                 doubleArray.setInBoundsFast(target, iIndex, doubleValue);
                 return true;
-            } else if (inBoundsIf.profile(this, doubleArray.isInBounds(target, iIndex) && !mightTransferToNonContiguous(doubleArray, target, index))) {
+            } else if (inBoundsIf.profile(this, doubleArray.isInBounds(target, index) && !mightTransferToNonContiguous(doubleArray, target, index))) {
                 doubleArray.setInBounds(target, iIndex, doubleValue, this, setSupportedProfile);
                 return true;
             } else if (supportedNonZeroIf.profile(this, doubleArray.isSupported(target, index) && !mightTransferToNonContiguous(doubleArray, target, index))) {
@@ -1059,7 +1070,7 @@ public class WriteElementNode extends JSTargetableNode {
             if (inBoundsFastIf.profile(this, objectArray.isInBoundsFast(target, index) && !mightTransferToNonContiguous(objectArray, target, index))) {
                 objectArray.setInBoundsFast(target, iIndex, value);
                 return true;
-            } else if (inBoundsIf.profile(this, objectArray.isInBounds(target, iIndex) && !mightTransferToNonContiguous(objectArray, target, index))) {
+            } else if (inBoundsIf.profile(this, objectArray.isInBounds(target, index) && !mightTransferToNonContiguous(objectArray, target, index))) {
                 objectArray.setInBounds(target, iIndex, value, this, setSupportedProfile);
                 return true;
             } else if (supportedNonZeroIf.profile(this, objectArray.isSupported(target, index) && !mightTransferToNonContiguous(objectArray, target, index))) {
@@ -1140,7 +1151,7 @@ public class WriteElementNode extends JSTargetableNode {
             if (inBoundsFastIf.profile(this, jsobjectArray.isInBoundsFast(target, index) && !mightTransferToNonContiguous(jsobjectArray, target, index))) {
                 jsobjectArray.setInBoundsFast(target, iIndex, jsobjectValue);
                 return true;
-            } else if (inBoundsIf.profile(this, jsobjectArray.isInBounds(target, iIndex) && !mightTransferToNonContiguous(jsobjectArray, target, index))) {
+            } else if (inBoundsIf.profile(this, jsobjectArray.isInBounds(target, index) && !mightTransferToNonContiguous(jsobjectArray, target, index))) {
                 jsobjectArray.setInBounds(target, iIndex, jsobjectValue, this, setSupportedProfile);
                 return true;
             } else if (supportedNonZeroIf.profile(this, jsobjectArray.isSupported(target, index) && !mightTransferToNonContiguous(jsobjectArray, target, index))) {
@@ -1184,6 +1195,7 @@ public class WriteElementNode extends JSTargetableNode {
                         @Cached InlinedConditionProfile inBoundsFastHoleIf,
                         @Cached InlinedConditionProfile supportedContainsHolesIf,
                         @Cached InlinedConditionProfile supportedNotContainsHolesIf,
+                        @Cached InlinedConditionProfile supportedHoleValueIf,
                         @Cached InlinedConditionProfile hasExplicitHolesIf,
                         @Cached InlinedBranchProfile needPrototypeBranch,
                         @Cached SetSupportedProfileAccess setSupportedProfile) {
@@ -1197,6 +1209,7 @@ public class WriteElementNode extends JSTargetableNode {
                                 inBoundsFastHoleIf,
                                 supportedContainsHolesIf,
                                 supportedNotContainsHolesIf,
+                                supportedHoleValueIf,
                                 hasExplicitHolesIf,
                                 needPrototypeBranch,
                                 setSupportedProfile);
@@ -1217,6 +1230,7 @@ public class WriteElementNode extends JSTargetableNode {
                         InlinedConditionProfile inBoundsFastHoleIf,
                         InlinedConditionProfile supportedContainsHolesIf,
                         InlinedConditionProfile supportedNotContainsHolesIf,
+                        InlinedConditionProfile supportedHoleValueIf,
                         InlinedConditionProfile hasExplicitHolesIf,
                         InlinedBranchProfile needPrototypeBranch,
                         SetSupportedProfileAccess setSupportedProfile) {
@@ -1233,7 +1247,7 @@ public class WriteElementNode extends JSTargetableNode {
                     holesIntArray.setInBoundsFastNonHole(target, iIndex, intValue);
                 }
                 return true;
-            } else if (containsHoles && inBoundsIf.profile(this, holesIntArray.isInBounds(target, iIndex) && !HolesIntArray.isHoleValue(intValue))) {
+            } else if (containsHoles && inBoundsIf.profile(this, holesIntArray.isInBounds(target, index) && !HolesIntArray.isHoleValue(intValue))) {
                 holesIntArray.setInBounds(target, iIndex, intValue, this, setSupportedProfile);
                 return true;
             } else if (containsHoles && supportedContainsHolesIf.profile(this, holesIntArray.isSupported(target, index) && !HolesIntArray.isHoleValue(intValue))) {
@@ -1243,8 +1257,10 @@ public class WriteElementNode extends JSTargetableNode {
                 ScriptArray toArrayType;
                 if (!containsHoles && supportedNotContainsHolesIf.profile(this, holesIntArray.isSupported(target, index))) {
                     toArrayType = holesIntArray.toNonHoles(target, index, intValue);
+                } else if (supportedHoleValueIf.profile(this, HolesIntArray.isHoleValue(intValue) && holesIntArray.isSupported(target, index))) {
+                    toArrayType = holesIntArray.toObject(target, index, intValue);
                 } else {
-                    assert holesIntArray.isSparse(target, index) || HolesIntArray.isHoleValue(intValue);
+                    assert holesIntArray.isSparse(target, index);
                     toArrayType = holesIntArray.toSparse(target, index, intValue);
                 }
                 return setArrayAndWrite(toArrayType, target, index, intValue, root);
@@ -1273,6 +1289,7 @@ public class WriteElementNode extends JSTargetableNode {
                         @Cached InlinedConditionProfile inBoundsFastHoleIf,
                         @Cached InlinedConditionProfile supportedContainsHolesIf,
                         @Cached InlinedConditionProfile supportedNotContainsHolesIf,
+                        @Cached InlinedConditionProfile supportedHoleValueIf,
                         @Cached InlinedConditionProfile hasExplicitHolesIf,
                         @Cached InlinedBranchProfile needPrototypeBranch,
                         @Cached SetSupportedProfileAccess setSupportedProfile) {
@@ -1295,6 +1312,7 @@ public class WriteElementNode extends JSTargetableNode {
                             inBoundsFastHoleIf,
                             supportedContainsHolesIf,
                             supportedNotContainsHolesIf,
+                            supportedHoleValueIf,
                             hasExplicitHolesIf,
                             needPrototypeBranch,
                             setSupportedProfile);
@@ -1307,6 +1325,7 @@ public class WriteElementNode extends JSTargetableNode {
                         InlinedConditionProfile inBoundsFastHoleIf,
                         InlinedConditionProfile supportedContainsHolesIf,
                         InlinedConditionProfile supportedNotContainsHolesIf,
+                        InlinedConditionProfile supportedHoleValueIf,
                         InlinedConditionProfile hasExplicitHolesIf,
                         InlinedBranchProfile needPrototypeBranch,
                         SetSupportedProfileAccess setSupportedProfile) {
@@ -1323,7 +1342,7 @@ public class WriteElementNode extends JSTargetableNode {
                     holesDoubleArray.setInBoundsFastNonHole(target, iIndex, doubleValue);
                 }
                 return true;
-            } else if (containsHoles && inBoundsIf.profile(this, holesDoubleArray.isInBounds(target, iIndex) && !HolesDoubleArray.isHoleValue(doubleValue))) {
+            } else if (containsHoles && inBoundsIf.profile(this, holesDoubleArray.isInBounds(target, index) && !HolesDoubleArray.isHoleValue(doubleValue))) {
                 holesDoubleArray.setInBounds(target, iIndex, doubleValue, this, setSupportedProfile);
                 return true;
             } else if (containsHoles && supportedContainsHolesIf.profile(this, holesDoubleArray.isSupported(target, index) && !HolesDoubleArray.isHoleValue(doubleValue))) {
@@ -1333,8 +1352,10 @@ public class WriteElementNode extends JSTargetableNode {
                 ScriptArray toArrayType;
                 if (!containsHoles && supportedNotContainsHolesIf.profile(this, holesDoubleArray.isSupported(target, index))) {
                     toArrayType = holesDoubleArray.toNonHoles(target, index, doubleValue);
+                } else if (supportedHoleValueIf.profile(this, HolesDoubleArray.isHoleValue(doubleValue) && holesDoubleArray.isSupported(target, index))) {
+                    toArrayType = holesDoubleArray.toObject(target, index, doubleValue);
                 } else {
-                    assert holesDoubleArray.isSparse(target, index) || HolesDoubleArray.isHoleValue(doubleValue);
+                    assert holesDoubleArray.isSparse(target, index);
                     toArrayType = holesDoubleArray.toSparse(target, index, doubleValue);
                 }
                 return setArrayAndWrite(toArrayType, target, index, doubleValue, root);
@@ -1406,7 +1427,7 @@ public class WriteElementNode extends JSTargetableNode {
                     jsobjectArray.setInBoundsFastNonHole(target, (int) index, value);
                 }
                 return true;
-            } else if (containsHoles && inBoundsIf.profile(this, jsobjectArray.isInBounds(target, (int) index))) {
+            } else if (containsHoles && inBoundsIf.profile(this, jsobjectArray.isInBounds(target, index))) {
                 assert !HolesJSObjectArray.isHoleValue(value);
                 jsobjectArray.setInBounds(target, (int) index, value, this, setSupportedProfile);
                 return true;
@@ -1457,7 +1478,7 @@ public class WriteElementNode extends JSTargetableNode {
                     objectArray.setInBoundsFastNonHole(target, (int) index, value);
                 }
                 return true;
-            } else if (inBoundsIf.profile(this, objectArray.isInBounds(target, (int) index))) {
+            } else if (inBoundsIf.profile(this, objectArray.isInBounds(target, index))) {
                 assert !HolesObjectArray.isHoleValue(value);
                 objectArray.setInBounds(target, (int) index, value, this, setSupportedProfile);
                 return true;
@@ -1481,6 +1502,22 @@ public class WriteElementNode extends JSTargetableNode {
             this.interop = arrayType.isInterop() ? InteropLibrary.getFactory().createDispatched(JSConfig.InteropLibraryLimit) : InteropLibrary.getUncached();
         }
 
+        protected final boolean isInBounds(JSTypedArrayObject target, TypedArray typedArray, long index, JSContext context, InlinedConditionProfile inBoundsIf) {
+            return inBoundsIf.profile(this, !JSArrayBufferView.isOutOfBounds(target, context) && typedArray.hasElement(target, index));
+        }
+
+        protected final boolean checkWriteOwnInBounds(JSTypedArrayObject target, TypedArray typedArray, long index, WriteElementNode root,
+                        InlinedConditionProfile inBoundsIf) {
+            // [[DefineOwnProperty]] validates the index before TypedArraySetElement converts the value.
+            if (root.writeOwn && !isInBounds(target, typedArray, index, root.context, inBoundsIf)) {
+                if (root.isStrict) {
+                    throw Errors.createTypeErrorCannotRedefineProperty(index);
+                }
+                return false;
+            }
+            return true;
+        }
+
     }
 
     abstract static class TypedIntArrayWriteElementCacheNode extends AbstractTypedArrayWriteElementCacheNode {
@@ -1492,7 +1529,7 @@ public class WriteElementNode extends JSTargetableNode {
         @Specialization(guards = "!target.getArrayBuffer().isImmutable()")
         protected final boolean doTypedIntArrayIntValue(JSTypedArrayObject target, TypedIntArray typedArray, long index, int iValue, WriteElementNode root,
                         @Cached @Shared InlinedConditionProfile inBoundsIf) {
-            if (inBoundsIf.profile(this, !JSArrayBufferView.isOutOfBounds(target, root.context) && typedArray.hasElement(target, index))) {
+            if (isInBounds(target, typedArray, index, root.context, inBoundsIf)) {
                 typedArray.setInt(target, (int) index, iValue, interop);
             } else if (root.writeOwn && root.isStrict) {
                 /*
@@ -1514,14 +1551,20 @@ public class WriteElementNode extends JSTargetableNode {
                         @Cached JSToInt32Node toIntNode,
                         @Cached @Shared InlinedConditionProfile immutableIf,
                         @Cached @Shared InlinedConditionProfile inBoundsIf) {
+            if (!checkWriteOwnInBounds(target, typedArray, index, root, inBoundsIf)) {
+                return true;
+            }
             if (immutableIf.profile(this, target.getArrayBuffer().isImmutable())) {
                 if (root.isStrict) {
                     throw Errors.createTypeErrorImmutableBuffer();
                 }
-                return false;
+                return true;
             }
             int iValue = toIntNode.executeInt(value); // could throw
-            return doTypedIntArrayIntValue(target, typedArray, index, iValue, root, inBoundsIf);
+            if (isInBounds(target, typedArray, index, root.context, inBoundsIf)) {
+                typedArray.setInt(target, (int) index, iValue, interop);
+            }
+            return true;
         }
 
         @Specialization(replaces = "doTypedIntArrayIntValue")
@@ -1529,15 +1572,21 @@ public class WriteElementNode extends JSTargetableNode {
                         @Cached JSToDoubleNode toDoubleNode,
                         @Cached @Shared InlinedConditionProfile immutableIf,
                         @Cached @Shared InlinedConditionProfile inBoundsIf) {
+            if (!checkWriteOwnInBounds(target, typedArray, index, root, inBoundsIf)) {
+                return true;
+            }
             if (immutableIf.profile(this, target.getArrayBuffer().isImmutable())) {
                 if (root.isStrict) {
                     throw Errors.createTypeErrorImmutableBuffer();
                 }
-                return false;
+                return true;
             }
             double doubleValue = toDoubleNode.executeDouble(value);
             int iValue = Uint8ClampedArray.toInt(doubleValue);
-            return doTypedIntArrayIntValue(target, typedArray, index, iValue, root, inBoundsIf);
+            if (isInBounds(target, typedArray, index, root.context, inBoundsIf)) {
+                typedArray.setInt(target, (int) index, iValue, interop);
+            }
+            return true;
         }
     }
 
@@ -1554,21 +1603,18 @@ public class WriteElementNode extends JSTargetableNode {
         protected final boolean doBigIntArray(JSTypedArrayObject target, TypedBigIntArray typedArray, long index, Object value, WriteElementNode root,
                         @Cached InlinedConditionProfile immutableIf,
                         @Cached InlinedConditionProfile inBoundsIf) {
+            if (!checkWriteOwnInBounds(target, typedArray, index, root, inBoundsIf)) {
+                return true;
+            }
             if (immutableIf.profile(this, target.getArrayBuffer().isImmutable())) {
                 if (root.isStrict) {
                     throw Errors.createTypeErrorImmutableBuffer();
                 }
-                return false;
+                return true;
             }
             BigInt biValue = toBigIntNode.executeBigInteger(value); // could throw
-            if (inBoundsIf.profile(this, !JSArrayBufferView.isOutOfBounds(target, root.context) && typedArray.hasElement(target, index))) {
+            if (isInBounds(target, typedArray, index, root.context, inBoundsIf)) {
                 typedArray.setBigInt(target, (int) index, biValue, interop);
-            } else if (root.writeOwn && root.isStrict) {
-                /*
-                 * CreateDataPropertyOrThrow semantics; throw if [[DefineOwnProperty]] returns
-                 * false, i.e. if IsValidIntegerIndex(O, index) is false.
-                 */
-                throw Errors.createTypeErrorCannotRedefineProperty(index);
             }
             /* Else: do nothing, see TypedArraySetElement(O, index, value). */
             return true;
@@ -1586,21 +1632,18 @@ public class WriteElementNode extends JSTargetableNode {
                         @Cached InlinedConditionProfile immutableIf,
                         @Cached InlinedConditionProfile inBoundsIf,
                         @Cached JSToDoubleNode toDouble) {
+            if (!checkWriteOwnInBounds(target, typedArray, index, root, inBoundsIf)) {
+                return true;
+            }
             if (immutableIf.profile(this, target.getArrayBuffer().isImmutable())) {
                 if (root.isStrict) {
                     throw Errors.createTypeErrorImmutableBuffer();
                 }
-                return false;
+                return true;
             }
             double dValue = toDouble.executeDouble(value); // could throw
-            if (inBoundsIf.profile(this, !JSArrayBufferView.isOutOfBounds(target, root.context) && typedArray.hasElement(target, index))) {
+            if (isInBounds(target, typedArray, index, root.context, inBoundsIf)) {
                 typedArray.setDouble(target, (int) index, dValue, interop);
-            } else if (root.writeOwn && root.isStrict) {
-                /*
-                 * CreateDataPropertyOrThrow semantics; throw if [[DefineOwnProperty]] returns
-                 * false, i.e. if IsValidIntegerIndex(O, index) is false.
-                 */
-                throw Errors.createTypeErrorCannotRedefineProperty(index);
             }
             /* Else: do nothing, see TypedArraySetElement(O, index, value). */
             return true;
@@ -1718,9 +1761,6 @@ public class WriteElementNode extends JSTargetableNode {
 
         @Specialization
         protected void doSymbol(Object target, long index, Object value, Object receiver, WriteElementNode root) {
-            if (root.isStrict) {
-                throw Errors.createTypeError("cannot set element on Symbol in strict mode", this);
-            }
             Symbol symbol = (Symbol) target;
             JSObject.setWithReceiver(JSSymbol.create(root.context, getRealm(), symbol), index, value, receiver, root.isStrict, classProfile, root);
         }
@@ -1728,9 +1768,6 @@ public class WriteElementNode extends JSTargetableNode {
         @Specialization
         protected void doSymbol(Object target, Object index, Object value, Object receiver, WriteElementNode root,
                         @Cached JSToPropertyKeyNode indexToPropertyKeyNode) {
-            if (root.isStrict) {
-                throw Errors.createTypeError("cannot set element on Symbol in strict mode", this);
-            }
             Symbol symbol = (Symbol) target;
             JSObject.setWithReceiver(JSSymbol.create(root.context, getRealm(), symbol), indexToPropertyKeyNode.execute(index), value, receiver, root.isStrict, classProfile, root);
         }
@@ -1922,13 +1959,13 @@ public class WriteElementNode extends JSTargetableNode {
     }
 
     boolean isSuperProperty() {
-        return targetNode instanceof SuperPropertyReferenceNode;
+        return superProperty;
     }
 
     @Override
     protected JavaScriptNode copyUninitialized(Set<Class<? extends Tag>> materializedTags) {
         return create(cloneUninitialized(targetNode, materializedTags), cloneUninitialized(indexNode, materializedTags), cloneUninitialized(valueNode, materializedTags), getContext(), isStrict(),
-                        writeOwn());
+                        writeOwn(), superProperty);
     }
 
     @Override

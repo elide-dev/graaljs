@@ -1,5 +1,5 @@
 /*
- * Copyright (c) 2018, 2024, Oracle and/or its affiliates. All rights reserved.
+ * Copyright (c) 2018, 2026, Oracle and/or its affiliates. All rights reserved.
  * DO NOT ALTER OR REMOVE COPYRIGHT NOTICES OR THIS FILE HEADER.
  *
  * The Universal Permissive License (UPL), Version 1.0
@@ -41,11 +41,13 @@
 package com.oracle.truffle.trufflenode;
 
 import com.oracle.truffle.js.runtime.JSAgent;
+import com.oracle.truffle.js.runtime.objects.Undefined;
 
 public class NodeJSAgent extends JSAgent {
 
     private Thread thread;
     private long taskRunnerPointer;
+    private Object continuationPreservedEmbedderData = Undefined.instance;
 
     NodeJSAgent() {
         super(true);
@@ -68,8 +70,20 @@ public class NodeJSAgent extends JSAgent {
     }
 
     @Override
-    public void wake() {
-        NativeAccess.postWakeUpTask(taskRunnerPointer);
+    public Object getContinuationPreservedEmbedderData() {
+        return continuationPreservedEmbedderData;
+    }
+
+    @Override
+    public void setContinuationPreservedEmbedderData(Object data) {
+        continuationPreservedEmbedderData = data;
+    }
+
+    @Override
+    public synchronized void wake() {
+        if (taskRunnerPointer != 0) {
+            NativeAccess.postWakeUpTask(taskRunnerPointer);
+        }
     }
 
     @Override

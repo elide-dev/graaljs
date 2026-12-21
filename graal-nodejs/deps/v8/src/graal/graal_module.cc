@@ -143,6 +143,7 @@ v8::Local<v8::Module> GraalModule::CreateSyntheticModule(
     jobject java_module_name = graal_module_name->GetJavaObject();
     jlong java_callback = (jlong) evaluation_steps;
     JNI_CALL(jobject, java_module, graal_isolate, GraalAccessMethod::module_create_synthetic_module, Object, java_module_name, java_export_names, java_callback);
+    env->DeleteLocalRef(java_export_names);
     GraalModule* graal_module = new GraalModule(graal_isolate, java_module);
     v8::Module* v8_module = reinterpret_cast<v8::Module*> (graal_module);
     return v8::Local<v8::Module>::New(isolate, v8_module);
@@ -165,6 +166,10 @@ v8::Local<v8::UnboundModuleScript> GraalModule::GetUnboundModuleScript() {
     v8::UnboundModuleScript* v8_script = reinterpret_cast<v8::UnboundModuleScript*> (graal_script);
     v8::Isolate* v8_isolate = reinterpret_cast<v8::Isolate*> (graal_isolate);
     return v8::Local<v8::UnboundModuleScript>::New(v8_isolate, v8_script);
+}
+
+bool GraalModule::IsModule() const {
+    return true;
 }
 
 v8::Local<v8::FixedArray> GraalModule::GetModuleRequests() const {

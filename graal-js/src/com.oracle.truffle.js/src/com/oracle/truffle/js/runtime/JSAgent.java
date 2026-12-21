@@ -70,6 +70,7 @@ import com.oracle.truffle.js.runtime.objects.Undefined;
 /**
  * Base class for ECMA2017 8.7 Agents.
  */
+@SuppressFBWarnings(value = "AT", justification = "JSAgent state is owned by the agent thread; interop depth mirrors that thread's call stack.")
 public abstract class JSAgent {
 
     private static final AtomicInteger signifierGenerator = new AtomicInteger(0);
@@ -147,6 +148,7 @@ public abstract class JSAgent {
     @TruffleBoundary
     public final void processAllPromises(boolean processWeakRefs) {
         AbstractTruffleException topLevelRejection = null;
+        Object previousEmbedderData = swapContinuationPreservedEmbedderData(Undefined.instance);
         try {
             interopBoundaryEnter();
             boolean checkWaiterRecords = !waitAsyncJobsQueue.isEmpty();
@@ -171,11 +173,10 @@ public abstract class JSAgent {
             waitAsyncJobsQueue.clear();
             throw t;
         } finally {
+            setContinuationPreservedEmbedderData(previousEmbedderData);
             interopBoundaryExit();
             if (processWeakRefs) {
-                if (weakRefTargets != null) {
-                    weakRefTargets.clear();
-                }
+                clearKeptObjects();
                 cleanupFinalizers();
             }
             if (promiseRejectionTracker != null) {
@@ -184,6 +185,12 @@ public abstract class JSAgent {
         }
         if (topLevelRejection != null) {
             throw topLevelRejection;
+        }
+    }
+
+    public final void clearKeptObjects() {
+        if (weakRefTargets != null) {
+            weakRefTargets.clear();
         }
     }
 
@@ -211,17 +218,30 @@ public abstract class JSAgent {
                 JSDynamicObject resolve = (JSDynamicObject) wr.getPromiseCapability().getResolve();
                 assert JSFunction.isJSFunction(resolve);
                 Object result = wr.getResult();
-                JSFunction.call(JSArguments.createOneArg(Undefined.instance, resolve, result));
+                JSFunction.callInFunctionRealm(JSArguments.createOneArg(Undefined.instance, resolve, result));
             }
         }
         return checkWaiterRecords;
     }
 
+    public final boolean hasPendingFinalizers() {
+        for (Iterator<WeakReference<JSFinalizationRegistryObject>> iter = finalizationRegistryQueue.iterator(); iter.hasNext();) {
+            WeakReference<JSFinalizationRegistryObject> ref = iter.next();
+            JSFinalizationRegistryObject fr = ref.get();
+            if (fr == null) {
+                iter.remove();
+            } else if (JSFinalizationRegistry.hasPendingCleanup(fr)) {
+                return true;
+            }
+        }
+        return false;
+    }
+
     /**
      * Cleanup the finalizationRegistries that are unreferenced; cleanup referenced ones according
-     * to 4.1.3 Execution and 4.1.4.1 HostCleanupFinalizatioRegistry.
+     * to 4.1.3 Execution and 4.1.4.1 HostCleanupFinalizationRegistry.
      */
-    private void cleanupFinalizers() {
+    public final void cleanupFinalizers() {
         for (Iterator<WeakReference<JSFinalizationRegistryObject>> iter = finalizationRegistryQueue.iterator(); iter.hasNext();) {
             WeakReference<JSFinalizationRegistryObject> ref = iter.next();
             JSFinalizationRegistryObject fr = ref.get();
@@ -341,6 +361,20 @@ public abstract class JSAgent {
     public AsyncContext asyncContextSwap(AsyncContext snapshot) {
         var previous = getAsyncContextMapping();
         setAsyncContextMapping(snapshot);
+        return previous;
+    }
+
+    public Object getContinuationPreservedEmbedderData() {
+        return Undefined.instance;
+    }
+
+    public void setContinuationPreservedEmbedderData(Object data) {
+        assert data == Undefined.instance;
+    }
+
+    public final Object swapContinuationPreservedEmbedderData(Object data) {
+        Object previous = getContinuationPreservedEmbedderData();
+        setContinuationPreservedEmbedderData(data);
         return previous;
     }
 

@@ -34,7 +34,7 @@ import tempfile
 from os.path import join, exists, getmtime
 
 import mx_graal_js_benchmark
-import mx, mx_sdk, mx_urlrewrites
+import mx, mx_sdk, mx_spotbugs, mx_subst, mx_urlrewrites
 import mx_util
 import mx_truffle
 from mx_gate import Tags, Task, add_gate_runner, prepend_gate_runner
@@ -53,13 +53,13 @@ _suite = mx.suite('graal-js')
 TEST262_REPO = "https://" + "github.com/tc39/test262.git"
 
 # Git revision of Test262 to checkout
-TEST262_REV = "5c8206929d81b2d3d727ca6aac56c18358c8d790"
+TEST262_REV = "2e0a56762801e275a9fdf96dc49d90ba0cddcf63"
 
 # Git repository of V8
 TESTV8_REPO = "https://" + "github.com/v8/v8.git"
 
 # Git revision of V8 to checkout
-TESTV8_REV = "63d97d6bb5f68c9ea6e139096a3e4afb549c1501"
+TESTV8_REV = "8f913e60c96a22c9c859a409b8fbcb1750e323d2" # 2026-08-27
 
 def get_jdk(forBuild=False):
     # Graal.nodejs requires a JDK at build time, to be passed as argument to `./configure`.
@@ -99,17 +99,24 @@ def _graal_js_gate_runner(args, tasks):
             with open(os.devnull, 'w') as devnull:  # pylint: disable=unspecified-encoding
                 js(['--help'], out=devnull)
 
+    commonOptions = ['--enable-timing', '--very-verbose', '--suite', _suite.name]
     webassemblyTestSuite = re.escape('com.oracle.truffle.js.test.wasm.')
+
     with Task('UnitTests', tasks, tags=[GraalJsDefaultTags.default, GraalJsDefaultTags.all, GraalJsDefaultTags.coverage], report=True) as t:
         if t:
-            noWebAssemblyTestSuite = '^(?!' + webassemblyTestSuite  + ')'
-            commonOptions = ['--enable-timing', '--very-verbose', '--suite', _suite.name]
-            unittest(['--regex', noWebAssemblyTestSuite] + commonOptions, test_report_tags={'task': t.title})
-            unittest(['--regex', 'ZoneRulesProviderTest', '-Djava.time.zone.DefaultZoneRulesProvider=com.oracle.truffle.js.test.runtime.SimpleZoneRulesProvider'] + commonOptions, test_report_tags={'task': t.title})
+            sandboxPolicyTests = re.escape('com.oracle.truffle.js.test.polyglot.SandboxPolicy') + '.*Test$'
+            standardUnitTestSuites = '^(?!' + webassemblyTestSuite + '|' + sandboxPolicyTests + ')'
+
+            unittest(commonOptions + ['--regex', standardUnitTestSuites, '-Dpolyglot.js.bci=false'], test_report_tags={'task': t.title})
+            unittest(commonOptions + ['--regex', standardUnitTestSuites, '-Dpolyglot.js.bci=true'], test_report_tags={'task': t.title})
+
+            # Sandbox policy tests must not be run with the TRUSTED-only experimental options.
+            unittest(commonOptions + ['--regex', sandboxPolicyTests], test_report_tags={'task': t.title})
+            unittest(commonOptions + ['--regex', 'ZoneRulesProviderTest', '-Djava.time.zone.DefaultZoneRulesProvider=com.oracle.truffle.js.test.runtime.SimpleZoneRulesProvider'], test_report_tags={'task': t.title})
 
     with Task('WebAssemblyTests', tasks, tags=[GraalJsDefaultTags.webassembly, GraalJsDefaultTags.all, GraalJsDefaultTags.coverage], report=True) as t:
         if t:
-            unittest(['--regex', webassemblyTestSuite, '--enable-timing', '--very-verbose', '--suite', _suite.name], test_report_tags={'task': t.title})
+            unittest(commonOptions + ['--regex', webassemblyTestSuite], test_report_tags={'task': t.title})
 
     gateTestConfigs = {
         GraalJsDefaultTags.default: ['gate'],
@@ -117,7 +124,8 @@ def _graal_js_gate_runner(args, tasks):
         'noic': ['-Dpolyglot.js.property-cache-limit=0', '-Dpolyglot.js.function-cache-limit=0', 'gate'],
         'directbytebuffer': ['-Dpolyglot.js.direct-byte-buffer=true', 'gate'],
         'cloneuninitialized': ['-Dpolyglot.js.test-clone-uninitialized=true', 'gate'],
-        'lazytranslation': ['-Dpolyglot.js.lazy-translation=true', 'gate'],
+        'lazytranslation': ['-Dpolyglot.js.lazy-translation=true', '-Dpolyglot.js.bci=false', 'gate'],
+        'bci': ['-Dpolyglot.js.bci=true', 'gate'],
         'zonerulesbasedtimezones': ['-Dpolyglot.js.zone-rules-based-time-zones=true', 'gate'],
         'shareengine': ['gate', 'shareengine'],
         'latestversion': ['gate', 'minesversion=staging'],
@@ -182,6 +190,13 @@ class JsUnittestConfig(mx_unittest.MxUnittestConfig):
 mx_unittest.register_unittest_config(JsUnittestConfig())
 prepend_gate_runner(_suite, _graal_js_pre_gate_runner)
 add_gate_runner(_suite, _graal_js_gate_runner)
+
+
+def _spotbugs(args):
+    """Run SpotBugs with GraalJS-specific excludes."""
+    exclude_filter = join(_suite.dir, 'mx.graal-js', 'spotbugs-exclude.xml')
+    return mx_spotbugs.spotbugs(['-exclude', exclude_filter] + args)
+
 
 class ArchiveProject(mx.ArchivableProject):
     def __init__(self, suite, name, deps, workingSets, theLicense, **args):
@@ -256,7 +271,7 @@ def parse_js_args(args, runtime_jvm_args=None, useDoubleDash=False):
     return vm_args, remainder
 
 def _default_stacksize():
-    if mx.get_arch() in ('aarch64', 'sparcv9'):
+    if mx.get_arch() == 'aarch64':
         return '24m'
     return '16m'
 
@@ -356,7 +371,7 @@ def _run_test_suite(custom_args, default_vm_args, max_heap, stack_size, main_cla
 def test262(args, nonZeroIsFatal=True):
     """run the test262 conformance suite"""
     _default_vm_args = []
-    _stack_size = '2m' if mx.get_arch() in ('aarch64', 'sparcv9') else '1m'
+    _stack_size = '2m' if mx.get_arch() == 'aarch64' else '1m'
     _fetch_test262()
     return _run_test_suite(
         custom_args=args,
@@ -389,10 +404,11 @@ def _fetch_test262():
             # Not a git repository, an old version of the test-suite extracted from an archive most likely.
             shutil.rmtree(_location)
             _clone = True
+    git = NoCRLFGitConfig()
     if _clone:
-        NoCRLFGitConfig().clone(url=mx_urlrewrites.rewriteurl(TEST262_REPO), dest=_location, rev=TEST262_REV, abortOnError=True)
-    else:
-        mx.GitConfig().update(_location, rev=TEST262_REV, mayPull=True, abortOnError=True)
+        git.clone(url=mx_urlrewrites.rewriteurl(TEST262_REPO), dest=_location, rev=TEST262_REV, abortOnError=True)
+    elif (git.tip(_location, abortOnError=False) or "").strip() != TEST262_REV:
+        git.update(_location, rev=TEST262_REV, mayPull=True, abortOnError=True)
 
 def jsnative(args):
     """builds and executes native JS image"""
@@ -443,7 +459,7 @@ def testnashorn(args, nonZeroIsFatal=True):
     """run the testNashorn conformance suite"""
     _location = join(_suite.dir, 'lib', 'testnashorn')
     _default_vm_args = []
-    _stack_size = '2m' if mx.get_arch() in ('aarch64', 'sparcv9') else '1m'
+    _stack_size = '2m' if mx.get_arch() == 'aarch64' else '1m'
     _fetch_test_suite(_location, ['TESTNASHORN', 'TESTNASHORN_EXTERNAL'])
     _run_test_suite(
         custom_args=args,
@@ -458,10 +474,10 @@ def testnashorn(args, nonZeroIsFatal=True):
 def testv8(args, nonZeroIsFatal=True):
     """run the testV8 conformance suite"""
     _fetch_testv8()
-    _stack_size = '3m' if mx.get_arch() in ('aarch64', 'sparcv9') else '1m'
+    _stack_size = '3m' if mx.get_arch() == 'aarch64' else '1m'
     _run_test_suite(
         custom_args=args,
-        default_vm_args=[],
+        default_vm_args=['--add-modules=jdk.incubator.vector'],
         max_heap='8g',
         stack_size=_stack_size,
         main_class='com.oracle.truffle.js.test.external.testv8.TestV8',
@@ -485,11 +501,17 @@ def _fetch_testv8():
         _git_config.init(_location)
         _git_config.git_command(_location, ['remote', 'add', 'origin', mx_urlrewrites.rewriteurl(TESTV8_REPO)])
         _git_config.git_command(_location, ['sparse-checkout', 'set', 'test/mjsunit', 'test/intl'])
-    _success = _git_config.git_command(_location, ['checkout', TESTV8_REV], abortOnError=False)
-    if _success is None:
-        # fetch the changeset and try to checkout again
-        _git_config.git_command(_location, ['fetch', 'origin', TESTV8_REV, '--depth=1'])
-        _git_config.git_command(_location, ['checkout', TESTV8_REV])
+    elif (_git_config.tip(_location, abortOnError=False) or "").strip() == TESTV8_REV:
+        return
+    rev_exists = _git_config.git_command(_location, ['rev-parse', '--verify', TESTV8_REV + '^{commit}'], abortOnError=False) is not None
+    if not rev_exists:
+        # A checkout of a missing commit returns exit code 1, which git_command
+        # treats as a non-fatal result. Check commit availability explicitly so a
+        # freshly initialized sparse checkout fetches the pinned revision.
+        _git_config.git_command(_location, ['fetch', 'origin', TESTV8_REV, '--depth=1'], abortOnError=True)
+    _git_config.git_command(_location, ['checkout', '--force', TESTV8_REV], abortOnError=True)
+    if not os.path.isdir(join(_location, 'test')):
+        mx.abort(f'TestV8 checkout at {_location} is missing the V8 test sources after checking out {TESTV8_REV}.')
 
 def deploy_binary_if_master(args):
     """If the active branch is 'master', deploy binaries for the primary suite to remote maven repository."""
@@ -532,17 +554,18 @@ def graaljs_standalone_deps():
     return deps
 
 def libjsvm_dynamic_build_args():
-    return libjsvm_dynamic_build_args_common() + (libjsvm_dynamic_build_args_ee() if is_nativeimage_ee() else [])
+    build_args = libjsvm_dynamic_build_args_common()
+    if "musl" in mx_subst.path_substitutions.substitute("<multitarget_libc_selection>"):
+        build_args += ["-H:+GraalOS"]
+    return build_args + (libjsvm_dynamic_build_args_ee() if is_nativeimage_ee() else [])
 
 def libjsvm_dynamic_build_args_common():
+    image_build_args = []
     if mx_sdk_vm_ng.get_bootstrap_graalvm_jdk_version() >= mx.VersionSpec("25") and is_wasm_available():
-        return [
-            '-H:+UnlockExperimentalVMOptions',
-            '-H:+VectorAPISupport',
-            '--add-modules=jdk.incubator.vector',
-        ]
-    else:
-        return []
+        image_build_args.append('--add-modules=jdk.incubator.vector')
+        if mx_sdk_vm_ng.get_bootstrap_graalvm_jdk_version() < mx.VersionSpec("25.2"):
+            image_build_args.extend(['-H:+UnlockExperimentalVMOptions', '-H:+VectorAPISupport'])
+    return image_build_args
 
 def libjsvm_dynamic_build_args_ee():
     image_build_args = []
@@ -638,6 +661,7 @@ def verify_ci(args):
     mx.verify_ci(args, mx.suite('regex'), _suite, ['common.json', 'ci/common.jsonnet'])
 
 mx.update_commands(_suite, {
+    'spotbugs': [_spotbugs, '', None, mx.SUITE_DISPATCH_ROOT_SUITES_PROPS],
     'deploy-binary-if-master' : [deploy_binary_if_master, ''],
     'js' : [js, '[JS args|VM options]'],
     'jsnative': [jsnative, '[--target-folder <folder>|@VM options|--|JS args]'],

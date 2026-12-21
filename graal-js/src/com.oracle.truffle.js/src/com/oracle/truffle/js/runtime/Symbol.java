@@ -1,5 +1,5 @@
 /*
- * Copyright (c) 2018, 2025, Oracle and/or its affiliates. All rights reserved.
+ * Copyright (c) 2018, 2026, Oracle and/or its affiliates. All rights reserved.
  * DO NOT ALTER OR REMOVE COPYRIGHT NOTICES OR THIS FILE HEADER.
  *
  * The Universal Permissive License (UPL), Version 1.0
@@ -164,14 +164,12 @@ public final class Symbol implements TruffleObject {
     }
 
     public static Symbol create(TruffleString description) {
-        Symbol symbol = new Symbol(description, false, false);
-        JavaScriptLanguage.getCurrentLanguage().getJSContext().unregisteredSymbolCreated(symbol);
-        return symbol;
+        return new Symbol(description, false, false);
     }
 
     private static Symbol createWellKnown(TruffleString description) {
         Symbol symbol = new Symbol(description, false, false);
-        symbol.setInvertedMap(ConcurrentWeakIdentityHashMap.create());
+        symbol.invertedMap = ConcurrentWeakIdentityHashMap.create();
         return symbol;
     }
 
@@ -283,9 +281,10 @@ public final class Symbol implements TruffleObject {
         return invertedMap;
     }
 
-    public void setInvertedMap(Map<WeakMap, Object> invMap) {
+    public void setInvertedMap(JSContext context, Map<WeakMap, Object> invMap) {
         assert this.invertedMap == null;
         this.invertedMap = invMap;
+        context.symbolInvertedMapCreated(this);
     }
 
     void clearInvertedMap() {

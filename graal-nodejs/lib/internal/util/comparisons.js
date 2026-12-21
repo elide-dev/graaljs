@@ -41,6 +41,7 @@ const {
   StringPrototypeValueOf,
   Symbol,
   SymbolPrototypeValueOf,
+  SymbolToStringTag,
   TypedArrayPrototypeGetByteLength: getByteLength,
   TypedArrayPrototypeGetSymbolToStringTag,
   Uint16Array,
@@ -114,6 +115,7 @@ const {
   isFloat64Array,
   isKeyObject,
   isCryptoKey,
+  isPromise,
   isWeakMap,
   isWeakSet,
 } = types;
@@ -125,10 +127,15 @@ const {
   getOwnNonIndexProperties,
 } = internalBinding('util');
 
-let kKeyObject;
-let kExtractable;
-let kAlgorithm;
-let kKeyUsages;
+let getCryptoKeyHandle;
+let getCryptoKeyType;
+let getCryptoKeyExtractable;
+let getCryptoKeyAlgorithm;
+let getCryptoKeyUsagesMask;
+let getCryptoKeySecondaryHandle;
+let getCryptoKeySeedData;
+let getKeyObjectHandle;
+let getKeyObjectType;
 
 const kStrict = 2;
 const kStrictWithoutPrototypes = 3;
@@ -263,6 +270,17 @@ function innerDeepEqual(val1, val2, mode, memos) {
   return objectComparisonStart(val1, val2, mode, memos);
 }
 
+function hasUnequalTag(val1, val2) {
+  return val1[SymbolToStringTag] !== val2[SymbolToStringTag];
+}
+
+function slowHasUnequalTag(val1Tag, val1, val2) {
+  if (val1[SymbolToStringTag] !== undefined && val2[SymbolToStringTag] !== undefined) {
+    return val1[SymbolToStringTag] !== val2[SymbolToStringTag];
+  }
+  return val1Tag !== ObjectPrototypeToString(val2);
+}
+
 function objectComparisonStart(val1, val2, mode, memos) {
   if (mode === kStrict) {
     if (wellKnownConstructors.has(val1.constructor) ||
@@ -275,16 +293,10 @@ function objectComparisonStart(val1, val2, mode, memos) {
     }
   }
 
-  const val1Tag = ObjectPrototypeToString(val1);
-  const val2Tag = ObjectPrototypeToString(val2);
-
-  if (val1Tag !== val2Tag) {
-    return false;
-  }
-
   if (ArrayIsArray(val1)) {
     if (!ArrayIsArray(val2) ||
-        (val1.length !== val2.length && (mode !== kPartial || val1.length < val2.length))) {
+        (val1.length !== val2.length && (mode !== kPartial || val1.length < val2.length)) ||
+        hasUnequalTag(val1, val2)) {
       return false;
     }
 
@@ -295,17 +307,29 @@ function objectComparisonStart(val1, val2, mode, memos) {
       return false;
     }
     return keyCheck(val1, val2, mode, memos, kIsArray, keys2);
-  } else if (val1Tag === '[object Object]') {
+  }
+
+  let val1Tag;
+  if (val1[SymbolToStringTag] === undefined &&
+      (val1Tag = ObjectPrototypeToString(val1)) === '[object Object]') {
+    if (slowHasUnequalTag(val1Tag, val1, val2)) {
+      return false;
+    }
     return keyCheck(val1, val2, mode, memos, kNoIterator);
-  } else if (isDate(val1)) {
-    if (!isDate(val2) ||
-        DatePrototypeGetTime(val1) !== DatePrototypeGetTime(val2)) {
+  } else if (isSet(val1)) {
+    if (!isSet(val2) ||
+        (val1.size !== val2.size && (mode !== kPartial || val1.size < val2.size)) ||
+        hasUnequalTag(val1, val2)) {
       return false;
     }
-  } else if (isRegExp(val1)) {
-    if (!isRegExp(val2) || !areSimilarRegExps(val1, val2)) {
+    return keyCheck(val1, val2, mode, memos, kIsSet);
+  } else if (isMap(val1)) {
+    if (!isMap(val2) ||
+        (val1.size !== val2.size && (mode !== kPartial || val1.size < val2.size)) ||
+        hasUnequalTag(val1, val2)) {
       return false;
     }
+    return keyCheck(val1, val2, mode, memos, kIsMap);
   } else if (isArrayBufferView(val1)) {
     if (TypedArrayPrototypeGetSymbolToStringTag(val1) !==
         TypedArrayPrototypeGetSymbolToStringTag(val2)) {
@@ -333,20 +357,22 @@ function objectComparisonStart(val1, val2, mode, memos) {
       return false;
     }
     return keyCheck(val1, val2, mode, memos, kNoIterator, keys2);
-  } else if (isSet(val1)) {
-    if (!isSet(val2) ||
-        (val1.size !== val2.size && (mode !== kPartial || val1.size < val2.size))) {
+  } else if (isDate(val1)) {
+    if (!isDate(val2) || hasUnequalTag(val1, val2)) {
       return false;
     }
-    return keyCheck(val1, val2, mode, memos, kIsSet);
-  } else if (isMap(val1)) {
-    if (!isMap(val2) ||
-        (val1.size !== val2.size && (mode !== kPartial || val1.size < val2.size))) {
+    const time1 = DatePrototypeGetTime(val1);
+    const time2 = DatePrototypeGetTime(val2);
+    // eslint-disable-next-line no-self-compare
+    if (time1 !== time2 && (time1 === time1 || time2 === time2)) {
       return false;
     }
-    return keyCheck(val1, val2, mode, memos, kIsMap);
+  } else if (isRegExp(val1)) {
+    if (!isRegExp(val2) || !areSimilarRegExps(val1, val2) || hasUnequalTag(val1, val2)) {
+      return false;
+    }
   } else if (isAnyArrayBuffer(val1)) {
-    if (!isAnyArrayBuffer(val2)) {
+    if (!isAnyArrayBuffer(val2) || hasUnequalTag(val1, val2)) {
       return false;
     }
     if (mode !== kPartial || val1.byteLength === val2.byteLength) {
@@ -356,6 +382,15 @@ function objectComparisonStart(val1, val2, mode, memos) {
     } else if (!isPartialUint8Array(new Uint8Array(val1), new Uint8Array(val2))) {
       return false;
     }
+  } else if (slowHasUnequalTag(val1Tag ?? ObjectPrototypeToString(val1), val1, val2) ||
+            ArrayIsArray(val2) ||
+            isArrayBufferView(val2) ||
+            isSet(val2) ||
+            isMap(val2) ||
+            isDate(val2) ||
+            isRegExp(val2) ||
+            isAnyArrayBuffer(val2)) {
+    return false;
   } else if (isError(val1)) {
     // Do not compare the stack as it might differ even though the error itself
     // is otherwise identical.
@@ -374,39 +409,62 @@ function objectComparisonStart(val1, val2, mode, memos) {
     if (!isEqualBoxedPrimitive(val1, val2)) {
       return false;
     }
-  } else if (ArrayIsArray(val2) ||
-             isArrayBufferView(val2) ||
-             isSet(val2) ||
-             isMap(val2) ||
-             isDate(val2) ||
-             isRegExp(val2) ||
-             isAnyArrayBuffer(val2) ||
-             isBoxedPrimitive(val2) ||
-             isNativeError(val2) ||
-             val2 instanceof Error) {
-    return false;
   } else if (isURL(val1)) {
     if (!isURL(val2) || val1.href !== val2.href) {
       return false;
     }
   } else if (isKeyObject(val1)) {
-    if (!isKeyObject(val2) || !val1.equals(val2)) {
-      return false;
+    if (getKeyObjectHandle === undefined) {
+      ({
+        getKeyObjectHandle,
+        getKeyObjectType,
+      } = require('internal/crypto/keys'));
     }
-  } else if (isCryptoKey(val1)) {
-    if (kKeyObject === undefined) {
-      kKeyObject = require('internal/crypto/util').kKeyObject;
-      ({ kExtractable, kAlgorithm, kKeyUsages } = require('internal/crypto/keys'));
-    }
-    if (!isCryptoKey(val2) ||
-      val1[kExtractable] !== val2[kExtractable] ||
-      !innerDeepEqual(val1[kAlgorithm], val2[kAlgorithm], mode, memos) ||
-      !innerDeepEqual(val1[kKeyUsages], val2[kKeyUsages], mode, memos) ||
-      !innerDeepEqual(val1[kKeyObject], val2[kKeyObject], mode, memos)
+    if (!isKeyObject(val2) ||
+      getKeyObjectType(val1) !== getKeyObjectType(val2) ||
+      !getKeyObjectHandle(val1).equals(getKeyObjectHandle(val2))
     ) {
       return false;
     }
-  } else if (isWeakMap(val1) || isWeakSet(val1)) {
+  } else if (isCryptoKey(val1)) {
+    if (getCryptoKeyHandle === undefined) {
+      ({
+        getCryptoKeyHandle,
+        getCryptoKeyType,
+        getCryptoKeyExtractable,
+        getCryptoKeyAlgorithm,
+        getCryptoKeyUsagesMask,
+        getCryptoKeySecondaryHandle,
+        getCryptoKeySeedData,
+      } = require('internal/crypto/keys'));
+    }
+    const val1SecondaryHandle = getCryptoKeySecondaryHandle(val1);
+    const val2SecondaryHandle = isCryptoKey(val2) ?
+      getCryptoKeySecondaryHandle(val2) : undefined;
+    const val1SeedData = getCryptoKeySeedData(val1);
+    const val2SeedData = isCryptoKey(val2) ?
+      getCryptoKeySeedData(val2) : undefined;
+    if (!isCryptoKey(val2) ||
+      getCryptoKeyType(val1) !== getCryptoKeyType(val2) ||
+      getCryptoKeyExtractable(val1) !== getCryptoKeyExtractable(val2) ||
+      !innerDeepEqual(getCryptoKeyAlgorithm(val1), getCryptoKeyAlgorithm(val2), mode, memos) ||
+      getCryptoKeyUsagesMask(val1) !== getCryptoKeyUsagesMask(val2) ||
+      !getCryptoKeyHandle(val1).equals(getCryptoKeyHandle(val2)) ||
+      (val1SecondaryHandle === undefined) !== (val2SecondaryHandle === undefined) ||
+      (val1SecondaryHandle !== undefined &&
+        !val1SecondaryHandle.equals(val2SecondaryHandle)) ||
+      (val1SeedData === undefined) !== (val2SeedData === undefined) ||
+      (val1SeedData !== undefined &&
+        !innerDeepEqual(val1SeedData, val2SeedData, mode, memos))
+    ) {
+      return false;
+    }
+  } else if (isBoxedPrimitive(val2) ||
+      isNativeError(val2) ||
+      val2 instanceof Error ||
+      isWeakMap(val1) ||
+      isWeakSet(val1) ||
+      isPromise(val1)) {
     return false;
   }
 
@@ -505,6 +563,10 @@ function handleCycles(val1, val2, mode, keys1, keys2, memos, iterationType) {
       memos.deep = true;
       const result = objEquiv(val1, val2, mode, keys1, keys2, memos, iterationType);
       memos.deep = false;
+      if (memos.set !== undefined) {
+        memos.set.delete(memos.c);
+        memos.set.delete(memos.d);
+      }
       return result;
     }
     memos.set = new SafeSet();
@@ -640,16 +702,18 @@ function setObjectEquiv(array, a, b, mode, memo) {
   const comparator = mode !== kLoose ? objectComparisonStart : innerDeepEqual;
   const extraChecks = mode === kLoose || array.length !== a.size;
   for (const val1 of a) {
-    if (extraChecks) {
-      if (typeof val1 === 'object') {
-        if (b.has(val1)) {
-          continue;
-        }
-      } else if (b.has(val1)) {
+    // Primitive and null members can only match by identity, and must never
+    // reach objectComparisonStart (which throws on `val.constructor` for
+    // null/undefined). Resolve them directly for every such member.
+    if (typeof val1 !== 'object' || val1 === null) {
+      if (b.has(val1)) {
         continue;
-      } else if (mode !== kLoose) {
+      }
+      if (mode !== kLoose) {
         return false;
       }
+    } else if (extraChecks && b.has(val1)) {
+      continue;
     }
 
     let innerStart = start;
@@ -715,7 +779,7 @@ function setEquiv(a, b, mode, memo) {
       // If the specified value doesn't exist in the second set it's a object
       // (or in loose mode: a non-matching primitive). Find the
       // deep-(mode-)equal element in a set copy to reduce duplicate checks.
-      array.push(val);
+      ArrayPrototypePush(array, val);
     }
   }
 
@@ -791,10 +855,13 @@ function mapObjectEquiv(array, a, b, mode, memo) {
   let start = 0;
   let end = array.length - 1;
   const comparator = mode !== kLoose ? objectComparisonStart : innerDeepEqual;
-  const extraChecks = mode === kLoose || array.length !== a.size;
 
   for (const { 0: key1, 1: item1 } of a) {
-    if (extraChecks && (typeof key1 !== 'object' || key1 === null)) {
+    // Primitive and `null` keys can never match an object key collected in
+    // `array`, so resolve them directly against `b`. `null` is `typeof
+    // 'object'`, so without this it would reach the object comparator, which
+    // reads `key1.constructor` and throws a `TypeError`.
+    if (typeof key1 !== 'object' || key1 === null) {
       if (b.has(key1)) {
         if (mode !== kLoose || innerDeepEqual(item1, b.get(key1), mode, memo)) {
           continue;
@@ -842,7 +909,7 @@ function mapEquiv(a, b, mode, memo) {
         }
         array = [];
       }
-      array.push(key2);
+      ArrayPrototypePush(array, key2);
     } else {
       // By directly retrieving the value we prevent another b.has(key2) check in
       // almost all possible cases.
@@ -858,7 +925,7 @@ function mapEquiv(a, b, mode, memo) {
         if (array === undefined) {
           array = [];
         }
-        array.push(key2);
+        ArrayPrototypePush(array, key2);
       }
     }
   }
@@ -878,10 +945,8 @@ function partialSparseArrayEquiv(a, b, mode, memos, startA, startB) {
   let aPos = startA;
   const keysA = ObjectKeys(a);
   const keysB = ObjectKeys(b);
-  const keysBLength = keysB.length;
-  const keysALength = keysA.length;
-  const lenA = keysALength - startA;
-  const lenB = keysBLength - startB;
+  const lenA = keysA.length - startA;
+  const lenB = keysB.length - startB;
   if (lenA < lenB) {
     return false;
   }
@@ -889,7 +954,7 @@ function partialSparseArrayEquiv(a, b, mode, memos, startA, startB) {
     const keyB = keysB[startB + i];
     while (!innerDeepEqual(a[keysA[aPos]], b[keyB], mode, memos)) {
       aPos++;
-      if (aPos > keysALength - lenB + i) {
+      if (aPos > keysA.length - lenB + i) {
         return false;
       }
     }
@@ -921,8 +986,6 @@ function partialArrayEquiv(a, b, mode, memos) {
 }
 
 function sparseArrayEquiv(a, b, mode, memos, i) {
-  // TODO(BridgeAR): Use internal method to only get index properties. The
-  // same applies to the partial implementation.
   const keysA = ObjectKeys(a);
   const keysB = ObjectKeys(b);
   if (keysA.length !== keysB.length) {

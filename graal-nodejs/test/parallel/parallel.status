@@ -52,6 +52,7 @@ test-buffer-tostring-4gb: FAIL
 # Tests the content of Node.js original help (--help option).
 # We print a different help message.
 test-cli-node-print-help: FAIL
+test-cli-node-print-help-style: FAIL
 
 # Suspicious test - executes a memory intensive section and then
 # looks for a memory leak by checking whether rss was increased
@@ -60,9 +61,6 @@ test-cli-node-print-help: FAIL
 # memory leak).
 test-crypto-dh-leak: SKIP
 test-worker-memory: SKIP
-
-# Sometimes crashes on svm due to an intentional stack overflow
-test-error-serdes: PASS, CRASH
 
 # Uses --harmony-struct (Structs proposal)
 test-experimental-shared-value-conveyor: FAIL
@@ -83,16 +81,26 @@ test-fs-promises: FAIL
 # V8 option --enable-sharedarraybuffer-per-context is not supported
 test-internal-util-construct-sab: FAIL
 
+# V8 option --experimental-wasm-rab-integration is not supported
+test-internal-webidl-buffer-source: FAIL
+
+# V8 option --minor-ms is not supported
+test-performance-gc-minor-ms: FAIL
+test-v8-collect-gc-profile-minor-ms: FAIL
+
 # Flag --max-old-space-size-percentage is not supported
 test-max-old-space-size-percentage: FAIL
 
-# Suspicious performance test
-test-repl-paste-big-data: FAIL
-
 # uses V8 internal methods (%HaveSameMap, %CollectGarbage, %DebugPrint, %PrepareFunctionForOptimization)
+test-blocklist-fast-api: FAIL
+test-buffer-isutf8-isascii-fast: FAIL
+test-buffer-swap-fast: FAIL
 test-http-same-map: FAIL
 test-os-fast: FAIL
+test-perf-hooks-histogram-analysis: FAIL
 test-perf-hooks-histogram-fast-calls: FAIL
+test-perf-hooks-monitor-event-loop-delay-fast-calls: FAIL
+test-perf-hooks-sliding-window-histogram-fast-calls: FAIL
 test-process-hrtime: FAIL
 test-process-hrtime-bigint: FAIL
 test-timers-fast-calls: FAIL
@@ -102,6 +110,7 @@ test-v8-flags: FAIL
 
 # heapsnapshot/heapdump/EmbedderGraph is not supported
 test-heapdump-async-hooks-init-promise: SKIP
+test-heapdump-fs-mkdir-recursive: SKIP
 test-heapsnapshot-near-heap-limit-by-api-in-worker: SKIP
 test-heapsnapshot-near-heap-limit-worker: SKIP
 test-http2-ping-settings-heapdump: SKIP
@@ -112,6 +121,9 @@ test-worker-heap-snapshot: SKIP
 # https://example.com does not work in CI
 test-https-agent-unref-socket: SKIP
 
+# object not collected because BoundFunctionInstanceCallNode keeps it alive
+test-http2-server-peer-goaway-unread-body-gc: FAIL
+
 # missing support for ModifyCodeGenerationFromStringsCallback
 test-source-map-api: FAIL
 test-vm-codegen: FAIL
@@ -121,7 +133,11 @@ test-module-strip-types: FAIL
 test-node-output-sourcemaps: FAIL
 test-source-map-cjs-require-cache: FAIL
 test-util-getcallsites: FAIL
+test-util-getcallsites-sourcemap: FAIL
 test-vm-source-map-url: FAIL
+
+# WebAssembly JS Promise Integration (JSPI) is not supported
+test-wasm: FAIL
 
 # checks v8-specific asm-related warning
 test-node-output-v8-warning: FAIL
@@ -184,13 +200,9 @@ test-vm-timeout-escape-promise-2: FAIL
 test-vm-module-after-evaluate: FAIL
 test-vm-script-after-evaluate: FAIL
 
-# v8::Module::GetModuleRequests() (i.e. Module.requestedModules) contains duplicate entries
-test-vm-module-modulerequests: FAIL
-
-# Incorrect handling of errored synthetic modules
-test-vm-module-evaluate-synthethic-module: FAIL
-
 # run-time user-land snapshots are not supported
+test-crypto-provider-cache-snapshot: FAIL
+test-crypto-random-cache-snapshot: FAIL
 test-snapshot-api: FAIL
 test-snapshot-argv1: FAIL
 test-snapshot-basic: FAIL
@@ -208,6 +220,7 @@ test-snapshot-gzip: FAIL
 test-snapshot-incompatible: FAIL
 test-snapshot-namespaced-builtin: FAIL
 test-snapshot-net: FAIL
+test-snapshot-perf-hooks-gc-observer: FAIL
 test-snapshot-reproducible: FAIL
 test-snapshot-stack-trace-limit: FAIL
 test-snapshot-stack-trace-limit-mutation: FAIL
@@ -225,7 +238,6 @@ test-trace-exit: FAIL
 test-module-print-timing: SKIP
 test-throw-error-with-getter-throw-traced: FAIL
 test-throw-undefined-or-null-traced: FAIL
-test-trace-atomics-wait: SKIP
 test-trace-events-all: SKIP
 test-trace-events-api: SKIP
 test-trace-events-async-hooks: SKIP
@@ -255,21 +267,8 @@ test-trace-events-worker-metadata-with-name: SKIP
 test-trace-exit-stack-limit: FAIL
 
 # Unclassified
-test-async-context-frame: FAIL
 test-async-hooks-http-parser-destroy: SKIP
 test-crypto-op-during-process-exit: SKIP
-test-crypto-sign-verify: FAIL
-test-domain-no-error-handler-abort-on-uncaught-0: FAIL
-test-domain-no-error-handler-abort-on-uncaught-1: FAIL
-test-domain-no-error-handler-abort-on-uncaught-2: FAIL
-test-domain-no-error-handler-abort-on-uncaught-3: FAIL
-test-domain-no-error-handler-abort-on-uncaught-4: FAIL
-test-domain-no-error-handler-abort-on-uncaught-5: FAIL
-test-domain-no-error-handler-abort-on-uncaught-6: FAIL
-test-domain-no-error-handler-abort-on-uncaught-7: FAIL
-test-domain-no-error-handler-abort-on-uncaught-8: FAIL
-test-domain-no-error-handler-abort-on-uncaught-9: FAIL
-test-domain-throw-error-then-throw-from-uncaught-exception-handler: FAIL
 test-fs-promises-file-handle-close: FAIL
 test-gc-http-client-connaborted: SKIP
 test-gc-net-timeout: SKIP
@@ -278,19 +277,13 @@ test-h2leak-destroy-session-on-socket-ended: FAIL
 test-http-client-leaky-with-double-response: SKIP
 test-http-server-keepalive-req-gc: SKIP
 test-http2-response-splitting: SKIP
-test-net-connect-memleak: FAIL
 test-process-env: FAIL
-test-process-finalization: FAIL
 test-repl: FAIL
-test-runner-output: FAIL
-test-runner-watch-mode: SKIP
-test-tls-connect-memleak: FAIL
 test-trace-env-stack: FAIL
 test-ttywrap-stack: FAIL
 test-vm-global-setter: FAIL
 test-vm-low-stack-space: SKIP
 test-vm-module-link: FAIL
-test-vm-new-script-new-context: FAIL
 test-vm-syntax-error-stderr: FAIL
 test-worker-cleanexit-with-js: SKIP
 test-worker-cleanexit-with-moduleload: SKIP
@@ -304,9 +297,7 @@ test-zlib-unused-weak: FAIL
 
 # Fails randomly
 test-http-outgoing-end-cork: SKIP
-test-http-server-request-timeouts-mixed: PASS,FLAKY
 test-http2-server-rst-stream: SKIP
-test-runner-run-watch: SKIP
 test-signal-args: PASS,FAIL
 # GC-based random failures
 test-abortsignal-drop-settled-signals: SKIP
@@ -330,8 +321,8 @@ test-async-hooks-recursive-stack-runInAsyncScope: PASS,FAIL
 test-strace-openat-openssl: FAIL
 
 [$system==win32]
-# windows-only test, fails with "Wrong exit code of 1! Expected 134 for abort"
-test-windows-failed-heap-allocation: FAIL
+# Fails with "Wrong exit code of 1! Expected 134 for abort", sometimes timeouts
+test-windows-failed-heap-allocation: SKIP
 # Subtest "TZ environment variable" fails consistently on windows
 test-dotenv-node-options: FAIL
 # Error: EBUSY: resource busy or locked, unlink 'test\.tmp.*\database-*.db'
@@ -340,7 +331,6 @@ test-sqlite-statement-sync: SKIP
 
 # Unclassified
 test-datetime-change-notify: FAIL
-test-domain-with-abort-on-uncaught-exception: FAIL
 test-icu-env: FAIL
 
 [$system==macos]
@@ -372,19 +362,25 @@ test-fs-read-stream-concurrent-reads: PASS, FLAKY
 # https://github.com/nodejs/build/issues/3043
 test-snapshot-incompatible: SKIP
 
+# https://github.com/nodejs/node/issues/53579
+test-snapshot-reproducible: SKIP
+
+# There's a bug in CDP where `replMode: true` causes the Inspector
+# to collect its `Runtime.evaluate` promise before the evaluation
+# is complete. This test intentionally runs multiple REPL instances
+# in parallel, which significantly increases the likelihood of a
+# garbage collection occurring while an evaluation is still pending.
+# In normal usage, users typically don't create multiple REPLs
+# simultaneously, so this race is much much less likely to occur.
+# https://github.com/nodejs/node/issues/64595
+# https://issues.chromium.org/issues/536271637
+# https://ci.nodejs.org/job/node-stress-single-test/800 (38/1000)
+test-repl-user-error-handler: PASS, FLAKY
+
 [$system==win32]
-# https://github.com/nodejs/node/issues/59090
-test-inspector-network-fetch: PASS, FLAKY
-# https://github.com/nodejs/node/issues/54808
-test-async-context-frame: PASS, FLAKY
 # https://github.com/nodejs/node/issues/59636
-test-fs-cp-sync-error-on-exist: SKIP
 test-fs-cp-sync-symlink-points-to-dest-error: SKIP
 test-fs-cp-async-symlink-points-to-dest: SKIP
-test-fs-cp-sync-unicode-folder-names: SKIP
-
-# https://github.com/nodejs/node/issues/56751
-test-without-async-context-frame: PASS, FLAKY
 
 # Windows on ARM
 [$system==win32 && $arch==arm64]
@@ -395,14 +391,7 @@ test-performance-function: PASS, FLAKY
 # https://github.com/nodejs/node/issues/54346
 test-esm-loader-hooks-inspect-wait: PASS, FLAKY
 
-[$system==linux && $arch==s390x]
-# https://github.com/nodejs/node/issues/58353
-test-http2-debug: PASS, FLAKY
-
 [$system==macos]
-# https://github.com/nodejs/node/issues/42741
-test-http-server-headers-timeout-keepalive: PASS,FLAKY
-test-http-server-request-timeout-keepalive: PASS,FLAKY
 # https://github.com/nodejs/node/issues/60050
 test-cluster-dgram-1: SKIP
 
@@ -497,7 +486,6 @@ test-http-pipeline-flood: SKIP
 test-inspector-network-fetch:  SKIP
 test-inspector-network-content-type: SKIP
 test-fetch:  SKIP
-test-without-async-context-frame: SKIP
 test-process-cpuUsage: PASS, FLAKY
 test-web-locks: SKIP
 test-http2-allow-http1-upgrade-ws: SKIP
@@ -506,10 +494,10 @@ test-tls-set-default-ca-certificates-append-fetch: SKIP
 test-tls-set-default-ca-certificates-reset-fetch: SKIP
 test-inspector-invalid-protocol: SKIP
 
-[$asan==on]
-# https://github.com/nodejs/node/issues/39655
-test-cluster-primary-error: PASS, FLAKY
-
 [$arch==loong64]
 # https://github.com/nodejs/node/issues/51662
 test-http-correct-hostname: SKIP
+
+[$arch==riscv64]
+# Snapshot test works in some environments but not others for now on RISC-V
+test-snapshot-reproducible: PASS, FLAKY

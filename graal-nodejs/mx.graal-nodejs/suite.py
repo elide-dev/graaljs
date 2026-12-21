@@ -1,9 +1,10 @@
 
 suite = {
-  "mxversion" : "7.65.0",
+  "mxversion" : "7.82.0",
   "name" : "graal-nodejs",
-  "version" : "25.1.0",
-  "release" : False,
+  "groupId" : "org.graalvm.node",
+  "version_from" : "graal-js",
+  "release_from" : "graal-js",
   "versionConflictResolution" : "latest",
 
   "imports" : {
@@ -20,6 +21,11 @@ suite = {
     "email" : "graalvm-dev@oss.oracle.com",
     "organization" : "Oracle Corporation",
     "organizationUrl" : "http://www.graalvm.org/",
+  },
+  "scm" : {
+    "url" : "https://github.com/oracle/graaljs",
+    "read" : "https://github.com/oracle/graaljs.git",
+    "write" : "git@github.com:oracle/graaljs.git",
   },
   "url" : "http://www.oracle.com/technetwork/oracle-labs/program-languages/overview/index.html",
 
@@ -171,9 +177,26 @@ suite = {
         "sdk:LAUNCHER_COMMON",
         "sdk:JLINE3",
       ],
-      "description" : "Graal Node.js",
-      "maven" : False,
+      "description" : "Graal Node.js bridge",
+      "maven" : {
+        "artifactId" : "trufflenode",
+        "tag" : ["default", "public"],
+      },
       "useModulePath": True,
+    },
+
+    "NODEJS_POM" : {
+      "type" : "pom",
+      "runtimeDependencies" : [
+        "TRUFFLENODE",
+        "truffle:TRUFFLE_RUNTIME",
+      ],
+      "description" : "Graal Node JVM runtime. This POM dependency includes the Node.js bridge, GraalJS, and the optimizing Truffle runtime.",
+      "maven" : {
+        "artifactId" : "node",
+        "tag" : ["default", "public"],
+      },
+      "license" : "UPL",
     },
 
     "TRUFFLENODE_GRAALVM_SUPPORT" : {
@@ -199,7 +222,6 @@ suite = {
           "file:mx.graal-nodejs/graalvm_launchers/<cmd:npm>",
           "file:mx.graal-nodejs/graalvm_launchers/<cmd:npx>",
         ],
-        "bin/<cmd:node-polyglot-get>": "file:../graal-js/mx.graal-js/graalvm_launchers/<cmd:js-polyglot-get>",
       },
       "os" : {
         "windows" : {},
@@ -271,6 +293,7 @@ suite = {
         "./": [
           "dependency:GRAALNODEJS_STANDALONE_COMMON/*",
         ],
+        "bin/<cmd:node-polyglot-get>": "file:../graal-js/mx.graal-js/graalvm_launchers/<cmd:js-polyglot-get>",
         "jvm/": {
           "source_type": "dependency",
           "dependency": "sdk:STANDALONE_JAVA_HOME",
@@ -306,17 +329,18 @@ suite = {
         "class": "DeliverableStandaloneArchive",
         "platformDependent": True,
         "standalone_dist": "GRAALNODEJS_NATIVE_STANDALONE",
-        "community_archive_name": "graalnodejs-community",
-        "enterprise_archive_name": "graalnodejs",
+        "community_archive_name": "graalnode24-community",
+        "enterprise_archive_name": "graalnode24",
         "language_id": "nodejs",
     },
 
     "GRAALNODEJS_JVM_STANDALONE_RELEASE_ARCHIVE": {
         "class": "DeliverableStandaloneArchive",
         "platformDependent": True,
+        "deploy": False,
         "standalone_dist": "GRAALNODEJS_JVM_STANDALONE",
-        "community_archive_name": "graalnodejs-community-jvm",
-        "enterprise_archive_name": "graalnodejs-jvm",
+        "community_archive_name": "graalnode24-community-jvm",
+        "enterprise_archive_name": "graalnode24-jvm",
         "language_id": "nodejs",
     },
 

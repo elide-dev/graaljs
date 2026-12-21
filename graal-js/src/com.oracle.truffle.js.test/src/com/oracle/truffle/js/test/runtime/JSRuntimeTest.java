@@ -1,5 +1,5 @@
 /*
- * Copyright (c) 2019, 2025, Oracle and/or its affiliates. All rights reserved.
+ * Copyright (c) 2019, 2026, Oracle and/or its affiliates. All rights reserved.
  * DO NOT ALTER OR REMOVE COPYRIGHT NOTICES OR THIS FILE HEADER.
  *
  * The Universal Permissive License (UPL), Version 1.0
@@ -57,6 +57,7 @@ import com.oracle.truffle.api.frame.VirtualFrame;
 import com.oracle.truffle.api.nodes.Node;
 import com.oracle.truffle.api.nodes.RootNode;
 import com.oracle.truffle.api.strings.TruffleString;
+import com.oracle.truffle.js.builtins.helper.JSCollectionsHashCodeNode;
 import com.oracle.truffle.js.lang.JavaScriptLanguage;
 import com.oracle.truffle.js.nodes.JavaScriptBaseNode;
 import com.oracle.truffle.js.nodes.JavaScriptNode;
@@ -70,6 +71,7 @@ import com.oracle.truffle.js.nodes.unary.TypeOfNode;
 import com.oracle.truffle.js.runtime.BigInt;
 import com.oracle.truffle.js.runtime.JSArguments;
 import com.oracle.truffle.js.runtime.JSContext;
+import com.oracle.truffle.js.runtime.JSContextOptions;
 import com.oracle.truffle.js.runtime.JSErrorType;
 import com.oracle.truffle.js.runtime.JSException;
 import com.oracle.truffle.js.runtime.JSRealm;
@@ -103,6 +105,7 @@ import com.oracle.truffle.js.runtime.objects.JSObject;
 import com.oracle.truffle.js.runtime.objects.Null;
 import com.oracle.truffle.js.runtime.objects.Undefined;
 import com.oracle.truffle.js.test.JSTest;
+import com.oracle.truffle.js.test.TestHelper;
 import com.oracle.truffle.js.test.polyglot.ForeignBoxedObject;
 import com.oracle.truffle.js.test.polyglot.ForeignDynamicObject;
 import com.oracle.truffle.js.test.polyglot.ForeignNull;
@@ -308,11 +311,13 @@ public class JSRuntimeTest extends JSTest {
     @Test
     public void testSafeToStringCollections() {
         JSMapObject map = JSMap.create(testHelper.getJSContext(), testHelper.getRealm());
-        JSMap.getInternalMap(map).put("foo", "bar");
+        TruffleString key = Strings.fromJavaString("foo");
+        TruffleString value = Strings.fromJavaString("bar");
+        map.put(key, JSCollectionsHashCodeNode.getUncached().execute(key), value);
         assertEquals(Strings.constant("Map(1){\"foo\" => \"bar\"}"), JSRuntime.safeToString(map));
 
         JSSetObject set = JSSet.create(testHelper.getJSContext(), testHelper.getRealm());
-        JSSet.getInternalSet(set).put("foo", "UNUSED");
+        set.add(key, JSCollectionsHashCodeNode.getUncached().execute(key));
         assertEquals(Strings.constant("Set(1){\"foo\"}"), JSRuntime.safeToString(set));
     }
 
@@ -409,14 +414,16 @@ public class JSRuntimeTest extends JSTest {
 
     @Test
     public void testNodeToString() {
-        ScriptNode scriptNode = testHelper.parse("1+2");
-        Node node = scriptNode.getRootNode();
-        FunctionRootNode frn = (FunctionRootNode) node;
-        FunctionBodyNode fbn = (FunctionBodyNode) frn.getBody();
-        JavaScriptNode jsnode = fbn.getBody();
-        String str = jsnode.toString();
-        assertTrue(str.contains("DualNode"));
-        assertTrue(str.contains(":program"));
+        try (TestHelper astHelper = new TestHelper(JSTest.newContextBuilder().option(JSContextOptions.USE_BCI_NAME, "false"))) {
+            ScriptNode scriptNode = astHelper.parse("1+2");
+            Node node = scriptNode.getRootNode();
+            FunctionRootNode frn = (FunctionRootNode) node;
+            FunctionBodyNode fbn = (FunctionBodyNode) frn.getBody();
+            JavaScriptNode jsnode = fbn.getBody();
+            String str = jsnode.toString();
+            assertTrue(str.contains("DualNode"));
+            assertTrue(str.contains(":program"));
+        }
     }
 
     @Test
@@ -441,6 +448,16 @@ public class JSRuntimeTest extends JSTest {
         assertTrue(JSRuntime.toUInt16((Object) 3) == 3);
         assertTrue(JSRuntime.toUInt16((Object) 3.14) == 3);
         assertTrue(JSRuntime.toUInt16((Object) Double.POSITIVE_INFINITY) == 0);
+        assertTrue(JSRuntime.toUInt16((Object) Long.MAX_VALUE) == 0);
+    }
+
+    @Test
+    public void testToUInt32() {
+        // toUInt32(Object)
+        assertTrue(JSRuntime.toUInt32((Object) 3) == 3);
+        assertTrue(JSRuntime.toUInt32((Object) 3.14) == 3);
+        assertTrue(JSRuntime.toUInt32((Object) Double.POSITIVE_INFINITY) == 0);
+        assertTrue(JSRuntime.toUInt32((Object) Long.MAX_VALUE) == 0);
     }
 
     @Test
@@ -450,6 +467,7 @@ public class JSRuntimeTest extends JSTest {
         assertTrue(JSRuntime.toInt32((Object) 3.14) == 3);
         assertTrue(JSRuntime.toInt32((Object) 3L) == 3);
         assertTrue(JSRuntime.toInt32((Object) Double.POSITIVE_INFINITY) == 0);
+        assertTrue(JSRuntime.toInt32((Object) Long.MAX_VALUE) == 0);
     }
 
     @Test

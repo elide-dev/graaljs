@@ -40,16 +40,19 @@
  */
 package com.oracle.truffle.js.runtime.objects;
 
+import com.oracle.truffle.js.nodes.control.AbstractAwaitNode;
 import com.oracle.truffle.js.runtime.JobCallback;
+import com.oracle.truffle.js.runtime.builtins.JSFunctionObject;
 
 public sealed class PromiseReactionRecord {
     private final PromiseCapabilityRecord capability;
     private final boolean fulfill;
-    private final JobCallback handler;
+    // JobCallback, null, or a JS function with the registration context and no host data.
+    private Object handler;
     private final AsyncContext asyncContextMapping;
     private final Object continuationPreservedEmbedderData;
 
-    private PromiseReactionRecord(PromiseCapabilityRecord capability, JobCallback handler, boolean fulfill, AsyncContext asyncContextMapping, Object continuationPreservedEmbedderData) {
+    private PromiseReactionRecord(PromiseCapabilityRecord capability, Object handler, boolean fulfill, AsyncContext asyncContextMapping, Object continuationPreservedEmbedderData) {
         this.capability = capability;
         this.handler = handler;
         this.fulfill = fulfill;
@@ -90,7 +93,19 @@ public sealed class PromiseReactionRecord {
     }
 
     public JobCallback getHandler() {
-        return handler;
+        if (handler instanceof JSFunctionObject callback) {
+            handler = new JobCallback(callback, asyncContextMapping);
+        }
+        JobCallback job = (JobCallback) handler;
+        if (job != null) {
+            AbstractAwaitNode.exposeAwaitHandler(job.callback());
+        }
+        return job;
+    }
+
+    /** Internal dispatch and stack inspection do not require host-visible handler metadata. */
+    public Object getHandlerCallback() {
+        return handler instanceof JobCallback job ? job.callback() : handler;
     }
 
     public boolean isFulfill() {
@@ -107,6 +122,17 @@ public sealed class PromiseReactionRecord {
 
     public Object getContinuationPreservedEmbedderData() {
         return continuationPreservedEmbedderData;
+    }
+
+    /**
+     * The freshly registered job has not escaped. Store just the function when its context is
+     * already captured by this reaction. Materialize the wrapper once if a host requests it.
+     */
+    public static PromiseReactionRecord createForRegistration(PromiseCapabilityRecord capability, JobCallback handler, boolean fulfill, AsyncContext mapping, Object embedderData) {
+        if (handler != null && handler.callback() instanceof JSFunctionObject callback && handler.asyncContextSnapshot() == mapping && handler.hostDefined() == null) {
+            return new PromiseReactionRecord(capability, callback, fulfill, mapping, embedderData);
+        }
+        return create(capability, handler, fulfill, mapping, embedderData);
     }
 
     public static PromiseReactionRecord create(PromiseCapabilityRecord capability, JobCallback handler, boolean fulfill, AsyncContext asyncContextMapping, Object continuationPreservedEmbedderData) {

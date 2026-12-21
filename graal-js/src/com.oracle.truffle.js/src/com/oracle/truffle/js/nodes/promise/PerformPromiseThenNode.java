@@ -96,7 +96,7 @@ public abstract class PerformPromiseThenNode extends JavaScriptBaseNode {
         if (fallback != null) {
             return PromiseReactionRecord.createWithFallbackQueue(capability, fulfill, mapping, embedderData, fallback);
         }
-        return PromiseReactionRecord.create(capability, handler, fulfill, mapping, embedderData);
+        return PromiseReactionRecord.createForRegistration(capability, handler, fulfill, mapping, embedderData);
     }
 
     @Specialization

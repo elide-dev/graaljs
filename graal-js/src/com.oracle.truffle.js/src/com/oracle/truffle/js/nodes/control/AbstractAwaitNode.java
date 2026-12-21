@@ -61,8 +61,6 @@ import com.oracle.truffle.api.profiles.BranchProfile;
 import com.oracle.truffle.api.profiles.ConditionProfile;
 import com.oracle.truffle.js.nodes.JavaScriptNode;
 import com.oracle.truffle.js.nodes.access.JSReadFrameSlotNode;
-import com.oracle.truffle.js.nodes.access.PropertyGetNode;
-import com.oracle.truffle.js.nodes.access.PropertySetNode;
 import com.oracle.truffle.js.nodes.arguments.AccessIndexedArgumentNode;
 import com.oracle.truffle.js.nodes.bytecode.JSBytecodeRootNode;
 import com.oracle.truffle.js.nodes.function.FunctionRootNode;
@@ -80,7 +78,6 @@ import com.oracle.truffle.js.runtime.JSContext;
 import com.oracle.truffle.js.runtime.JSFrameUtil;
 import com.oracle.truffle.js.runtime.JSRuntime;
 import com.oracle.truffle.js.runtime.JavaScriptRootNode;
-import com.oracle.truffle.js.runtime.JobCallback;
 import com.oracle.truffle.js.runtime.Strings;
 import com.oracle.truffle.js.runtime.UserScriptException;
 import com.oracle.truffle.js.runtime.builtins.JSFunction;
@@ -105,10 +102,7 @@ public abstract class AbstractAwaitNode extends JavaScriptNode implements Resuma
     @Child private PerformPromiseThenNode performPromiseThenNode;
     @Child private PromiseResolveNode promiseResolveNode;
     @Child private JSFunctionCallNode callPromiseResolveNode;
-    @Child private PropertySetNode setAsyncContextNode;
-    @Child private PropertySetNode setAsyncTargetNode;
-    @Child private PropertySetNode setAsyncCallNode;
-    @Child private PropertySetNode setAsyncGeneratorNode;
+    private final boolean captureAsyncCallNode;
     protected final JSContext context;
     private final ConditionProfile asyncTypeProf = ConditionProfile.create();
     private final ConditionProfile resumptionTypeProf = ConditionProfile.create();
@@ -126,13 +120,7 @@ public abstract class AbstractAwaitNode extends JavaScriptNode implements Resuma
         this.readAsyncResultNode = readAsyncResultNode;
         this.readAsyncContextNode = readAsyncContextNode;
 
-        this.setAsyncContextNode = PropertySetNode.createSetHidden(ASYNC_CONTEXT, context);
-        this.setAsyncTargetNode = PropertySetNode.createSetHidden(ASYNC_TARGET, context);
-        this.setAsyncGeneratorNode = PropertySetNode.createSetHidden(ASYNC_GENERATOR, context);
-
-        if (context.isOptionAsyncStackTraces() && (expression == null || expression.hasTag(StandardTags.CallTag.class))) {
-            this.setAsyncCallNode = PropertySetNode.createSetHidden(ASYNC_CALL_NODE, context);
-        }
+        this.captureAsyncCallNode = context.isOptionAsyncStackTraces() && (expression == null || expression.hasTag(StandardTags.CallTag.class));
 
         this.performPromiseThenNode = PerformPromiseThenNode.create();
         if (context.usePromiseResolve()) {
@@ -167,12 +155,16 @@ public abstract class AbstractAwaitNode extends JavaScriptNode implements Resuma
         }
 
         JSPromiseObject promise = promiseResolve(value);
-        JSFunctionObject onFulfilled = createAwaitFulfilledFunction(resumeTarget, asyncContext, generatorOrCapability);
-        JSFunctionObject onRejected = createAwaitRejectedFunction(resumeTarget, asyncContext, generatorOrCapability);
+        // A bytecode continuation may update initialState on the next suspension. Snapshot
+        // its fields now and share the immutable state between the two call-only handlers.
+        Node callNode = captureAsyncCallNode ? (expression == null ? this : expression) : null;
+        AwaitState state = new AwaitState(resumeTarget, asyncContext, generatorOrCapability, callNode);
+        JSFunctionObject onFulfilled = createAwaitFulfilledFunction(state);
+        JSFunctionObject onRejected = createAwaitRejectedFunction(state);
         context.notifyPromiseHook(-1 /* parent info */, promise);
         PromiseCapabilityRecord throwawayCapability = newThrowawayCapability();
 
-        fillAsyncStackTrace(initialState, onFulfilled, onRejected);
+        fillAsyncStackTrace(initialState);
 
         echoInput(frame, promise);
         performPromiseThenNode.execute(promise, onFulfilled, onRejected, throwawayCapability);
@@ -180,12 +172,7 @@ public abstract class AbstractAwaitNode extends JavaScriptNode implements Resuma
         return generatorOrCapability;
     }
 
-    private void fillAsyncStackTrace(Object[] asyncContext, JSDynamicObject onFulfilled, JSDynamicObject onRejected) {
-        if (setAsyncCallNode != null) {
-            Node asyncCallNode = expression == null ? this : expression;
-            setAsyncCallNode.setValue(onFulfilled, asyncCallNode);
-            setAsyncCallNode.setValue(onRejected, asyncCallNode);
-        }
+    private void fillAsyncStackTrace(Object[] asyncContext) {
         if (context.isOptionAsyncStackTraces()) {
             int asyncStackDepth = 0;
             if (CompilerDirectives.injectBranchProbability(CompilerDirectives.SLOWPATH_PROBABILITY,
@@ -275,51 +262,59 @@ public abstract class AbstractAwaitNode extends JavaScriptNode implements Resuma
         return newPromiseCapabilityNode.executeDefault();
     }
 
-    private JSFunctionObject createAwaitFulfilledFunction(CallTarget resumeTarget, MaterializedFrame asyncContext, Object generator) {
+    // These are call-only functions. Their lexical-this slot can hold the continuation
+    // without additional per-handler property storage.
+    private record AwaitState(CallTarget target, MaterializedFrame frame, Object generator, Node callNode) {
+    }
+
+    /**
+     * Preserve the hidden fields for embedders inspecting a promise reaction. Internal callbacks
+     * and async stack walkers use the snapshot directly.
+     */
+    public static void exposeAwaitHandler(Object callback) {
+        if (callback instanceof JSFunctionObject function && function.getLexicalThis() instanceof AwaitState state && !JSObjectUtil.hasHiddenProperty(function, ASYNC_TARGET)) {
+            JSObjectUtil.putHiddenProperty(function, ASYNC_TARGET, state.target());
+            JSObjectUtil.putHiddenProperty(function, ASYNC_CONTEXT, state.frame());
+            JSObjectUtil.putHiddenProperty(function, ASYNC_GENERATOR, state.generator());
+            if (state.callNode() != null) {
+                JSObjectUtil.putHiddenProperty(function, ASYNC_CALL_NODE, state.callNode());
+            }
+        }
+    }
+
+    private JSFunctionObject createAwaitFulfilledFunction(AwaitState state) {
         JSFunctionData functionData = context.getOrCreateBuiltinFunctionData(JSContext.BuiltinFunctionKey.AwaitFulfilled, (c) -> createAwaitFulfilledImpl(c));
-        JSFunctionObject function = JSFunction.create(getRealm(), functionData);
-        setAsyncTargetNode.setValue(function, resumeTarget);
-        setAsyncContextNode.setValue(function, asyncContext);
-        setAsyncGeneratorNode.setValue(function, generator);
-        return function;
+        return JSFunction.createLexicalThis(getRealm(), functionData, JSFrameUtil.NULL_MATERIALIZED_FRAME, state);
     }
 
     static class AwaitSettledRootNode extends JavaScriptRootNode implements AsyncHandlerRootNode {
         @Child private JavaScriptNode valueNode;
-        @Child private PropertyGetNode getAsyncTarget;
-        @Child private PropertyGetNode getAsyncContext;
-        @Child private PropertyGetNode getAsyncGenerator;
         @Child private AwaitResumeNode awaitResumeNode;
 
         AwaitSettledRootNode(JSContext context, boolean rejected) {
             super(context.getLanguage());
             this.valueNode = AccessIndexedArgumentNode.create(0);
-            this.getAsyncTarget = PropertyGetNode.createGetHidden(ASYNC_TARGET, context);
-            this.getAsyncContext = PropertyGetNode.createGetHidden(ASYNC_CONTEXT, context);
-            this.getAsyncGenerator = PropertyGetNode.createGetHidden(ASYNC_GENERATOR, context);
             this.awaitResumeNode = AwaitResumeNode.create(rejected);
         }
 
         @Override
         public Object execute(VirtualFrame frame) {
-            JSDynamicObject functionObject = JSFrameUtil.getFunctionObject(frame);
-            CallTarget asyncTarget = (CallTarget) getAsyncTarget.getValue(functionObject);
-            Object asyncContext = getAsyncContext.getValue(functionObject);
-            Object generator = getAsyncGenerator.getValue(functionObject);
+            AwaitState state = (AwaitState) JSFunction.getLexicalThis(JSFrameUtil.getFunctionObject(frame));
             Object value = valueNode.execute(frame);
-            return awaitResumeNode.execute(asyncTarget, asyncContext, generator, value);
+            return awaitResumeNode.execute(state.target(), state.frame(), state.generator(), value);
         }
 
         @Override
         public AsyncStackTraceInfo getAsyncStackTraceInfo(JSFunctionObject handlerFunction) {
             assert JSFunction.isJSFunction(handlerFunction) && ((RootCallTarget) JSFunction.getFunctionData(handlerFunction).getCallTarget()).getRootNode() == this;
-            RootCallTarget asyncTarget = (RootCallTarget) JSObjectUtil.getHiddenProperty(handlerFunction, ASYNC_TARGET);
+            AwaitState state = (AwaitState) JSFunction.getLexicalThis(handlerFunction);
+            RootCallTarget asyncTarget = (RootCallTarget) state.target();
             RootNode asyncRootNode = asyncTarget.getRootNode();
             if (asyncRootNode instanceof AsyncRootNode || isBytecodeAsyncContinuation(asyncRootNode)) {
-                MaterializedFrame asyncContextFrame = (MaterializedFrame) JSObjectUtil.getHiddenProperty(handlerFunction, ASYNC_CONTEXT);
-                Node callNode = (Node) JSObjectUtil.getHiddenProperty(handlerFunction, AbstractAwaitNode.ASYNC_CALL_NODE);
+                MaterializedFrame asyncContextFrame = state.frame();
+                Node callNode = state.callNode();
                 TruffleStackTraceElement asyncStackTraceElement = TruffleStackTraceElement.create(callNode, asyncTarget, asyncContextFrame);
-                Object generatorOrPromiseCapability = JSObjectUtil.getHiddenProperty(handlerFunction, AbstractAwaitNode.ASYNC_GENERATOR);
+                Object generatorOrPromiseCapability = state.generator();
                 JSDynamicObject asyncPromise;
                 if (asyncRootNode instanceof AsyncRootNode asyncRoot) {
                     asyncPromise = asyncRoot.getAsyncFunctionPromise(asyncContextFrame, generatorOrPromiseCapability);
@@ -350,13 +345,9 @@ public abstract class AbstractAwaitNode extends JavaScriptNode implements Resuma
         return JSFunctionData.createCallOnly(context, new AwaitFulfilledRootNode().getCallTarget(), 1, Strings.EMPTY_STRING);
     }
 
-    private JSFunctionObject createAwaitRejectedFunction(CallTarget resumeTarget, MaterializedFrame asyncContext, Object generator) {
+    private JSFunctionObject createAwaitRejectedFunction(AwaitState state) {
         JSFunctionData functionData = context.getOrCreateBuiltinFunctionData(JSContext.BuiltinFunctionKey.AwaitRejected, (c) -> createAwaitRejectedImpl(c));
-        JSFunctionObject function = JSFunction.create(getRealm(), functionData);
-        setAsyncTargetNode.setValue(function, resumeTarget);
-        setAsyncContextNode.setValue(function, asyncContext);
-        setAsyncGeneratorNode.setValue(function, generator);
-        return function;
+        return JSFunction.createLexicalThis(getRealm(), functionData, JSFrameUtil.NULL_MATERIALIZED_FRAME, state);
     }
 
     private static JSFunctionData createAwaitRejectedImpl(JSContext context) {
@@ -388,8 +379,7 @@ public abstract class AbstractAwaitNode extends JavaScriptNode implements Resuma
                 // only pending promises have reactions
                 PromiseReactionRecord reaction = currPromiseObj.getSingleFulfillReaction();
                 if (reaction != null) {
-                    JobCallback handler = reaction.getHandler();
-                    if (handler != null && handler.callback() instanceof JSFunctionObject handlerFunction) {
+                    if (reaction.getHandlerCallback() instanceof JSFunctionObject handlerFunction) {
                         RootNode rootNode = ((RootCallTarget) JSFunction.getCallTarget(handlerFunction)).getRootNode();
                         if (rootNode instanceof AsyncHandlerRootNode) {
                             AsyncStackTraceInfo result = ((AsyncHandlerRootNode) rootNode).getAsyncStackTraceInfo(handlerFunction);

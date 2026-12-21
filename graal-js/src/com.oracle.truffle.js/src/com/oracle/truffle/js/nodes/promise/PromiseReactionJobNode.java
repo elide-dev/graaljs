@@ -69,7 +69,6 @@ import com.oracle.truffle.js.runtime.JSArguments;
 import com.oracle.truffle.js.runtime.JSContext;
 import com.oracle.truffle.js.runtime.JSFrameUtil;
 import com.oracle.truffle.js.runtime.JavaScriptRootNode;
-import com.oracle.truffle.js.runtime.JobCallback;
 import com.oracle.truffle.js.runtime.PromiseHook;
 import com.oracle.truffle.js.runtime.Strings;
 import com.oracle.truffle.js.runtime.builtins.JSFunction;
@@ -148,7 +147,7 @@ public abstract class PromiseReactionJobNode extends JavaScriptBaseNode {
             Object argument = argument(frame);
 
             PromiseCapabilityRecord promiseCapability = reaction.getCapability();
-            JobCallback handler = reaction.getHandler();
+            Object handler = reaction.getHandlerCallback();
             assert promiseCapability != null || handler != null;
             JSAgent agent = getRealm().getAgent();
             Object previousEmbedderData = agent.swapContinuationPreservedEmbedderData(reaction.getContinuationPreservedEmbedderData());
@@ -166,7 +165,7 @@ public abstract class PromiseReactionJobNode extends JavaScriptBaseNode {
                     fulfill = reaction.isFulfill();
                 } else {
                     try {
-                        handlerResult = callHandler().executeCall(JSArguments.createOneArg(Undefined.instance, handler.callback(), argument));
+                        handlerResult = callHandler().executeCall(JSArguments.createOneArg(Undefined.instance, handler, argument));
                         // If promiseCapability is undefined, return NormalCompletion(empty).
                         if (promiseCapability == null) {
                             return Undefined.instance;
@@ -248,7 +247,7 @@ public abstract class PromiseReactionJobNode extends JavaScriptBaseNode {
                 return AwaitNode.findAsyncStackFramesFromPromise(promiseCapability.getPromise());
             }
             Object argument = argument(frame);
-            if (reaction.getHandler() != null && reaction.getHandler().callback() instanceof JSFunctionObject callbackFunction) {
+            if (reaction.getHandlerCallback() instanceof JSFunctionObject callbackFunction) {
                 return AwaitNode.findAsyncStackFramesFromHandler(callbackFunction, argument);
             }
             return null;

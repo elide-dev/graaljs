@@ -55,14 +55,22 @@ import com.oracle.truffle.js.runtime.builtins.JSFunction;
  * realm. Arguments must use the JSArguments layout, including the function object.
  */
 public abstract class InternalCallNode extends JavaScriptBaseNode {
-    static final int LIMIT = 3;
+    protected final int directCallLimit;
 
-    protected InternalCallNode() {
+    protected InternalCallNode(int directCallLimit) {
+        this.directCallLimit = directCallLimit;
     }
 
     @NeverDefault
     public static InternalCallNode create() {
-        return InternalCallNodeGen.create();
+        return InternalCallNodeGen.create(3);
+    }
+
+    @NeverDefault
+    public static InternalCallNode createForFulfilledAwait() {
+        // The fulfillment root is shared by every async function, including their caller.
+        // Keep a small set of continuations direct before resorting to indirect dispatch.
+        return InternalCallNodeGen.create(6);
     }
 
     public final Object execute(CallTarget callTarget, Object[] arguments) {
@@ -77,7 +85,7 @@ public abstract class InternalCallNode extends JavaScriptBaseNode {
     public abstract Object execute(CallTarget callTarget, Object[] arguments, Object[] realmArguments);
 
     @SuppressWarnings("unused")
-    @Specialization(guards = "callTarget == cachedCallTarget", limit = "LIMIT")
+    @Specialization(guards = "callTarget == cachedCallTarget", limit = "directCallLimit")
     protected static Object directCall(CallTarget callTarget, Object[] arguments, Object[] realmArguments,
                     @Cached("callTarget") CallTarget cachedCallTarget,
                     @Cached("create(cachedCallTarget)") DirectCallNode directCallNode) {

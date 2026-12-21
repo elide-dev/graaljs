@@ -58,7 +58,7 @@ public class AwaitResumeNode extends JavaScriptBaseNode {
 
     AwaitResumeNode(boolean rejected) {
         this.rejected = rejected;
-        this.executeResumeNode = InternalCallNode.create();
+        this.executeResumeNode = rejected ? InternalCallNode.create() : InternalCallNode.createForFulfilledAwait();
     }
 
     public static AwaitResumeNode create(boolean rejected) {

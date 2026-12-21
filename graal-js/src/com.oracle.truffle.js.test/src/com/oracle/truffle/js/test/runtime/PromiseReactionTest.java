@@ -169,6 +169,21 @@ public class PromiseReactionTest {
     }
 
     @Test
+    public void testManyAwaitContinuations() {
+        try (Context context = JSTest.newContextBuilder().build()) {
+            context.eval(ID, """
+                            const log = [];
+                            const workers = Array.from({length: 16}, (_, i) => eval(
+                                '(async function worker' + i + '(p) { log.push(' + i + ' + await p); })'));
+                            const ready = Promise.resolve(1);
+                            for (const worker of workers) worker(ready);
+                            for (const worker of workers.slice().reverse()) worker(ready);
+                            """);
+            assertEquals("1,2,3,4,5,6,7,8,9,10,11,12,13,14,15,16,16,15,14,13,12,11,10,9,8,7,6,5,4,3,2,1", context.eval(ID, "log.join()").asString());
+        }
+    }
+
+    @Test
     public void testFulfilledAwaitHostQueue() {
         try (Context context = JSTest.newContextBuilder().build()) {
             List<PromiseReactionRecord> routed = new ArrayList<>();

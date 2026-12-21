@@ -57,8 +57,6 @@ import com.oracle.truffle.api.nodes.NodeInfo;
 import com.oracle.truffle.api.profiles.InlinedBranchProfile;
 import com.oracle.truffle.api.profiles.InlinedConditionProfile;
 import com.oracle.truffle.api.strings.TruffleString;
-import com.oracle.truffle.api.strings.TruffleStringBuilder;
-import com.oracle.truffle.js.lang.JavaScriptLanguage;
 import com.oracle.truffle.js.nodes.JavaScriptNode;
 import com.oracle.truffle.js.nodes.access.JSConstantNode;
 import com.oracle.truffle.js.nodes.access.JSConstantNode.JSConstantBigIntNode;
@@ -88,9 +86,7 @@ public abstract class JSAddNode extends JSBinaryNode {
             if (!truncate && left instanceof JSMultiplyNode && right instanceof JSConstantBigIntNode) {
                 return new MultiplyAddBigIntNode(left, right);
             }
-            // The builder saves allocations on the JVM. In Native Image, ordinary concatenation
-            // is faster for short literal joins, especially when the last operand widens to UTF-16.
-            if (!JSConfig.SubstrateVM && !truncate && left instanceof JSAddNode prefix && prefix.getRight() instanceof JSConstantStringNode) {
+            if (!truncate && left instanceof JSAddNode prefix && prefix.getRight() instanceof JSConstantStringNode) {
                 return new AddWithSeparatorNode(prefix, right);
             }
             if (left instanceof JSConstantIntegerNode && right instanceof JSConstantIntegerNode) {
@@ -143,8 +139,7 @@ public abstract class JSAddNode extends JSBinaryNode {
     @NodeInfo(shortName = "+")
     private static final class AddWithSeparatorNode extends JSBinaryNode {
         @Child private JSAddNode add = JSAddNode.createUnoptimized();
-        @Child private TruffleStringBuilder.AppendStringNode append = TruffleStringBuilder.AppendStringNode.create();
-        @Child private TruffleStringBuilder.ToStringNode finish = TruffleStringBuilder.ToStringNode.create();
+        @Child private JSConcatStringsNode.ShortJoinNode join = JSConcatStringsNode.ShortJoinNode.create();
 
         AddWithSeparatorNode(JavaScriptNode left, JavaScriptNode right) {
             super(left, right);
@@ -155,17 +150,13 @@ public abstract class JSAddNode extends JSBinaryNode {
             if (leftNode instanceof JSAddNode prefix && prefix.getRight() instanceof JSConstantStringNode separator) {
                 Object first = prefix.getLeft().execute(frame);
                 TruffleString middle = (TruffleString) separator.execute(frame);
-                int limit = Math.min(64, JavaScriptLanguage.getCurrentLanguage().getJSContext().getStringLengthLimit());
-                if (first instanceof TruffleString a && Strings.length(a) <= limit - Strings.length(middle)) {
+                int limit = JSConcatStringsNode.ShortJoinNode.limit(getJSContext().getStringLengthLimit());
+                if (first instanceof TruffleString a && (long) Strings.length(a) + Strings.length(middle) <= limit) {
                     // Only a side-effect-free string addition can be deferred past the last operand.
                     Object last = rightNode.execute(frame);
                     int prefixLength = Strings.length(a) + Strings.length(middle);
                     if (last instanceof TruffleString b && Strings.length(b) <= limit - prefixLength) {
-                        var builder = Strings.builderCreate(prefixLength + Strings.length(b));
-                        Strings.builderAppend(append, builder, a);
-                        Strings.builderAppend(append, builder, middle);
-                        Strings.builderAppend(append, builder, b);
-                        return Strings.builderToString(finish, builder);
+                        return join.execute(a, middle, b);
                     }
                     return add.execute(prefix.execute(first, middle), last);
                 }

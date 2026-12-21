@@ -40,6 +40,7 @@
  */
 package com.oracle.truffle.js.builtins;
 
+import java.lang.ref.WeakReference;
 import java.text.Collator;
 import java.text.Normalizer;
 import java.util.ArrayList;
@@ -64,6 +65,7 @@ import com.oracle.truffle.api.dsl.Specialization;
 import com.oracle.truffle.api.interop.InteropLibrary;
 import com.oracle.truffle.api.library.CachedLibrary;
 import com.oracle.truffle.api.nodes.Node;
+import com.oracle.truffle.api.nodes.SlowPathException;
 import com.oracle.truffle.api.profiles.BranchProfile;
 import com.oracle.truffle.api.profiles.ConditionProfile;
 import com.oracle.truffle.api.profiles.InlinedBranchProfile;
@@ -435,6 +437,24 @@ public final class StringPrototypeBuiltins extends JSBuiltinsContainer.SwitchEnu
         @Child private RequireObjectCoercibleNode requireObjectCoercibleNode;
         @Child private JSToStringNode toStringNode;
         @Child private JSToIntegerAsIntNode toIntegerNode;
+
+        /** Retain only a short copied result, never the source or a view of its backing array. */
+        @TruffleBoundary
+        protected static TruffleString copySlice(TruffleString str, int start, int length) {
+            char[] chars = new char[length];
+            for (int i = 0; i < length; i++) {
+                chars[i] = Strings.charAt(str, start + i);
+            }
+            return Strings.fromCharArray(TruffleString.FromCharArrayUTF16Node.getUncached(), chars);
+        }
+
+        protected static TruffleString detached(TruffleString value) {
+            return copySlice(value, 0, Strings.length(value));
+        }
+
+        protected static boolean sameString(TruffleString.EqualNode equals, TruffleString value, TruffleString cached) {
+            return Strings.equals(equals, value, cached);
+        }
 
         protected static boolean posInBounds(TruffleString thisStr, int pos) {
             return pos >= 0 && pos < Strings.length(thisStr);
@@ -1000,7 +1020,33 @@ public final class StringPrototypeBuiltins extends JSBuiltinsContainer.SwitchEnu
             return Strings.isTString(thisObj) && Strings.isTString(separator) && limit == Undefined.instance;
         }
 
-        @Specialization(guards = {"isES6OrNewer()", "isUndefined(limit)"})
+        @Idempotent
+        protected static boolean shortSplit(TruffleString input, TruffleString separator) {
+            return Strings.length(separator) == 1 && Strings.length(input) <= 64;
+        }
+
+        @TruffleBoundary
+        protected static Object[] splitPair(TruffleString input, TruffleString separator) {
+            int position = Strings.indexOf(input, separator);
+            if (position < 0 || Strings.indexOf(input, separator, position + 1) >= 0) {
+                return null;
+            }
+            return new Object[]{copySlice(input, 0, position), copySlice(input, position + 1, Strings.length(input) - position - 1)};
+        }
+
+        // Constant arrays copy on write. Keep only detached strings at the call site and give
+        // every caller a fresh array, even when the same pair is returned repeatedly.
+        @Specialization(guards = {"isES6OrNewer()", "isUndefined(limit)", "shortSplit(input, separator)", "pair != null",
+                        "sameString(equals, input, cachedInput)", "sameString(equals, separator, cachedSeparator)"}, limit = "2")
+        protected Object splitPairCached(@SuppressWarnings("unused") TruffleString input, @SuppressWarnings("unused") TruffleString separator, @SuppressWarnings("unused") Object limit,
+                        @Cached(value = "splitPair(input, separator)", dimensions = 1) Object[] pair,
+                        @Cached("detached(input)") @SuppressWarnings("unused") TruffleString cachedInput,
+                        @Cached("detached(separator)") @SuppressWarnings("unused") TruffleString cachedSeparator,
+                        @Cached @SuppressWarnings("unused") TruffleString.EqualNode equals) {
+            return JSArray.createConstant(getContext(), getRealm(), pair);
+        }
+
+        @Specialization(guards = {"isES6OrNewer()", "isUndefined(limit)"}, replaces = "splitPairCached")
         protected Object splitES6StrStrUndefined(TruffleString thisStr, TruffleString sepStr, @SuppressWarnings("unused") Object limit,
                         @Cached @Shared StringSplitter stringSplitter,
                         @Cached @Shared InlinedConditionProfile zeroLimit) {
@@ -1223,6 +1269,7 @@ public final class StringPrototypeBuiltins extends JSBuiltinsContainer.SwitchEnu
         @Specialization
         protected Object concat(Object thisObj, Object[] args,
                         @Cached JSConcatStringsNode concatNode,
+                        @Cached JSConcatStringsNode.ShortJoinNode shortJoin,
                         @Cached JSToStringNode toString2Node,
                         @Cached TruffleStringBuilder.AppendStringNode appendStringNode,
                         @Cached TruffleStringBuilder.ToStringNode sbToStringNode) {
@@ -1232,6 +1279,9 @@ public final class StringPrototypeBuiltins extends JSBuiltinsContainer.SwitchEnu
                 return first;
             } else if (args.length == 1) {
                 return concatNode.executeTString(first, toString2Node.executeString(args[0]));
+            } else if (args.length == 2 && args[0] instanceof TruffleString middle && args[1] instanceof TruffleString last &&
+                            (long) Strings.length(first) + Strings.length(middle) + Strings.length(last) <= JSConcatStringsNode.ShortJoinNode.limit(getContext().getStringLengthLimit())) {
+                return shortJoin.execute(first, middle, last);
             }
             var sb = stringBuilderProfile.newStringBuilder();
             stringBuilderProfile.append(appendStringNode, sb, first);
@@ -1347,6 +1397,7 @@ public final class StringPrototypeBuiltins extends JSBuiltinsContainer.SwitchEnu
      * Implementation of the String.prototype.replace() method as specified by ECMAScript 5.1 in
      * 15.5.4.11.
      */
+    @ImportStatic(JSStringIndexOfNode.class)
     public abstract static class JSStringReplaceNode extends JSStringReplaceBaseNode {
 
         @Child private TruffleString.ByteIndexOfStringNode stringIndexOfNode;
@@ -1355,13 +1406,90 @@ public final class StringPrototypeBuiltins extends JSBuiltinsContainer.SwitchEnu
             super(context, builtin);
         }
 
+        @Idempotent
+        protected static boolean isShortUnitReplace(TruffleString input, TruffleString search, TruffleString replacement) {
+            // A one-unit replacement, including a lone '$', cannot contain a substitution.
+            return Strings.length(search) == 1 && Strings.length(replacement) == 1 && Strings.length(input) <= 64;
+        }
+
+        @TruffleBoundary
+        protected static TruffleString copyReplacingUnit(TruffleString input, TruffleString search, TruffleString replacement) {
+            int position = Strings.indexOf(input, search);
+            if (position < 0) {
+                return null;
+            }
+            char[] chars = new char[Strings.length(input)];
+            for (int i = 0; i < chars.length; i++) {
+                chars[i] = Strings.charAt(input, i);
+            }
+            chars[position] = Strings.charAt(replacement, 0);
+            return Strings.fromCharArray(TruffleString.FromCharArrayUTF16Node.getUncached(), chars);
+        }
+
+        // Even a single wide code unit can be a lazy view of a large input. Store the
+        // code units themselves, never a reference to either argument.
+        protected static char unit(TruffleString value) {
+            return Strings.charAt(value, 0);
+        }
+
+        protected static boolean matches(TruffleString.ReadCharUTF16Node read, TruffleString value, char unit) {
+            return Strings.charAt(read, value, 0) == unit;
+        }
+
+        protected static boolean matchesNeedle(TruffleString.ReadCharUTF16Node read, TruffleString value, char[] needle) {
+            return matches(read, value, needle[0]);
+        }
+
+        @Specialization(guards = {"isShortUnitReplace(input, searchValue, replaceValue)", "matches(read, searchValue, cachedSearch)", "matches(read, replaceValue, cachedReplacement)",
+                        "result != null", "sameString(equals, input, cachedInput)"}, limit = "2")
+        protected TruffleString replaceRepeatedUnit(TruffleString input, @SuppressWarnings("unused") TruffleString searchValue, @SuppressWarnings("unused") TruffleString replaceValue,
+                        @Cached("unit(searchValue)") @SuppressWarnings("unused") char cachedSearch,
+                        @Cached("unit(replaceValue)") @SuppressWarnings("unused") char cachedReplacement,
+                        @Cached @Shared @SuppressWarnings("unused") TruffleString.ReadCharUTF16Node read,
+                        @Cached("copyReplacingUnit(input, searchValue, replaceValue)") TruffleString result,
+                        @Cached("detached(input)") @SuppressWarnings("unused") TruffleString cachedInput,
+                        @Cached @Exclusive @SuppressWarnings("unused") TruffleString.EqualNode equals) {
+            checkResultLength(Strings.length(input));
+            return result;
+        }
+
+        @Specialization(guards = {"isShortUnitReplace(input, searchValue, replaceValue)", "matchesNeedle(read, searchValue, needle)"}, limit = "1", replaces = "replaceRepeatedUnit")
+        protected TruffleString replaceSingleUnit(TruffleString input, @SuppressWarnings("unused") TruffleString searchValue, TruffleString replaceValue,
+                        @Cached(value = "singleUnit(searchValue)", dimensions = 1) char[] needle,
+                        @Cached TruffleString.CharIndexOfAnyCharUTF16Node search,
+                        @Cached @Shared TruffleString.ReadCharUTF16Node read,
+                        @Cached TruffleString.GetStringCompactionLevelNode compaction,
+                        @Cached TruffleString.SwitchEncodingNode switchEncoding,
+                        @Cached TruffleString.CopyToByteArrayNode copy,
+                        @Cached TruffleString.FromByteArrayNode fromBytes) {
+            int pos = Strings.indexOfAny(search, input, needle);
+            if (replaceNecessaryProfile.profile(pos < 0)) {
+                return input;
+            }
+            checkResultLength(Strings.length(input));
+            char replacement = Strings.charAt(read, replaceValue, 0);
+            if (replacement == needle[0]) {
+                return input;
+            }
+            if (replacement <= 0xff && compaction.execute(input, TruffleString.Encoding.UTF_16) == TruffleString.CompactionLevel.S1) {
+                TruffleString latin1 = switchEncoding.execute(input, TruffleString.Encoding.ISO_8859_1);
+                byte[] result = copy.execute(latin1, TruffleString.Encoding.ISO_8859_1);
+                result[pos] = (byte) replacement;
+                return switchEncoding.execute(fromBytes.execute(result, TruffleString.Encoding.ISO_8859_1, false), TruffleString.Encoding.UTF_16);
+            }
+            // Copy UTF-16 units, including when the match is only half of a surrogate pair.
+            byte[] result = copy.execute(input, TruffleString.Encoding.UTF_16);
+            ByteArrayAccess.nativeOrder().putInt16(result, pos << 1, replacement);
+            return fromBytes.execute(result, TruffleString.Encoding.UTF_16, false);
+        }
+
         @SuppressWarnings("truffle-static-method")
         @Specialization(guards = "stringEquals(equalsNode, cachedReplaceValue, replaceValue)", limit = "1")
         protected Object replaceStringCached(TruffleString thisObj, TruffleString searchValue, @SuppressWarnings("unused") TruffleString replaceValue,
                         @Bind Node node,
                         @Cached("replaceValue") TruffleString cachedReplaceValue,
                         @Cached(value = "parseReplaceValue(replaceValue)", dimensions = 1) ReplaceStringParser.Token[] cachedParsedReplaceValue,
-                        @SuppressWarnings("unused") @Cached TruffleString.EqualNode equalsNode,
+                        @SuppressWarnings("unused") @Cached @Exclusive TruffleString.EqualNode equalsNode,
                         @Cached @Shared InlinedBranchProfile dollarProfile) {
             requireObjectCoercible(thisObj);
             return builtinReplaceString(searchValue, cachedReplaceValue, thisObj, cachedParsedReplaceValue, dollarProfile, node);
@@ -2714,16 +2842,6 @@ public final class StringPrototypeBuiltins extends JSBuiltinsContainer.SwitchEnu
             super(context, builtin);
         }
 
-        /** Retain only a short copied result, never the source or a view of its backing array. */
-        @TruffleBoundary
-        protected static TruffleString copySlice(TruffleString str, int start, int length) {
-            char[] chars = new char[length];
-            for (int i = 0; i < length; i++) {
-                chars[i] = Strings.charAt(str, start + i);
-            }
-            return Strings.fromCharArray(TruffleString.FromCharArrayUTF16Node.getUncached(), chars);
-        }
-
         protected static boolean shortRange(TruffleString str, int start, int length) {
             return start >= 0 && length > 0 && length <= 16 && start <= Strings.length(str) - length;
         }
@@ -2740,21 +2858,80 @@ public final class StringPrototypeBuiltins extends JSBuiltinsContainer.SwitchEnu
             return Strings.length(str) - start;
         }
 
-        @Specialization(guards = {"shortRange(str, start, span(start, end))", "sameSlice(str, start, span(start, end), result, equals)"}, limit = "2")
+        @Specialization(guards = {"shortRange(str, start, span(start, end))", "sameSlice(str, start, span(start, end), result, equals)"}, limit = "4")
         protected Object sliceShort(TruffleString str, int start, int end,
                         @Cached("copySlice(str, start, span(start, end))") TruffleString result,
                         @Cached @Shared TruffleString.RegionEqualByteIndexNode equals) {
             return result;
         }
 
-        @Specialization(guards = {"isUndefined(end)", "shortRange(str, start, remaining(str, start))", "sameSlice(str, start, remaining(str, start), result, equals)"}, limit = "2")
+        @Specialization(guards = {"isUndefined(end)", "shortRange(str, start, remaining(str, start))", "sameSlice(str, start, remaining(str, start), result, equals)"}, limit = "4")
         protected Object sliceShortTail(TruffleString str, int start, Object end,
                         @Cached("copySlice(str, start, remaining(str, start))") TruffleString result,
                         @Cached @Shared TruffleString.RegionEqualByteIndexNode equals) {
             return result;
         }
 
-        @Specialization(replaces = "sliceShort")
+        // The source is only an identity shortcut. Even a short input may itself be a view
+        // into a much larger buffer, so hold only the detached result strongly.
+        protected static final class ShortSlice extends WeakReference<TruffleString> {
+            final TruffleString result;
+            final int start;
+
+            @TruffleBoundary
+            ShortSlice(TruffleString str, int start, int length) {
+                super(str);
+                this.start = start;
+                this.result = copySlice(str, start, length);
+            }
+        }
+
+        protected static ShortSlice[] newShortSlices() {
+            return new ShortSlice[32];
+        }
+
+        protected static boolean cacheableRange(TruffleString str, int start, int length) {
+            return shortRange(str, start, length) && length > 1 && length < Strings.length(str);
+        }
+
+        private static TruffleString lookupShortSlice(TruffleString str, int start, int length, ShortSlice[] shortSlices,
+                        TruffleString.ReadCharUTF16Node readChar, TruffleString.RegionEqualByteIndexNode equals) throws SlowPathException {
+            // Short keys often share a prefix or suffix. Use both ends for the slot and
+            // validate the full region on every non-identity hit.
+            int slot = (Strings.charAt(readChar, str, start) ^ Strings.charAt(readChar, str, start + length - 1)) & (shortSlices.length - 1);
+            ShortSlice entry = shortSlices[slot];
+            if (entry == null) {
+                // Concurrent misses can overwrite each other. Entries are immutable and every
+                // hit validates the actual input before returning a result.
+                entry = new ShortSlice(str, start, length);
+                shortSlices[slot] = entry;
+                return entry.result;
+            }
+            if (Strings.length(entry.result) == length && ((entry.start == start && entry.refersTo(str)) ||
+                            Strings.regionEquals(equals, str, start, entry.result, 0, length))) {
+                return entry.result;
+            }
+            // On a collision, permanently use ordinary substring extraction at this site.
+            throw new SlowPathException();
+        }
+
+        @Specialization(guards = "cacheableRange(str, start, span(start, end))", replaces = "sliceShort", rewriteOn = SlowPathException.class)
+        protected Object sliceShortMany(TruffleString str, int start, int end,
+                        @Cached(value = "newShortSlices()", dimensions = 0, neverDefault = true) @Shared ShortSlice[] shortSlices,
+                        @Cached @Shared TruffleString.ReadCharUTF16Node readChar,
+                        @Cached @Shared TruffleString.RegionEqualByteIndexNode equals) throws SlowPathException {
+            return lookupShortSlice(str, start, span(start, end), shortSlices, readChar, equals);
+        }
+
+        @Specialization(guards = {"isUndefined(end)", "cacheableRange(str, start, remaining(str, start))"}, replaces = "sliceShortTail", rewriteOn = SlowPathException.class)
+        protected Object sliceShortTailMany(TruffleString str, int start, @SuppressWarnings("unused") Object end,
+                        @Cached(value = "newShortSlices()", dimensions = 0, neverDefault = true) @Shared ShortSlice[] shortSlices,
+                        @Cached @Shared TruffleString.ReadCharUTF16Node readChar,
+                        @Cached @Shared TruffleString.RegionEqualByteIndexNode equals) throws SlowPathException {
+            return lookupShortSlice(str, start, remaining(str, start), shortSlices, readChar, equals);
+        }
+
+        @Specialization(replaces = "sliceShortMany")
         protected Object sliceStringIntInt(TruffleString thisObj, int start, int end,
                         @Cached @Shared InlinedConditionProfile offsetProfile1,
                         @Cached @Shared InlinedConditionProfile offsetProfile2,
@@ -2779,7 +2956,7 @@ public final class StringPrototypeBuiltins extends JSBuiltinsContainer.SwitchEnu
                             offsetProfile1, offsetProfile2, canReturnEmpty);
         }
 
-        @Specialization(guards = "isUndefined(end)", replaces = "sliceShortTail")
+        @Specialization(guards = "isUndefined(end)", replaces = "sliceShortTailMany")
         protected Object sliceStringIntUndefined(TruffleString str, int start, @SuppressWarnings("unused") Object end,
                         @Cached @Shared InlinedConditionProfile offsetProfile1,
                         @Cached @Shared InlinedConditionProfile canReturnEmpty) {

@@ -102,6 +102,19 @@ public class BinaryOperationTest extends FineGrainedAccessTest {
     }
 
     @Test
+    public void literalStringJoin() {
+        evalWithTag("var left = 'hi'; var right = '\u2600'; left + ':' + right;", BinaryOperationTag.class);
+        enter(BinaryOperationTag.class, (e, outer) -> {
+            enter(BinaryOperationTag.class, (e2, inner) -> {
+                inner.input("hi");
+                inner.input(":");
+            }).exit();
+            outer.input("hi:");
+            outer.input("\u2600");
+        }).exit();
+    }
+
+    @Test
     public void rightConstantAnd() {
         constantBinaryOperationTestRight(43, "&");
     }

@@ -162,6 +162,57 @@ public class StringPrototypeTest {
     }
 
     @Test
+    public void testSingleUnitReplace() {
+        assertTrue(testIntl("""
+                        const replace = (s, r) => s.replace("&", r);
+                        for (const n of [1, 7, 16, 17, 64, 65]) {
+                            for (const c of ["a", "\\u00e9", "\\u754c"]) {
+                                const base = c.repeat(n);
+                                if (replace(base, ";") !== base) throw Error("miss");
+                                for (const pos of [0, n >> 1, n - 1]) {
+                                    const left = base.slice(0, pos), right = base.slice(pos + 1);
+                                    const input = left + "&" + right;
+                                    for (const r of [";", "&", "$", "\\u00ff", "\\u754c", String.fromCharCode(0xdc00)]) {
+                                        if (replace(input, r) !== left + r + right) throw Error("replacement");
+                                    }
+                                }
+                            }
+                        }
+                        replace("&a&b", ";") === ";a&b" && replace("", ";") === "" &&
+                            replace("a&b", "$&") === "a&b" && replace("a&b", "$$") === "a$b" &&
+                            replace("a&b", (m, i, s) => m + i + s) === "a&1a&bb" &&
+                            "a&b&".replace(/&/g, ";") === "a;b;";
+                        """));
+    }
+
+    @Test
+    public void testSingleUnitReplaceChangingKeys() {
+        assertTrue(testIntl("""
+                        const replace = (s, needle, value) => s.replace(needle, value);
+                        const wide = "\\u6c34".repeat(8192);
+                        const chars = ["\\u6c34", "\\u754c", String.fromCharCode(0), String.fromCharCode(0xd800)];
+                        for (let i = 0; i < 100; i++) {
+                            const a = chars[i % 4], b = chars[(i + 1) % 4];
+                            const needle = (wide + a).substring(wide.length);
+                            const replacement = (wide + b).substring(wide.length);
+                            const input = "!" + a + "!" + a;
+                            if (replace(input, needle, replacement) !== "!" + b + "!" + a) throw Error("wrong replacement");
+                        }
+                        replace("abc", "", "x") === "xabc" && replace("abc", "a", "") === "bc";
+                        """));
+    }
+
+    @Test
+    public void testSingleUnitReplaceSurrogates() {
+        assertTrue(testIntl("""
+                        const hi = String.fromCharCode(0xd83d), lo = String.fromCharCode(0xde00);
+                        const change = s => s.replace(hi, "x");
+                        change(hi + lo) === "x" + lo && change(hi + "a") === "xa" &&
+                            (hi + lo).replace(lo, "x") === hi + "x" && ("x" + lo).replace("x", hi) === hi + lo;
+                        """));
+    }
+
+    @Test
     public void testReplaceLiteralAndSubstitutions() {
         assertTrue(testIntl("""
                         const s = "12345678&abcdefgh";

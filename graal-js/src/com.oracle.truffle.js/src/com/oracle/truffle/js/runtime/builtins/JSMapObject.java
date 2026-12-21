@@ -64,6 +64,7 @@ import com.oracle.truffle.js.runtime.ToDisplayStringFormat;
 import com.oracle.truffle.js.runtime.interop.InteropArray;
 import com.oracle.truffle.js.runtime.objects.JSDynamicObject;
 import com.oracle.truffle.js.runtime.objects.JSNonProxyObject;
+import com.oracle.truffle.js.runtime.objects.Undefined;
 import com.oracle.truffle.js.runtime.util.JSHashMap;
 
 @ExportLibrary(InteropLibrary.class)
@@ -81,6 +82,10 @@ public final class JSMapObject extends JSNonProxyObject {
 
     public Object getOrDefault(Object key, int hashCode, Object defaultValue) {
         return map.getOrDefault(key, hashCode, defaultValue);
+    }
+
+    public Object tryGetString(TruffleString key, JSHashMap.StringLookupNode lookup) {
+        return map.tryGetString(key, Undefined.instance, lookup);
     }
 
     public Object getInt(int key, Object defaultValue) {

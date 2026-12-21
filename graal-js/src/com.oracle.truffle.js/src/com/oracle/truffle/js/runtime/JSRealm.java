@@ -2482,8 +2482,7 @@ public class JSRealm {
      * Optional globals that context pre-initialization can define
      * ({@link JSContextOptions#PREINIT_OPTIONAL_GLOBALS}), in the order {@link #addOptionalGlobals()}
      * defines them. Scripting and Java interop globals depend on the run-time environment, so they
-     * are always defined when the context is patched, as are the stack trace API and explicit
-     * resource management properties.
+     * are always defined when the context is patched.
      */
     private enum OptionalGlobal {
         GLOBAL,
@@ -2494,6 +2493,8 @@ public class JSRealm {
         PRINT,
         CRYPTO,
         PERFORMANCE,
+        STACK_TRACE_API,
+        EXPLICIT_RESOURCE_MANAGEMENT,
         COMMONJS
     }
 
@@ -2515,21 +2516,28 @@ public class JSRealm {
     /**
      * Brings the optional globals defined during context pre-initialization in line with the
      * run-time options: defines the newly enabled ones and removes the disabled ones. Then defines
-     * the stack trace API and explicit resource management properties, and the globals that depend
-     * on the run-time environment.
+     * the globals that depend on the run-time environment.
      */
     private void patchOptionalGlobals(EnumSet<OptionalGlobal> preinitialized) {
+        boolean addedGlobal = false;
         for (OptionalGlobal global : OptionalGlobal.values()) {
             boolean enabled = isOptionalGlobalEnabled(global);
             boolean defined = preinitialized.contains(global);
             if (enabled && !defined) {
                 defineOptionalGlobal(global);
+                addedGlobal |= global != OptionalGlobal.STACK_TRACE_API;
+            } else if (enabled && addedGlobal && global == OptionalGlobal.EXPLICIT_RESOURCE_MANAGEMENT) {
+                // Keep the disposal constructors after globals such as print in property order.
+                removeOptionalGlobal(global);
+                defineOptionalGlobal(global);
             } else if (!enabled && defined) {
                 removeOptionalGlobal(global);
             }
         }
-        addStackTraceAPI();
-        addExplicitResourceManagement();
+        if (preinitialized.contains(OptionalGlobal.STACK_TRACE_API) && getContextOptions().isStackTraceAPI()) {
+            // Error.stackTraceLimit starts at the run-time js.stack-trace-limit.
+            Properties.putUncached(getErrorConstructor(JSErrorType.Error), JSError.STACK_TRACE_LIMIT_PROPERTY_NAME, JSContextOptions.STACK_TRACE_LIMIT.getValue(getOptions()));
+        }
         addScriptingGlobals();
         if (isJavaInteropEnabled()) {
             setupJavaInterop();
@@ -2550,6 +2558,8 @@ public class JSRealm {
             case PRINT -> options.isPrint();
             case CRYPTO -> options.isCrypto();
             case PERFORMANCE -> options.isPerformance();
+            case STACK_TRACE_API -> options.isStackTraceAPI();
+            case EXPLICIT_RESOURCE_MANAGEMENT -> options.isExplicitResourceManagement();
             case COMMONJS -> options.isCommonJSRequire();
         };
     }
@@ -2564,6 +2574,8 @@ public class JSRealm {
             case PRINT -> addPrintGlobals();
             case CRYPTO -> addCryptoGlobal();
             case PERFORMANCE -> addPerformanceGlobal();
+            case STACK_TRACE_API -> addStackTraceAPI();
+            case EXPLICIT_RESOURCE_MANAGEMENT -> addExplicitResourceManagement();
             case COMMONJS -> defineCommonJSGlobals();
         }
     }
@@ -2591,6 +2603,20 @@ public class JSRealm {
                 removeGlobalProperty(PerformanceBuiltins.FUNCTION_NAME);
                 removeGlobalProperty(PerformanceBuiltins.OBJECT_NAME);
                 performanceObject = null;
+            }
+            case STACK_TRACE_API -> {
+                JSFunctionObject errorConstructor = getErrorConstructor(JSErrorType.Error);
+                Properties.removeKeyUncached(errorConstructor, ErrorFunctionBuiltins.ErrorFunction.captureStackTrace.getKey());
+                Properties.removeKeyUncached(errorConstructor, JSError.STACK_TRACE_LIMIT_PROPERTY_NAME);
+            }
+            case EXPLICIT_RESOURCE_MANAGEMENT -> {
+                removeGlobalProperty(Strings.fromJavaString(JSErrorType.SuppressedError.name()));
+                removeGlobalProperty(JSDisposableStack.CLASS_NAME);
+                removeGlobalProperty(JSAsyncDisposableStack.CLASS_NAME);
+                Properties.removeKeyUncached(getSymbolConstructor(), Strings.DISPOSE);
+                Properties.removeKeyUncached(getSymbolConstructor(), Strings.ASYNC_DISPOSE);
+                Properties.removeKeyUncached(getIteratorPrototype(), Symbol.SYMBOL_DISPOSE);
+                Properties.removeKeyUncached(getAsyncIteratorPrototype(), Symbol.SYMBOL_ASYNC_DISPOSE);
             }
             case COMMONJS -> {
                 removeGlobalProperty(Strings.REQUIRE_PROPERTY_NAME);

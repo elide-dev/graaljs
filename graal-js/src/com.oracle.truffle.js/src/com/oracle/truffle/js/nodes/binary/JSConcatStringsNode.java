@@ -87,4 +87,55 @@ public abstract class JSConcatStringsNode extends JavaScriptBaseNode {
             throw Errors.createRangeErrorInvalidStringLength(this);
         }
     }
+
+    /** Join three strings into one buffer, including when the last operand widens the result. */
+    public static final class ShortJoinNode extends JavaScriptBaseNode {
+        private static final int MAX_LENGTH = 64;
+
+        @Child private TruffleString.GetStringCompactionLevelNode compaction = TruffleString.GetStringCompactionLevelNode.create();
+        @Child private TruffleString.SwitchEncodingNode switchEncoding = TruffleString.SwitchEncodingNode.create();
+        @Child private TruffleString.CopyToByteArrayNode copy = TruffleString.CopyToByteArrayNode.create();
+        @Child private TruffleString.FromByteArrayNode fromBytes = TruffleString.FromByteArrayNode.create();
+
+        @NeverDefault
+        public static ShortJoinNode create() {
+            return new ShortJoinNode();
+        }
+
+        public static int limit(int stringLengthLimit) {
+            return Math.min(MAX_LENGTH, stringLengthLimit);
+        }
+
+        /** The caller checks the string length limit before taking this path. */
+        public TruffleString execute(TruffleString first, TruffleString middle, TruffleString last) {
+            assert (long) Strings.length(first) + Strings.length(middle) + Strings.length(last) <= MAX_LENGTH;
+            if (isCompact(first) && isCompact(middle) && isCompact(last)) {
+                // Compact UTF-16 is byte-compatible with Latin-1. The switches are normally no-ops
+                // and also support Truffle's strict encoding checks.
+                TruffleString result = join(asLatin1(first), asLatin1(middle), asLatin1(last), TruffleString.Encoding.ISO_8859_1);
+                return switchEncoding.execute(result, TruffleString.Encoding.UTF_16);
+            }
+            // Copy whole UTF-16 code units. Surrogates may form a pair across an operand boundary.
+            return join(first, middle, last, TruffleString.Encoding.UTF_16);
+        }
+
+        private boolean isCompact(TruffleString value) {
+            return compaction.execute(value, TruffleString.Encoding.UTF_16) == TruffleString.CompactionLevel.S1;
+        }
+
+        private TruffleString asLatin1(TruffleString value) {
+            return switchEncoding.execute(value, TruffleString.Encoding.ISO_8859_1);
+        }
+
+        private TruffleString join(TruffleString first, TruffleString middle, TruffleString last, TruffleString.Encoding encoding) {
+            int a = first.byteLength(encoding);
+            int b = middle.byteLength(encoding);
+            int c = last.byteLength(encoding);
+            byte[] result = new byte[a + b + c];
+            copy.execute(first, 0, result, 0, a, encoding);
+            copy.execute(middle, 0, result, a, b, encoding);
+            copy.execute(last, 0, result, a + b, c, encoding);
+            return fromBytes.execute(result, encoding, false);
+        }
+    }
 }

@@ -995,7 +995,7 @@ public final class ObjectFunctionBuiltins extends JSBuiltinsContainer.SwitchEnum
         }
 
         protected boolean isNumberNumber(Object a, Object b) {
-            return a instanceof Number && b instanceof Number;
+            return JSRuntime.isNumber(a) && JSRuntime.isNumber(b);
         }
     }
 

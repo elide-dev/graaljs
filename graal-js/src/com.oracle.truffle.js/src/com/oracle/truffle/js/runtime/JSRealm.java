@@ -1243,8 +1243,19 @@ public class JSRealm {
             }
         } else {
             assert mainRealm.currentRealm == mainRealm || !JavaScriptLanguage.get(node).getJSContext().isSingleRealm();
+            if (mainRealm.currentRealm != mainRealm) {
+                reportChildRealm(node);
+            }
         }
         return mainRealm.currentRealm;
+    }
+
+    // A profile guard can deoptimize back to the lookup or transition that triggered it.
+    // Record the child on interpreter reentry even if execution skipped the compiled guard.
+    private static void reportChildRealm(Node node) {
+        if (node != null && node.getRootNode() instanceof JavaScriptRootNode root) {
+            root.reportChildRealm();
+        }
     }
 
     private boolean allowEnterLeave(Node node, JSRealm otherRealm) {
@@ -1258,8 +1269,8 @@ public class JSRealm {
         assert allowEnterLeave(node, childRealm);
         // Keep the enter/restore pair out of compiled paths that have only used the main
         // realm. The first real transition invalidates the profile before changing any state.
-        if (CompilerDirectives.inCompiledCode() && CompilerDirectives.isPartialEvaluationConstant(node) && node != null && node.getRootNode() instanceof JavaScriptRootNode root) {
-            root.reportChildRealm();
+        if (CompilerDirectives.inInterpreter() || CompilerDirectives.isPartialEvaluationConstant(node)) {
+            reportChildRealm(node);
         }
         JSRealm prev = this.currentRealm;
         this.currentRealm = childRealm;
@@ -1964,12 +1975,19 @@ public class JSRealm {
 
     /** Reactions without host bindings can share one internal function per realm. */
     final JSFunctionObject getPromiseReactionJob() {
-        if (promiseReactionJob == null) {
-            CompilerDirectives.transferToInterpreterAndInvalidate();
-            JSFunctionData data = context.getOrCreateBuiltinFunctionData(BuiltinFunctionKey.PromiseReactionJob, PromiseReactionJobNode::createPromiseReactionJobImpl);
-            promiseReactionJob = JSFunction.create(this, data);
+        JSFunctionObject job = promiseReactionJob;
+        if (CompilerDirectives.injectBranchProbability(SLOWPATH_PROBABILITY, job == null)) {
+            // Shared code can see an uninitialized job once per realm.
+            enterOncePerContextBranch();
+            job = createPromiseReactionJob();
         }
-        return promiseReactionJob;
+        return job;
+    }
+
+    @TruffleBoundary
+    private JSFunctionObject createPromiseReactionJob() {
+        JSFunctionData data = context.getOrCreateBuiltinFunctionData(BuiltinFunctionKey.PromiseReactionJob, PromiseReactionJobNode::createPromiseReactionJobImpl);
+        return promiseReactionJob = JSFunction.create(this, data);
     }
 
     public final Object getUnhandledPromiseRejectionHandler() {

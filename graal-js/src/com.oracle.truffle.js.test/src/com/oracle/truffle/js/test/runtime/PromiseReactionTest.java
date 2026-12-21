@@ -53,6 +53,7 @@ import java.util.List;
 
 import org.graalvm.polyglot.Context;
 import org.graalvm.polyglot.Engine;
+import org.graalvm.polyglot.Source;
 import org.graalvm.polyglot.proxy.ProxyExecutable;
 import org.junit.Test;
 
@@ -272,6 +273,57 @@ public class PromiseReactionTest {
             }
             context.eval(ID, "void 0");
             assertEquals("7,8,1,2,3,4,5,6", context.eval(ID, "log.join()").asString());
+        }
+    }
+
+    @Test
+    public void testCompiledCrossRealmReactions() {
+        Context.Builder builder = JSTest.newContextBuilder().option(JSContextOptions.V8_REALM_BUILTIN_NAME, "true").option(JSContextOptions.TESTV8_MODE_NAME, "true");
+        if (Engine.supportsCompilation()) {
+            builder.option("engine.CompileImmediately", "true").option("engine.BackgroundCompilation", "false").option("engine.CompilationFailureAction", "Throw");
+        }
+        try (Context context = builder.build()) {
+            // Make the shared reaction root's handler call generic in the main realm before
+            // crossing into the child. A lost profile update causes repeated deoptimization.
+            assertEquals(636800, context.eval(ID, """
+                            const child = Realm.createAllowCrossRealmAccess();
+                            const local = [], foreign = [];
+                            for (let i = 0; i < 16; i++) {
+                                local.push(new Function('v', 'return v + ' + i));
+                                foreign.push(Realm.eval(child, '(v) => v - ' + i));
+                            }
+                            let sum = 0;
+                            for (let round = 0; round < 200; round++) {
+                                for (const h of local) Promise.resolve(round).then(h).then(v => { sum += v; });
+                                TestV8.runMicrotasks();
+                                for (const h of foreign) Promise.resolve(round).then(h).then(v => { sum += v; });
+                                TestV8.runMicrotasks();
+                            }
+                            sum;
+                            """).asInt());
+        }
+    }
+
+    @Test
+    public void testFirstReactionInSharedEngine() {
+        Engine.Builder builder = JSTest.newEngineBuilder();
+        if (Engine.supportsCompilation()) {
+            builder.option("engine.CompileOnly", "PromiseResolveRootNode").option("engine.CompileImmediately", "true");
+            builder.option("engine.BackgroundCompilation", "false").option("engine.CompilationFailureAction", "Throw");
+        }
+        // Resolve a pending promise so the shared resolve root enqueues each realm's first job.
+        Source source = Source.create(ID, """
+                        let resolve, value;
+                        new Promise(r => resolve = r).then(x => value = x);
+                        resolve(42);
+                        """);
+        try (Engine engine = builder.build()) {
+            for (int i = 0; i < 32; i++) {
+                try (Context context = JSTest.newContextBuilder().engine(engine).build()) {
+                    context.eval(source);
+                    assertEquals(42, context.eval(ID, "value").asInt());
+                }
+            }
         }
     }
 

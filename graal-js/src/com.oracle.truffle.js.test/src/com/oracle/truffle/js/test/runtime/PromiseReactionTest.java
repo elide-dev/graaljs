@@ -53,6 +53,7 @@ import java.util.List;
 
 import org.graalvm.polyglot.Context;
 import org.graalvm.polyglot.Engine;
+import org.graalvm.polyglot.Source;
 import org.graalvm.polyglot.proxy.ProxyExecutable;
 import org.junit.Test;
 
@@ -300,6 +301,29 @@ public class PromiseReactionTest {
                             }
                             sum;
                             """).asInt());
+        }
+    }
+
+    @Test
+    public void testFirstReactionInSharedEngine() {
+        Engine.Builder builder = JSTest.newEngineBuilder();
+        if (Engine.supportsCompilation()) {
+            builder.option("engine.CompileOnly", "PromiseResolveRootNode").option("engine.CompileImmediately", "true");
+            builder.option("engine.BackgroundCompilation", "false").option("engine.CompilationFailureAction", "Throw");
+        }
+        // Resolve a pending promise so the shared resolve root enqueues each realm's first job.
+        Source source = Source.create(ID, """
+                        let resolve, value;
+                        new Promise(r => resolve = r).then(x => value = x);
+                        resolve(42);
+                        """);
+        try (Engine engine = builder.build()) {
+            for (int i = 0; i < 32; i++) {
+                try (Context context = JSTest.newContextBuilder().engine(engine).build()) {
+                    context.eval(source);
+                    assertEquals(42, context.eval(ID, "value").asInt());
+                }
+            }
         }
     }
 

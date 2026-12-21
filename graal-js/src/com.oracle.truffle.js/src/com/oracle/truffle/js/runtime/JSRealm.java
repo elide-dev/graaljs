@@ -1975,12 +1975,19 @@ public class JSRealm {
 
     /** Reactions without host bindings can share one internal function per realm. */
     final JSFunctionObject getPromiseReactionJob() {
-        if (promiseReactionJob == null) {
-            CompilerDirectives.transferToInterpreterAndInvalidate();
-            JSFunctionData data = context.getOrCreateBuiltinFunctionData(BuiltinFunctionKey.PromiseReactionJob, PromiseReactionJobNode::createPromiseReactionJobImpl);
-            promiseReactionJob = JSFunction.create(this, data);
+        JSFunctionObject job = promiseReactionJob;
+        if (CompilerDirectives.injectBranchProbability(SLOWPATH_PROBABILITY, job == null)) {
+            // Shared code can see an uninitialized job once per realm.
+            enterOncePerContextBranch();
+            job = createPromiseReactionJob();
         }
-        return promiseReactionJob;
+        return job;
+    }
+
+    @TruffleBoundary
+    private JSFunctionObject createPromiseReactionJob() {
+        JSFunctionData data = context.getOrCreateBuiltinFunctionData(BuiltinFunctionKey.PromiseReactionJob, PromiseReactionJobNode::createPromiseReactionJobImpl);
+        return promiseReactionJob = JSFunction.create(this, data);
     }
 
     public final Object getUnhandledPromiseRejectionHandler() {

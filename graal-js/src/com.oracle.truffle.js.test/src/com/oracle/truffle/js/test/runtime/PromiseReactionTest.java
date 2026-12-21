@@ -276,6 +276,34 @@ public class PromiseReactionTest {
     }
 
     @Test
+    public void testCompiledCrossRealmReactions() {
+        Context.Builder builder = JSTest.newContextBuilder().option(JSContextOptions.V8_REALM_BUILTIN_NAME, "true").option(JSContextOptions.TESTV8_MODE_NAME, "true");
+        if (Engine.supportsCompilation()) {
+            builder.option("engine.CompileImmediately", "true").option("engine.BackgroundCompilation", "false").option("engine.CompilationFailureAction", "Throw");
+        }
+        try (Context context = builder.build()) {
+            // Make the shared reaction root's handler call generic in the main realm before
+            // crossing into the child. A lost profile update causes repeated deoptimization.
+            assertEquals(636800, context.eval(ID, """
+                            const child = Realm.createAllowCrossRealmAccess();
+                            const local = [], foreign = [];
+                            for (let i = 0; i < 16; i++) {
+                                local.push(new Function('v', 'return v + ' + i));
+                                foreign.push(Realm.eval(child, '(v) => v - ' + i));
+                            }
+                            let sum = 0;
+                            for (let round = 0; round < 200; round++) {
+                                for (const h of local) Promise.resolve(round).then(h).then(v => { sum += v; });
+                                TestV8.runMicrotasks();
+                                for (const h of foreign) Promise.resolve(round).then(h).then(v => { sum += v; });
+                                TestV8.runMicrotasks();
+                            }
+                            sum;
+                            """).asInt());
+        }
+    }
+
+    @Test
     public void testHostQueueCheckpoints() {
         try (Context context = JSTest.newContextBuilder().allowExperimentalOptions(true).option(JSContextOptions.V8_REALM_BUILTIN_NAME, "true").build()) {
             var parent = JavaScriptLanguage.getJSRealm(context);

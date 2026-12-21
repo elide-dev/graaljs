@@ -84,4 +84,15 @@ public class PromiseHookTest {
         assertEquals(1, changes[PromiseHook.TYPE_AFTER]);
     }
 
+    @Test
+    public void testFulfilledAwaitAfterHookInstallation() {
+        ctx.eval(ID, "let seen; async function run(value) { seen = await value; } run(1);");
+        int[] changes = new int[4];
+        JavaScriptLanguage.getJSContext(ctx).setPromiseHook((type, promise, parent) -> changes[type]++);
+        ctx.eval(ID, "run(2)");
+        assertEquals(2, ctx.eval(ID, "seen").asInt());
+        assertEquals(1, changes[PromiseHook.TYPE_BEFORE]);
+        assertEquals(1, changes[PromiseHook.TYPE_AFTER]);
+    }
+
 }

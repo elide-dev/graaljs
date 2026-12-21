@@ -43,6 +43,7 @@ package com.oracle.truffle.js.test.runtime;
 import static com.oracle.truffle.js.lang.JavaScriptLanguage.ID;
 import static org.junit.Assert.assertEquals;
 import static org.junit.Assert.assertNotNull;
+import static org.junit.Assert.assertNotSame;
 import static org.junit.Assert.assertNull;
 import static org.junit.Assert.assertSame;
 
@@ -219,6 +220,68 @@ public class PromiseReactionTest {
             assertNotNull(JSObjectUtil.getHiddenProperty(handler, AbstractAwaitNode.ASYNC_TARGET));
             assertNotNull(JSObjectUtil.getHiddenProperty(handler, AbstractAwaitNode.ASYNC_CONTEXT));
             assertNotNull(JSObjectUtil.getHiddenProperty(handler, AbstractAwaitNode.ASYNC_GENERATOR));
+        }
+    }
+
+    @Test
+    public void testAwaitSnapshotAcrossSuspensions() {
+        try (TestHelper helper = new TestHelper(JSTest.newContextBuilder().option(JSContextOptions.ASYNC_STACK_TRACES_NAME, "true"))) {
+            helper.runVoid("""
+                            var fail, finish, log = [];
+                            var first = new Promise((_, reject) => { fail = reject; });
+                            var second = new Promise(resolve => { finish = resolve; });
+                            function identity(p) { return p; }
+                            (async function twice() {
+                                try { await identity(first); } catch (e) { log.push(e); }
+                                log.push(await identity(second));
+                            })();
+                            """);
+            JSPromiseObject first = (JSPromiseObject) helper.getBinding(Strings.constant("first"));
+            assertEquals(1, AbstractAwaitNode.findAsyncStackFramesFromPromise(first).size());
+            PromiseReactionRecord fulfillment = first.getSingleFulfillReaction();
+            PromiseReactionRecord rejection = first.getPromiseRejectReactions().get(0);
+            JSFunctionObject rejected = (JSFunctionObject) rejection.getHandler().callback();
+            Object target = JSObjectUtil.getHiddenProperty(rejected, AbstractAwaitNode.ASYNC_TARGET);
+            Object frame = JSObjectUtil.getHiddenProperty(rejected, AbstractAwaitNode.ASYNC_CONTEXT);
+            Object callNode = JSObjectUtil.getHiddenProperty(rejected, AbstractAwaitNode.ASYNC_CALL_NODE);
+            assertNotNull(target);
+            assertNotNull(frame);
+            assertNotNull(callNode);
+
+            helper.runVoid("fail('rejected');");
+            // Inspect the original fulfillment for the first time after the next suspension.
+            JSFunctionObject fulfilled = (JSFunctionObject) fulfillment.getHandler().callback();
+            assertNotSame(rejected, fulfilled);
+            assertSame(target, JSObjectUtil.getHiddenProperty(fulfilled, AbstractAwaitNode.ASYNC_TARGET));
+            assertSame(frame, JSObjectUtil.getHiddenProperty(fulfilled, AbstractAwaitNode.ASYNC_CONTEXT));
+            assertSame(callNode, JSObjectUtil.getHiddenProperty(fulfilled, AbstractAwaitNode.ASYNC_CALL_NODE));
+            JSPromiseObject second = (JSPromiseObject) helper.getBinding(Strings.constant("second"));
+            PromiseReactionRecord next = second.getSingleFulfillReaction();
+            assertNotSame(fulfilled, next.getHandler().callback());
+            helper.runVoid("finish('fulfilled');");
+            assertEquals("rejected,fulfilled", helper.run("log.join()"));
+        }
+    }
+
+    @Test
+    public void testHandlerIdentityAndContext() {
+        try (TestHelper helper = new TestHelper()) {
+            helper.runVoid("var handler = x => x, p = new Promise(() => {}); p.then(handler);");
+            Object callback = helper.getBinding(Strings.constant("handler"));
+            JSPromiseObject promise = (JSPromiseObject) helper.getBinding(Strings.constant("p"));
+            PromiseReactionRecord reaction = promise.getSingleFulfillReaction();
+            JobCallback job = reaction.getHandler();
+            assertSame(callback, job.callback());
+            assertSame(reaction.getAsyncContextMapping(), job.asyncContextSnapshot());
+            assertSame(job, reaction.getHandler());
+
+            AsyncContext mapping = reaction.getAsyncContextMapping();
+            JobCallback custom = new JobCallback(callback, mapping, new Object());
+            assertSame(custom, PromiseReactionRecord.createForRegistration(null, custom, true, mapping, Undefined.instance).getHandler());
+            AsyncContext other = mapping.withMapping(Symbol.createPrivate(Strings.constant("other")), 42);
+            JobCallback different = new JobCallback(callback, other);
+            assertSame(different, PromiseReactionRecord.createForRegistration(null, different, true, mapping, Undefined.instance).getHandler());
+            assertSame(job, PromiseReactionRecord.create(null, job, true, mapping, Undefined.instance).getHandler());
         }
     }
 

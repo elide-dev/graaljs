@@ -48,6 +48,7 @@ import static org.junit.Assert.fail;
 import java.lang.reflect.Field;
 import java.lang.reflect.Method;
 import java.util.LinkedHashMap;
+import java.util.List;
 import java.util.Map;
 
 import org.graalvm.polyglot.Context;
@@ -119,6 +120,100 @@ public class PreinitializationOptionalGlobalsTest {
         } catch (PolyglotException e) {
             assertTrue(e.getMessage(), e.getMessage().contains("Invalid CommonJS root folder"));
         }
+    }
+
+    private static final String STACK_TRACE_AND_DISPOSAL = """
+                    (() => {
+                        const r = [typeof Error.captureStackTrace, Error.stackTraceLimit, Object.getOwnPropertyNames(Error).sort().join('|')];
+                        const holder = {};
+                        if (typeof Error.captureStackTrace === 'function') {
+                            Error.captureStackTrace(holder);
+                        }
+                        r.push(typeof holder.stack);
+                        Error.prepareStackTrace = (e, frames) => 'prepared:' + Array.isArray(frames);
+                        r.push(new Error('x').stack);
+                        delete Error.prepareStackTrace;
+                        r.push(typeof DisposableStack, typeof AsyncDisposableStack, typeof SuppressedError, String(Symbol.dispose), String(Symbol.asyncDispose));
+                        r.push(Object.getOwnPropertyNames(Symbol).sort().join('|'));
+                        const iteratorPrototype = Object.getPrototypeOf(Object.getPrototypeOf([][Symbol.iterator]()));
+                        const asyncIteratorPrototype = Object.getPrototypeOf(Object.getPrototypeOf(async function*() {}).prototype);
+                        r.push(Reflect.ownKeys(iteratorPrototype).map(String).sort().join('|'), Reflect.ownKeys(asyncIteratorPrototype).map(String).sort().join('|'));
+                        try {
+                            r.push(new Function("const l = []; { using x = { [Symbol.dispose]() { l.push('disposed'); } }; l.push('body'); } return l.join('>');")());
+                        } catch (e) {
+                            r.push(e.name);
+                        }
+                        if (typeof DisposableStack === 'function') {
+                            const l = [];
+                            const stack = new DisposableStack();
+                            stack.defer(() => l.push('deferred'));
+                            stack.dispose();
+                            r.push(l.join(), stack.disposed, typeof stack[Symbol.dispose]);
+                        }
+                        return r.join(';');
+                    })()
+                    """;
+
+    /**
+     * The stack trace API and explicit resource management, both enabled by js.v8-compat, are
+     * pre-initialized like the other optional globals: they match a context patched without
+     * js.preinit-optional-globals for matching and for differing options.
+     */
+    @Test
+    public void stackTraceAPIAndExplicitResourceManagementMatchPreinitializationWithoutOption() throws Exception {
+        Map<String, String> on = options("true", "true", "true", "true");
+        on.put(JSContextOptions.V8_COMPATIBILITY_MODE_NAME, "true");
+        Map<String, String> off = options("true", "true", "true", "true");
+        off.put(JSContextOptions.V8_COMPATIBILITY_MODE_NAME, "false");
+        for (Map<String, String> preinit : List.of(on, off)) {
+            for (Map<String, String> runtime : List.of(on, off)) {
+                assertEquals(preinit + " -> " + runtime, preinitializeAndEval(preinit, runtime, STACK_TRACE_AND_DISPOSAL, false),
+                                preinitializeAndEval(preinit, runtime, STACK_TRACE_AND_DISPOSAL, true));
+            }
+        }
+        String enabled = preinitializeAndEval(on, on, STACK_TRACE_AND_DISPOSAL);
+        assertTrue(enabled, enabled.startsWith("function;10;"));
+        assertTrue(enabled, enabled.contains(";string;prepared:true;function;function;function;Symbol(Symbol.dispose);Symbol(Symbol.asyncDispose);"));
+        assertTrue(enabled, enabled.endsWith(";body>disposed;deferred;true;function"));
+        assertEquals(enabled, preinitializeAndEval(off, on, STACK_TRACE_AND_DISPOSAL));
+        String disabled = preinitializeAndEval(off, off, STACK_TRACE_AND_DISPOSAL);
+        assertTrue(disabled, disabled.startsWith("undefined;;"));
+        assertTrue(disabled, disabled.contains(";undefined;undefined;undefined;undefined;undefined;"));
+        assertTrue(disabled, disabled.endsWith(";SyntaxError"));
+        assertEquals(disabled, preinitializeAndEval(on, off, STACK_TRACE_AND_DISPOSAL));
+    }
+
+    @Test
+    public void newPrintGlobalPrecedesPreinitializedDisposalConstructors() throws Exception {
+        Map<String, String> preinit = options("false", "true", "true", "true");
+        preinit.put(JSContextOptions.EXPLICIT_RESOURCE_MANAGEMENT_NAME, "true");
+        Map<String, String> runtime = new LinkedHashMap<>(preinit);
+        runtime.put(JSContextOptions.PRINT_NAME, "true");
+        String code = "Object.getOwnPropertyNames(globalThis).filter(k => k === 'print' || k === 'DisposableStack').join()";
+        assertEquals("print,DisposableStack", preinitializeAndEval(preinit, runtime, code));
+    }
+
+    @Test
+    public void explicitOptionsOverrideV8DefaultsDuringPatching() throws Exception {
+        for (String enabled : List.of("false", "true")) {
+            Map<String, String> preinit = options("true", "true", "true", "true");
+            preinit.put(JSContextOptions.STACK_TRACE_API_NAME, enabled);
+            preinit.put(JSContextOptions.EXPLICIT_RESOURCE_MANAGEMENT_NAME, enabled);
+            preinit.put(JSContextOptions.V8_COMPATIBILITY_MODE_NAME, "false");
+            Map<String, String> runtime = new LinkedHashMap<>(preinit);
+            runtime.put(JSContextOptions.V8_COMPATIBILITY_MODE_NAME, "true");
+            assertEquals(enabled, preinitializeAndEval(preinit, runtime, STACK_TRACE_AND_DISPOSAL, false),
+                            preinitializeAndEval(preinit, runtime, STACK_TRACE_AND_DISPOSAL, true));
+        }
+    }
+
+    /** Error.stackTraceLimit starts at js.stack-trace-limit in a pre-initialized realm. */
+    @Test
+    public void stackTraceLimitFollowsOption() throws Exception {
+        Map<String, String> options = options("true", "true", "true", "true");
+        options.put(JSContextOptions.V8_COMPATIBILITY_MODE_NAME, "true");
+        options.put(JSContextOptions.STACK_TRACE_LIMIT_NAME, "7");
+        assertEquals("7", preinitializeAndEval(options, options, "String(Error.stackTraceLimit)"));
     }
 
     private static Map<String, String> options(String print, String globalProperty, String console, String performance) {

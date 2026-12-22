@@ -87,7 +87,7 @@ public abstract class JSArrayElementIndexNode extends JavaScriptBaseNode {
                         (!JSArrayBufferView.isJSArrayBufferView(object) && !JSProxy.isJSProxy(object) && JSObject.getPrototype(object) == Null.instance));
     }
 
-    protected static final boolean isSuitableForEnumBasedProcessing(Object object, long length) {
+    public static final boolean isSuitableForEnumBasedProcessing(Object object, long length) {
         if (length <= JSConfig.BigArrayThreshold || !(object instanceof JSDynamicObject chainObject)) {
             return false;
         }

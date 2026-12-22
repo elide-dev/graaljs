@@ -132,6 +132,7 @@ import com.oracle.truffle.js.nodes.array.ArrayCreateNode;
 import com.oracle.truffle.js.nodes.array.ArrayLengthNode.ArrayLengthWriteNode;
 import com.oracle.truffle.js.nodes.array.ArraySpeciesCreateNode;
 import com.oracle.truffle.js.nodes.array.JSArrayDeleteRangeNode;
+import com.oracle.truffle.js.nodes.array.JSArrayElementIndexNode;
 import com.oracle.truffle.js.nodes.array.JSArrayFirstElementIndexNode;
 import com.oracle.truffle.js.nodes.array.JSArrayLastElementIndexNode;
 import com.oracle.truffle.js.nodes.array.JSArrayNextElementIndexNode;
@@ -3246,7 +3247,10 @@ public final class ArrayPrototypeBuiltins extends JSBuiltinsContainer.SwitchEnum
                     assert !lowerExists && !upperExists; // No action required.
                 }
 
-                if (hasHoles) {
+                // Lookahead may trigger extra HasProperty traps. Recheck after each pair
+                // because a getter or setter can install a proxy on the prototype chain.
+                if (hasHoles && lower + 1 < upper - 1 &&
+                                (getContext().getArrayPrototypeNoElementsAssumption().isValid() || JSArrayElementIndexNode.isSuitableForEnumBasedProcessing(array, length))) {
                     long nextLower = nextElementIndex(array, lower, length);
                     long nextUpper = previousElementIndex(array, upper);
                     if ((length - nextLower - 1) >= nextUpper) {

@@ -51,6 +51,7 @@ import com.oracle.truffle.api.profiles.BranchProfile;
 import com.oracle.truffle.api.profiles.ConditionProfile;
 import com.oracle.truffle.api.strings.TruffleString;
 import com.oracle.truffle.js.runtime.Errors;
+import com.oracle.truffle.js.runtime.JSConfig;
 import com.oracle.truffle.js.runtime.JSRuntime;
 import com.oracle.truffle.js.runtime.Strings;
 
@@ -381,6 +382,7 @@ public final class JSHashMap {
      */
     public static final class StringLookupNode extends com.oracle.truffle.api.nodes.Node {
         private static final int CACHE_SIZE = 8;
+        private static final int MIN_NATIVE_CACHE_LENGTH = 384;
         @Child private TruffleString.HashCodeNode hashNode = TruffleString.HashCodeNode.create();
         @Child private TruffleString.EqualNode equalNode = TruffleString.EqualNode.create();
         private final ConditionProfile linear = ConditionProfile.create();
@@ -414,6 +416,11 @@ public final class JSHashMap {
             }
             if (!Strings.equals(equalNode, key, stored)) {
                 return false;
+            }
+            // In Native Image direct comparison of short keys costs less than checking two
+            // weak references. Apply the cutoff on insertion so cache hits need no length check.
+            if (JSConfig.SubstrateVM && Strings.length(key) < MIN_NATIVE_CACHE_LENGTH) {
+                return true;
             }
             if (cache == null) {
                 CompilerDirectives.transferToInterpreterAndInvalidate();

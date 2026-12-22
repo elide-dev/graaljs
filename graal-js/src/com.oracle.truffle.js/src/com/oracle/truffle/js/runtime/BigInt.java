@@ -77,8 +77,6 @@ public final class BigInt implements Comparable<BigInt>, TruffleObject {
     public static final BigInt MAX_INT = new BigInt(BigInteger.valueOf(Integer.MAX_VALUE));
     public static final BigInt MIN_INT = new BigInt(BigInteger.valueOf(Integer.MIN_VALUE));
 
-    private static final BigInteger TWO64 = BigInteger.ONE.shiftLeft(64);
-
     private static final int CACHE_LIMIT = 512;
     private static final BigInteger[] SMALL_VALUES = new BigInteger[2 * CACHE_LIMIT];
     private static final BigInt[] SMALL = new BigInt[2 * CACHE_LIMIT];
@@ -141,8 +139,10 @@ public final class BigInt implements Comparable<BigInt>, TruffleObject {
 
     private static BigInt fromWords(long high, long low) {
         assert fitsHighWord(high);
+        // Keep a single allocation site here for scalar replacement. Signed-long
+        // arithmetic handles the small-value cache before reaching this path.
         long correction = high - (low >> 63);
-        return correction == 0 ? valueOf(low) : new BigInt(low, (byte) correction, null);
+        return new BigInt(low, (byte) correction, null);
     }
 
     @TruffleBoundary
@@ -262,7 +262,7 @@ public final class BigInt implements Comparable<BigInt>, TruffleObject {
 
     @TruffleBoundary
     public BigInt toBigUint64() {
-        return new BigInt(bigIntegerValue().mod(TWO64));
+        return valueOfUnsigned(compact);
     }
 
     @TruffleBoundary
@@ -443,7 +443,14 @@ public final class BigInt implements Comparable<BigInt>, TruffleObject {
     public BigInt multiply(BigInt b) {
         if (fitsProduct(b)) {
             long product = compact * b.compact;
-            long high = Math.multiplyHigh(compact, b.compact) + extension * b.compact + b.extension * compact;
+            long high = Math.multiplyHigh(compact, b.compact);
+            if (extension == 0 && b.extension == 0) {
+                if (high == (product >> 63)) {
+                    return valueOf(product);
+                }
+            } else {
+                high += extension * b.compact + b.extension * compact;
+            }
             if (fitsHighWord(high)) {
                 return fromWords(high, product);
             }

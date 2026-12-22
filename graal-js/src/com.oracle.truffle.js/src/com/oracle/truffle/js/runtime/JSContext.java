@@ -70,6 +70,7 @@ import com.oracle.truffle.api.dsl.Bind;
 import com.oracle.truffle.api.dsl.Idempotent;
 import com.oracle.truffle.api.dsl.NeverDefault;
 import com.oracle.truffle.api.dsl.NonIdempotent;
+import com.oracle.truffle.api.frame.MaterializedFrame;
 import com.oracle.truffle.api.frame.VirtualFrame;
 import com.oracle.truffle.api.instrumentation.AllocationReporter;
 import com.oracle.truffle.api.nodes.Node;
@@ -81,6 +82,7 @@ import com.oracle.truffle.js.lang.JavaScriptLanguage;
 import com.oracle.truffle.js.nodes.ThrowTypeErrorRootNode;
 import com.oracle.truffle.js.nodes.access.GetPrototypeNode;
 import com.oracle.truffle.js.nodes.cast.JSToObjectNode;
+import com.oracle.truffle.js.nodes.control.AbstractAwaitNode;
 import com.oracle.truffle.js.nodes.function.JSBuiltin;
 import com.oracle.truffle.js.nodes.interop.ForeignObjectPrototypeNode;
 import com.oracle.truffle.js.nodes.promise.BuiltinPromiseRejectionTracker;
@@ -178,6 +180,7 @@ import com.oracle.truffle.js.runtime.objects.JSPrototypeData;
 import com.oracle.truffle.js.runtime.objects.JSShape;
 import com.oracle.truffle.js.runtime.objects.JSShapeData;
 import com.oracle.truffle.js.runtime.objects.Null;
+import com.oracle.truffle.js.runtime.objects.PromiseCapabilityRecord;
 import com.oracle.truffle.js.runtime.objects.PromiseReactionRecord;
 import com.oracle.truffle.js.runtime.objects.ScriptOrModule;
 import com.oracle.truffle.js.runtime.objects.Undefined;
@@ -1027,6 +1030,18 @@ public class JSContext {
         }
     }
 
+    public final boolean canEnqueueFulfilledAwait(JSRealm realm) {
+        JSAgent agent = realm.getAgent();
+        return !hasPromiseHook() && !agent.hasCustomPromiseJobQueue() && agent.getAsyncContextMapping() == AsyncContext.empty() && agent.getContinuationPreservedEmbedderData() == Undefined.instance;
+    }
+
+    public final void enqueueFulfilledAwait(JSRealm realm, RootCallTarget job, CallTarget resumeTarget, MaterializedFrame frame, PromiseCapabilityRecord capability, Object value) {
+        invalidatePromiseQueueNotUsedAssumption();
+        // The realm's job function selects the realm at drain time. The private receiver holds
+        // the site-specific target so shared code never retains a realm or a suspended frame.
+        realm.getAgent().enqueuePromiseJob(JSArguments.create(job, realm.getPromiseReactionJob(), resumeTarget, frame, capability, value));
+    }
+
     public final void enqueuePromiseReactionJob(JSRealm realm, PromiseReactionJobNode createJob, PromiseReactionRecord reaction, Object argument) {
         invalidatePromiseQueueNotUsedAssumption();
         JSAgent agent = realm.getAgent();
@@ -1036,6 +1051,9 @@ public class JSContext {
             // Preserve the original host enqueue path for context-bound jobs and promise hooks.
             agent.enqueuePromiseJob(createJob.execute(reaction, argument));
         } else {
+            if (reaction.getCapability() == null && reaction.isFulfill() && AbstractAwaitNode.tryEnqueueFulfilledAwait(realm, reaction.getHandlerCallback(), argument)) {
+                return;
+            }
             Object[] arguments = JSArguments.create(Undefined.instance, realm.getPromiseReactionJob(), reaction, argument);
             agent.enqueuePromiseJob(arguments);
         }

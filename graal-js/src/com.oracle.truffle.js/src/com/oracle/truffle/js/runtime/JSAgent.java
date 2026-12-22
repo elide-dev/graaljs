@@ -53,6 +53,7 @@ import org.graalvm.collections.EconomicSet;
 import org.graalvm.collections.Equivalence;
 
 import com.oracle.truffle.api.CompilerDirectives.TruffleBoundary;
+import com.oracle.truffle.api.RootCallTarget;
 import com.oracle.truffle.api.exception.AbstractTruffleException;
 import com.oracle.truffle.api.nodes.Node;
 import com.oracle.truffle.js.runtime.JSAgentWaiterList.JSAgentWaiterListEntry;
@@ -220,7 +221,12 @@ public abstract class JSAgent {
                 if (!promiseJobsQueue.isEmpty()) {
                     Object[] nextJob = promiseJobsQueue.pollLast();
                     try {
-                        JSFunction.call(nextJob);
+                        if (JSArguments.getThisObject(nextJob) instanceof RootCallTarget awaitJob) {
+                            JSArguments.setThisObject(nextJob, Undefined.instance);
+                            JSFunction.callTargetInFunctionRealm(awaitJob, nextJob, null);
+                        } else {
+                            JSFunction.call(nextJob);
+                        }
                     } catch (AbstractTruffleException ex) {
                         topLevelRejection = ex;
                     }

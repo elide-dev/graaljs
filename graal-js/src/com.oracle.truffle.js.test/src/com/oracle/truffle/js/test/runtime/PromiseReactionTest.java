@@ -195,10 +195,52 @@ public class PromiseReactionTest {
     }
 
     @Test
+    public void testFulfilledAwaitJobsInSharedEngine() {
+        Source source = Source.create(ID, """
+                        const log = [];
+                        async function twice(value) {
+                            log.push(await value);
+                            log.push(await Promise.resolve(value + 1));
+                        }
+                        twice(seed);
+                        Promise.resolve().then(() => log.push("middle"));
+                        twice(seed + 2);
+                        """);
+        try (Engine engine = JSTest.newEngineBuilder().build()) {
+            for (int i = 0; i < 4; i++) {
+                try (Context context = JSTest.newContextBuilder().engine(engine).build()) {
+                    context.getBindings(ID).putMember("seed", i);
+                    context.eval(source);
+                    assertEquals(i + ",middle," + (i + 2) + "," + (i + 1) + "," + (i + 3), context.eval(ID, "log.join()").asString());
+                }
+            }
+        }
+    }
+
+    @Test
+    public void testFulfilledAwaitAsyncParent() {
+        try (Context context = JSTest.newContextBuilder().option(JSContextOptions.ASYNC_STACK_TRACES_NAME, "true").build()) {
+            context.eval(ID, """
+                            let stack;
+                            async function inner() {
+                                await Promise.resolve(1);
+                                throw new Error("after await");
+                            }
+                            async function outer() { return await inner(); }
+                            outer().catch(error => stack = error.stack);
+                            """);
+            assertEquals(true, context.eval(ID, "stack.includes('inner') && stack.includes('outer')").asBoolean());
+        }
+    }
+
+    @Test
     public void testFulfilledAwaitHostQueue() {
         try (Context context = JSTest.newContextBuilder().build()) {
             List<PromiseReactionRecord> routed = new ArrayList<>();
-            JSAgent agent = new JSAgent(false) {
+            var agent = new JSAgent(false) {
+                boolean custom;
+
+
                 @Override
                 public void wake() {
                     throw new AssertionError();
@@ -206,7 +248,7 @@ public class PromiseReactionTest {
 
                 @Override
                 protected boolean hasCustomPromiseJobQueue() {
-                    return true;
+                    return custom;
                 }
 
                 @Override
@@ -221,9 +263,19 @@ public class PromiseReactionTest {
                 }
             };
             JavaScriptLanguage.getJSRealm(context).setAgent(agent);
-            context.eval(ID, "let seen; (async () => { seen = await 42; })();");
+            context.eval(ID, """
+                            let seen, resolve;
+                            async function observe(value) { seen = await value; }
+                            observe(1);
+                            observe(new Promise(r => resolve = r));
+                            """);
+            assertEquals(1, context.eval(ID, "seen").asInt());
+            assertEquals(0, routed.size());
+            // Routing must be checked when the job is enqueued, even after this site has run.
+            agent.custom = true;
+            context.eval(ID, "resolve(2); observe(42);");
             assertEquals(42, context.eval(ID, "seen").asInt());
-            assertEquals(1, routed.size());
+            assertEquals(2, routed.size());
             PromiseReactionRecord reaction = routed.get(0);
             assertNull(reaction.getCapability());
             JSFunctionObject handler = (JSFunctionObject) reaction.getHandler().callback();
@@ -672,6 +724,44 @@ public class PromiseReactionTest {
                 agent.interopBoundaryExit();
                 context.leave();
             }
+        }
+    }
+
+    @Test
+    public void testHostDrainsPreparedAwaits() throws ReflectiveOperationException {
+        // Native embedders can drain prepared jobs through their nominal function, bypassing
+        // JSAgent.processAllPromises. Exercise both immediate and deferred fulfillment this way.
+        Field queueField = JSAgent.class.getDeclaredField("promiseJobsQueue");
+        queueField.setAccessible(true);
+        try (Context context = JSTest.newContextBuilder().option(JSContextOptions.ASYNC_STACK_TRACES_NAME, "true").build()) {
+            JSAgent agent = JavaScriptLanguage.getJSRealm(context).getAgent();
+            Deque<?> queue = (Deque<?>) queueField.get(agent);
+            context.enter();
+            agent.interopBoundaryEnter();
+            try {
+                context.eval(ID, """
+                                let resolve, stack;
+                                const log = [];
+                                const pending = new Promise(r => resolve = r);
+                                async function inner(value) {
+                                    log.push(await value);
+                                    throw new Error("after await");
+                                }
+                                async function outer(value) { return await inner(value); }
+                                outer(1).catch(error => stack = error.stack);
+                                outer(pending).catch(() => log.push("caught"));
+                                resolve(2);
+                                """);
+                assertEquals(2, queue.size());
+                while (!queue.isEmpty()) {
+                    JSFunction.call((Object[]) queue.removeLast());
+                }
+            } finally {
+                agent.interopBoundaryExit();
+                context.leave();
+            }
+            assertEquals("1,2,caught", context.eval(ID, "log.join()").asString());
+            assertEquals(true, context.eval(ID, "stack.includes('inner') && stack.includes('outer')").asBoolean());
         }
     }
 

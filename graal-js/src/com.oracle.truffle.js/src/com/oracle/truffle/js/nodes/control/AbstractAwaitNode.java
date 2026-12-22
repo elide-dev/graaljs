@@ -45,6 +45,7 @@ import java.util.List;
 
 import com.oracle.truffle.api.CallTarget;
 import com.oracle.truffle.api.CompilerDirectives;
+import com.oracle.truffle.api.CompilerDirectives.CompilationFinal;
 import com.oracle.truffle.api.CompilerDirectives.TruffleBoundary;
 import com.oracle.truffle.api.RootCallTarget;
 import com.oracle.truffle.api.TruffleStackTrace;
@@ -71,11 +72,13 @@ import com.oracle.truffle.js.nodes.promise.AsyncHandlerRootNode.AsyncStackTraceI
 import com.oracle.truffle.js.nodes.promise.AsyncRootNode;
 import com.oracle.truffle.js.nodes.promise.NewPromiseCapabilityNode;
 import com.oracle.truffle.js.nodes.promise.PerformPromiseThenNode;
+import com.oracle.truffle.js.nodes.promise.PromiseReactionJobNode;
 import com.oracle.truffle.js.nodes.promise.PromiseResolveNode;
 import com.oracle.truffle.js.runtime.JSArguments;
 import com.oracle.truffle.js.runtime.JSConfig;
 import com.oracle.truffle.js.runtime.JSContext;
 import com.oracle.truffle.js.runtime.JSFrameUtil;
+import com.oracle.truffle.js.runtime.JSRealm;
 import com.oracle.truffle.js.runtime.JSRuntime;
 import com.oracle.truffle.js.runtime.JavaScriptRootNode;
 import com.oracle.truffle.js.runtime.Strings;
@@ -102,6 +105,7 @@ public abstract class AbstractAwaitNode extends JavaScriptNode implements Resuma
     @Child private PerformPromiseThenNode performPromiseThenNode;
     @Child private PromiseResolveNode promiseResolveNode;
     @Child private JSFunctionCallNode callPromiseResolveNode;
+    @CompilationFinal private volatile RootCallTarget fulfilledAwaitJob;
     private final boolean captureAsyncCallNode;
     protected final JSContext context;
     private final ConditionProfile asyncTypeProf = ConditionProfile.create();
@@ -155,21 +159,44 @@ public abstract class AbstractAwaitNode extends JavaScriptNode implements Resuma
         }
 
         JSPromiseObject promise = promiseResolve(value);
-        // A bytecode continuation may update initialState on the next suspension. Snapshot
-        // its fields now and share the immutable state between the two call-only handlers.
-        Node callNode = captureAsyncCallNode ? (expression == null ? this : expression) : null;
-        AwaitState state = new AwaitState(resumeTarget, asyncContext, generatorOrCapability, callNode);
-        JSFunctionObject onFulfilled = createAwaitFulfilledFunction(state);
-        JSFunctionObject onRejected = createAwaitRejectedFunction(state);
         context.notifyPromiseHook(-1 /* parent info */, promise);
         PromiseCapabilityRecord throwawayCapability = newThrowawayCapability();
 
         fillAsyncStackTrace(initialState);
 
         echoInput(frame, promise);
-        performPromiseThenNode.execute(promise, onFulfilled, onRejected, throwawayCapability);
+        boolean ordinaryAwait = throwawayCapability == null && generatorOrCapability instanceof PromiseCapabilityRecord;
+        if (ordinaryAwait && JSPromise.isFulfilled(promise) && context.canEnqueueFulfilledAwait(getRealm())) {
+            // The reaction can never be observed on a settled promise. Keep one job in the FIFO,
+            // but give each await site its own resume dispatch instead of sharing a target cache.
+            context.enqueueFulfilledAwait(getRealm(), getFulfilledAwaitJob(), resumeTarget, asyncContext, (PromiseCapabilityRecord) generatorOrCapability, promise.getPromiseResult());
+            promise.setIsHandled(true);
+        } else {
+            // A bytecode continuation may update initialState on the next suspension. Snapshot
+            // its fields now and share the immutable state between the two call-only handlers.
+            Node callNode = captureAsyncCallNode ? (expression == null ? this : expression) : null;
+            RootCallTarget job = ordinaryAwait && JSPromise.isPending(promise) ? getFulfilledAwaitJob() : null;
+            AwaitState state = new AwaitState(resumeTarget, asyncContext, generatorOrCapability, callNode, job);
+            JSFunctionObject onFulfilled = createAwaitFulfilledFunction(state);
+            JSFunctionObject onRejected = createAwaitRejectedFunction(state);
+            performPromiseThenNode.execute(promise, onFulfilled, onRejected, throwawayCapability);
+        }
 
         return generatorOrCapability;
+    }
+
+    private RootCallTarget getFulfilledAwaitJob() {
+        RootCallTarget job = fulfilledAwaitJob;
+        if (job == null) {
+            CompilerDirectives.transferToInterpreterAndInvalidate();
+            job = atomic(() -> {
+                if (fulfilledAwaitJob == null) {
+                    fulfilledAwaitJob = PromiseReactionJobNode.createFulfilledAwaitJob(context);
+                }
+                return fulfilledAwaitJob;
+            });
+        }
+        return job;
     }
 
     private void fillAsyncStackTrace(Object[] asyncContext) {
@@ -264,7 +291,22 @@ public abstract class AbstractAwaitNode extends JavaScriptNode implements Resuma
 
     // These are call-only functions. Their lexical-this slot can hold the continuation
     // without additional per-handler property storage.
-    private record AwaitState(CallTarget target, MaterializedFrame frame, Object generator, Node callNode) {
+    private record AwaitState(CallTarget target, MaterializedFrame frame, Object generator, Node callNode, RootCallTarget job) {
+    }
+
+    /**
+     * A pending promise keeps its handlers for rejection, async stacks and host routing. Once it
+     * fulfills on the ordinary queue, it can use the same job as an already fulfilled await.
+     */
+    public static boolean tryEnqueueFulfilledAwait(JSRealm realm, Object callback, Object value) {
+        if (callback instanceof JSFunctionObject function && function.getLexicalThis() instanceof AwaitState state && state.job() != null && function.getRealm() == realm) {
+            JSContext context = realm.getContext();
+            if (JSFunction.getFunctionData(function) == context.getOrCreateBuiltinFunctionData(JSContext.BuiltinFunctionKey.AwaitFulfilled, AbstractAwaitNode::createAwaitFulfilledImpl)) {
+                context.enqueueFulfilledAwait(realm, state.job(), state.target(), state.frame(), (PromiseCapabilityRecord) state.generator(), value);
+                return true;
+            }
+        }
+        return false;
     }
 
     /**

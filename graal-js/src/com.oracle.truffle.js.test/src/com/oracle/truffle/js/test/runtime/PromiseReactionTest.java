@@ -97,6 +97,46 @@ import com.oracle.truffle.js.test.TestHelper;
 
 public class PromiseReactionTest {
     @Test
+    public void allSettledCountsEachElementOnce() {
+        try (Context context = JSTest.newContextBuilder().build()) {
+            context.eval(ID, """
+                            const inputs = [Promise.resolve(), Promise.resolve(), Promise.resolve()];
+                            const callbacks = [];
+                            for (const input of inputs) {
+                                input.then = (resolve, reject) => callbacks.push([resolve, reject]);
+                            }
+                            let result;
+                            Promise.allSettled(inputs).then(value => { result = value; });
+                            callbacks[1][1]('second');
+                            callbacks[1][0]('ignored');
+                            callbacks[1][1]('ignored');
+                            callbacks[0][0]('first');
+                            callbacks[0][1]('ignored');
+                            callbacks[0][0]('ignored');
+                            """);
+            assertEquals("undefined", context.eval(ID, "typeof result").asString());
+            context.eval(ID, "callbacks[2][0]('last'); callbacks[2][1]('ignored');");
+            assertEquals("fulfilled:first,rejected:second,fulfilled:last",
+                            context.eval(ID, "result.map(r => r.status + ':' + (r.value ?? r.reason)).join()").asString());
+        }
+    }
+
+    @Test
+    public void allUsesTheAggregateRejectFunction() {
+        try (Context context = JSTest.newContextBuilder().build()) {
+            context.eval(ID, """
+                            const first = Promise.resolve();
+                            first.then = (resolve, reject) => { resolve('first'); reject('failed'); };
+                            let result;
+                            Promise.all([first, Promise.resolve('last')]).then(
+                                () => { result = 'fulfilled'; },
+                                reason => { result = reason; });
+                            """);
+            assertEquals("failed", context.eval(ID, "result").asString());
+        }
+    }
+
+    @Test
     public void testPendingAndSettledOrder() {
         try (Context context = JSTest.newContextBuilder().build()) {
             context.eval(ID, """

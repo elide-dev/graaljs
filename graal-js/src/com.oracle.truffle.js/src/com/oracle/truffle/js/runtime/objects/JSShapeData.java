@@ -176,8 +176,12 @@ public final class JSShapeData {
         return enumeratePropertyNames;
     }
 
+    static TruffleString[] enumerableKeys(Shape shape) {
+        return shape.getPropertyCount() == 0 ? EMPTY_STRING_ARRAY : getEnumerablePropertyNamesArray(shape);
+    }
+
     static UnmodifiableArrayList<TruffleString> getEnumerablePropertyNames(Shape shape) {
-        return asUnmodifiableList(shape.getPropertyCount() == 0 ? EMPTY_STRING_ARRAY : getEnumerablePropertyNamesArray(shape));
+        return asUnmodifiableList(enumerableKeys(shape));
     }
 
     @TruffleBoundary

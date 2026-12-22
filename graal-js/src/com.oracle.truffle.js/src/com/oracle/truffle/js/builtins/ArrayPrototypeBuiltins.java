@@ -1000,11 +1000,12 @@ public final class ArrayPrototypeBuiltins extends JSBuiltinsContainer.SwitchEnum
             return arrayGetArrayType(thisObj) instanceof SparseArray;
         }
 
-        protected static boolean isArrayWithoutHolesAndNotSealed(JSArrayObject thisObj, TestArrayNode hasHolesNode, TestArrayNode isSealedNode) {
-            return !hasHolesNode.executeBoolean(thisObj) && !isSealedNode.executeBoolean(thisObj);
+        protected static boolean canShiftRange(JSArrayObject thisObj, TestArrayNode hasHolesNode, TestArrayNode isSealedNode) {
+            // A read-only length must fail only after the element writes and final deletion.
+            return !hasHolesNode.executeBoolean(thisObj) && !isSealedNode.executeBoolean(thisObj) && !arrayGetArrayType(thisObj).isLengthNotWritable();
         }
 
-        @Specialization(guards = {"isArrayWithoutHolesAndNotSealed(thisObj, hasHolesNode, isSealedNode)"})
+        @Specialization(guards = "canShiftRange(thisObj, hasHolesNode, isSealedNode)")
         protected Object shiftWithoutHoles(JSArrayObject thisObj,
                         @Shared @Cached("createHasHolesOrUnused()") @SuppressWarnings("unused") TestArrayNode hasHolesNode,
                         @Shared @Cached("createIsSealed()") @SuppressWarnings("unused") TestArrayNode isSealedNode,
@@ -1043,12 +1044,8 @@ public final class ArrayPrototypeBuiltins extends JSBuiltinsContainer.SwitchEnum
             }
         }
 
-        protected static boolean isArrayWithHolesOrSealed(JSArrayObject thisObj, TestArrayNode hasHolesNode, TestArrayNode isSealedNode) {
-            return (hasHolesNode.executeBoolean(thisObj) || isSealedNode.executeBoolean(thisObj)) && !isSparseArray(thisObj);
-        }
-
-        @Specialization(guards = {"isArrayWithHolesOrSealed(thisObj, hasHolesNode, isSealedNode)"})
-        protected Object shiftWithHoles(JSArrayObject thisObj,
+        @Specialization(guards = {"!canShiftRange(thisObj, hasHolesNode, isSealedNode)", "!isSparseArray(thisObj)"})
+        protected Object shiftElementWise(JSArrayObject thisObj,
                         @Shared @Cached("createHasHolesOrUnused()") @SuppressWarnings("unused") TestArrayNode hasHolesNode,
                         @Shared @Cached("createIsSealed()") @SuppressWarnings("unused") TestArrayNode isSealedNode,
                         @Shared @Cached("create(THROW_ERROR)") DeletePropertyNode deletePropertyNode,

@@ -285,17 +285,19 @@ public class BigIntTest {
         assertArithmeticResult(unsigned, BigInt.valueOfUnsigned(input.longValue()));
         assertArithmeticResult(unsigned, value.toBigUint64());
         assertArithmeticResult(BigInteger.valueOf(input.longValue()), value.toBigInt64());
-        for (BigInteger operand : List.of(BigInteger.valueOf(Long.MIN_VALUE), BigInteger.valueOf(Integer.MIN_VALUE), BigInteger.valueOf(-31), BigInteger.ONE.negate(),
-                        BigInteger.ZERO, BigInteger.ONE, BigInteger.valueOf(31), BigInteger.valueOf(Integer.MAX_VALUE), BigInteger.valueOf(Long.MAX_VALUE),
-                        BigInteger.ONE.shiftLeft(64), BigInteger.ONE.shiftLeft(71))) {
+        for (BigInteger operand : List.of(BigInteger.valueOf(Long.MIN_VALUE), BigInteger.valueOf(Integer.MIN_VALUE - 1L), BigInteger.valueOf(Integer.MIN_VALUE),
+                        BigInteger.valueOf(-31), BigInteger.ONE.negate(), BigInteger.ZERO, BigInteger.ONE, BigInteger.valueOf(31), BigInteger.valueOf(Integer.MAX_VALUE),
+                        BigInteger.valueOf(Integer.MAX_VALUE + 1L), BigInteger.valueOf(Long.MAX_VALUE), BigInteger.ONE.shiftLeft(64), BigInteger.ONE.shiftLeft(71))) {
             BigInt other = BigInt.fromBigInteger(operand);
             assertEquals(input.equals(operand), value.equals(other));
-            assertEquals(input.compareTo(operand), Integer.signum(value.compareTo(other)));
+            assertEquals(input.compareTo(operand), value.compareTo(other));
             assertEquals(input.compareTo(BigInteger.valueOf(operand.longValue())), value.compareValueTo(operand.longValue()));
             assertArithmeticResult(input.add(operand), value.add(other));
+            assertArithmeticResult(input.add(operand), other.add(value));
             assertArithmeticResult(input.subtract(operand), value.subtract(other));
             BigInteger product = input.multiply(operand);
             assertArithmeticResult(product, value.multiply(other));
+            assertArithmeticResult(product, other.multiply(value));
             for (BigInteger offset : List.of(BigInteger.valueOf(5), BigInteger.valueOf(Long.MIN_VALUE), BigInteger.valueOf(Long.MAX_VALUE), input)) {
                 BigInteger expected = product.add(offset);
                 BigInt sum = value.multiplyAdd(other, BigInt.fromBigInteger(offset));

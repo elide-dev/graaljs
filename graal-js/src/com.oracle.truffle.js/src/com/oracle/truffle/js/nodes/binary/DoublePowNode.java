@@ -62,6 +62,7 @@ public abstract class DoublePowNode extends JavaScriptBaseNode {
                     @Cached InlinedBranchProfile zeroExponent,
                     @Cached InlinedBranchProfile identity,
                     @Cached InlinedBranchProfile reciprocal,
+                    @Cached InlinedBranchProfile reciprocalSpecialBase,
                     @Cached InlinedBranchProfile fallback) {
         if (b == 2.0) {
             square.enter(node);
@@ -83,6 +84,13 @@ public abstract class DoublePowNode extends JavaScriptBaseNode {
         } else if (b == -1.0) {
             reciprocal.enter(node);
             return 1.0 / a;
+        } else if (b < 0.0 && (a == 0.0 || a == Double.NEGATIVE_INFINITY)) {
+            reciprocalSpecialBase.enter(node);
+            // The AMD64 Math.pow intrinsic can misclassify large negative exponents
+            // (JDK-8398490). Only an odd integer keeps the sign of the reciprocal.
+            double inverse = 1.0 / a;
+            long exponent = (long) b;
+            return exponent == b && (exponent & 1) != 0 ? inverse : Math.abs(inverse);
         }
         fallback.enter(node);
         return Math.pow(a, b);

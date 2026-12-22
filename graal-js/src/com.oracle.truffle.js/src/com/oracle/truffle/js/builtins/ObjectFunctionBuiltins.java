@@ -873,7 +873,7 @@ public final class ObjectFunctionBuiltins extends JSBuiltinsContainer.SwitchEnum
         protected JSDynamicObject keysOrdinary(JSObject obj,
                         @Cached("obj.getShape()") Shape shape,
                         @Cached(value = "keyArray(shape)", dimensions = 1) Object[] keys) {
-            return JSArray.createConstant(getContext(), getRealm(), keys);
+            return JSArray.createEnumerationResult(getContext(), getRealm(), keys);
         }
 
         static Object[] keyArray(Shape shape) {
@@ -1154,7 +1154,7 @@ public final class ObjectFunctionBuiltins extends JSBuiltinsContainer.SwitchEnum
             for (int i = 0; i < getters.length; i++) {
                 values[i] = getters[i].get(obj);
             }
-            return JSArray.createConstant(getContext(), getRealm(), values);
+            return JSArray.createEnumerationResult(getContext(), getRealm(), values);
         }
 
         @Specialization(guards = "isJSObject(obj)")

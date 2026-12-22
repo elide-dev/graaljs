@@ -84,6 +84,34 @@ public class ObjectEnumerationTest {
     }
 
     @Test
+    public void indexedReadsAfterPairMutation() {
+        try (Context context = JSTest.newContextBuilder().build()) {
+            assertTrue(context.eval(ID, """
+                            function read(a, i) { return a[i]; }
+                            const record = {a: 'hi', b: 'hello'};
+                            const arrays = [['hi', 'hello'], ['hi', 'hello', 'extra'], Object.keys(record), Object.values(record)];
+                            for (let n = 0; n < 10000; n++) {
+                                let i = n & 1;
+                                for (const a of arrays) {
+                                    const want = a === arrays[2] ? (i ? 'b' : 'a') : (i ? 'hello' : 'hi');
+                                    if (read(a, i) !== want) throw Error(n);
+                                }
+                            }
+                            if (read(arrays[1], 2) !== 'extra') throw Error('third element');
+                            const keys = arrays[2], values = arrays[3];
+                            keys.shift();
+                            if (read(keys, 0) !== 'b' || read(keys, 1) !== undefined) throw Error('shrunk');
+                            values.splice(1, 0, 'middle');
+                            if (read(values, 1) !== 'middle' || read(values, 2) !== 'hello') throw Error('grown');
+                            delete values[1];
+                            Object.setPrototypeOf(values, {1: 'inherited'});
+                            const frozen = Object.freeze(Object.keys(record));
+                            read(values, 1) === 'inherited' && read(frozen, 1) === 'b' && read(frozen, 2) === undefined;
+                            """).asBoolean());
+        }
+    }
+
+    @Test
     public void keysAfterCacheSaturation() {
         try (Context context = JSTest.newContextBuilder().build()) {
             assertTrue(context.eval(ID, """

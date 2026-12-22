@@ -42,6 +42,7 @@ package com.oracle.truffle.js.test.runtime;
 
 import static com.oracle.truffle.js.lang.JavaScriptLanguage.ID;
 import static org.junit.Assert.assertEquals;
+import static org.junit.Assert.assertFalse;
 import static org.junit.Assert.assertNotNull;
 import static org.junit.Assert.assertNotSame;
 import static org.junit.Assert.assertNull;
@@ -66,6 +67,8 @@ import com.oracle.truffle.api.frame.FrameSlotKind;
 import com.oracle.truffle.api.frame.VirtualFrame;
 import com.oracle.truffle.api.interop.InteropException;
 import com.oracle.truffle.api.interop.InteropLibrary;
+import com.oracle.truffle.api.nodes.DirectCallNode;
+import com.oracle.truffle.api.nodes.IndirectCallNode;
 import com.oracle.truffle.api.object.HiddenKey;
 import com.oracle.truffle.js.lang.JavaScriptLanguage;
 import com.oracle.truffle.js.nodes.control.AbstractAwaitNode;
@@ -76,7 +79,9 @@ import com.oracle.truffle.js.runtime.JSAgentWaiterList.WaiterRecord;
 import com.oracle.truffle.js.runtime.JSArguments;
 import com.oracle.truffle.js.runtime.JSContextOptions;
 import com.oracle.truffle.js.runtime.JSFrameUtil;
+import com.oracle.truffle.js.runtime.JavaScriptRootNode;
 import com.oracle.truffle.js.runtime.JobCallback;
+import com.oracle.truffle.js.runtime.PromiseHook;
 import com.oracle.truffle.js.runtime.Strings;
 import com.oracle.truffle.js.runtime.Symbol;
 import com.oracle.truffle.js.runtime.builtins.JSFunction;
@@ -728,6 +733,89 @@ public class PromiseReactionTest {
     }
 
     @Test
+    public void testMixedHostReactionTargets() throws ReflectiveOperationException {
+        Context.Builder builder = JSTest.newContextBuilder().option(JSContextOptions.V8_REALM_BUILTIN_NAME, "true");
+        if (Engine.supportsCompilation()) {
+            builder.option("engine.CompileOnly", "HostReactionDrain").option("engine.CompileImmediately", "true");
+            builder.option("engine.BackgroundCompilation", "false").option("engine.CompilationFailureAction", "Throw");
+        }
+        try (Context context = builder.build()) {
+            var jsContext = JavaScriptLanguage.getJSContext(context);
+            JSAgent agent = JavaScriptLanguage.getJSRealm(context).getAgent();
+            Field queueField = JSAgent.class.getDeclaredField("promiseJobsQueue");
+            queueField.setAccessible(true);
+            Deque<?> queue = (Deque<?>) queueField.get(agent);
+            context.enter();
+            agent.interopBoundaryEnter();
+            try {
+                context.eval(ID, """
+                                const log = [];
+                                const child = Realm.createAllowCrossRealmAccess();
+                                Realm.global(child).log = log;
+                                async function append(value) { log.push(await value); }
+                                append('ready');
+                                Promise.resolve('then').then(v => log.push(v));
+                                Realm.eval(child, "(async () => { const label = await 'child'; log.push({label}); })()");
+                                Promise.resolve({then(f) { log.push('host'); f('last'); }}).then(v => log.push(v));
+                                Promise.reject('caught').catch(v => log.push(v));
+                                let settle;
+                                append(new Promise(resolve => settle = resolve));
+                                settle('pending');
+                                """);
+                // Cache the first await site. The other realm and ordinary reactions have their
+                // own targets. A thenable job stops the loop without losing its FIFO position.
+                var first = (JSFunctionObject) JSArguments.getFunctionObject((Object[]) queue.getLast());
+                var drain = new HostReactionDrain(jsContext.getLanguage(), first).getCallTarget();
+                assertEquals(3, drain.call(queue));
+                JSFunction.call((Object[]) queue.removeLast());
+                assertEquals(3, drain.call(queue));
+                assertEquals(0, queue.size());
+                int[] hooks = new int[4];
+                jsContext.setPromiseHook((type, promise, parent) -> hooks[type]++);
+                context.eval(ID, "append('hook')");
+                assertEquals(1, drain.call(queue));
+                assertEquals(1, hooks[PromiseHook.TYPE_BEFORE]);
+                assertEquals(1, hooks[PromiseHook.TYPE_AFTER]);
+            } finally {
+                agent.interopBoundaryExit();
+                context.leave();
+            }
+            assertEquals(true, context.eval(ID, "Object.getPrototypeOf(log[2]) === Realm.global(child).Object.prototype").asBoolean());
+            assertEquals("ready,then,child,host,caught,pending,last,hook", context.eval(ID, "log.map(v => v.label ?? v).join()").asString());
+        }
+    }
+
+    private static final class HostReactionDrain extends JavaScriptRootNode {
+        @Child private DirectCallNode first;
+        @Child private IndirectCallNode other = IndirectCallNode.create();
+
+        HostReactionDrain(JavaScriptLanguage language, JSFunctionObject job) {
+            super(language);
+            first = DirectCallNode.create(JSFunction.getCallTarget(job));
+        }
+
+        @Override
+        public Object execute(VirtualFrame frame) {
+            var queue = (Deque<?>) frame.getArguments()[0];
+            int count = 0;
+            while (queue.peekLast() instanceof Object[] next) {
+                var target = JSFunction.getCallTarget((JSFunctionObject) JSArguments.getFunctionObject(next));
+                if (!PromiseReactionJobNode.isReactionJobTarget(target)) {
+                    break;
+                }
+                queue.removeLast();
+                if (target == first.getCallTarget()) {
+                    JSFunction.callDirectInFunctionRealm(first, next);
+                } else {
+                    JSFunction.callIndirectInFunctionRealm(target, other, next);
+                }
+                count++;
+            }
+            return count;
+        }
+    }
+
+    @Test
     public void testHostDrainsPreparedAwaits() throws ReflectiveOperationException {
         // Native embedders can drain prepared jobs through their nominal function, bypassing
         // JSAgent.processAllPromises. Exercise both immediate and deferred fulfillment this way.
@@ -940,6 +1028,7 @@ public class PromiseReactionTest {
             JSFunctionObject job = (JSFunctionObject) helper.getBinding(Strings.constant("job"));
             helper.enterContext();
             try {
+                assertFalse(PromiseReactionJobNode.isReactionJobTarget(JSFunction.getCallTarget(job)));
                 agent.enqueuePromiseJob(job);
                 agent.enqueuePromiseJob(job);
                 agent.processAllPromises(true);

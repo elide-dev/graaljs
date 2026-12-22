@@ -49,14 +49,14 @@ import com.oracle.truffle.js.runtime.objects.JSObject;
 
 public final class JSRegExpGroupsObject extends JSNonProxyObject implements JSCopyableObject {
     private Object regexResult;
-    private TruffleString input;
-    private boolean isIndices;
+    // The input string for match.groups, or the original lazy pair cache for match.indices.groups.
+    private final Object inputOrIndices;
 
-    protected JSRegExpGroupsObject(Shape shape, JSDynamicObject proto, Object regexResult, TruffleString input, boolean isIndices) {
+    protected JSRegExpGroupsObject(Shape shape, JSDynamicObject proto, Object regexResult, Object inputOrIndices) {
         super(shape, proto);
         this.regexResult = regexResult;
-        this.input = input;
-        this.isIndices = isIndices;
+        assert inputOrIndices instanceof TruffleString || inputOrIndices instanceof Object[];
+        this.inputOrIndices = inputOrIndices;
     }
 
     public Object getRegexResult() {
@@ -64,11 +64,15 @@ public final class JSRegExpGroupsObject extends JSNonProxyObject implements JSCo
     }
 
     public TruffleString getInputString() {
-        return input;
+        return (TruffleString) inputOrIndices;
+    }
+
+    public Object[] getIndices() {
+        return (Object[]) inputOrIndices;
     }
 
     public boolean isIndices() {
-        return isIndices;
+        return inputOrIndices instanceof Object[];
     }
 
     @Override
@@ -78,6 +82,6 @@ public final class JSRegExpGroupsObject extends JSNonProxyObject implements JSCo
 
     @Override
     protected JSObject copyWithoutProperties(Shape shape) {
-        return new JSRegExpGroupsObject(shape, getPrototypeOf(), regexResult, input, isIndices);
+        return new JSRegExpGroupsObject(shape, getPrototypeOf(), regexResult, inputOrIndices);
     }
 }

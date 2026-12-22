@@ -1675,7 +1675,7 @@ public class PropertyGetNode extends PropertyCacheNode<PropertyGetNode.GetCacheN
             JSRegExpGroupsObject groups = (JSRegExpGroupsObject) store;
             Object regexResult = groups.getRegexResult();
             if (isIndicesObject.profile(groups.isIndices())) {
-                return LazyRegexResultIndicesArray.getIntIndicesArray(root.getContext(), regexResult, groupIndices,
+                return LazyRegexResultIndicesArray.getIntIndicesArray(root.getContext(), groups, groupIndices,
                                 null, getStartNode, getEndNode);
             } else {
                 TruffleString input = groups.getInputString();

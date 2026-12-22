@@ -43,6 +43,7 @@ package com.oracle.truffle.js.runtime;
 import java.math.BigDecimal;
 import java.math.BigInteger;
 
+import com.oracle.truffle.api.CompilerDirectives;
 import com.oracle.truffle.api.CompilerDirectives.TruffleBoundary;
 import com.oracle.truffle.api.CompilerDirectives.ValueType;
 import com.oracle.truffle.api.interop.InteropLibrary;
@@ -139,9 +140,11 @@ public final class BigInt implements Comparable<BigInt>, TruffleObject {
 
     private static BigInt fromWords(long high, long low) {
         assert fitsHighWord(high);
-        // Keep a single allocation site here for scalar replacement. Signed-long
-        // arithmetic handles the small-value cache before reaching this path.
+        // Keep a single allocation site in compiled code for scalar replacement.
         long correction = high - (low >> 63);
+        if (CompilerDirectives.inInterpreter() && correction == 0) {
+            return valueOf(low);
+        }
         return new BigInt(low, (byte) correction, null);
     }
 
@@ -424,9 +427,20 @@ public final class BigInt implements Comparable<BigInt>, TruffleObject {
                         (b.extension != WIDE && extension == 0 && compact == (int) compact);
     }
 
+    private long productHigh(BigInt b) {
+        assert fitsProduct(b);
+        return Math.multiplyHigh(compact, b.compact) + extension * b.compact + b.extension * compact;
+    }
+
     public BigInt multiplyAdd(BigInt factor, BigInt offset) {
         if (fitsProduct(factor) && offset.extension != WIDE) {
-            return multiply(factor).add(offset);
+            // Even with a 71-bit offset the exact sum fits in two signed words.
+            long product = compact * factor.compact;
+            long low = product + offset.compact;
+            long high = productHigh(factor) + offset.highWord() + (Long.compareUnsigned(low, product) < 0 ? 1 : 0);
+            if (fitsHighWord(high)) {
+                return fromWords(high, low);
+            }
         }
         return multiplyAddWide(factor, offset);
     }
@@ -443,13 +457,9 @@ public final class BigInt implements Comparable<BigInt>, TruffleObject {
     public BigInt multiply(BigInt b) {
         if (fitsProduct(b)) {
             long product = compact * b.compact;
-            long high = Math.multiplyHigh(compact, b.compact);
-            if (extension == 0 && b.extension == 0) {
-                if (high == (product >> 63)) {
-                    return valueOf(product);
-                }
-            } else {
-                high += extension * b.compact + b.extension * compact;
+            long high = productHigh(b);
+            if (high == (product >> 63)) {
+                return valueOf(product);
             }
             if (fitsHighWord(high)) {
                 return fromWords(high, product);

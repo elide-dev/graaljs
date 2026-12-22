@@ -45,6 +45,7 @@ import static com.oracle.truffle.js.runtime.builtins.JSAbstractArray.arraySetArr
 
 import java.util.List;
 
+import com.oracle.truffle.api.CompilerDirectives;
 import com.oracle.truffle.api.nodes.Node;
 import com.oracle.truffle.js.runtime.JSConfig;
 import com.oracle.truffle.js.runtime.JSRuntime;
@@ -99,7 +100,12 @@ public final class ConstantObjectArray extends AbstractConstantArray {
     }
 
     public static Object getElementInBoundsDirect(JSDynamicObject object, int index) {
-        return getArray(object)[index];
+        Object[] array = getArray(object);
+        // Constant offsets let escape analysis scalar-replace a freshly produced pair.
+        if (CompilerDirectives.isCompilationConstant(array.length) && array.length == 2) {
+            return index == 0 ? array[0] : array[1];
+        }
+        return array[index];
     }
 
     @Override

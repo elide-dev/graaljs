@@ -2877,11 +2877,12 @@ public final class StringPrototypeBuiltins extends JSBuiltinsContainer.SwitchEnu
         protected static final class ShortSlice extends WeakReference<TruffleString> {
             final TruffleString result;
             final int start;
+            final int length;
 
-            @TruffleBoundary
             ShortSlice(TruffleString str, int start, int length) {
                 super(str);
                 this.start = start;
+                this.length = length;
                 this.result = copySlice(str, start, length);
             }
         }
@@ -2894,20 +2895,27 @@ public final class StringPrototypeBuiltins extends JSBuiltinsContainer.SwitchEnu
             return shortRange(str, start, length) && length > 1 && length < Strings.length(str);
         }
 
+        // Keep allocation, weak reference initialization and publication out of the hit path.
+        @TruffleBoundary
+        private static TruffleString installShortSlice(TruffleString str, int start, int length, ShortSlice[] shortSlices, int slot) {
+            // Concurrent misses can overwrite each other. Entries are immutable and every
+            // hit validates the actual input before returning a result.
+            ShortSlice entry = new ShortSlice(str, start, length);
+            shortSlices[slot] = entry;
+            return entry.result;
+        }
+
         private static TruffleString lookupShortSlice(TruffleString str, int start, int length, ShortSlice[] shortSlices,
                         TruffleString.ReadCharUTF16Node readChar, TruffleString.RegionEqualByteIndexNode equals) throws SlowPathException {
             // Short keys often share a prefix or suffix. Use both ends for the slot and
             // validate the full region on every non-identity hit.
             int slot = (Strings.charAt(readChar, str, start) ^ Strings.charAt(readChar, str, start + length - 1)) & (shortSlices.length - 1);
             ShortSlice entry = shortSlices[slot];
-            if (entry == null) {
-                // Concurrent misses can overwrite each other. Entries are immutable and every
-                // hit validates the actual input before returning a result.
-                entry = new ShortSlice(str, start, length);
-                shortSlices[slot] = entry;
-                return entry.result;
+            if (CompilerDirectives.injectBranchProbability(CompilerDirectives.SLOWPATH_PROBABILITY, entry == null)) {
+                return installShortSlice(str, start, length, shortSlices, slot);
             }
-            if (Strings.length(entry.result) == length && ((entry.start == start && entry.refersTo(str)) ||
+            // Check the range on the entry itself, without reading the result's string metadata.
+            if (entry.length == length && ((entry.start == start && entry.refersTo(str)) ||
                             Strings.regionEquals(equals, str, start, entry.result, 0, length))) {
                 return entry.result;
             }

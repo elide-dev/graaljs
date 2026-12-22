@@ -46,6 +46,7 @@ import java.util.List;
 
 import org.junit.Test;
 
+import com.oracle.truffle.api.strings.TruffleString;
 import com.oracle.truffle.js.runtime.objects.Undefined;
 
 public class ExpressionTest extends SourceSectionInstrumentationTest {
@@ -62,6 +63,15 @@ public class ExpressionTest extends SourceSectionInstrumentationTest {
                         "b",
                         "a + b",
         });
+    }
+
+    @Test
+    public void indexedStringJoin() {
+        context.eval("js", "var a = ['hi'], b = [':'], c = ['\u2600'], i = 0;");
+        List<Object> results = evalExpressions("a[i] + b[i] + c[i];");
+        // AST and bytecode may tag different receiver expressions. Both additions and all three
+        // indexed reads must deliver their actual strings in source order.
+        assertEquals(List.of("hi", ":", "hi:", "\u2600", "hi:\u2600"), results.stream().filter(TruffleString.class::isInstance).map(Object::toString).toList());
     }
 
     @Test

@@ -51,6 +51,7 @@ import com.oracle.truffle.api.object.Shape;
 import com.oracle.truffle.api.strings.TruffleString;
 import com.oracle.truffle.js.runtime.JSConfig;
 import com.oracle.truffle.js.runtime.JSContext;
+import com.oracle.truffle.js.runtime.JSRealm;
 import com.oracle.truffle.js.runtime.JSRuntime;
 import com.oracle.truffle.js.runtime.builtins.JSArray;
 import com.oracle.truffle.js.runtime.builtins.JSArrayObject;
@@ -224,6 +225,12 @@ public final class JSShape {
     public static UnmodifiableArrayList<TruffleString> getEnumerablePropertyNames(Shape shape) {
         assert JSConfig.FastOwnKeys;
         return JSShapeData.getEnumerablePropertyNames(shape);
+    }
+
+    /** Share the shape's key storage with a fresh copy-on-write array, including at megamorphic sites. */
+    public static JSArrayObject createEnumerableKeysArray(JSContext context, JSRealm realm, Shape shape) {
+        assert JSConfig.FastOwnKeys && shape.getDynamicType() == JSOrdinary.INSTANCE;
+        return JSArray.createConstant(context, realm, JSShapeData.enumerableKeys(shape));
     }
 
     public static UnmodifiableArrayList<Property> getPropertiesIfHasEnumerablePropertyNames(Shape shape) {

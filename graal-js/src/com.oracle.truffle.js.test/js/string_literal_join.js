@@ -91,3 +91,47 @@ assertSameContent(["string", "string"], events);
 events.length = 0;
 assertThrows(() => "".concat(Symbol(), right), TypeError);
 assertSame(0, events.length);
+
+// Indexed joins must fetch and coerce the first two values before reading the final one.
+function indexed(a, b, c, i) {
+    return a[i] + b[i] + c[i];
+}
+const separators = [":", "/", "☀", "", "\ude00"];
+for (let i = 0; i < 10000; i++) {
+    const [a, b] = pairs[i % pairs.length];
+    const separator = separators[i % separators.length];
+    assertSame([a, separator, b].join(""), indexed([a], [separator], [b], 0));
+}
+assertSame("😀!", indexed(["\ud83d"], ["\ude00"], ["!"], 0));
+assertSame("12", indexed([1], [""], [2], 0));
+assertSame("3x", indexed([1], [2], ["x"], 0));
+assertSame(6, indexed([1], [2], [3], 0));
+assertSame(6n, indexed([1n], [2n], [3n], 0));
+
+function observed(label, value) {
+    return { get 0() { events.push(label); return value; } };
+}
+events.length = 0;
+const middle = { [Symbol.toPrimitive](hint) { events.push("middle " + hint); return ":"; } };
+assertSame("left:!", indexed(observed("a", left), observed("b", middle), observed("c", "!"), 0));
+assertSameContent(["a", "b", "default", "middle default", "c"], events);
+events.length = 0;
+assertSame("a:right", indexed(observed("a", "a"), observed("b", ":"), observed("c", right), 0));
+assertSameContent(["a", "b", "c", "default"], events);
+events.length = 0;
+assertThrows(() => indexed(observed("a", 1), observed("b", 1n), observed("c", ""), 0), TypeError);
+assertSameContent(["a", "b"], events);
+events.length = 0;
+assertThrows(() => indexed(observed("a", ""), observed("b", Symbol()), observed("c", ""), 0), TypeError);
+assertSameContent(["a", "b"], events);
+
+// The first two reads are complete when evaluation of the final index suspends.
+function* suspendJoin(a, b, c) {
+    return a[0] + b[0] + c[yield 1];
+}
+const before = [":"], after = ["☀"];
+const suspended = suspendJoin(["hi"], before, after);
+assertSame(1, suspended.next().value);
+before[0] = "-";
+after[0] = "é";
+assertSame("hi:é", suspended.next(0).value);

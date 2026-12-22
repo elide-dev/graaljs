@@ -34,6 +34,28 @@ for (let i = 0; i < 256; i++) {
 }
 assertSameContent(expected, kept);
 
+// A table hit on the same source still needs both range checks. The other ranges
+// below have matching first and last code units, so they select the same slot.
+function atOffset(s, start) {
+    return s.slice(start, start + 9);
+}
+function toEnd(s, end) {
+    return s.slice(0, end);
+}
+const prefixes = Array.from({length: 32}, (_, i) => String.fromCharCode(65 + i));
+const sources = prefixes.map(c => c + "123456ee" + c + "abcdefge");
+for (let round = 0; round < 2; round++) {
+    for (let i = 0; i < sources.length; i++) {
+        const part = prefixes[i] + "123456ee";
+        assertSame(part, atOffset(sources[i], 0));
+        assertSame(part, toEnd(sources[i], 9));
+        // Equal contents in a different, wider source must still match by region.
+        assertSame(part, atOffset("水" + part + "水", 1));
+    }
+}
+assertSame("Jabcdefge", atOffset(sources[9], 9));
+assertSame("J123456e", toEnd(sources[9], 8));
+
 // The first code units of C and \u0143 select the same slot. Their suffixes are identical.
 function firstUnit(s) {
     return s.slice(1, 10);

@@ -59,20 +59,30 @@ import org.graalvm.polyglot.Source;
 import org.graalvm.polyglot.proxy.ProxyExecutable;
 import org.junit.Test;
 
+import com.oracle.truffle.api.RootCallTarget;
+import com.oracle.truffle.api.Truffle;
+import com.oracle.truffle.api.frame.FrameDescriptor;
+import com.oracle.truffle.api.frame.FrameSlotKind;
+import com.oracle.truffle.api.frame.VirtualFrame;
+import com.oracle.truffle.api.interop.InteropException;
+import com.oracle.truffle.api.interop.InteropLibrary;
 import com.oracle.truffle.api.object.HiddenKey;
 import com.oracle.truffle.js.lang.JavaScriptLanguage;
 import com.oracle.truffle.js.nodes.control.AbstractAwaitNode;
+import com.oracle.truffle.js.nodes.promise.AsyncHandlerRootNode;
 import com.oracle.truffle.js.nodes.promise.PromiseReactionJobNode;
 import com.oracle.truffle.js.runtime.JSAgent;
 import com.oracle.truffle.js.runtime.JSAgentWaiterList.WaiterRecord;
 import com.oracle.truffle.js.runtime.JSArguments;
 import com.oracle.truffle.js.runtime.JSContextOptions;
+import com.oracle.truffle.js.runtime.JSFrameUtil;
 import com.oracle.truffle.js.runtime.JobCallback;
 import com.oracle.truffle.js.runtime.Strings;
 import com.oracle.truffle.js.runtime.Symbol;
 import com.oracle.truffle.js.runtime.builtins.JSFunction;
 import com.oracle.truffle.js.runtime.builtins.JSFunctionObject;
 import com.oracle.truffle.js.runtime.builtins.JSPromiseObject;
+import com.oracle.truffle.js.runtime.interop.ScopeVariables;
 import com.oracle.truffle.js.runtime.objects.AsyncContext;
 import com.oracle.truffle.js.runtime.objects.JSObjectUtil;
 import com.oracle.truffle.js.runtime.objects.PromiseReactionRecord;
@@ -282,6 +292,59 @@ public class PromiseReactionTest {
             JobCallback different = new JobCallback(callback, other);
             assertSame(different, PromiseReactionRecord.createForRegistration(null, different, true, mapping, Undefined.instance).getHandler());
             assertSame(job, PromiseReactionRecord.create(null, job, true, mapping, Undefined.instance).getHandler());
+        }
+    }
+
+    @Test
+    public void testEscapedResolvingFunctions() throws InteropException {
+        try (TestHelper helper = new TestHelper()) {
+            helper.runVoid("""
+                            var yes, no, log = [];
+                            var p = new Promise((resolve, reject) => { yes = resolve; no = reject; });
+                            for (const f of [yes, no]) {
+                                if (Object.hasOwn(f, 'prototype')) throw new Error('unexpected prototype');
+                                f.prototype = 42;
+                                Object.freeze(f);
+                            }
+                            (async () => { log.push(await Promise.resolve(p)); })();
+                            """);
+            Object promise = helper.getBinding(Strings.constant("p"));
+            for (String name : List.of("yes", "no")) {
+                JSFunctionObject function = (JSFunctionObject) helper.getBinding(Strings.constant(name));
+                RootCallTarget target = (RootCallTarget) JSFunction.getFunctionData(function).getCallTarget();
+                AsyncHandlerRootNode root = (AsyncHandlerRootNode) target.getRootNode();
+                assertSame(promise, root.getAsyncStackTraceInfo(function).promise);
+
+                // A debugger reading an uninitialized receiver must see the argument, never the internal capture.
+                FrameDescriptor.Builder builder = FrameDescriptor.newBuilder();
+                int slot = builder.addSlot(FrameSlotKind.Object, JSFrameUtil.THIS_SLOT_ID, null);
+                VirtualFrame frame = Truffle.getRuntime().createVirtualFrame(JSArguments.createZeroArg(promise, function), builder.build());
+                frame.setObject(slot, Undefined.instance);
+                ScopeVariables scope = ScopeVariables.create(frame, true, target.getRootNode(), frame);
+                helper.enterContext();
+                try {
+                    assertSame(promise, InteropLibrary.getUncached().readMember(scope, "this"));
+                } finally {
+                    helper.leaveContext();
+                }
+            }
+
+            // The original pair is locked before reading then. The thenable job gets a fresh pair.
+            helper.runVoid("""
+                            yes.call(no, { get then() {
+                                log.push('get');
+                                no('reentrant');
+                                return (resolve, reject) => {
+                                    log.push('then');
+                                    resolve('first');
+                                    reject('second');
+                                };
+                            }});
+                            no('late');
+                            log.push('sync');
+                            Promise.resolve().then(() => log.push('tick'));
+                            """);
+            assertEquals("get,sync,then,tick,first", helper.run("log.join()"));
         }
     }
 

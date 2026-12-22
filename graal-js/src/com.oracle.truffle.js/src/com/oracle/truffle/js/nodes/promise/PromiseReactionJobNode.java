@@ -44,7 +44,6 @@ import java.util.List;
 
 import com.oracle.truffle.api.CallTarget;
 import com.oracle.truffle.api.CompilerDirectives;
-import com.oracle.truffle.api.RootCallTarget;
 import com.oracle.truffle.api.TruffleStackTraceElement;
 import com.oracle.truffle.api.dsl.Cached;
 import com.oracle.truffle.api.dsl.GenerateUncached;
@@ -115,17 +114,17 @@ public abstract class PromiseReactionJobNode extends JavaScriptBaseNode {
     }
 
     public static JSFunctionData createPromiseReactionJobImpl(JSContext context) {
-        return JSFunctionData.createCallOnly(context, new GenericPromiseReactionJobRootNode(context).getCallTarget(), 0, Strings.EMPTY_STRING);
+        return JSFunctionData.createCallOnly(context, new PromiseReactionJobRootNode(context).getCallTarget(), 0, Strings.EMPTY_STRING);
     }
 
-    public static RootCallTarget createFulfilledAwaitJob(JSContext context) {
-        return new FulfilledAwaitJobRootNode(context).getCallTarget();
+    public static JSFunctionData createFulfilledAwaitJob(JSContext context) {
+        return JSFunctionData.createCallOnly(context, new FulfilledAwaitJobRootNode(context).getCallTarget(), 0, Strings.EMPTY_STRING);
     }
 
-    public abstract static class PromiseReactionJobRootNode extends JavaScriptRootNode implements InstrumentableNode {
+    public abstract static class AbstractPromiseJobRootNode extends JavaScriptRootNode implements InstrumentableNode {
         protected final JSContext context;
 
-        PromiseReactionJobRootNode(JSContext context) {
+        AbstractPromiseJobRootNode(JSContext context) {
             super(context.getLanguage(), null, null);
             this.context = context;
         }
@@ -151,7 +150,7 @@ public abstract class PromiseReactionJobNode extends JavaScriptBaseNode {
         }
     }
 
-    private static final class FulfilledAwaitJobRootNode extends PromiseReactionJobRootNode {
+    private static final class FulfilledAwaitJobRootNode extends AbstractPromiseJobRootNode {
         @Child private AwaitResumeNode resume = AwaitResumeNode.create(false);
 
         FulfilledAwaitJobRootNode(JSContext context) {
@@ -183,7 +182,7 @@ public abstract class PromiseReactionJobNode extends JavaScriptBaseNode {
         }
     }
 
-    private static final class GenericPromiseReactionJobRootNode extends PromiseReactionJobRootNode {
+    public static final class PromiseReactionJobRootNode extends AbstractPromiseJobRootNode {
         @Child private PropertyGetNode getReaction;
         @Child private PropertyGetNode getArgument;
         @Child private JSFunctionCallNode callResolveNode;
@@ -192,7 +191,7 @@ public abstract class PromiseReactionJobNode extends JavaScriptBaseNode {
         @Child private TryCatchNode.GetErrorObjectNode getErrorObjectNode;
         private final ConditionProfile handlerProf = ConditionProfile.create();
 
-        GenericPromiseReactionJobRootNode(JSContext context) {
+        PromiseReactionJobRootNode(JSContext context) {
             super(context);
             this.getReaction = PropertyGetNode.createGetHidden(REACTION_KEY, context);
             this.getArgument = PropertyGetNode.createGetHidden(ARGUMENT_KEY, context);
@@ -210,12 +209,6 @@ public abstract class PromiseReactionJobNode extends JavaScriptBaseNode {
 
         @Override
         public Object execute(VirtualFrame frame) {
-            // An embedder may call the function in a queued argument array directly, without
-            // JSAgent's dispatch shortcut. Keep the prepared job callable through either path.
-            Object[] args = frame.getArguments();
-            if (JSArguments.getThisObject(args) instanceof RootCallTarget awaitJob && JSArguments.getUserArgumentCount(args) == 4) {
-                return awaitJob.call(this, args);
-            }
             PromiseReactionRecord reaction = reaction(frame);
             Object argument = argument(frame);
 
@@ -309,10 +302,6 @@ public abstract class PromiseReactionJobNode extends JavaScriptBaseNode {
                 return null;
             }
 
-            // The site-specific job already contributes the asynchronous parent.
-            if (JSArguments.getThisObject(frame.getArguments()) instanceof RootCallTarget && JSArguments.getUserArgumentCount(frame.getArguments()) == 4) {
-                return null;
-            }
             PromiseReactionRecord reaction = reaction(frame);
             PromiseCapabilityRecord promiseCapability = reaction.getCapability();
             if (promiseCapability != null && !promiseCapability.isThrowaway()) {

@@ -45,7 +45,6 @@ import java.util.List;
 
 import com.oracle.truffle.api.CallTarget;
 import com.oracle.truffle.api.CompilerDirectives;
-import com.oracle.truffle.api.CompilerDirectives.CompilationFinal;
 import com.oracle.truffle.api.CompilerDirectives.TruffleBoundary;
 import com.oracle.truffle.api.RootCallTarget;
 import com.oracle.truffle.api.TruffleStackTrace;
@@ -60,6 +59,7 @@ import com.oracle.truffle.api.nodes.RootNode;
 import com.oracle.truffle.api.object.HiddenKey;
 import com.oracle.truffle.api.profiles.BranchProfile;
 import com.oracle.truffle.api.profiles.ConditionProfile;
+import com.oracle.truffle.api.utilities.TruffleWeakReference;
 import com.oracle.truffle.js.nodes.JavaScriptNode;
 import com.oracle.truffle.js.nodes.access.JSReadFrameSlotNode;
 import com.oracle.truffle.js.nodes.arguments.AccessIndexedArgumentNode;
@@ -105,7 +105,8 @@ public abstract class AbstractAwaitNode extends JavaScriptNode implements Resuma
     @Child private PerformPromiseThenNode performPromiseThenNode;
     @Child private PromiseResolveNode promiseResolveNode;
     @Child private JSFunctionCallNode callPromiseResolveNode;
-    @CompilationFinal private volatile RootCallTarget fulfilledAwaitJob;
+    private volatile JSFunctionData fulfilledAwaitJobData;
+    private volatile TruffleWeakReference<JSFunctionObject> fulfilledAwaitJob;
     private final boolean captureAsyncCallNode;
     protected final JSContext context;
     private final ConditionProfile asyncTypeProf = ConditionProfile.create();
@@ -175,7 +176,7 @@ public abstract class AbstractAwaitNode extends JavaScriptNode implements Resuma
             // A bytecode continuation may update initialState on the next suspension. Snapshot
             // its fields now and share the immutable state between the two call-only handlers.
             Node callNode = captureAsyncCallNode ? (expression == null ? this : expression) : null;
-            RootCallTarget job = ordinaryAwait && JSPromise.isPending(promise) ? getFulfilledAwaitJob() : null;
+            JSFunctionObject job = ordinaryAwait && JSPromise.isPending(promise) ? getFulfilledAwaitJob() : null;
             AwaitState state = new AwaitState(resumeTarget, asyncContext, generatorOrCapability, callNode, job);
             JSFunctionObject onFulfilled = createAwaitFulfilledFunction(state);
             JSFunctionObject onRejected = createAwaitRejectedFunction(state);
@@ -185,17 +186,29 @@ public abstract class AbstractAwaitNode extends JavaScriptNode implements Resuma
         return generatorOrCapability;
     }
 
-    private RootCallTarget getFulfilledAwaitJob() {
-        RootCallTarget job = fulfilledAwaitJob;
-        if (job == null) {
-            CompilerDirectives.transferToInterpreterAndInvalidate();
-            job = atomic(() -> {
-                if (fulfilledAwaitJob == null) {
-                    fulfilledAwaitJob = PromiseReactionJobNode.createFulfilledAwaitJob(context);
+    private JSFunctionObject getFulfilledAwaitJob() {
+        // The same code can run in unrelated realms. Keep its target across collections, but
+        // never keep a realm alive through the cached function or call it in a different realm.
+        JSRealm realm = getRealm();
+        TruffleWeakReference<JSFunctionObject> ref = fulfilledAwaitJob;
+        JSFunctionObject job = ref == null ? null : ref.get();
+        if (job == null || job.getRealm() != realm) {
+            return createFulfilledAwaitJob(realm);
+        }
+        return job;
+    }
+
+    @TruffleBoundary
+    private JSFunctionObject createFulfilledAwaitJob(JSRealm realm) {
+        if (fulfilledAwaitJobData == null) {
+            atomic(() -> {
+                if (fulfilledAwaitJobData == null) {
+                    fulfilledAwaitJobData = PromiseReactionJobNode.createFulfilledAwaitJob(context);
                 }
-                return fulfilledAwaitJob;
             });
         }
+        JSFunctionObject job = JSFunction.create(realm, fulfilledAwaitJobData);
+        fulfilledAwaitJob = new TruffleWeakReference<>(job);
         return job;
     }
 
@@ -291,7 +304,7 @@ public abstract class AbstractAwaitNode extends JavaScriptNode implements Resuma
 
     // These are call-only functions. Their lexical-this slot can hold the continuation
     // without additional per-handler property storage.
-    private record AwaitState(CallTarget target, MaterializedFrame frame, Object generator, Node callNode, RootCallTarget job) {
+    private record AwaitState(CallTarget target, MaterializedFrame frame, Object generator, Node callNode, JSFunctionObject job) {
     }
 
     /**

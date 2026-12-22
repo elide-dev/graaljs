@@ -1035,11 +1035,10 @@ public class JSContext {
         return !hasPromiseHook() && !agent.hasCustomPromiseJobQueue() && agent.getAsyncContextMapping() == AsyncContext.empty() && agent.getContinuationPreservedEmbedderData() == Undefined.instance;
     }
 
-    public final void enqueueFulfilledAwait(JSRealm realm, RootCallTarget job, CallTarget resumeTarget, MaterializedFrame frame, PromiseCapabilityRecord capability, Object value) {
+    public final void enqueueFulfilledAwait(JSRealm realm, JSFunctionObject job, CallTarget resumeTarget, MaterializedFrame frame, PromiseCapabilityRecord capability, Object value) {
         invalidatePromiseQueueNotUsedAssumption();
-        // The realm's job function selects the realm at drain time. The private receiver holds
-        // the site-specific target so shared code never retains a realm or a suspended frame.
-        realm.getAgent().enqueuePromiseJob(JSArguments.create(job, realm.getPromiseReactionJob(), resumeTarget, frame, capability, value));
+        // Every queued entry must also work with host drains that invoke JSFunction.call.
+        realm.getAgent().enqueuePromiseJob(JSArguments.create(Undefined.instance, job, resumeTarget, frame, capability, value));
     }
 
     public final void enqueuePromiseReactionJob(JSRealm realm, PromiseReactionJobNode createJob, PromiseReactionRecord reaction, Object argument) {

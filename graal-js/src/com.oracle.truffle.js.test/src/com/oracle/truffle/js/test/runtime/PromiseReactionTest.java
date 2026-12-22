@@ -754,7 +754,9 @@ public class PromiseReactionTest {
                                 """);
                 assertEquals(2, queue.size());
                 while (!queue.isEmpty()) {
-                    JSFunction.call((Object[]) queue.removeLast());
+                    Object[] args = (Object[]) queue.removeLast();
+                    assertSame(Undefined.instance, JSArguments.getThisObject(args));
+                    JSFunction.call(args);
                 }
             } finally {
                 agent.interopBoundaryExit();

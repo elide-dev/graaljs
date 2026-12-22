@@ -89,7 +89,7 @@ public abstract class JSConcatStringsNode extends JavaScriptBaseNode {
     }
 
     /** Join three strings into one buffer, including when the last operand widens the result. */
-    public static final class ShortJoinNode extends JavaScriptBaseNode {
+    public abstract static class ShortJoinNode extends JavaScriptBaseNode {
         private static final int MAX_LENGTH = 64;
 
         @Child private TruffleString.GetStringCompactionLevelNode compaction = TruffleString.GetStringCompactionLevelNode.create();
@@ -99,7 +99,7 @@ public abstract class JSConcatStringsNode extends JavaScriptBaseNode {
 
         @NeverDefault
         public static ShortJoinNode create() {
-            return new ShortJoinNode();
+            return JSConcatStringsNodeGen.ShortJoinNodeGen.create();
         }
 
         public static int limit(int stringLengthLimit) {
@@ -107,7 +107,28 @@ public abstract class JSConcatStringsNode extends JavaScriptBaseNode {
         }
 
         /** The caller checks the string length limit before taking this path. */
-        public TruffleString execute(TruffleString first, TruffleString middle, TruffleString last) {
+        public abstract TruffleString execute(TruffleString first, TruffleString middle, TruffleString last);
+
+        // A short string can be a view of a large parent. Keep only the detached result and
+        // weakly guard the immutable operands. Diverse sites switch to the ordinary copy path.
+        // Allow for several concat callers sharing one built-in node in the same realm.
+        @Specialization(guards = {"first == cachedFirst", "middle == cachedMiddle", "last == cachedLast"}, limit = "4")
+        @SuppressWarnings("unused")
+        protected TruffleString doCached(TruffleString first, TruffleString middle, TruffleString last,
+                        @Cached(value = "first", weak = true) TruffleString cachedFirst,
+                        @Cached(value = "middle", weak = true) TruffleString cachedMiddle,
+                        @Cached(value = "last", weak = true) TruffleString cachedLast,
+                        @Cached("cachedJoin(first, middle, last)") TruffleString result) {
+            return result;
+        }
+
+        // Cache initialization must not train the generic copy nodes on the initial inputs.
+        protected static TruffleString cachedJoin(TruffleString first, TruffleString middle, TruffleString last) {
+            return Strings.concatAll(first, middle, last);
+        }
+
+        @Specialization(replaces = "doCached")
+        protected TruffleString doGeneric(TruffleString first, TruffleString middle, TruffleString last) {
             assert (long) Strings.length(first) + Strings.length(middle) + Strings.length(last) <= MAX_LENGTH;
             if (isCompact(first) && isCompact(middle) && isCompact(last)) {
                 // Compact UTF-16 is byte-compatible with Latin-1. The switches are normally no-ops

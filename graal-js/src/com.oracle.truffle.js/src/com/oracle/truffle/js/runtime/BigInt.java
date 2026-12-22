@@ -62,7 +62,8 @@ public final class BigInt implements Comparable<BigInt>, TruffleObject {
     // keeps the signed-long fast path. Seven more value bits fit in one byte even
     // after correcting for the sign of the low word. Larger values use wide.
     private static final byte WIDE = Byte.MIN_VALUE;
-    private static final int HIGH_LIMIT = 1 << 6;
+    private static final int HIGH_BITS = 7;
+    private static final int HIGH_LIMIT = 1 << (HIGH_BITS - 1);
     private final byte extension;
     private final long compact;
     private final BigInteger wide;
@@ -111,7 +112,7 @@ public final class BigInt implements Comparable<BigInt>, TruffleObject {
             wide = v;
             if (bits == Long.SIZE) {
                 extension = (byte) v.signum();
-            } else if (bits <= Long.SIZE + 6) {
+            } else if (bits < Long.SIZE + HIGH_BITS) {
                 extension = (byte) (v.shiftRight(Long.SIZE).intValue() - (compact >> 63));
             } else {
                 extension = WIDE;
@@ -243,7 +244,13 @@ public final class BigInt implements Comparable<BigInt>, TruffleObject {
             return wide;
         }
         if (extension != 0) {
-            return BigInteger.valueOf(extension).shiftLeft(Long.SIZE).add(BigInteger.valueOf(compact));
+            // Materialize a single magnitude when leaving the compact arithmetic path.
+            byte[] bytes = new byte[1 + Long.BYTES];
+            bytes[0] = (byte) highWord();
+            for (int i = 0; i < Long.BYTES; i++) {
+                bytes[Long.BYTES - i] = (byte) (compact >>> (i * Byte.SIZE));
+            }
+            return new BigInteger(bytes);
         }
         return compact >= -CACHE_LIMIT && compact < CACHE_LIMIT ? SMALL_VALUES[(int) compact + CACHE_LIMIT] : BigInteger.valueOf(compact);
     }
@@ -269,11 +276,15 @@ public final class BigInt implements Comparable<BigInt>, TruffleObject {
     }
 
     @Override
-    @TruffleBoundary
     public int compareTo(BigInt b) {
         if (extension != WIDE && b.extension != WIDE) {
-            return extension == b.extension ? Long.compare(compact, b.compact) : Byte.compare(extension, b.extension);
+            return extension == b.extension ? Long.compare(compact, b.compact) : Integer.compare(extension, b.extension);
         }
+        return compareWide(b);
+    }
+
+    @TruffleBoundary
+    private int compareWide(BigInt b) {
         return bigIntegerValue().compareTo(b.bigIntegerValue());
     }
 
@@ -319,10 +330,14 @@ public final class BigInt implements Comparable<BigInt>, TruffleObject {
     }
 
     public BigInt add(BigInt b) {
-        if (extension == 0 && b.extension == 0) {
+        if (extension != WIDE && b.extension != WIDE) {
             long sum = compact + b.compact;
-            if (((compact ^ sum) & (b.compact ^ sum)) >= 0) {
+            if (extension == 0 && b.extension == 0 && ((compact ^ sum) & (b.compact ^ sum)) >= 0) {
                 return valueOf(sum);
+            }
+            long high = highWord() + b.highWord() + (Long.compareUnsigned(sum, compact) < 0 ? 1 : 0);
+            if (fitsHighWord(high)) {
+                return fromWords(high, sum);
             }
         }
         return addWide(b);
@@ -401,19 +416,17 @@ public final class BigInt implements Comparable<BigInt>, TruffleObject {
         return new BigInt(bigIntegerValue().xor(b.bigIntegerValue()));
     }
 
+    private boolean fitsProduct(BigInt b) {
+        // The product of two signed longs or a 71-bit value and a signed int
+        // fits in two words, including the correction for each low word's sign.
+        return (extension == 0 && b.extension == 0) ||
+                        (extension != WIDE && b.extension == 0 && b.compact == (int) b.compact) ||
+                        (b.extension != WIDE && extension == 0 && compact == (int) compact);
+    }
+
     public BigInt multiplyAdd(BigInt factor, BigInt offset) {
-        if (extension == 0 && factor.extension == 0) {
+        if (fitsProduct(factor) && offset.extension != WIDE) {
             return multiply(factor).add(offset);
-        }
-        if (extension != WIDE && factor.extension == 0 && factor.compact == (int) factor.compact && offset.extension == 0) {
-            // A 71-bit value times a signed int plus a long fits in two words.
-            long product = compact * factor.compact;
-            long high = Math.multiplyHigh(compact, factor.compact) + extension * factor.compact;
-            long sum = product + offset.compact;
-            high += (offset.compact >> 63) + (Long.compareUnsigned(sum, product) < 0 ? 1 : 0);
-            if (fitsHighWord(high)) {
-                return fromWords(high, sum);
-            }
         }
         return multiplyAddWide(factor, offset);
     }
@@ -428,10 +441,11 @@ public final class BigInt implements Comparable<BigInt>, TruffleObject {
     }
 
     public BigInt multiply(BigInt b) {
-        if (extension == 0 && b.extension == 0) {
+        if (fitsProduct(b)) {
             long product = compact * b.compact;
-            if (Math.multiplyHigh(compact, b.compact) == (product >> 63)) {
-                return valueOf(product);
+            long high = Math.multiplyHigh(compact, b.compact) + extension * b.compact + b.extension * compact;
+            if (fitsHighWord(high)) {
+                return fromWords(high, product);
             }
         }
         return multiplyWide(b);

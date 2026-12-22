@@ -150,12 +150,14 @@ import com.oracle.truffle.js.nodes.access.WriteElementNode;
 import com.oracle.truffle.js.nodes.arguments.ArgumentsObjectNode;
 import com.oracle.truffle.js.nodes.binary.InNode;
 import com.oracle.truffle.js.nodes.binary.InstanceofNode;
+import com.oracle.truffle.js.nodes.binary.JSAddNode;
 import com.oracle.truffle.js.nodes.binary.JSAddNormalNode;
 import com.oracle.truffle.js.nodes.binary.JSAddSubNumericUnitNode;
 import com.oracle.truffle.js.nodes.binary.JSAddTruncNode;
 import com.oracle.truffle.js.nodes.binary.JSBitwiseAndNode;
 import com.oracle.truffle.js.nodes.binary.JSBitwiseOrNode;
 import com.oracle.truffle.js.nodes.binary.JSBitwiseXorNode;
+import com.oracle.truffle.js.nodes.binary.JSConcatStringsNode;
 import com.oracle.truffle.js.nodes.binary.JSDivideNode;
 import com.oracle.truffle.js.nodes.binary.JSEqualNode;
 import com.oracle.truffle.js.nodes.binary.JSExponentiateNode;
@@ -2733,6 +2735,38 @@ public abstract class JSBytecodeRootNode extends JavaScriptRootNode implements B
         @Specialization
         public static Object doObject() {
             return Undefined.instance;
+        }
+    }
+
+    /**
+     * Keep both addition sites. Only a pair of primitive strings within the length limit can
+     * cross evaluation of the final operand without performing conversions or throwing first.
+     */
+    @Operation
+    @ConstantOperand(type = boolean.class, name = "prefix")
+    public static final class AddJoin {
+        private record Prefix(TruffleString first, TruffleString second) {
+        }
+
+        @Specialization
+        static Object doJoin(boolean prefix, Object left, Object right,
+                        @Bind BytecodeNode bytecode,
+                        @Bind JSContext context,
+                        @Cached(value = "createUnoptimized()", neverDefault = true) JSAddNode add,
+                        @Cached JSConcatStringsNode.ShortJoinNode join) {
+            int limit = JSConcatStringsNode.ShortJoinNode.limit(context.getStringLengthLimit());
+            if (prefix) {
+                // An instrumented inner addition must deliver its actual result to the probe.
+                if (bytecode.getTagTree() == null && left instanceof TruffleString a && right instanceof TruffleString b && (long) Strings.length(a) + Strings.length(b) <= limit) {
+                    return new Prefix(a, b);
+                }
+            } else if (left instanceof Prefix pair) {
+                if (right instanceof TruffleString last && Strings.length(last) <= limit - Strings.length(pair.first()) - Strings.length(pair.second())) {
+                    return join.execute(pair.first(), pair.second(), last);
+                }
+                return add.execute(add.execute(pair.first(), pair.second()), right);
+            }
+            return add.execute(left, right);
         }
     }
 

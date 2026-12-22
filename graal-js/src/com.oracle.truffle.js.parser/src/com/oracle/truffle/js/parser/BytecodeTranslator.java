@@ -3307,7 +3307,25 @@ public final class BytecodeTranslator extends com.oracle.js.parser.ir.visitor.Tr
         Expression rhsExpr = binaryNode.getRhs();
         ParseResult.Expr result;
         boolean isEqual = binaryNode.isTokenType(TokenType.EQ) || binaryNode.isTokenType(TokenType.EQ_STRICT);
-        if (isEqual && (lhsExpr instanceof UnaryNode lhsUnary && lhsExpr.isTokenType(TokenType.TYPEOF) && rhsExpr instanceof LiteralNode<?> rhsLit && rhsLit.isString())) {
+        if (JSConfig.UseSuperOperations && binaryNode.isTokenType(TokenType.ADD) && lhsExpr instanceof BinaryNode prefix && prefix.isTokenType(TokenType.ADD) &&
+                        prefix.getLhs() instanceof IndexNode && rhsExpr instanceof IndexNode &&
+                        (prefix.getRhs() instanceof IndexNode || (prefix.getRhs() instanceof LiteralNode<?> literal && literal.isString()))) {
+            ParseResult.Expr first = transform(prefix.getLhs());
+            ParseResult.Expr second = transform(prefix.getRhs());
+            ParseResult.Expr pair = tagExpression((ParseResult.Expr) b -> {
+                b.beginAddJoin(true);
+                first.accept(b);
+                second.accept(b);
+                b.endAddJoin();
+            }, prefix);
+            ParseResult.Expr last = transform(rhsExpr);
+            result = b -> {
+                b.beginAddJoin(false);
+                pair.accept(b);
+                last.accept(b);
+                b.endAddJoin();
+            };
+        } else if (isEqual && (lhsExpr instanceof UnaryNode lhsUnary && lhsExpr.isTokenType(TokenType.TYPEOF) && rhsExpr instanceof LiteralNode<?> rhsLit && rhsLit.isString())) {
             result = factory.createTypeofEquals(createTypeofOperand(lhsUnary), (TruffleString) rhsLit.getValue());
         } else if (isEqual && (rhsExpr instanceof UnaryNode rhsUnary && rhsUnary.isTokenType(TokenType.TYPEOF) && lhsExpr instanceof LiteralNode<?> lhsLit && lhsLit.isString())) {
             result = factory.createTypeofEquals(createTypeofOperand(rhsUnary), (TruffleString) lhsLit.getValue());

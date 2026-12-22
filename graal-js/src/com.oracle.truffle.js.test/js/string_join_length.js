@@ -27,3 +27,15 @@ assertSame(20, prefix.concat(":", "☀").length);
 assertThrows(() => prefix.concat(":", "😀"), RangeError);
 assertThrows(() => "x".repeat(20).concat(":", {toString() { calls++; return ""; }}), RangeError);
 assertSame(2, calls);
+
+function indexed(a, b, c) {
+    return a[0] + b[0] + c[0];
+}
+const tail = {get 0() { calls++; return "☀"; }};
+calls = 0;
+assertSame(20, indexed([prefix], [":"], tail).length);
+assertSame(1, calls);
+assertThrows(() => indexed([prefix], ["abc"], tail), RangeError);
+assertSame(1, calls);
+assertThrows(() => indexed([prefix], ["ab"], tail), RangeError);
+assertSame(2, calls);

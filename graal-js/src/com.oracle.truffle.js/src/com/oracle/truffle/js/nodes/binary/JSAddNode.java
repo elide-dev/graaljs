@@ -63,6 +63,7 @@ import com.oracle.truffle.js.nodes.access.JSConstantNode.JSConstantBigIntNode;
 import com.oracle.truffle.js.nodes.access.JSConstantNode.JSConstantDoubleNode;
 import com.oracle.truffle.js.nodes.access.JSConstantNode.JSConstantIntegerNode;
 import com.oracle.truffle.js.nodes.access.JSConstantNode.JSConstantStringNode;
+import com.oracle.truffle.js.nodes.access.ReadElementNode;
 import com.oracle.truffle.js.nodes.cast.JSDoubleToStringNode;
 import com.oracle.truffle.js.nodes.cast.JSToNumericNode;
 import com.oracle.truffle.js.nodes.cast.JSToPrimitiveNode;
@@ -86,7 +87,8 @@ public abstract class JSAddNode extends JSBinaryNode {
             if (!truncate && left instanceof JSMultiplyNode && right instanceof JSConstantBigIntNode) {
                 return new MultiplyAddBigIntNode(left, right);
             }
-            if (!truncate && left instanceof JSAddNode prefix && prefix.getRight() instanceof JSConstantStringNode) {
+            if (!truncate && left instanceof JSAddNormalNode prefix && (prefix.getRight() instanceof JSConstantStringNode ||
+                            (prefix.getLeft() instanceof ReadElementNode && prefix.getRight() instanceof ReadElementNode && right instanceof ReadElementNode))) {
                 return new AddWithSeparatorNode(prefix, right);
             }
             if (left instanceof JSConstantIntegerNode && right instanceof JSConstantIntegerNode) {
@@ -147,11 +149,13 @@ public abstract class JSAddNode extends JSBinaryNode {
 
         @Override
         public Object execute(VirtualFrame frame) {
-            if (leftNode instanceof JSAddNode prefix && prefix.getRight() instanceof JSConstantStringNode separator) {
+            // If an instrument wraps the inner addition, execute it normally so its result and
+            // both inputs remain observable. Otherwise read each operand exactly once.
+            if (leftNode instanceof JSAddNormalNode prefix) {
                 Object first = prefix.getLeft().execute(frame);
-                TruffleString middle = (TruffleString) separator.execute(frame);
+                Object second = prefix.getRight().execute(frame);
                 int limit = JSConcatStringsNode.ShortJoinNode.limit(getJSContext().getStringLengthLimit());
-                if (first instanceof TruffleString a && (long) Strings.length(a) + Strings.length(middle) <= limit) {
+                if (first instanceof TruffleString a && second instanceof TruffleString middle && (long) Strings.length(a) + Strings.length(middle) <= limit) {
                     // Only a side-effect-free string addition can be deferred past the last operand.
                     Object last = rightNode.execute(frame);
                     int prefixLength = Strings.length(a) + Strings.length(middle);
@@ -160,7 +164,7 @@ public abstract class JSAddNode extends JSBinaryNode {
                     }
                     return add.execute(prefix.execute(first, middle), last);
                 }
-                return add.execute(prefix.execute(first, middle), rightNode.execute(frame));
+                return add.execute(prefix.execute(first, second), rightNode.execute(frame));
             }
             return add.execute(leftNode.execute(frame), rightNode.execute(frame));
         }

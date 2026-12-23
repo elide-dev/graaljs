@@ -44,6 +44,7 @@ import static org.hamcrest.CoreMatchers.containsString;
 import static org.hamcrest.MatcherAssert.assertThat;
 import static org.junit.Assert.assertEquals;
 import static org.junit.Assert.assertFalse;
+import static org.junit.Assert.assertNotSame;
 import static org.junit.Assert.assertNull;
 import static org.junit.Assert.assertThrows;
 import static org.junit.Assert.assertTrue;
@@ -195,6 +196,76 @@ public class JSHashMapTest {
             assertNull(map.tryHasString(key, lookup));
             assertEquals("absent", map.getOrDefault(key, hashKey(key), "absent"));
             assertEquals("value", map.tryGetString(Strings.fromJavaString("other"), "absent", lookup));
+        }
+    }
+
+    @Test
+    public void testRepeatedEqualStringLookups() {
+        var lookup = JSHashMap.StringLookupNode.create();
+        String prefix = "\u672c".repeat(1022);
+        var stored = Strings.fromJavaString(prefix + "Aa");
+        var probe = Strings.lazySubstring(Strings.fromJavaString("\u672c".repeat(262144) + prefix + "Aa"), 262144);
+        var collision = Strings.fromJavaString(prefix + "BB");
+        assertNotSame(stored, probe);
+        int hash = hashKey(stored);
+        assertEquals(hash, hashKey(collision));
+        JSHashMap map = new JSHashMap();
+        map.put(stored, hash, 1);
+        for (int i = 0; i < 3; i++) {
+            map.put(i, hashKey(i), i);
+        }
+        for (int i = 1; i <= 8; i++) {
+            assertEquals(i, map.tryGetString(probe, "absent", lookup));
+            assertEquals(Boolean.TRUE, map.tryHasString(probe, lookup));
+            assertEquals(Boolean.FALSE, map.tryHasString(collision, lookup));
+            map.put(Strings.fromJavaString(prefix + "Aa"), hash, i + 1);
+        }
+        // Promotion reverses bucket order. A cached pair must not skip a foreign comparison.
+        var foreign = normalizeKey(new ForeignIdentityKey(hash));
+        map.put(foreign, hash, "foreign");
+        assertNull(map.tryGetString(probe, "absent", lookup));
+        assertNull(map.tryHasString(probe, lookup));
+        assertTrue(map.remove(foreign, hash));
+        assertEquals(9, map.tryGetString(probe, "absent", lookup));
+        assertTrue(map.remove(stored, hash));
+        map.put(collision, hash, 10);
+        assertEquals("absent", map.tryGetString(probe, "absent", lookup));
+        assertEquals(Boolean.FALSE, map.tryHasString(probe, lookup));
+        map.put(stored, hash, 11);
+        assertEquals(11, map.tryGetString(probe, "absent", lookup));
+        assertEquals(10, map.tryGetString(Strings.fromJavaString(prefix + "BB"), "absent", lookup));
+        map.clear();
+        assertEquals(Boolean.FALSE, map.tryHasString(probe, lookup));
+    }
+
+    @Test
+    public void testInlinedRepeatedStringKeys() {
+        try (Context context = JSTest.newContextBuilder().build()) {
+            context.eval(JavaScriptLanguage.ID, """
+                            const prefix = '\u672c'.repeat(1022);
+                            const labels = ['Aa', 'BB', 'cc', 'dd'].map(s => prefix + s);
+                            const probes = ['Aa', 'BB'].map(s => ('!' + prefix + s).slice(1));
+                            const map = new Map(labels.map((key, i) => [key, i + 1]));
+                            const set = new Set(labels);
+                            function check(key, expected) {
+                                if (map.get(key) !== expected || set.has(key) !== (expected !== undefined)) {
+                                    throw Error('wrong key or stale entry');
+                                }
+                            }
+                            for (let i = 0; i < 16384; i++) check(probes[i & 1], (i & 1) + 1);
+                            map.set(probes[0], 42);
+                            check(probes[0], 42);
+                            map.set('extra', 0);
+                            set.add('extra');
+                            check(('?' + labels[0]).slice(1), 42);
+                            map.delete(labels[0]);
+                            set.delete(labels[0]);
+                            check(probes[0], undefined);
+                            check(probes[1], 2);
+                            map.set(labels[0], 99);
+                            set.add(labels[0]);
+                            check(probes[0], 99);
+                            """);
         }
     }
 

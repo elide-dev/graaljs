@@ -135,3 +135,40 @@ assertSame(1, suspended.next().value);
 before[0] = "-";
 after[0] = "é";
 assertSame("hi:é", suspended.next(0).value);
+
+// Reuse two primitive tuples at each site. Every access must still run, and changing
+// any one operand must invalidate the match even when both results have the same length.
+function repeatLiteral(a, b) {
+    return a[0] + ":" + b[0];
+}
+function repeatIndexed(a, b, c) {
+    return a[0] + b[0] + c[0];
+}
+function repeatConcat(a, b, c) {
+    return a[0].concat(b[0], c[0]);
+}
+let reads = 0;
+let separator = ":";
+const changing = { get 0() { ++reads; return separator; } };
+const head = ["hi"], tail = ["é"];
+for (let i = 0; i < 10000; ++i) {
+    separator = i & 1 ? "☀" : ":";
+    assertSame(separator + ":é", repeatLiteral(changing, tail));
+    assertSame("hi" + separator + "é", repeatIndexed(head, changing, tail));
+    assertSame("hi:" + separator, repeatConcat(head, [":"], changing));
+}
+assertSame(30000, reads);
+separator = "/";
+assertSame("/:é", repeatLiteral(changing, tail));
+assertSame("hi/é", repeatIndexed(head, changing, tail));
+assertSame("hi:/", repeatConcat(head, [":"], changing));
+assertSame(30003, reads);
+
+// Move from repeated tuples to a diverse sequence, then revisit the original inputs.
+for (const next of ["😀", "", "☀", "-", "a", "é", "\ud800", "b", "=", ":"]) {
+    separator = next;
+    assertSame(next + ":é", repeatLiteral(changing, tail));
+    assertSame("hi" + next + "é", repeatIndexed(head, changing, tail));
+    assertSame("hi:" + next, repeatConcat(head, [":"], changing));
+}
+assertSame(30033, reads);

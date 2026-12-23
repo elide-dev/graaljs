@@ -41,6 +41,7 @@
 package com.oracle.truffle.js.test.builtins;
 
 import static org.junit.Assert.assertEquals;
+import static org.junit.Assert.assertSame;
 
 import org.junit.Test;
 
@@ -53,6 +54,37 @@ import com.oracle.truffle.js.test.JSTest;
 import com.oracle.truffle.js.test.TestHelper;
 
 public class StringSliceTest {
+
+    @Test
+    public void reuseShortSlicesWithCommonEndpoints() {
+        try (TestHelper helper = new TestHelper(JSTest.newContextBuilder().allowExperimentalOptions(true).option("js.string-lazy-substrings", "true"))) {
+            helper.enterContext();
+            try {
+                JSFunctionObject slice = (JSFunctionObject) helper.runNoPolyglot("(s, end) => s.slice(1, end)");
+                String padding = "\u6c34".repeat(8192);
+                TruffleString[] retained = new TruffleString[32];
+                for (int round = 0; round < 3; round++) {
+                    for (int i = 0; i < retained.length; i++) {
+                        String expected = "prefix" + (char) ('A' + i) + "\u6c34!";
+                        TruffleString source = Strings.fromJavaString("!" + expected + padding);
+                        TruffleString result = (TruffleString) JSFunction.call(slice, Undefined.instance, new Object[]{source, 10});
+                        assertEquals(expected, Strings.toJavaString(result));
+                        assertEquals(expected.length() * Character.BYTES, result.getInternalByteArrayUncached(TruffleString.Encoding.UTF_16).getArray().length);
+                        if (round == 2) {
+                            // The first round transitions from direct specializations to the table.
+                            assertSame(retained[i], result);
+                        }
+                        retained[i] = result;
+                    }
+                }
+                // A shorter range can end before the selected code unit.
+                TruffleString source = Strings.fromJavaString("!xy!");
+                assertEquals("xy", Strings.toJavaString((TruffleString) JSFunction.call(slice, Undefined.instance, new Object[]{source, 3})));
+            } finally {
+                helper.leaveContext();
+            }
+        }
+    }
 
     @Test
     public void shortSlicesDoNotRetainSourceArrays() {

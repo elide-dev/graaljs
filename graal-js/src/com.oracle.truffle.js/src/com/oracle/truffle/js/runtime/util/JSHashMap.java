@@ -40,6 +40,10 @@
  */
 package com.oracle.truffle.js.runtime.util;
 
+import java.lang.ref.WeakReference;
+
+import com.oracle.truffle.api.CompilerDirectives;
+import com.oracle.truffle.api.CompilerDirectives.CompilationFinal;
 import com.oracle.truffle.api.CompilerDirectives.TruffleBoundary;
 import com.oracle.truffle.api.interop.InteropLibrary;
 import com.oracle.truffle.api.nodes.ExplodeLoop;
@@ -47,6 +51,7 @@ import com.oracle.truffle.api.profiles.BranchProfile;
 import com.oracle.truffle.api.profiles.ConditionProfile;
 import com.oracle.truffle.api.strings.TruffleString;
 import com.oracle.truffle.js.runtime.Errors;
+import com.oracle.truffle.js.runtime.JSConfig;
 import com.oracle.truffle.js.runtime.JSRuntime;
 import com.oracle.truffle.js.runtime.Strings;
 
@@ -376,16 +381,63 @@ public final class JSHashMap {
      * hash collision, since a foreign key's identity check may invoke guest code.
      */
     public static final class StringLookupNode extends com.oracle.truffle.api.nodes.Node {
+        private static final int CACHE_SIZE = 8;
+        private static final int MIN_NATIVE_CACHE_LENGTH = 384;
         @Child private TruffleString.HashCodeNode hashNode = TruffleString.HashCodeNode.create();
         @Child private TruffleString.EqualNode equalNode = TruffleString.EqualNode.create();
         private final ConditionProfile linear = ConditionProfile.create();
         private final BranchProfile possibleMatch = BranchProfile.create();
+        @CompilationFinal(dimensions = 0) private volatile EqualKeys[] equalKeys;
 
         private StringLookupNode() {
         }
 
         public static StringLookupNode create() {
             return new StringLookupNode();
+        }
+
+        // Both strings may be views of much larger buffers. Keep neither alive, and remember
+        // only immutable string equality, never a collection entry or a value.
+        private static final class EqualKeys extends WeakReference<TruffleString> {
+            private final WeakReference<TruffleString> stored;
+
+            EqualKeys(TruffleString key, TruffleString stored) {
+                super(key);
+                this.stored = new WeakReference<>(stored);
+            }
+        }
+
+        private boolean matches(TruffleString key, TruffleString stored, int hash) {
+            int slot = hash & (CACHE_SIZE - 1);
+            EqualKeys[] cache = equalKeys;
+            EqualKeys pair = cache == null ? null : cache[slot];
+            if (pair != null && pair.refersTo(key) && pair.stored.refersTo(stored)) {
+                return true;
+            }
+            if (!Strings.equals(equalNode, key, stored)) {
+                return false;
+            }
+            // In Native Image direct comparison of short keys costs less than checking two
+            // weak references. Apply the cutoff on insertion so cache hits need no length check.
+            if (JSConfig.SubstrateVM && Strings.length(key) < MIN_NATIVE_CACHE_LENGTH) {
+                return true;
+            }
+            if (cache == null) {
+                CompilerDirectives.transferToInterpreterAndInvalidate();
+                atomic(() -> {
+                    if (equalKeys == null) {
+                        equalKeys = new EqualKeys[CACHE_SIZE];
+                    }
+                });
+                cache = equalKeys;
+            }
+            // Do not replace a live pair on every fresh probe or colliding hash. Shared call
+            // sites can race to fill a slot since every hit checks both identities.
+            if (pair == null || pair.refersTo(null) || pair.stored.refersTo(null)) {
+                CompilerDirectives.transferToInterpreter();
+                cache[slot] = new EqualKeys(key, stored);
+            }
+            return true;
         }
     }
 
@@ -427,7 +479,7 @@ public final class JSHashMap {
             if (!(node.key instanceof TruffleString stored)) {
                 return null;
             }
-            if (stored == key || Strings.equals(lookup.equalNode, key, stored)) {
+            if (stored == key || lookup.matches(key, stored, hash)) {
                 return membership ? Boolean.TRUE : node.value;
             }
         }

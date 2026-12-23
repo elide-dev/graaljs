@@ -269,7 +269,7 @@ public abstract class JSRegExpExecIntlNode extends JavaScriptBaseNode {
             return BuildGroupsObjectNodeGen.create();
         }
 
-        public abstract JSDynamicObject execute(JSRegExpObject regExp, Object regexResult, Object input, boolean isIndices);
+        public abstract JSDynamicObject execute(JSRegExpObject regExp, Object regexResult, Object inputOrIndices);
 
         // We can reuse the cachedGroupsFactory even if the new groups factory is different, as long
         // as the compiledRegex is the same. This can happen if a new RegExp instance is repeatedly
@@ -278,25 +278,24 @@ public abstract class JSRegExpExecIntlNode extends JavaScriptBaseNode {
         final JSDynamicObject doCachedGroupsFactory(
                         @SuppressWarnings("unused") JSRegExpObject regExp,
                         Object regexResult,
-                        TruffleString input,
-                        boolean isIndices,
+                        Object inputOrIndices,
                         @Cached("getCompiledRegex(regExp)") @SuppressWarnings("unused") Object cachedCompiledRegex,
                         @Cached("getGroupsFactory(regExp)") JSObjectFactory cachedGroupsFactory,
                         @Cached("createIsJSRegExpNode()") @SuppressWarnings("unused") IsJSClassNode isJSRegExpNode) {
-            return doIt(getRealm(), cachedGroupsFactory, regexResult, input, isIndices);
+            return doIt(getRealm(), cachedGroupsFactory, regexResult, inputOrIndices);
         }
 
         @Specialization
         @TruffleBoundary
-        final JSDynamicObject doVaryingGroupsFactory(JSRegExpObject regExp, Object regexResult, TruffleString input, boolean isIndices) {
-            return doIt(getRealm(), JSRegExp.getGroupsFactory(regExp), regexResult, input, isIndices);
+        final JSDynamicObject doVaryingGroupsFactory(JSRegExpObject regExp, Object regexResult, Object inputOrIndices) {
+            return doIt(getRealm(), JSRegExp.getGroupsFactory(regExp), regexResult, inputOrIndices);
         }
 
-        private static JSDynamicObject doIt(JSRealm realm, JSObjectFactory groupsFactory, Object regexResult, TruffleString input, boolean isIndices) {
+        private static JSDynamicObject doIt(JSRealm realm, JSObjectFactory groupsFactory, Object regexResult, Object inputOrIndices) {
             if (groupsFactory == null) {
                 return Undefined.instance;
             } else {
-                return JSRegExp.createGroupsObject(realm, groupsFactory, regexResult, input, isIndices);
+                return JSRegExp.createGroupsObject(realm, groupsFactory, regexResult, inputOrIndices);
             }
         }
     }
@@ -453,7 +452,7 @@ public abstract class JSRegExpExecIntlNode extends JavaScriptBaseNode {
 
         // converts RegexResult into JSDynamicObject
         private JSArrayObject getMatchResult(JSRegExpObject regExp, Object regexResult, int groupCount, TruffleString inputStr, boolean hasIndices, JSRealm realm) {
-            JSDynamicObject groups = getGroupsObject(regExp, regexResult, inputStr, false);
+            JSDynamicObject groups = getGroupsObject(regExp, regexResult, inputStr);
             JSArrayObject resultArray = JSArray.createLazyRegexArray(context, realm, groupCount);
             setRegexResultNode.setValue(resultArray, regexResult);
             setRegexOriginalInputNode.setValue(resultArray, inputStr);
@@ -461,8 +460,8 @@ public abstract class JSRegExpExecIntlNode extends JavaScriptBaseNode {
             setInputNode.execute(resultArray, JSRegExp.INPUT, inputStr);
             setGroupsNode.execute(resultArray, JSRegExp.GROUPS, groups);
             if (context.isOptionRegexpMatchIndices() && hasIndices) {
-                JSDynamicObject indicesGroups = getGroupsObject(regExp, regexResult, inputStr, true);
                 JSArrayObject indicesArray = JSArray.createLazyRegexIndicesArray(context, realm, groupCount);
+                JSDynamicObject indicesGroups = getGroupsObject(regExp, regexResult, JSArray.arrayGetArray(indicesArray));
                 setIndicesRegexResultNode.execute(indicesArray, JSRegExp.GROUPS_RESULT_ID, regexResult);
                 setIndicesGroupsNode.execute(indicesArray, JSRegExp.GROUPS, indicesGroups);
                 setIndicesNode.execute(resultArray, JSRegExp.INDICES, indicesArray);
@@ -471,12 +470,12 @@ public abstract class JSRegExpExecIntlNode extends JavaScriptBaseNode {
         }
 
         // builds the object containing the matches of the named capture groups
-        private JSDynamicObject getGroupsObject(JSRegExpObject regExp, Object result, Object input, boolean isIndices) {
+        private JSDynamicObject getGroupsObject(JSRegExpObject regExp, Object result, Object inputOrIndices) {
             if (groupsBuilder == null) {
                 CompilerDirectives.transferToInterpreterAndInvalidate();
                 groupsBuilder = insert(BuildGroupsObjectNode.create());
             }
-            return groupsBuilder.execute(regExp, result, input, isIndices);
+            return groupsBuilder.execute(regExp, result, inputOrIndices);
         }
 
         private long getLastIndex(JSDynamicObject regExp) {

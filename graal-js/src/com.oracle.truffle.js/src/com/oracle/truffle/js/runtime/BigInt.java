@@ -43,6 +43,7 @@ package com.oracle.truffle.js.runtime;
 import java.math.BigDecimal;
 import java.math.BigInteger;
 
+import com.oracle.truffle.api.CompilerDirectives;
 import com.oracle.truffle.api.CompilerDirectives.TruffleBoundary;
 import com.oracle.truffle.api.CompilerDirectives.ValueType;
 import com.oracle.truffle.api.interop.InteropLibrary;
@@ -58,7 +59,13 @@ import com.oracle.truffle.js.runtime.interop.JSMetaType;
 @ValueType
 public final class BigInt implements Comparable<BigInt>, TruffleObject {
 
-    // Keep signed 64-bit intermediates in the wrapper. Only wider values need a magnitude array.
+    // A compact value is the signed low word plus extension * 2^64. Zero extension
+    // keeps the signed-long fast path. Seven more value bits fit in one byte even
+    // after correcting for the sign of the low word. Larger values use wide.
+    private static final byte WIDE = Byte.MIN_VALUE;
+    private static final int HIGH_BITS = 7;
+    private static final int HIGH_LIMIT = 1 << (HIGH_BITS - 1);
+    private final byte extension;
     private final long compact;
     private final BigInteger wide;
     private final boolean foreign;
@@ -70,8 +77,6 @@ public final class BigInt implements Comparable<BigInt>, TruffleObject {
 
     public static final BigInt MAX_INT = new BigInt(BigInteger.valueOf(Integer.MAX_VALUE));
     public static final BigInt MIN_INT = new BigInt(BigInteger.valueOf(Integer.MIN_VALUE));
-
-    private static final BigInteger TWO64 = BigInteger.ONE.shiftLeft(64);
 
     private static final int CACHE_LIMIT = 512;
     private static final BigInteger[] SMALL_VALUES = new BigInteger[2 * CACHE_LIMIT];
@@ -96,18 +101,51 @@ public final class BigInt implements Comparable<BigInt>, TruffleObject {
 
     private BigInt(BigInteger v, boolean foreign) {
         this.foreign = foreign;
-        wide = v.bitLength() < Long.SIZE ? null : v;
         compact = v.longValue();
+        int bits = v.bitLength();
+        if (bits < Long.SIZE) {
+            extension = 0;
+            wide = null;
+        } else {
+            // Keep the existing magnitude for conversions and the general arithmetic path.
+            wide = v;
+            if (bits == Long.SIZE) {
+                extension = (byte) v.signum();
+            } else if (bits < Long.SIZE + HIGH_BITS) {
+                extension = (byte) (v.shiftRight(Long.SIZE).intValue() - (compact >> 63));
+            } else {
+                extension = WIDE;
+            }
+        }
     }
 
     private BigInt(long v) {
-        this(v, null);
+        this(v, (byte) 0, null);
     }
 
-    private BigInt(long compact, BigInteger wide) {
+    private BigInt(long compact, byte extension, BigInteger wide) {
+        this.extension = extension;
         this.foreign = false;
         this.compact = compact;
         this.wide = wide;
+    }
+
+    private long highWord() {
+        return extension + (compact >> 63);
+    }
+
+    private static boolean fitsHighWord(long high) {
+        return high >= -HIGH_LIMIT && high < HIGH_LIMIT;
+    }
+
+    private static BigInt fromWords(long high, long low) {
+        assert fitsHighWord(high);
+        // Keep a single allocation site in compiled code for scalar replacement.
+        long correction = high - (low >> 63);
+        if (CompilerDirectives.inInterpreter() && correction == 0) {
+            return valueOf(low);
+        }
+        return new BigInt(low, (byte) correction, null);
     }
 
     @TruffleBoundary
@@ -143,7 +181,7 @@ public final class BigInt implements Comparable<BigInt>, TruffleObject {
         if (i >= 0) {
             return new BigInt(i);
         } else {
-            return new BigInt(BigInteger.valueOf(i).mod(TWO64));
+            return new BigInt(i, (byte) 1, null);
         }
     }
 
@@ -195,7 +233,7 @@ public final class BigInt implements Comparable<BigInt>, TruffleObject {
 
     @TruffleBoundary
     public double doubleValue() {
-        return wide == null ? compact : wide.doubleValue();
+        return extension == 0 ? compact : bigIntegerValue().doubleValue();
     }
 
     @TruffleBoundary
@@ -208,6 +246,15 @@ public final class BigInt implements Comparable<BigInt>, TruffleObject {
         if (wide != null) {
             return wide;
         }
+        if (extension != 0) {
+            // Materialize a single magnitude when leaving the compact arithmetic path.
+            byte[] bytes = new byte[1 + Long.BYTES];
+            bytes[0] = (byte) highWord();
+            for (int i = 0; i < Long.BYTES; i++) {
+                bytes[Long.BYTES - i] = (byte) (compact >>> (i * Byte.SIZE));
+            }
+            return new BigInteger(bytes);
+        }
         return compact >= -CACHE_LIMIT && compact < CACHE_LIMIT ? SMALL_VALUES[(int) compact + CACHE_LIMIT] : BigInteger.valueOf(compact);
     }
 
@@ -218,7 +265,7 @@ public final class BigInt implements Comparable<BigInt>, TruffleObject {
 
     @TruffleBoundary
     public BigInt toBigUint64() {
-        return new BigInt(bigIntegerValue().mod(TWO64));
+        return valueOfUnsigned(compact);
     }
 
     @TruffleBoundary
@@ -232,14 +279,21 @@ public final class BigInt implements Comparable<BigInt>, TruffleObject {
     }
 
     @Override
-    @TruffleBoundary
     public int compareTo(BigInt b) {
-        return wide == null && b.wide == null ? Long.compare(compact, b.compact) : bigIntegerValue().compareTo(b.bigIntegerValue());
+        if (extension != WIDE && b.extension != WIDE) {
+            return extension == b.extension ? Long.compare(compact, b.compact) : Integer.compare(extension, b.extension);
+        }
+        return compareWide(b);
+    }
+
+    @TruffleBoundary
+    private int compareWide(BigInt b) {
+        return bigIntegerValue().compareTo(b.bigIntegerValue());
     }
 
     @TruffleBoundary
     public int compareValueTo(long b) {
-        return wide == null ? Long.compare(compact, b) : wide.signum();
+        return extension == 0 ? Long.compare(compact, b) : signum();
     }
 
     @TruffleBoundary
@@ -264,7 +318,7 @@ public final class BigInt implements Comparable<BigInt>, TruffleObject {
     }
 
     public BigInt subtract(BigInt b) {
-        if (wide == null && b.wide == null) {
+        if (extension == 0 && b.extension == 0) {
             long difference = compact - b.compact;
             if (((compact ^ b.compact) & (compact ^ difference)) >= 0) {
                 return valueOf(difference);
@@ -279,10 +333,14 @@ public final class BigInt implements Comparable<BigInt>, TruffleObject {
     }
 
     public BigInt add(BigInt b) {
-        if (wide == null && b.wide == null) {
+        if (extension != WIDE && b.extension != WIDE) {
             long sum = compact + b.compact;
-            if (((compact ^ sum) & (b.compact ^ sum)) >= 0) {
+            if (extension == 0 && b.extension == 0 && ((compact ^ sum) & (b.compact ^ sum)) >= 0) {
                 return valueOf(sum);
+            }
+            long high = highWord() + b.highWord() + (Long.compareUnsigned(sum, compact) < 0 ? 1 : 0);
+            if (fitsHighWord(high)) {
+                return fromWords(high, sum);
             }
         }
         return addWide(b);
@@ -315,7 +373,10 @@ public final class BigInt implements Comparable<BigInt>, TruffleObject {
 
     @TruffleBoundary(allowInlining = true)
     public int signum() {
-        return wide == null ? Long.signum(compact) : wide.signum();
+        if (extension == 0) {
+            return Long.signum(compact);
+        }
+        return extension == WIDE ? wide.signum() : Integer.signum(extension);
     }
 
     @TruffleBoundary
@@ -334,13 +395,13 @@ public final class BigInt implements Comparable<BigInt>, TruffleObject {
     @Override
     @TruffleBoundary
     public int hashCode() {
-        return 31 + (wide == null ? Long.hashCode(compact) : wide.hashCode());
+        return 31 + (extension == 0 ? Long.hashCode(compact) : bigIntegerValue().hashCode());
     }
 
     @Override
     @TruffleBoundary
     public boolean equals(Object obj) {
-        return obj instanceof BigInt other && compact == other.compact && (wide == null ? other.wide == null : wide.equals(other.wide));
+        return obj instanceof BigInt other && compact == other.compact && extension == other.extension && (extension != WIDE || wide.equals(other.wide));
     }
 
     @TruffleBoundary
@@ -358,9 +419,28 @@ public final class BigInt implements Comparable<BigInt>, TruffleObject {
         return new BigInt(bigIntegerValue().xor(b.bigIntegerValue()));
     }
 
+    private boolean fitsProduct(BigInt b) {
+        // The product of two signed longs or a 71-bit value and a signed int
+        // fits in two words, including the correction for each low word's sign.
+        return (extension == 0 && b.extension == 0) ||
+                        (extension != WIDE && b.extension == 0 && b.compact == (int) b.compact) ||
+                        (b.extension != WIDE && extension == 0 && compact == (int) compact);
+    }
+
+    private long productHigh(BigInt b) {
+        assert fitsProduct(b);
+        return Math.multiplyHigh(compact, b.compact) + extension * b.compact + b.extension * compact;
+    }
+
     public BigInt multiplyAdd(BigInt factor, BigInt offset) {
-        if (wide == null && factor.wide == null) {
-            return multiply(factor).add(offset);
+        if (fitsProduct(factor) && offset.extension != WIDE) {
+            // Even with a 71-bit offset the exact sum fits in two signed words.
+            long product = compact * factor.compact;
+            long low = product + offset.compact;
+            long high = productHigh(factor) + offset.highWord() + (Long.compareUnsigned(low, product) < 0 ? 1 : 0);
+            if (fitsHighWord(high)) {
+                return fromWords(high, low);
+            }
         }
         return multiplyAddWide(factor, offset);
     }
@@ -375,10 +455,14 @@ public final class BigInt implements Comparable<BigInt>, TruffleObject {
     }
 
     public BigInt multiply(BigInt b) {
-        if (wide == null && b.wide == null) {
+        if (fitsProduct(b)) {
             long product = compact * b.compact;
-            if (Math.multiplyHigh(compact, b.compact) == (product >> 63)) {
+            long high = productHigh(b);
+            if (high == (product >> 63)) {
                 return valueOf(product);
+            }
+            if (fitsHighWord(high)) {
+                return fromWords(high, product);
             }
         }
         return multiplyWide(b);
@@ -413,21 +497,32 @@ public final class BigInt implements Comparable<BigInt>, TruffleObject {
     /** A nonnegative shift count can saturate without converting it to a negative BigInt. */
     public BigInt shiftRightNonNegative(BigInt count) {
         assert count.signum() >= 0;
-        if (count.wide != null || count.compact > Integer.MAX_VALUE) {
+        if (count.extension != 0 || count.compact > Integer.MAX_VALUE) {
             return signum() < 0 ? NEGATIVE_ONE : ZERO;
         }
         int shift = (int) count.compact;
-        if (wide == null) {
-            return valueOf(compact >> Math.min(63, shift));
-        }
         return shiftRight(shift);
     }
 
-    @TruffleBoundary
     public BigInt shiftRight(int b) {
-        if (wide == null && b >= 0) {
-            return valueOf(compact >> Math.min(63, b));
+        if (b >= 0 && extension != WIDE) {
+            if (extension == 0) {
+                return valueOf(compact >> Math.min(63, b));
+            }
+            long high = highWord();
+            if (b >= Long.SIZE) {
+                return valueOf(high >> Math.min(63, b - Long.SIZE));
+            }
+            if (b == 0) {
+                return clearForeign();
+            }
+            return fromWords(high >> b, (compact >>> b) | (high << (Long.SIZE - b)));
         }
+        return shiftRightWide(b);
+    }
+
+    @TruffleBoundary
+    private BigInt shiftRightWide(int b) {
         return new BigInt(bigIntegerValue().shiftRight(b));
     }
 
@@ -438,7 +533,7 @@ public final class BigInt implements Comparable<BigInt>, TruffleObject {
 
     @TruffleBoundary
     public long longValueExact() {
-        return wide == null ? compact : wide.longValueExact();
+        return extension == 0 ? compact : bigIntegerValue().longValueExact();
     }
 
     @TruffleBoundary
@@ -485,7 +580,7 @@ public final class BigInt implements Comparable<BigInt>, TruffleObject {
     @ExportMessage
     @TruffleBoundary
     public boolean fitsInLong() {
-        return wide == null;
+        return extension == 0;
     }
 
     @ExportMessage
@@ -565,7 +660,7 @@ public final class BigInt implements Comparable<BigInt>, TruffleObject {
     @TruffleBoundary
     float asFloat() throws UnsupportedMessageException {
         if (fitsInFloat()) {
-            return wide == null ? compact : wide.floatValue();
+            return extension == 0 ? compact : bigIntegerValue().floatValue();
         } else {
             throw UnsupportedMessageException.create();
         }
@@ -575,7 +670,7 @@ public final class BigInt implements Comparable<BigInt>, TruffleObject {
     @TruffleBoundary
     double asDouble() throws UnsupportedMessageException {
         if (fitsInDouble()) {
-            return wide == null ? compact : wide.doubleValue();
+            return extension == 0 ? compact : bigIntegerValue().doubleValue();
         } else {
             throw UnsupportedMessageException.create();
         }
@@ -621,11 +716,18 @@ public final class BigInt implements Comparable<BigInt>, TruffleObject {
         }
         // Preserve the representation chosen at the interop boundary. Reclassifying the
         // magnitude would bring BigInteger.bitLength() into Truffle runtime compilation.
-        return wide == null ? valueOf(compact) : new BigInt(compact, wide);
+        return extension == 0 ? valueOf(compact) : new BigInt(compact, extension, wide);
     }
 
     @TruffleBoundary(allowInlining = true)
     public int bitLength() {
-        return wide == null ? Long.SIZE - Long.numberOfLeadingZeros(compact < 0 ? ~compact : compact) : wide.bitLength();
+        if (extension == 0) {
+            return Long.SIZE - Long.numberOfLeadingZeros(compact < 0 ? ~compact : compact);
+        }
+        if (extension == WIDE) {
+            return wide.bitLength();
+        }
+        long high = highWord();
+        return 2 * Long.SIZE - Long.numberOfLeadingZeros(high < 0 ? ~high : high);
     }
 }

@@ -44,6 +44,7 @@ import java.util.List;
 
 import com.oracle.truffle.api.CallTarget;
 import com.oracle.truffle.api.CompilerDirectives;
+import com.oracle.truffle.api.RootCallTarget;
 import com.oracle.truffle.api.TruffleStackTraceElement;
 import com.oracle.truffle.api.dsl.Cached;
 import com.oracle.truffle.api.dsl.GenerateUncached;
@@ -119,6 +120,19 @@ public abstract class PromiseReactionJobNode extends JavaScriptBaseNode {
 
     public static JSFunctionData createFulfilledAwaitJob(JSContext context) {
         return JSFunctionData.createCallOnly(context, new FulfilledAwaitJobRootNode(context).getCallTarget(), 0, Strings.EMPTY_STRING);
+    }
+
+    /**
+     * Guard for embedders draining the agent queue in a compiled loop. Recognizes both ordinary
+     * promise reactions and prepared await continuations. Thenable resolution and unrelated
+     * microtasks must still take the host's normal dispatch path.
+     * <p>
+     * A match does not imply a shared call target. Guard each direct call by target identity,
+     * pass the original queued arguments unchanged to {@link JSFunction#callDirectInFunctionRealm},
+     * and leave queue ownership, ordering and checkpoints to the host.
+     */
+    public static boolean isReactionJobTarget(CallTarget target) {
+        return target instanceof RootCallTarget root && root.getRootNode() instanceof AbstractPromiseJobRootNode;
     }
 
     public abstract static class AbstractPromiseJobRootNode extends JavaScriptRootNode implements InstrumentableNode {

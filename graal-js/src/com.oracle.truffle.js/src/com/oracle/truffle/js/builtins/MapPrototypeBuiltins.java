@@ -332,9 +332,11 @@ public final class MapPrototypeBuiltins extends JSBuiltinsContainer.SwitchEnum<M
 
         @Specialization
         protected Object doDouble(Object receiver, double key,
+                        @Cached InlinedConditionProfile tiny,
+                        @Cached InlinedConditionProfile doubleHead,
                         @Cached InlinedBranchProfile fallback,
                         @Cached InlinedConditionProfile integral) {
-            Object value = mapGet ? ((JSMapObject) receiver).tryGetDouble(key) : ((JSSetObject) receiver).tryHasDouble(key);
+            Object value = mapGet ? ((JSMapObject) receiver).tryGetDouble(key, this, tiny, doubleHead) : ((JSSetObject) receiver).tryHasDouble(key, this, tiny, doubleHead);
             if (value != null) {
                 return value;
             }

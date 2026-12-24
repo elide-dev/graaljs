@@ -63,6 +63,7 @@ import com.oracle.truffle.api.interop.InteropLibrary;
 import com.oracle.truffle.api.interop.TruffleObject;
 import com.oracle.truffle.api.library.ExportLibrary;
 import com.oracle.truffle.api.library.ExportMessage;
+import com.oracle.truffle.api.profiles.InlinedConditionProfile;
 import com.oracle.truffle.api.strings.TruffleString;
 import com.oracle.truffle.api.utilities.TriState;
 import com.oracle.truffle.js.builtins.helper.JSCollectionsHashCodeNode;
@@ -339,6 +340,10 @@ public class JSHashMapTest {
         assertTrue(setKey.comparedPrimitive);
     }
 
+    private static Object tryTinyDouble(JSHashMap map, double key) {
+        return map.tryGetDouble(key, "absent", null, InlinedConditionProfile.getUncached(), InlinedConditionProfile.getUncached());
+    }
+
     @Test
     public void testTinyDoubleLookupChecksBothStoredKeys() {
         for (double raw : new double[]{0.0d, -0.0d, 1.0d, -2.75d}) {
@@ -347,7 +352,7 @@ public class JSHashMapTest {
             Object fraction = normalizeKey(ForeignBoxedObject.createNew(1.25d));
             JSHashMap map = new JSHashMap();
             map.put(raw, hash, "raw");
-            assertNull(map.tryGetDouble(raw, "absent"));
+            assertNull(tryTinyDouble(map, raw));
             assertNull(map.getDoubleOrDefault(raw, null));
             map.put(fraction, hashKey(fraction), "fraction");
             assertNull(map.getDoubleOrDefault(raw, null));
@@ -356,8 +361,8 @@ public class JSHashMapTest {
             map.put(raw, hash, "raw");
             for (JSHashMap current : new JSHashMap[]{map, map.copy()}) {
                 assertEquals("raw", current.get(raw, hash));
-                assertNull(current.tryGetDouble(raw, "absent"));
-                assertEquals("fraction", current.tryGetDouble(1.25d, "absent"));
+                assertNull(tryTinyDouble(current, raw));
+                assertEquals("fraction", tryTinyDouble(current, 1.25d));
                 assertNull(current.getDoubleOrDefault(raw, null));
                 assertEquals("fraction", current.getDoubleOrDefault(1.25d, null));
             }

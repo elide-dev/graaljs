@@ -51,7 +51,9 @@ import com.oracle.truffle.api.interop.UnknownKeyException;
 import com.oracle.truffle.api.library.CachedLibrary;
 import com.oracle.truffle.api.library.ExportLibrary;
 import com.oracle.truffle.api.library.ExportMessage;
+import com.oracle.truffle.api.nodes.Node;
 import com.oracle.truffle.api.object.Shape;
+import com.oracle.truffle.api.profiles.InlinedConditionProfile;
 import com.oracle.truffle.api.strings.TruffleString;
 import com.oracle.truffle.js.builtins.helper.JSCollectionsHashCodeNode;
 import com.oracle.truffle.js.builtins.helper.JSCollectionsNormalizeNode;
@@ -90,6 +92,10 @@ public final class JSMapObject extends JSNonProxyObject {
 
     public Object getInt(int key, Object defaultValue) {
         return map.getIntOrDefault(key, defaultValue);
+    }
+
+    public Object tryGetDouble(double key, Node node, InlinedConditionProfile tiny, InlinedConditionProfile doubleHead) {
+        return map.tryGetDouble(key, Undefined.instance, node, tiny, doubleHead);
     }
 
     public Object getDouble(double key, Object defaultValue) {

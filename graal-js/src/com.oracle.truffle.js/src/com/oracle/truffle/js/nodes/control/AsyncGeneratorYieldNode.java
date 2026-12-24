@@ -51,7 +51,6 @@ import com.oracle.truffle.js.nodes.access.GetAsyncIteratorNode;
 import com.oracle.truffle.js.nodes.access.GetMethodNode;
 import com.oracle.truffle.js.nodes.access.IsObjectNode;
 import com.oracle.truffle.js.nodes.access.IteratorCompleteNode;
-import com.oracle.truffle.js.nodes.access.IteratorNextNode;
 import com.oracle.truffle.js.nodes.access.IteratorValueNode;
 import com.oracle.truffle.js.nodes.access.JSReadFrameSlotNode;
 import com.oracle.truffle.js.nodes.access.WriteNode;
@@ -160,7 +159,7 @@ class AsyncGeneratorYieldStarNode extends AsyncGeneratorYieldNode {
     private final int iteratorTempSlot;
 
     @Child private GetAsyncIteratorNode getIteratorNode;
-    @Child private IteratorNextNode iteratorNextNode;
+    @Child private JSFunctionCallNode callNextNode;
     @Child private IteratorCompleteNode iteratorCompleteNode;
     @Child private IteratorValueNode iteratorValueNode;
     @Child private IsObjectNode isObjectNode;
@@ -176,7 +175,7 @@ class AsyncGeneratorYieldStarNode extends AsyncGeneratorYieldNode {
         this.iteratorTempSlot = iteratorTempSlot;
 
         this.getIteratorNode = GetAsyncIteratorNode.create();
-        this.iteratorNextNode = IteratorNextNode.create();
+        this.callNextNode = JSFunctionCallNode.createCall();
         this.iteratorCompleteNode = IteratorCompleteNode.create();
         this.iteratorValueNode = IteratorValueNode.create();
         this.isObjectNode = IsObjectNode.create();
@@ -212,7 +211,8 @@ class AsyncGeneratorYieldStarNode extends AsyncGeneratorYieldNode {
             switch (state) {
                 case loopBegin: {
                     if (received.isNormal()) {
-                        Object innerResult = iteratorNextNode.execute(iteratorRecord, received.getValue());
+                        // Validate the iterator result only after Await resumes.
+                        Object innerResult = callNextNode.executeCall(JSArguments.createOneArg(iterator, iteratorRecord.getNextMethod(), received.getValue()));
                         awaitWithNext(frame, innerResult, normalOrThrowAwaitInnerResult);
                     } else if (received.isThrow()) {
                         Object throwMethod = getThrowMethodNode.executeWithTarget(iterator);

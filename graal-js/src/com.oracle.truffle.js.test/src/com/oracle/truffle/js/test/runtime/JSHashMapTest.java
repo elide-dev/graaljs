@@ -46,6 +46,7 @@ import static org.junit.Assert.assertEquals;
 import static org.junit.Assert.assertFalse;
 import static org.junit.Assert.assertNotSame;
 import static org.junit.Assert.assertNull;
+import static org.junit.Assert.assertSame;
 import static org.junit.Assert.assertThrows;
 import static org.junit.Assert.assertTrue;
 
@@ -63,6 +64,7 @@ import com.oracle.truffle.api.interop.InteropLibrary;
 import com.oracle.truffle.api.interop.TruffleObject;
 import com.oracle.truffle.api.library.ExportLibrary;
 import com.oracle.truffle.api.library.ExportMessage;
+import com.oracle.truffle.api.profiles.InlinedConditionProfile;
 import com.oracle.truffle.api.strings.TruffleString;
 import com.oracle.truffle.api.utilities.TriState;
 import com.oracle.truffle.js.builtins.helper.JSCollectionsHashCodeNode;
@@ -217,8 +219,17 @@ public class JSHashMapTest {
             assertEquals(42, map.tryGetString(probe, "absent", lookup));
             Reference<?>[] cache = (Reference<?>[]) field.get(lookup);
             Reference<?> pair = Arrays.stream(cache).filter(entry -> entry != null).findFirst().orElseThrow();
-            assertEquals(probe, pair.get());
-            pair.clear();
+            Field storedField = pair.getClass().getDeclaredField("stored");
+            storedField.setAccessible(true);
+            Reference<?> storedRef = (Reference<?>) storedField.get(pair);
+            assertSame(probe, pair.get());
+            assertSame(stored, storedRef.get());
+            // A collected key on either side must allow the next probe to refill this slot.
+            if (i % 2 == 0) {
+                pair.clear();
+            } else {
+                storedRef.clear();
+            }
         }
     }
 
@@ -337,6 +348,35 @@ public class JSHashMapTest {
         assertEquals(true, JSFunction.call(read, Undefined.instance, new Object[]{map, set, probe}));
         assertTrue(mapKey.comparedPrimitive);
         assertTrue(setKey.comparedPrimitive);
+    }
+
+    private static Object tryTinyDouble(JSHashMap map, double key) {
+        return map.tryGetDouble(key, "absent", null, InlinedConditionProfile.getUncached(), InlinedConditionProfile.getUncached());
+    }
+
+    @Test
+    public void testTinyDoubleLookupChecksBothStoredKeys() {
+        for (double raw : new double[]{0.0d, -0.0d, 1.0d, -2.75d}) {
+            // Integral doubles bypass normalization here. For the fraction, supply a wrong hash.
+            int hash = raw == -2.75d ? ~Double.hashCode(raw) : Double.hashCode(raw);
+            Object fraction = normalizeKey(ForeignBoxedObject.createNew(1.25d));
+            JSHashMap map = new JSHashMap();
+            map.put(raw, hash, "raw");
+            assertNull(tryTinyDouble(map, raw));
+            assertNull(map.getDoubleOrDefault(raw, null));
+            map.put(fraction, hashKey(fraction), "fraction");
+            assertNull(map.getDoubleOrDefault(raw, null));
+            assertEquals("fraction", map.getDoubleOrDefault(1.25d, null));
+            assertTrue(map.remove(raw, hash));
+            map.put(raw, hash, "raw");
+            for (JSHashMap current : new JSHashMap[]{map, map.copy()}) {
+                assertEquals("raw", current.get(raw, hash));
+                assertNull(tryTinyDouble(current, raw));
+                assertEquals("fraction", tryTinyDouble(current, 1.25d));
+                assertNull(current.getDoubleOrDefault(raw, null));
+                assertEquals("fraction", current.getDoubleOrDefault(1.25d, null));
+            }
+        }
     }
 
     @Test

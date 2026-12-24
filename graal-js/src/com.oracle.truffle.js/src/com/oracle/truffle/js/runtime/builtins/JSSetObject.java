@@ -41,7 +41,9 @@
 package com.oracle.truffle.js.runtime.builtins;
 
 import com.oracle.truffle.api.CompilerDirectives.TruffleBoundary;
+import com.oracle.truffle.api.nodes.Node;
 import com.oracle.truffle.api.object.Shape;
+import com.oracle.truffle.api.profiles.InlinedConditionProfile;
 import com.oracle.truffle.api.strings.TruffleString;
 import com.oracle.truffle.js.lang.JavaScriptLanguage;
 import com.oracle.truffle.js.runtime.JSRuntime;
@@ -77,6 +79,11 @@ public final class JSSetObject extends JSNonProxyObject {
 
     public boolean hasInt(int key) {
         return map.getIntOrDefault(key, null) != null;
+    }
+
+    public Boolean tryHasDouble(double key, Node node, InlinedConditionProfile tiny, InlinedConditionProfile doubleHead) {
+        Object value = map.tryGetDouble(key, Boolean.FALSE, node, tiny, doubleHead);
+        return value == null ? null : value == PRESENT;
     }
 
     public boolean hasDouble(double key) {

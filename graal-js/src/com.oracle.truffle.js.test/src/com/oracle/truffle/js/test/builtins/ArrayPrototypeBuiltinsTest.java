@@ -109,6 +109,52 @@ public class ArrayPrototypeBuiltinsTest {
     }
 
     @Test
+    public void testFilterPackedIntTransitions() {
+        executeSourceForResult("""
+                        function check(input) {
+                            const calls = [];
+                            const result = input.filter((value, i, a) => {
+                                calls.push(i);
+                                if (i === 0) {
+                                    a[0] = -1;
+                                    a[1] = 2010;
+                                }
+                                if (i === 1) {
+                                    a.push(...Array(100).fill(0));
+                                    a[2] = 2020;
+                                }
+                                if (i === 2) {
+                                    a.length = 3;
+                                    Object.setPrototypeOf(a, Object.create(Array.prototype, {
+                                        5: {get() {
+                                            calls.push('get');
+                                            a[7] = 7.5;
+                                            return 'inherited';
+                                        }}
+                                    }));
+                                }
+                                return true;
+                            });
+                            if (calls.join() !== '0,1,2,get,5,7') throw Error(calls);
+                            if (result.join() !== '1000,2010,2020,inherited,7.5') throw Error(result);
+                        }
+                        check([1000, 1001, 1002, 1003, 1004, 1005, 1006, 1007, 1008, 1009, 1010, 1011]);
+                        check(Array.from({length: 12}, (_, i) => i + 1000));
+
+                        // Shrinking a writable array can leave its storage and element kind unchanged.
+                        const packed = Array.from({length: 12}, (_, i) => i + 1000);
+                        let calls = 0;
+                        const short = packed.filter((value, i) => {
+                            if (i === 0) packed.length = 4;
+                            calls++;
+                            return true;
+                        });
+                        if (calls !== 4 || short.join() !== '1000,1001,1002,1003') throw Error(short);
+                        true;
+                        """, value -> assertTrue(value.asBoolean()));
+    }
+
+    @Test
     public void testFilterPackedIntSpecies() {
         executeSourceForResult("""
                         const input = Array.from({length: 12}, (_, i) => i);

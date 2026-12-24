@@ -4649,4 +4649,12 @@ public abstract class JSBytecodeRootNode extends JavaScriptRootNode implements B
             return callNode.executeCall(JSArguments.create(JSFunction.CONSTRUCT, callable, args));
         }
     }
+
+    @Operation
+    public static final class IteratorGetNextMethod {
+        @Specialization
+        public static Object perform(IteratorRecord iteratorRecord) {
+            return iteratorRecord.getNextMethod();
+        }
+    }
 }

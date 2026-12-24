@@ -49,6 +49,7 @@ import com.oracle.truffle.api.interop.InteropLibrary;
 import com.oracle.truffle.api.nodes.ExplodeLoop;
 import com.oracle.truffle.api.profiles.BranchProfile;
 import com.oracle.truffle.api.profiles.ConditionProfile;
+import com.oracle.truffle.api.profiles.InlinedConditionProfile;
 import com.oracle.truffle.api.strings.TruffleString;
 import com.oracle.truffle.js.runtime.Errors;
 import com.oracle.truffle.js.runtime.JSConfig;
@@ -166,7 +167,7 @@ public final class JSHashMap {
             throw capacityExceededException();
         }
         ensureCapacityForInsertion(size + 1);
-        Node node = new Node(hash, key, value, tail);
+        Node node = Node.create(hash, key, value, tail);
         if (table != null) {
             int bucketIndex = hash & (table.length - 1);
             node.nextInBucket = table[bucketIndex];
@@ -350,7 +351,7 @@ public final class JSHashMap {
         }
         Node previous = null;
         for (Node node = head; node != null; node = node.nextInOrder) {
-            Node copy = new Node(node.hash, node.key, node.value, previous);
+            Node copy = Node.create(node.hash, node.key, node.value, previous);
             if (previous == null) {
                 result.head = copy;
             } else {
@@ -405,13 +406,22 @@ public final class JSHashMap {
                 super(key);
                 this.stored = new WeakReference<>(stored);
             }
+
+            boolean matches(TruffleString key, TruffleString storedKey) {
+                if (JSConfig.SubstrateVM) {
+                    // Native Image can inline get() with the collector's read barrier. Each
+                    // refersTo() would call out of compiled guest code on every cache hit.
+                    return get() == key && stored.get() == storedKey;
+                }
+                return refersTo(key) && stored.refersTo(storedKey);
+            }
         }
 
         private boolean matches(TruffleString key, TruffleString stored, int hash) {
             int slot = hash & (CACHE_SIZE - 1);
             EqualKeys[] cache = equalKeys;
             EqualKeys pair = cache == null ? null : cache[slot];
-            if (pair != null && pair.refersTo(key) && pair.stored.refersTo(stored)) {
+            if (pair != null && pair.matches(key, stored)) {
                 return true;
             }
             if (!Strings.equals(equalNode, key, stored)) {
@@ -549,6 +559,24 @@ public final class JSHashMap {
         return defaultValue;
     }
 
+    /** Return Java null to request a normal numeric lookup. */
+    public Object tryGetDouble(double key, Object defaultValue, com.oracle.truffle.api.nodes.Node node, InlinedConditionProfile tiny, InlinedConditionProfile doubleHead) {
+        assert defaultValue != null;
+        // Profile each guard separately so bucket and integer sites can omit the comparisons.
+        if (tiny.profile(node, size <= 2) && doubleHead.profile(node, head instanceof DoubleKeyNode)) {
+            if (((DoubleKeyNode) head).matches(key)) {
+                return head.value;
+            }
+            if (size == 1) {
+                return defaultValue;
+            }
+            if (tail instanceof DoubleKeyNode second) {
+                return second.matches(key) ? tail.value : defaultValue;
+            }
+        }
+        return null;
+    }
+
     public Object getDoubleOrDefault(double key, Object defaultValue) {
         // Mirror JSCollectionsNormalizeNode.normalizeDouble, including both signed zeros.
         if ((int) key == key) {
@@ -610,13 +638,22 @@ public final class JSHashMap {
         return hash ^ (hash >>> 5);
     }
 
-    private static final class Node {
+    private static class Node {
         private final int hash;
         private Object key;
         private Object value;
         private Node nextInBucket;
         private Node prevInOrder;
         private Node nextInOrder;
+
+        private static Node create(int hash, Object key, Object value, Node prevInOrder) {
+            // Direct callers can supply unnormalized doubles or a noncanonical hash. Only
+            // normalized entries with the expected hash can safely bypass both lookup checks.
+            if (key instanceof Double d && (int) d.doubleValue() != d && hash == mixHash(d.hashCode())) {
+                return new DoubleKeyNode(hash, d, value, prevInOrder);
+            }
+            return new Node(hash, key, value, prevInOrder);
+        }
 
         private Node(int hash, Object key, Object value, Node prevInOrder) {
             this.hash = hash;
@@ -628,6 +665,18 @@ public final class JSHashMap {
         @Override
         public String toString() {
             return "Node [key=" + key + ", value=" + value + "]";
+        }
+    }
+
+    // Encode the key invariant in the node type without adding a field to every entry.
+    private static final class DoubleKeyNode extends Node {
+        private DoubleKeyNode(int hash, Double key, Object value, Node prevInOrder) {
+            super(hash, key, value, prevInOrder);
+        }
+
+        private boolean matches(double probe) {
+            double stored = (double) super.key;
+            return stored == probe || (Double.isNaN(probe) && Double.isNaN(stored));
         }
     }
 

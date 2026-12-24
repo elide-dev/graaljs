@@ -14,6 +14,49 @@ bytes.setUint32(0, 0xfff80000);
 bytes.setUint32(4, 42);
 const otherNaN = bytes.getFloat64(0);
 
+// Keep the probes numeric while the first two entries change representation and order.
+{
+    const m = new Map([[1.25, 1], [-2.75, 3]]);
+    const s = new Set([1.25]);
+    function check(key, value, present) {
+        assertSame(value, m.get(key));
+        assertSame(present, s.has(key));
+    }
+    for (let i = 0; i < 10000; i++) {
+        check((i & 1) ? 1.25 : -2.75, (i & 1) ? 1 : 3, !!(i & 1));
+    }
+    check(1.5, undefined, false);
+    m.set(1.25, 2);
+    s.add(-2.75);
+    check(1.25, 2, true);
+    check(-2.75, 3, true);
+    for (const key of [otherNaN, Infinity, -Infinity, -0, 2147483648, Number.MIN_VALUE]) {
+        m.delete(-2.75);
+        s.delete(-2.75);
+        m.set(key, 4);
+        s.add(key);
+        const alias = Number.isNaN(key) ? NaN : key + 0;
+        check(alias, 4, true);
+        check(-2.75, undefined, false);
+        for (let i = 1; i <= 3; i++) {
+            m.set(i, i);
+            s.add(i);
+        }
+        check(alias, 4, true);
+        for (let i = 1; i <= 3; i++) {
+            m.delete(i);
+            s.delete(i);
+        }
+        check(alias, 4, true);
+        m.delete(alias);
+        s.delete(alias);
+        check(alias, undefined, false);
+        m.set(-2.75, 3);
+        s.add(-2.75);
+        check(-2.75, 3, true);
+    }
+}
+
 function lookup(key, expected) {
     assertSame(expected, map.get(key));
     assertSame(expected !== undefined, set.has(key));

@@ -333,6 +333,141 @@ public class PromiseReactionTest {
     }
 
     @Test
+    public void testPendingAwaitListAccess() throws ReflectiveOperationException {
+        Field fulfill = JSPromiseObject.class.getDeclaredField("promiseFulfillReactions");
+        Field reject = JSPromiseObject.class.getDeclaredField("promiseRejectReactions");
+        fulfill.setAccessible(true);
+        reject.setAccessible(true);
+        for (boolean inspectFulfill : List.of(false, true)) {
+            try (TestHelper helper = new TestHelper()) {
+                helper.runVoid("""
+                                var settle, fail, seen;
+                                var pending = new Promise((resolve, reject) => { settle = resolve; fail = reject; });
+                                (async () => {
+                                    try { seen = await pending; } catch (error) { seen = 'caught ' + error; }
+                                })();
+                                """);
+                JSPromiseObject pending = (JSPromiseObject) helper.getBinding(Strings.constant("pending"));
+                Object snapshot = fulfill.get(pending);
+                assertEquals(true, snapshot instanceof AbstractAwaitNode.AwaitState);
+                assertSame(snapshot, reject.get(pending));
+                assertEquals(true, pending.isHandled());
+                var list = inspectFulfill ? pending.getPromiseFulfillReactions() : pending.getPromiseRejectReactions();
+                assertEquals(1, list.size());
+                PromiseReactionRecord reaction = list.get(0);
+                assertEquals(inspectFulfill, reaction.isFulfill());
+                assertSame(reaction.getHandler().callback(), reaction.getHandlerCallback());
+                assertSame(snapshot, (inspectFulfill ? reject : fulfill).get(pending));
+                list.clear();
+                assertSame(list, inspectFulfill ? pending.getPromiseFulfillReactions() : pending.getPromiseRejectReactions());
+                helper.runVoid(inspectFulfill ? "fail(42)" : "settle(42)");
+                assertEquals(inspectFulfill ? "caught 42" : "42", helper.run("String(seen)"));
+                assertNull(pending.getPromiseFulfillReactions());
+                assertNull(pending.getPromiseRejectReactions());
+            }
+        }
+    }
+
+    @Test
+    public void testPendingAwaitSecondObserver() {
+        for (boolean reject : List.of(false, true)) {
+            try (TestHelper helper = new TestHelper()) {
+                helper.runVoid("""
+                                var settle, fail, log = [];
+                                var pending = new Promise((resolve, reject) => { settle = resolve; fail = reject; });
+                                async function observe(name) {
+                                    try { log.push(name + await pending); } catch (e) { log.push(name + e); }
+                                }
+                                observe("a");
+                                pending.then(v => log.push("b" + v), e => log.push("b" + e));
+                                observe("c");
+                                """);
+                JSPromiseObject pending = (JSPromiseObject) helper.getBinding(Strings.constant("pending"));
+                assertNull(pending.getSingleFulfillReaction());
+                assertEquals(3, pending.getPromiseFulfillReactions().size());
+                assertEquals(3, pending.getPromiseRejectReactions().size());
+                helper.runVoid(reject ? "fail(7)" : "settle(7)");
+                assertEquals("a7,b7,c7", helper.run("log.join()"));
+            }
+        }
+    }
+
+    @Test
+    public void testPendingAwaitHooks() {
+        for (boolean late : List.of(false, true)) {
+            try (Context context = JSTest.newContextBuilder().build()) {
+                int[] events = new int[4];
+                PromiseHook hook = (type, promise, parent) -> events[type]++;
+                var js = JavaScriptLanguage.getJSContext(context);
+                if (!late) {
+                    js.setPromiseHook(hook);
+                }
+                context.eval(ID, """
+                                let settle, seen;
+                                const pending = new Promise(resolve => { settle = resolve; });
+                                (async () => { seen = await pending; })();
+                                """);
+                if (late) {
+                    js.setPromiseHook(hook);
+                }
+                context.eval(ID, "settle(42)");
+                assertEquals(42, context.eval(ID, "seen").asInt());
+                // Only a hook present at suspension creates an observable throwaway capability.
+                assertEquals(late ? 0 : 1, events[PromiseHook.TYPE_BEFORE]);
+                assertEquals(late ? 0 : 1, events[PromiseHook.TYPE_AFTER]);
+                assertEquals(late ? 2 : 3, events[PromiseHook.TYPE_RESOLVE]);
+            }
+        }
+    }
+
+    @Test
+    public void testPendingAwaitCrossRealmRouting() {
+        var builder = JSTest.newContextBuilder().option(JSContextOptions.V8_REALM_BUILTIN_NAME, "true").option(JSContextOptions.TESTV8_MODE_NAME, "true");
+        for (boolean reject : List.of(false, true)) {
+            try (Context context = builder.build()) {
+                var parent = JavaScriptLanguage.getJSRealm(context);
+                var agent = new JSAgent(false) {
+                    boolean custom;
+                    JSFunctionObject routed;
+                    PromiseReactionRecord record;
+
+                    @Override
+                    public void wake() {
+                        throw new AssertionError();
+                    }
+
+                    @Override
+                    protected boolean hasCustomPromiseJobQueue() {
+                        return custom;
+                    }
+
+                    @Override
+                    protected boolean routePromiseJob(JSFunctionObject job, PromiseReactionRecord reaction, JobCallback then) {
+                        routed = job;
+                        record = reaction;
+                        return false;
+                    }
+                };
+                parent.setAgent(agent);
+                context.eval(ID, """
+                                const child = Realm.createAllowCrossRealmAccess();
+                                let settle, fail;
+                                const pending = new Promise((r, j) => { settle = r; fail = j; });
+                                pending.constructor = Realm.eval(child, 'Promise');
+                                Realm.global(child).pending = pending;
+                                Realm.eval(child, '(async () => { try { globalThis.seen = await pending; } catch (e) { globalThis.seen = e; } })()');
+                                """);
+                agent.custom = true;
+                context.eval(ID, reject ? "fail(1)" : "settle(1)");
+                assertEquals(1, context.eval(ID, "Realm.global(child).seen").asInt());
+                assertSame(parent, agent.routed.getRealm());
+                assertEquals(reject, agent.record.isReject());
+                assertNotSame(parent, ((JSFunctionObject) agent.record.getHandler().callback()).getRealm());
+            }
+        }
+    }
+
+    @Test
     public void testAwaitSnapshotAcrossSuspensions() {
         try (TestHelper helper = new TestHelper(JSTest.newContextBuilder().option(JSContextOptions.ASYNC_STACK_TRACES_NAME, "true"))) {
             helper.runVoid("""
@@ -1137,19 +1272,21 @@ public class PromiseReactionTest {
                 return null;
             });
             context.eval(ID, """
-                            let settle, fail;
+                            let settle, fail, resume;
                             const p = new Promise(resolve => { settle = resolve; });
                             const q = new Promise((_, reject) => { fail = reject; });
+                            const awaited = new Promise(resolve => { resume = resolve; });
                             const v = new AsyncContext.Variable();
                             const observe = name => v.run(name, () => p.then(() => record(v.get())));
                             """);
             agent.setContinuationPreservedEmbedderData("first");
             context.eval(ID, "observe('A'); v.run('D', () => q.catch(() => record(v.get())));");
+            context.eval(ID, "v.run('E', async () => { await awaited; record(v.get()); });");
             agent.setContinuationPreservedEmbedderData("second");
             context.eval(ID, "observe('B')");
             agent.setContinuationPreservedEmbedderData("current");
-            context.eval(ID, "settle('C'); p.then(record); fail('E');");
-            assertEquals(List.of("A/first", "B/second", "C/current", "D/first"), results);
+            context.eval(ID, "settle('C'); p.then(record); fail('E'); resume();");
+            assertEquals(List.of("A/first", "B/second", "C/current", "D/first", "E/first"), results);
             assertEquals("current", agent.getContinuationPreservedEmbedderData());
         }
     }

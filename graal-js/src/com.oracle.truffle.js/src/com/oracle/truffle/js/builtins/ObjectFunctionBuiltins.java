@@ -551,6 +551,7 @@ public final class ObjectFunctionBuiltins extends JSBuiltinsContainer.SwitchEnum
 
     protected abstract static class ObjectDefineOperation extends ObjectOperation {
 
+        @Child private JSGetOwnPropertyNode getOwnPropertyNode;
         @Child private ToPropertyDescriptorNode toPropertyDescriptorNode;
 
         public ObjectDefineOperation(JSContext context, JSBuiltin builtin) {
@@ -569,8 +570,13 @@ public final class ObjectFunctionBuiltins extends JSBuiltinsContainer.SwitchEnum
         protected JSObject intlDefineProperties(JSObject obj, JSDynamicObject descs) {
             List<Pair<Object, PropertyDescriptor>> descriptors = new ArrayList<>();
             JSClass descsClass = JSObject.getJSClass(descs);
+            if (getOwnPropertyNode == null) {
+                CompilerDirectives.transferToInterpreterAndInvalidate();
+                // Check enumerability without materializing lazy values such as Error.stack.
+                getOwnPropertyNode = insert(JSGetOwnPropertyNode.create(false, true, false, false, false));
+            }
             for (Object key : descsClass.ownPropertyKeys(descs)) {
-                PropertyDescriptor keyDesc = descsClass.getOwnProperty(descs, key);
+                PropertyDescriptor keyDesc = getOwnPropertyNode.execute(descs, key);
                 if (keyDesc != null && keyDesc.getEnumerable()) {
                     PropertyDescriptor desc = toPropertyDescriptor(descsClass.get(descs, key));
                     Boundaries.listAdd(descriptors, new Pair<>(key, desc));

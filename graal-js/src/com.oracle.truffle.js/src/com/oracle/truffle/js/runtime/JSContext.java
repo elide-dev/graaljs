@@ -1030,6 +1030,55 @@ public class JSContext {
         }
     }
 
+    /**
+     * Reusable call arguments for a host job belonging to one realm and agent. Each enqueue
+     * creates a separate queue entry, including when the same job is already running.
+     */
+    public static final class PreparedPromiseJob {
+        private final JSRealm realm;
+        private final JSAgent agent;
+        private final Object[] arguments;
+
+        private PreparedPromiseJob(JSRealm realm, JSFunctionObject job) {
+            this.realm = realm;
+            this.agent = realm.getAgent();
+            this.arguments = JSArguments.createZeroArg(Undefined.instance, job);
+        }
+    }
+
+    /**
+     * Prepare a private host callable for repeated calls with an undefined receiver and no
+     * arguments. The host must leave the call arguments unchanged. Use the ordinary function
+     * overload for jobs that capture per-insertion state.
+     *
+     * @throws IllegalArgumentException if the realm or function belongs to a different owner
+     */
+    public final PreparedPromiseJob preparePromiseJob(JSRealm realm, JSFunctionObject job) {
+        if (realm.getContext() != this || job.getRealm() != realm) {
+            throw new IllegalArgumentException("Promise job must belong to the supplied realm and context");
+        }
+        return new PreparedPromiseJob(realm, job);
+    }
+
+    /**
+     * Enqueue one turn of a prepared host job. Routing is checked on every insertion, so a
+     * custom queue installed after preparation can accept or decline the job as usual.
+     *
+     * @throws IllegalArgumentException if the realm, context or agent differs from preparation
+     */
+    public final void enqueuePreparedPromiseJob(JSRealm realm, PreparedPromiseJob job) {
+        JSAgent agent = realm.getAgent();
+        if (realm != job.realm || agent != job.agent || realm.getContext() != this) {
+            throw new IllegalArgumentException("Prepared promise job belongs to a different realm, context or agent");
+        }
+        invalidatePromiseQueueNotUsedAssumption();
+        if (agent.hasCustomPromiseJobQueue()) {
+            agent.enqueueRoutedPromiseJob((JSFunctionObject) JSArguments.getFunctionObject(job.arguments), null, null);
+        } else {
+            agent.enqueuePromiseJob(job.arguments);
+        }
+    }
+
     public final boolean canEnqueueFulfilledAwait(JSRealm realm) {
         JSAgent agent = realm.getAgent();
         return !hasPromiseHook() && !agent.hasCustomPromiseJobQueue() && agent.getAsyncContextMapping() == AsyncContext.empty() && agent.getContinuationPreservedEmbedderData() == Undefined.instance;

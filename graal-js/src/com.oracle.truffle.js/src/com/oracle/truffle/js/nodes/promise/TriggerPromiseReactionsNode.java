@@ -42,7 +42,9 @@ package com.oracle.truffle.js.nodes.promise;
 
 import com.oracle.truffle.api.profiles.BranchProfile;
 import com.oracle.truffle.js.nodes.JavaScriptBaseNode;
+import com.oracle.truffle.js.nodes.control.AbstractAwaitNode.AwaitState;
 import com.oracle.truffle.js.runtime.JSContext;
+import com.oracle.truffle.js.runtime.JSRealm;
 import com.oracle.truffle.js.runtime.objects.PromiseReactionRecord;
 import com.oracle.truffle.js.runtime.objects.Undefined;
 import com.oracle.truffle.js.runtime.util.SimpleArrayList;
@@ -50,6 +52,8 @@ import com.oracle.truffle.js.runtime.util.SimpleArrayList;
 public class TriggerPromiseReactionsNode extends JavaScriptBaseNode {
     private final JSContext context;
     private final BranchProfile singleReaction = BranchProfile.create();
+    private final BranchProfile pendingAwait = BranchProfile.create();
+    private final BranchProfile exposedAwait = BranchProfile.create();
     private final BranchProfile reactionList = BranchProfile.create();
     @Child private PromiseReactionJobNode promiseReactionJob;
 
@@ -70,6 +74,16 @@ public class TriggerPromiseReactionsNode extends JavaScriptBaseNode {
         if (reactions instanceof PromiseReactionRecord reaction) {
             singleReaction.enter();
             enqueue(reaction, argument);
+        } else if (reactions instanceof AwaitState state) {
+            pendingAwait.enter();
+            JSRealm realm = getRealm();
+            if (state.job().getRealm() == realm && context.canEnqueueFulfilledAwait(realm)) {
+                state.enqueueFulfilled(realm, argument);
+            } else {
+                // The settling realm, hooks or queue may differ from those at suspension.
+                exposedAwait.enter();
+                enqueue(state.materializeReaction(true), argument);
+            }
         } else if (reactions != null) {
             reactionList.enter();
             SimpleArrayList<?> list = (SimpleArrayList<?>) reactions;

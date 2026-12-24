@@ -45,6 +45,7 @@ import com.oracle.truffle.api.nodes.Node;
 import com.oracle.truffle.api.object.Shape;
 import com.oracle.truffle.api.profiles.InlinedBranchProfile;
 import com.oracle.truffle.api.strings.TruffleString;
+import com.oracle.truffle.js.nodes.control.AbstractAwaitNode.AwaitState;
 import com.oracle.truffle.js.runtime.JSRuntime;
 import com.oracle.truffle.js.runtime.JobCallback;
 import com.oracle.truffle.js.runtime.Strings;
@@ -59,8 +60,8 @@ public final class JSPromiseObject extends JSNonProxyObject {
     private boolean promiseIsHandled;
     private Object promiseResult;
 
-    // Pending slots hold EMPTY_REACTIONS, a single reaction, or a live list. For a single
-    // pair the reject slot may hold just its JobCallback or NO_REJECT_HANDLER.
+    // Each pending slot may hold EMPTY_REACTIONS, a shared AwaitState, a single reaction,
+    // or a live list. A single reject slot may also hold a JobCallback or NO_REJECT_HANDLER.
     // Clearing the slots on settlement releases both handlers and restores the null getters.
     private static final Object EMPTY_REACTIONS = new Object();
     private static final Object NO_REJECT_HANDLER = new Object();
@@ -99,6 +100,17 @@ public final class JSPromiseObject extends JSNonProxyObject {
     public void allocatePromiseReactions() {
         promiseFulfillReactions = EMPTY_REACTIONS;
         promiseRejectReactions = EMPTY_REACTIONS;
+    }
+
+    public boolean tryAddPendingAwait(AwaitState state) {
+        assert JSPromise.isPending(this) && state.job() != null;
+        if (promiseFulfillReactions != EMPTY_REACTIONS || promiseRejectReactions != EMPTY_REACTIONS) {
+            return false;
+        }
+        // Each side can be exposed or replaced independently by the host.
+        promiseFulfillReactions = state;
+        promiseRejectReactions = state;
+        return true;
     }
 
     public boolean tryAddSingleReactionPair(PromiseReactionRecord fulfill, JobCallback rejectHandler) {
@@ -144,20 +156,23 @@ public final class JSPromiseObject extends JSNonProxyObject {
     public SimpleArrayList<PromiseReactionRecord> getPromiseFulfillReactions() {
         // The embedder may replace or clear the fulfillment record as soon as we return.
         materializeRejectReaction();
-        var list = asReactionList(promiseFulfillReactions);
+        var list = asReactionList(promiseFulfillReactions, true);
         promiseFulfillReactions = list;
         return list;
     }
 
     public SimpleArrayList<PromiseReactionRecord> getPromiseRejectReactions() {
         materializeRejectReaction();
-        var list = asReactionList(promiseRejectReactions);
+        var list = asReactionList(promiseRejectReactions, false);
         promiseRejectReactions = list;
         return list;
     }
 
     @SuppressWarnings("unchecked")
-    private static SimpleArrayList<PromiseReactionRecord> asReactionList(Object reactions) {
+    private static SimpleArrayList<PromiseReactionRecord> asReactionList(Object reactions, boolean fulfill) {
+        if (reactions instanceof AwaitState state) {
+            reactions = state.materializeReaction(fulfill);
+        }
         if (reactions == EMPTY_REACTIONS) {
             return new SimpleArrayList<>();
         } else if (reactions instanceof PromiseReactionRecord first) {
@@ -169,6 +184,9 @@ public final class JSPromiseObject extends JSNonProxyObject {
     }
 
     public PromiseReactionRecord getSingleFulfillReaction() {
+        if (promiseFulfillReactions instanceof AwaitState state) {
+            promiseFulfillReactions = state.materializeReaction(true);
+        }
         if (promiseFulfillReactions instanceof PromiseReactionRecord single) {
             return single;
         } else if (promiseFulfillReactions instanceof SimpleArrayList<?> list && list.size() == 1) {
@@ -179,7 +197,11 @@ public final class JSPromiseObject extends JSNonProxyObject {
 
     public Object takePromiseReactions(boolean fulfill) {
         if (!fulfill) {
-            materializeRejectReaction();
+            if (promiseRejectReactions instanceof AwaitState state) {
+                promiseRejectReactions = state.materializeReaction(false);
+            } else {
+                materializeRejectReaction();
+            }
         }
         Object reactions = fulfill ? promiseFulfillReactions : promiseRejectReactions;
         clearPromiseReactions();

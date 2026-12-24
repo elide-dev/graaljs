@@ -87,6 +87,40 @@ public class StringSliceTest {
     }
 
     @Test
+    public void reuseRotatingHostsAcrossSourceChanges() {
+        try (TestHelper helper = new TestHelper(JSTest.newContextBuilder().allowExperimentalOptions(true).option("js.string-lazy-substrings", "true"))) {
+            helper.enterContext();
+            try {
+                JSFunctionObject slice = (JSFunctionObject) helper.runNoPolyglot("s => s.slice(8, 17)");
+                TruffleString[] urls = new TruffleString[32];
+                TruffleString[] results = new TruffleString[32];
+                for (int i = 0; i < urls.length; i++) {
+                    urls[i] = Strings.fromJavaString("https://" + (char) ('A' + i) + ".example/a?" + i);
+                }
+                for (int width : new int[]{8, 32, 32, 32}) {
+                    for (int i = 0; i < width; i++) {
+                        TruffleString result = (TruffleString) JSFunction.call(slice, Undefined.instance, new Object[]{urls[i]});
+                        assertEquals((char) ('A' + i) + ".example", Strings.toJavaString(result));
+                        results[i] = result;
+                    }
+                }
+                for (int i = 0; i < urls.length; i++) {
+                    assertSame(results[i], JSFunction.call(slice, Undefined.instance, new Object[]{urls[i]}));
+                    // A distinct, wider string with the same slice still hits by content.
+                    TruffleString other = Strings.fromJavaString("\u6c34ttps://" + (char) ('A' + i) + ".example/b");
+                    assertSame(results[i], JSFunction.call(slice, Undefined.instance, new Object[]{other}));
+                }
+                // The same first and last characters do not imply the same contents.
+                TruffleString collision = Strings.fromJavaString("https://A.EXAMPLe/");
+                assertEquals("A.EXAMPLe", Strings.toJavaString((TruffleString) JSFunction.call(slice, Undefined.instance, new Object[]{collision})));
+                assertEquals("A.example", Strings.toJavaString(results[0]));
+            } finally {
+                helper.leaveContext();
+            }
+        }
+    }
+
+    @Test
     public void shortSlicesDoNotRetainSourceArrays() {
         try (TestHelper helper = new TestHelper(JSTest.newContextBuilder().allowExperimentalOptions(true).option("js.string-lazy-substrings", "true"))) {
             helper.enterContext();

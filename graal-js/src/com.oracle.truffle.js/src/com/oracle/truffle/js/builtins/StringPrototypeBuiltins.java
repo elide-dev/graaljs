@@ -2886,11 +2886,27 @@ public final class StringPrototypeBuiltins extends JSBuiltinsContainer.SwitchEnu
                 this.length = length;
                 this.result = copySlice(str, start, length);
             }
+
+            boolean sameSource(TruffleString str) {
+                // Native Image can inline the weak read. Keep the referent local to this comparison.
+                return JSConfig.SubstrateVM ? get() == str : refersTo(str);
+            }
         }
 
         protected static final class ShortSliceCache {
             private final ShortSlice[] entries = new ShortSlice[32];
             @CompilerDirectives.CompilationFinal private int keyOffset = -1;
+            @CompilerDirectives.CompilationFinal private boolean full;
+
+            @TruffleBoundary
+            private boolean allSlotsUsed() {
+                for (ShortSlice entry : entries) {
+                    if (entry == null) {
+                        return false;
+                    }
+                }
+                return true;
+            }
 
             // Try one reindexing when the endpoints collide. Keep the same capacity and only
             // adopt a position if it separates every cached result and the incoming slice.
@@ -2940,8 +2956,8 @@ public final class StringPrototypeBuiltins extends JSBuiltinsContainer.SwitchEnu
             return entry.result;
         }
 
-        private static TruffleString lookupShortSlice(TruffleString str, int start, int length, ShortSliceCache cache,
-                        TruffleString.ReadCharUTF16Node readChar, TruffleString.RegionEqualByteIndexNode equals) throws SlowPathException {
+        private TruffleString lookupShortSlice(TruffleString str, int start, int length, ShortSliceCache cache,
+                        TruffleString.ReadCharUTF16Node readChar, TruffleString.RegionEqualByteIndexNode equals, InlinedConditionProfile sameSource) throws SlowPathException {
             ShortSlice[] shortSlices = cache.entries;
             int offset = cache.keyOffset;
             // Start with both endpoints, then use a distinguishing code unit if needed.
@@ -2950,10 +2966,21 @@ public final class StringPrototypeBuiltins extends JSBuiltinsContainer.SwitchEnu
             int slot = key & (shortSlices.length - 1);
             ShortSlice entry = shortSlices[slot];
             if (CompilerDirectives.injectBranchProbability(CompilerDirectives.SLOWPATH_PROBABILITY, entry == null)) {
-                return installShortSlice(str, start, length, shortSlices, slot);
+                // Once all slots are populated the compiled loop can omit installation. Still
+                // handle a racing miss if another thread reindexed the table.
+                if (cache.full) {
+                    CompilerDirectives.transferToInterpreterAndInvalidate();
+                    cache.full = false;
+                }
+                TruffleString result = installShortSlice(str, start, length, shortSlices, slot);
+                if (cache.allSlotsUsed()) {
+                    CompilerDirectives.transferToInterpreterAndInvalidate();
+                    cache.full = true;
+                }
+                return result;
             }
             // Check the range on the entry itself, without reading the result's string metadata.
-            if (entry.length == length && ((entry.start == start && entry.refersTo(str)) ||
+            if (entry.length == length && (sameSource.profile(this, entry.start == start && entry.sameSource(str)) ||
                             Strings.regionEquals(equals, str, start, entry.result, 0, length))) {
                 return entry.result;
             }
@@ -2972,16 +2999,18 @@ public final class StringPrototypeBuiltins extends JSBuiltinsContainer.SwitchEnu
         protected Object sliceShortMany(TruffleString str, int start, int end,
                         @Cached(value = "newShortSlices()", neverDefault = true) @Shared ShortSliceCache cache,
                         @Cached @Shared TruffleString.ReadCharUTF16Node readChar,
-                        @Cached @Shared TruffleString.RegionEqualByteIndexNode equals) throws SlowPathException {
-            return lookupShortSlice(str, start, span(start, end), cache, readChar, equals);
+                        @Cached @Shared TruffleString.RegionEqualByteIndexNode equals,
+                        @Cached @Shared InlinedConditionProfile sameSource) throws SlowPathException {
+            return lookupShortSlice(str, start, span(start, end), cache, readChar, equals, sameSource);
         }
 
         @Specialization(guards = {"isUndefined(end)", "cacheableRange(str, start, remaining(str, start))"}, replaces = "sliceShortTail", rewriteOn = SlowPathException.class)
         protected Object sliceShortTailMany(TruffleString str, int start, @SuppressWarnings("unused") Object end,
                         @Cached(value = "newShortSlices()", neverDefault = true) @Shared ShortSliceCache cache,
                         @Cached @Shared TruffleString.ReadCharUTF16Node readChar,
-                        @Cached @Shared TruffleString.RegionEqualByteIndexNode equals) throws SlowPathException {
-            return lookupShortSlice(str, start, remaining(str, start), cache, readChar, equals);
+                        @Cached @Shared TruffleString.RegionEqualByteIndexNode equals,
+                        @Cached @Shared InlinedConditionProfile sameSource) throws SlowPathException {
+            return lookupShortSlice(str, start, remaining(str, start), cache, readChar, equals, sameSource);
         }
 
         @Specialization(replaces = "sliceShortMany")

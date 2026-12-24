@@ -340,6 +340,31 @@ public class JSHashMapTest {
     }
 
     @Test
+    public void testTinyDoubleLookupChecksBothStoredKeys() {
+        for (double raw : new double[]{0.0d, -0.0d, 1.0d, -2.75d}) {
+            // Integral doubles bypass normalization here. For the fraction, supply a wrong hash.
+            int hash = raw == -2.75d ? ~Double.hashCode(raw) : Double.hashCode(raw);
+            Object fraction = normalizeKey(ForeignBoxedObject.createNew(1.25d));
+            JSHashMap map = new JSHashMap();
+            map.put(raw, hash, "raw");
+            assertNull(map.tryGetDouble(raw, "absent"));
+            assertNull(map.getDoubleOrDefault(raw, null));
+            map.put(fraction, hashKey(fraction), "fraction");
+            assertNull(map.getDoubleOrDefault(raw, null));
+            assertEquals("fraction", map.getDoubleOrDefault(1.25d, null));
+            assertTrue(map.remove(raw, hash));
+            map.put(raw, hash, "raw");
+            for (JSHashMap current : new JSHashMap[]{map, map.copy()}) {
+                assertEquals("raw", current.get(raw, hash));
+                assertNull(current.tryGetDouble(raw, "absent"));
+                assertEquals("fraction", current.tryGetDouble(1.25d, "absent"));
+                assertNull(current.getDoubleOrDefault(raw, null));
+                assertEquals("fraction", current.getDoubleOrDefault(1.25d, null));
+            }
+        }
+    }
+
+    @Test
     public void testRawDoubleKeysAcrossBucketPromotion() {
         for (double raw : new double[]{1.0d, 0.0d, -0.0d}) {
             JSHashMap map = new JSHashMap();

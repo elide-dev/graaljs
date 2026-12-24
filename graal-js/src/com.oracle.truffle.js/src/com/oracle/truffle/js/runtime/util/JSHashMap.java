@@ -166,7 +166,7 @@ public final class JSHashMap {
             throw capacityExceededException();
         }
         ensureCapacityForInsertion(size + 1);
-        Node node = new Node(hash, key, value, tail);
+        Node node = Node.create(hash, key, value, tail);
         if (table != null) {
             int bucketIndex = hash & (table.length - 1);
             node.nextInBucket = table[bucketIndex];
@@ -350,7 +350,7 @@ public final class JSHashMap {
         }
         Node previous = null;
         for (Node node = head; node != null; node = node.nextInOrder) {
-            Node copy = new Node(node.hash, node.key, node.value, previous);
+            Node copy = Node.create(node.hash, node.key, node.value, previous);
             if (previous == null) {
                 result.head = copy;
             } else {
@@ -549,6 +549,23 @@ public final class JSHashMap {
         return defaultValue;
     }
 
+    /** Return Java null to request a normal numeric lookup. */
+    public Object tryGetDouble(double key, Object defaultValue) {
+        assert defaultValue != null;
+        if (size <= 2 && head instanceof DoubleKeyNode first) {
+            if (first.matches(key)) {
+                return head.value;
+            }
+            if (size == 1) {
+                return defaultValue;
+            }
+            if (tail instanceof DoubleKeyNode second) {
+                return second.matches(key) ? tail.value : defaultValue;
+            }
+        }
+        return null;
+    }
+
     public Object getDoubleOrDefault(double key, Object defaultValue) {
         // Mirror JSCollectionsNormalizeNode.normalizeDouble, including both signed zeros.
         if ((int) key == key) {
@@ -610,13 +627,22 @@ public final class JSHashMap {
         return hash ^ (hash >>> 5);
     }
 
-    private static final class Node {
+    private static class Node {
         private final int hash;
         private Object key;
         private Object value;
         private Node nextInBucket;
         private Node prevInOrder;
         private Node nextInOrder;
+
+        private static Node create(int hash, Object key, Object value, Node prevInOrder) {
+            // Direct callers can supply unnormalized doubles or a noncanonical hash. Only
+            // normalized entries with the expected hash can safely bypass both lookup checks.
+            if (key instanceof Double d && (int) d.doubleValue() != d && hash == mixHash(d.hashCode())) {
+                return new DoubleKeyNode(hash, d, value, prevInOrder);
+            }
+            return new Node(hash, key, value, prevInOrder);
+        }
 
         private Node(int hash, Object key, Object value, Node prevInOrder) {
             this.hash = hash;
@@ -628,6 +654,18 @@ public final class JSHashMap {
         @Override
         public String toString() {
             return "Node [key=" + key + ", value=" + value + "]";
+        }
+    }
+
+    // Encode the key invariant in the node type without adding a field to every entry.
+    private static final class DoubleKeyNode extends Node {
+        private DoubleKeyNode(int hash, Double key, Object value, Node prevInOrder) {
+            super(hash, key, value, prevInOrder);
+        }
+
+        private boolean matches(double probe) {
+            double stored = (double) super.key;
+            return stored == probe || (Double.isNaN(probe) && Double.isNaN(stored));
         }
     }
 

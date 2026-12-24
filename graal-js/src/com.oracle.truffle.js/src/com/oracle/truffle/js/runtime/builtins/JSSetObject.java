@@ -79,6 +79,11 @@ public final class JSSetObject extends JSNonProxyObject {
         return map.getIntOrDefault(key, null) != null;
     }
 
+    public Boolean tryHasDouble(double key) {
+        Object value = map.tryGetDouble(key, Boolean.FALSE);
+        return value == null ? null : value == PRESENT;
+    }
+
     public boolean hasDouble(double key) {
         return map.getDoubleOrDefault(key, null) != null;
     }

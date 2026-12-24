@@ -81,8 +81,8 @@ public abstract class JSAgent {
     private boolean canBlock;
 
     /**
-     * ECMA 8.4 "PromiseJobs" job queue. Each job owns its call arguments, even if a callback
-     * reenters the queue.
+     * ECMA 8.4 "PromiseJobs" job queue. Each entry owns its call arguments unless it shares
+     * the fixed receiver and callable of a reusable host job.
      */
     private final Deque<Object[]> promiseJobsQueue;
 

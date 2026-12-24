@@ -174,6 +174,8 @@ public abstract class JSAgent {
         promiseJobsQueue.push(JSArguments.createZeroArg(Undefined.instance, job));
     }
 
+    // Sharing this insertion across prepared reactions and awaits keeps their compiled paths small.
+    @TruffleBoundary
     final void enqueuePromiseJob(Object[] arguments) {
         promiseJobsQueue.push(arguments);
     }

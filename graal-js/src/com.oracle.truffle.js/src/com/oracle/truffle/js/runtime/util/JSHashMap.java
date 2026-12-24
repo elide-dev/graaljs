@@ -434,10 +434,14 @@ public final class JSHashMap {
             // Do not replace a live pair on every fresh probe or colliding hash. Shared call
             // sites can race to fill a slot since every hit checks both identities.
             if (pair == null || pair.refersTo(null) || pair.stored.refersTo(null)) {
-                CompilerDirectives.transferToInterpreter();
-                cache[slot] = new EqualKeys(key, stored);
+                remember(cache, slot, key, stored);
             }
             return true;
+        }
+
+        @TruffleBoundary
+        private static void remember(EqualKeys[] cache, int slot, TruffleString key, TruffleString stored) {
+            cache[slot] = new EqualKeys(key, stored);
         }
     }
 

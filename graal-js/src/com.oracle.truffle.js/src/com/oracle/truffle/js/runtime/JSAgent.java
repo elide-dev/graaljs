@@ -170,11 +170,11 @@ public abstract class JSAgent {
         return new JobCallback(callback, getAsyncContextMapping());
     }
 
-    @TruffleBoundary
     public final void enqueuePromiseJob(JSFunctionObject job) {
         promiseJobsQueue.push(JSArguments.createZeroArg(Undefined.instance, job));
     }
 
+    // Sharing this insertion across prepared reactions and awaits keeps their compiled paths small.
     @TruffleBoundary
     final void enqueuePromiseJob(Object[] arguments) {
         promiseJobsQueue.push(arguments);

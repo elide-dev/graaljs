@@ -49,8 +49,10 @@ import static org.junit.Assert.assertNull;
 import static org.junit.Assert.assertThrows;
 import static org.junit.Assert.assertTrue;
 
+import java.lang.ref.Reference;
 import java.lang.reflect.Field;
 import java.util.ArrayList;
+import java.util.Arrays;
 import java.util.List;
 import java.util.Random;
 
@@ -196,6 +198,27 @@ public class JSHashMapTest {
             assertNull(map.tryHasString(key, lookup));
             assertEquals("absent", map.getOrDefault(key, hashKey(key), "absent"));
             assertEquals("value", map.tryGetString(Strings.fromJavaString("other"), "absent", lookup));
+        }
+    }
+
+    @Test
+    public void testClearedEqualStringCache() throws ReflectiveOperationException {
+        var lookup = JSHashMap.StringLookupNode.create();
+        var map = new JSHashMap();
+        String key = "x".repeat(512);
+        var stored = Strings.fromJavaString(key);
+        int hash = hashKey(stored);
+        map.put(stored, hash, 42);
+        Field field = JSHashMap.StringLookupNode.class.getDeclaredField("equalKeys");
+        field.setAccessible(true);
+        for (int i = 0; i < 32; i++) {
+            var probe = Strings.fromJavaString(key);
+            assertEquals(Boolean.TRUE, map.tryHasString(probe, lookup));
+            assertEquals(42, map.tryGetString(probe, "absent", lookup));
+            Reference<?>[] cache = (Reference<?>[]) field.get(lookup);
+            Reference<?> pair = Arrays.stream(cache).filter(entry -> entry != null).findFirst().orElseThrow();
+            assertEquals(probe, pair.get());
+            pair.clear();
         }
     }
 

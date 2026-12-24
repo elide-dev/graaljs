@@ -257,6 +257,23 @@ public class BigIntTest {
     }
 
     @Test
+    public void testMultiplyAddShift() {
+        BigInteger signBit = BigInteger.ONE.shiftLeft(63);
+        for (BigInteger base : List.of(BigInteger.valueOf(8), signBit, signBit.shiftLeft(1))) {
+            for (int delta = -1; delta <= 1; delta++) {
+                BigInteger positive = base.add(BigInteger.valueOf(delta));
+                for (BigInteger input : List.of(positive, positive.negate())) {
+                    BigInteger sum = input.multiply(BigInteger.valueOf(31)).add(BigInteger.valueOf(5));
+                    BigInt result = BigInt.fromBigInteger(input).multiplyAdd(BigInt.valueOf(31), BigInt.valueOf(5));
+                    assertArithmeticResult(sum, result);
+                    assertArithmeticResult(sum.shiftRight(4), result.shiftRight(4));
+                    assertArithmeticResult(sum.shiftLeft(4), result.shiftRight(-4));
+                }
+            }
+        }
+    }
+
+    @Test
     public void testArithmeticAcrossWordBoundaries() {
         BigInteger signBit = BigInteger.ONE.shiftLeft(63);
         BigInteger limit = BigInteger.ONE.shiftLeft(70);

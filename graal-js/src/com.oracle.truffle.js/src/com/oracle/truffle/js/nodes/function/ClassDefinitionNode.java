@@ -329,6 +329,9 @@ public final class ClassDefinitionNode extends NamedEvaluationTargetNode impleme
                     JSObject constructor,
                     JSObject proto,
                     HiddenKey privateBrand) {
+        if (memberDecorators == null) {
+            return;
+        }
         applyDecoratorsAndDefineMethods(frame, constructor, staticElements, staticExtraInitializers, true, constructor, privateBrand);
         applyDecoratorsAndDefineMethods(frame, proto, instanceElements, instanceExtraInitializers, false, constructor, privateBrand);
         applyDecoratorsToElements(frame, constructor, staticElements, staticExtraInitializers, true, constructor, privateBrand);
@@ -444,6 +447,10 @@ public final class ClassDefinitionNode extends NamedEvaluationTargetNode impleme
                         decorators = (Object[]) memberDecorators[i].execute(frame);
                     }
                     ClassElementDefinitionRecord classElementDef = memberNode.evaluateClassElementDefinition(frame, homeObject, realm, decorators);
+                    // Without element decorators, define each method before evaluating the next key.
+                    if (memberDecorators == null && !memberNode.isFieldOrStaticBlock()) {
+                        memberNode.defineClassElement(frame, homeObject, classElementDef);
+                    }
                     decorators = null;
                     if (isStatic) {
                         staticElements[staticElementIndex++] = classElementDef;

@@ -3953,6 +3953,8 @@ public final class BytecodeTranslator extends com.oracle.js.parser.ir.visitor.Tr
             assert !property.isProto();
 
             final int currentElementIndex = property.isStatic() ? staticElementCount++ : instanceElementCount++;
+            // Only classes with element decorators defer method definitions until all keys have been evaluated.
+            List<ParseResult.Void> definitions = classNode.hasClassElementDecorators() ? (property.isStatic() ? staticDefinitions : instanceDefinitions) : members;
             // Decorator expressions are evaluated before this element's key and value. Private
             // contexts additionally retain the lexical scope and private-member metadata needed
             // by context.access closures.
@@ -4123,7 +4125,6 @@ public final class BytecodeTranslator extends com.oracle.js.parser.ir.visitor.Tr
                 }
                 members.add(result);
                 if (!property.isClassField() && !property.isClassStaticBlock()) {
-                    List<ParseResult.Void> definitions = property.isStatic() ? staticDefinitions : instanceDefinitions;
                     definitions.add(b -> {
                         applyElementDecorators.acceptVoid(b);
                         if (property.isPrivate()) {
@@ -4232,7 +4233,6 @@ public final class BytecodeTranslator extends com.oracle.js.parser.ir.visitor.Tr
                     };
                 }
                 members.add(result);
-                List<ParseResult.Void> definitions = property.isStatic() ? staticDefinitions : instanceDefinitions;
                 definitions.add(b -> {
                     applyElementDecorators.acceptVoid(b);
                     if (property.isPrivate()) {

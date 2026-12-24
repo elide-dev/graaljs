@@ -46,6 +46,7 @@ import static org.junit.Assert.assertEquals;
 import static org.junit.Assert.assertFalse;
 import static org.junit.Assert.assertNotSame;
 import static org.junit.Assert.assertNull;
+import static org.junit.Assert.assertSame;
 import static org.junit.Assert.assertThrows;
 import static org.junit.Assert.assertTrue;
 
@@ -218,8 +219,17 @@ public class JSHashMapTest {
             assertEquals(42, map.tryGetString(probe, "absent", lookup));
             Reference<?>[] cache = (Reference<?>[]) field.get(lookup);
             Reference<?> pair = Arrays.stream(cache).filter(entry -> entry != null).findFirst().orElseThrow();
-            assertEquals(probe, pair.get());
-            pair.clear();
+            Field storedField = pair.getClass().getDeclaredField("stored");
+            storedField.setAccessible(true);
+            Reference<?> storedRef = (Reference<?>) storedField.get(pair);
+            assertSame(probe, pair.get());
+            assertSame(stored, storedRef.get());
+            // A collected key on either side must allow the next probe to refill this slot.
+            if (i % 2 == 0) {
+                pair.clear();
+            } else {
+                storedRef.clear();
+            }
         }
     }
 

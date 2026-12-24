@@ -406,13 +406,22 @@ public final class JSHashMap {
                 super(key);
                 this.stored = new WeakReference<>(stored);
             }
+
+            boolean matches(TruffleString key, TruffleString storedKey) {
+                if (JSConfig.SubstrateVM) {
+                    // Native Image can inline get() with the collector's read barrier. Each
+                    // refersTo() would call out of compiled guest code on every cache hit.
+                    return get() == key && stored.get() == storedKey;
+                }
+                return refersTo(key) && stored.refersTo(storedKey);
+            }
         }
 
         private boolean matches(TruffleString key, TruffleString stored, int hash) {
             int slot = hash & (CACHE_SIZE - 1);
             EqualKeys[] cache = equalKeys;
             EqualKeys pair = cache == null ? null : cache[slot];
-            if (pair != null && pair.refersTo(key) && pair.stored.refersTo(stored)) {
+            if (pair != null && pair.matches(key, stored)) {
                 return true;
             }
             if (!Strings.equals(equalNode, key, stored)) {

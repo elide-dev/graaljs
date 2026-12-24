@@ -40,6 +40,8 @@
  */
 package com.oracle.truffle.js.runtime.builtins;
 
+import java.util.List;
+
 import com.oracle.truffle.api.CompilerAsserts;
 import com.oracle.truffle.api.CompilerDirectives.TruffleBoundary;
 import com.oracle.truffle.api.nodes.Node;
@@ -179,17 +181,26 @@ public final class JSSlowArray extends JSAbstractArray {
         long oldLen = getLength(thisObj);
         long newLen = length;
         ScriptArray internalArray = arrayGetArrayType(thisObj);
-        boolean sealed = internalArray.isSealed();
-        boolean deleteSucceeded = true;
         if (newLen < oldLen) {
-            for (long idx = oldLen - 1; idx >= newLen; idx--) {
-                if (internalArray.hasElement(thisObj, idx)) {
-                    deleteSucceeded = !sealed;
-                } else {
-                    deleteSucceeded = JSOrdinary.INSTANCE.delete(thisObj, idx, false);
+            // setLength removes internal elements in bulk. The highest sealed element, if any,
+            // stops deletion just like a non-configurable ordinary index.
+            if (internalArray.isSealed()) {
+                newLen = Math.max(newLen, internalArray.lastElementIndex(thisObj) + 1);
+            }
+            // Ordinary keys are a snapshot with array indices in ascending order. Walk only
+            // those properties, preserving the descending deletion order of ArraySetLength.
+            List<Object> keys = ordinaryOwnPropertyKeys(thisObj, true, false);
+            for (int i = keys.size() - 1; i >= 0; i--) {
+                Object key = keys.get(i);
+                long index = JSRuntime.propertyKeyToArrayIndex(key);
+                if (!JSRuntime.isArrayIndex(index)) {
+                    continue;
                 }
-                if (!deleteSucceeded) {
-                    newLen = idx + 1;
+                if (index < newLen) {
+                    break;
+                }
+                if (!JSOrdinary.INSTANCE.delete(thisObj, key, false)) {
+                    newLen = index + 1;
                     break;
                 }
             }
@@ -199,7 +210,7 @@ public final class JSSlowArray extends JSAbstractArray {
         }
         arraySetArrayType(thisObj, internalArray.setLength(thisObj, newLen, doThrow));
 
-        if (!deleteSucceeded) {
+        if (newLen != length) {
             JSContext context = JavaScriptLanguage.getCurrentLanguage().getJSContext();
             return DefinePropertyUtil.reject(doThrow, context.isOptionNashornCompatibilityMode() ? "cannot set property: length" : CANNOT_REDEFINE_PROPERTY_LENGTH);
         }

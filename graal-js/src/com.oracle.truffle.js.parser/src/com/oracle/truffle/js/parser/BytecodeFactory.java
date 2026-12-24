@@ -2098,6 +2098,14 @@ public final class BytecodeFactory {
         };
     }
 
+    private ParseResult.Expr createIteratorNextMethod(ParseResult.Expr iteratorRecord) {
+        return b -> {
+            b.beginIteratorGetNextMethod();
+            iteratorRecord.accept(b);
+            b.endIteratorGetNextMethod();
+        };
+    }
+
     private ParseResult.Expr createGetMethod(ParseResult.Expr target, TruffleString propertyName) {
         return b -> {
             b.beginGetMethod(propertyName);
@@ -2467,9 +2475,7 @@ public final class BytecodeFactory {
             createCompletionIsNormal(loadLocal(receivedLocal)).accept(b);
             b.beginBlock();
             emitStoreLocal(innerResultLocal,
-                            createCheckIterResultObject(createAwait(
-                                            createIteratorNextWithValue(loadLocal(iteratorLocal), createCompletionValue(loadLocal(receivedLocal))),
-                                            asyncContextNode))).acceptVoid(b);
+                            createAsyncIteratorNext(loadLocal(iteratorLocal), createCompletionValue(loadLocal(receivedLocal)), asyncContextNode)).acceptVoid(b);
             b.beginIfThenElse();
             createIteratorComplete(loadLocal(innerResultLocal)).accept(b);
             b.beginBlock();
@@ -2760,9 +2766,16 @@ public final class BytecodeFactory {
         };
     }
 
-    public ParseResult.Expr createAsyncIteratorNext(ParseResult.Expr createReadNode,
-                    ParseResult.Expr asyncContextNode) {
-        return createCheckIterResultObject(createAwait(createIteratorNext(createReadNode), asyncContextNode));
+    public ParseResult.Expr createAsyncIteratorNext(ParseResult.Expr readIterator, ParseResult.Expr asyncContextNode) {
+        return createAsyncIteratorNext(readIterator, null, asyncContextNode);
+    }
+
+    private ParseResult.Expr createAsyncIteratorNext(ParseResult.Expr readIterator, ParseResult.Expr value, ParseResult.Expr asyncContextNode) {
+        // Synchronous IteratorNext checks the result too early for async iteration.
+        ParseResult.Expr next = createIteratorNextMethod(readIterator);
+        ParseResult.Expr target = createIteratorObject(readIterator);
+        ParseResult.Expr call = value == null ? createInvokeNullaryMethod(next, target) : createInvokeUnaryMethod(next, target, value);
+        return createCheckIterResultObject(createAwait(call, asyncContextNode));
     }
 
     public ParseResult.Expr createIteratorValue(ParseResult.Expr iterator) {

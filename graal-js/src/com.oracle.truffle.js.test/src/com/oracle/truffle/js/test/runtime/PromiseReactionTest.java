@@ -89,6 +89,8 @@ import com.oracle.truffle.js.runtime.builtins.JSFunctionObject;
 import com.oracle.truffle.js.runtime.builtins.JSPromiseObject;
 import com.oracle.truffle.js.runtime.interop.ScopeVariables;
 import com.oracle.truffle.js.runtime.objects.AsyncContext;
+import com.oracle.truffle.js.runtime.objects.JSDynamicObject;
+import com.oracle.truffle.js.runtime.objects.JSObject;
 import com.oracle.truffle.js.runtime.objects.JSObjectUtil;
 import com.oracle.truffle.js.runtime.objects.PromiseReactionRecord;
 import com.oracle.truffle.js.runtime.objects.Undefined;
@@ -1050,6 +1052,34 @@ public class PromiseReactionTest {
                 assertEquals(0, context.eval(ID, "Atomics.notify(a, 0)").asInt());
                 assertEquals(List.of("enqueue", "wake", "ok"), events);
             }
+        }
+    }
+
+    @Test
+    public void testGrowingMixedQueue() {
+        try (TestHelper helper = new TestHelper()) {
+            helper.runVoid("""
+                            var log = [];
+                            function makeJob(i) {
+                                return () => {
+                                    log.push(i);
+                                    Promise.resolve().then(() => log.push(i + 4097));
+                                };
+                            }
+                            var jobs = Array.from({length: 4097}, (_, i) => makeJob(i));
+                            """);
+            JSAgent agent = helper.getRealm().getAgent();
+            helper.enterContext();
+            try {
+                JSDynamicObject jobs = (JSDynamicObject) helper.getBinding(Strings.constant("jobs"));
+                for (int i = 0; i < 4097; i++) {
+                    agent.enqueuePromiseJob((JSFunctionObject) JSObject.get(jobs, i));
+                }
+                agent.processAllPromises(true);
+            } finally {
+                helper.leaveContext();
+            }
+            assertEquals(true, helper.run("log.length === 8194 && log.every((v, i) => v === i)"));
         }
     }
 

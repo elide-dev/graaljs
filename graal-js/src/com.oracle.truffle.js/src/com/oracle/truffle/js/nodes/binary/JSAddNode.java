@@ -55,6 +55,7 @@ import com.oracle.truffle.api.instrumentation.Tag;
 import com.oracle.truffle.api.nodes.Node;
 import com.oracle.truffle.api.nodes.NodeInfo;
 import com.oracle.truffle.api.profiles.InlinedBranchProfile;
+import com.oracle.truffle.api.profiles.ConditionProfile;
 import com.oracle.truffle.api.profiles.InlinedConditionProfile;
 import com.oracle.truffle.api.strings.TruffleString;
 import com.oracle.truffle.js.nodes.JavaScriptNode;
@@ -112,6 +113,7 @@ public abstract class JSAddNode extends JSBinaryNode {
     /** Only a literal addend can be read before the multiplication without side effects. */
     @NodeInfo(shortName = "+")
     private static final class MultiplyAddBigIntNode extends JSBinaryNode {
+        private final ConditionProfile cachedResult = ConditionProfile.create();
         @Child private JSAddNode add = JSAddNode.createUnoptimized();
 
         MultiplyAddBigIntNode(JavaScriptNode left, JavaScriptNode right) {
@@ -124,7 +126,7 @@ public abstract class JSAddNode extends JSBinaryNode {
                 Object lhs = product.getLeft().execute(frame);
                 Object rhs = product.getRight().execute(frame);
                 if (lhs instanceof BigInt a && rhs instanceof BigInt b) {
-                    return a.multiplyAdd(b, literal.executeBigInt(frame));
+                    return a.multiplyAdd(b, literal.executeBigInt(frame), cachedResult);
                 }
                 return add.execute(product.execute(lhs, rhs), literal.execute(frame));
             }

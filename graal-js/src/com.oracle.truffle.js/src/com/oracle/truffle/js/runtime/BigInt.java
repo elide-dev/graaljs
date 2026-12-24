@@ -51,6 +51,7 @@ import com.oracle.truffle.api.interop.TruffleObject;
 import com.oracle.truffle.api.interop.UnsupportedMessageException;
 import com.oracle.truffle.api.library.ExportLibrary;
 import com.oracle.truffle.api.library.ExportMessage;
+import com.oracle.truffle.api.profiles.ConditionProfile;
 import com.oracle.truffle.api.strings.TruffleString;
 import com.oracle.truffle.js.lang.JavaScriptLanguage;
 import com.oracle.truffle.js.runtime.interop.JSMetaType;
@@ -433,11 +434,20 @@ public final class BigInt implements Comparable<BigInt>, TruffleObject {
     }
 
     public BigInt multiplyAdd(BigInt factor, BigInt offset) {
+        return multiplyAdd(factor, offset, ConditionProfile.getUncached());
+    }
+
+    public BigInt multiplyAdd(BigInt factor, BigInt offset, ConditionProfile cachedResult) {
         if (fitsProduct(factor) && offset.extension != WIDE) {
             // Even with a 71-bit offset the exact sum fits in two signed words.
             long product = compact * factor.compact;
             long low = product + offset.compact;
             long high = productHigh(factor) + offset.highWord() + (Long.compareUnsigned(low, product) < 0 ? 1 : 0);
+            // Profile this choice at the arithmetic site so a wide-only site can still
+            // scalar-replace its intermediate without merging with a cached reference.
+            if (cachedResult.profile(high == (low >> 63) && low >= -CACHE_LIMIT && low < CACHE_LIMIT)) {
+                return SMALL[(int) low + CACHE_LIMIT];
+            }
             if (fitsHighWord(high)) {
                 return fromWords(high, low);
             }

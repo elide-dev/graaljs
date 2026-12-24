@@ -2266,7 +2266,9 @@ public final class ArrayPrototypeBuiltins extends JSBuiltinsContainer.SwitchEnum
             }
             int hint = capacityHint;
             int halfLength = (length + 1) / 2;
-            int[] storage = null;
+            // A positive hint means earlier calls consistently retained the same number of
+            // elements. Allocate once outside the loop. Keep allocation lazy for variable sizes.
+            int[] storage = hint > 0 ? new int[Math.min(hint, length)] : null;
             int kept = 0;
             int i = 0;
             for (; i < length && JSArray.isJSFastArray(array); i++) {
@@ -2282,8 +2284,13 @@ public final class ArrayPrototypeBuiltins extends JSBuiltinsContainer.SwitchEnum
                 }
                 if (predicateToBoolean.executeBoolean(intCallback.apply(i, value, array, callback, thisArg, null))) {
                     if (storage == null) {
-                        storage = new int[hint > 0 && hint <= length ? hint : halfLength];
+                        storage = new int[halfLength];
                     } else if (kept == storage.length) {
+                        if (capacityHint > 0) {
+                            // A larger result invalidates the size prediction for this call site.
+                            CompilerDirectives.transferToInterpreterAndInvalidate();
+                            capacityHint = 0;
+                        }
                         storage = Arrays.copyOf(storage, Math.min(length, Math.max(kept * 2, halfLength)));
                     }
                     storage[kept++] = value;
@@ -2295,8 +2302,9 @@ public final class ArrayPrototypeBuiltins extends JSBuiltinsContainer.SwitchEnum
             if (i < length) {
                 // Continue from the first unread index with the already selected values.
                 forEachIndexCall(array, callback, thisArg, i, length, new FilterState(result, kept));
-            } else if (CompilerDirectives.inInterpreter() && capacityHint != kept) {
-                // As in IteratorToArrayNode, use a stable result size and stop guessing if it varies.
+            } else if (capacityHint != kept && capacityHint != 0) {
+                // Stop speculating when the result size varies, including a transition to empty.
+                CompilerDirectives.transferToInterpreterAndInvalidate();
                 capacityHint = capacityHint < 0 ? kept : 0;
             }
             return result;

@@ -882,14 +882,19 @@ public final class ObjectFunctionBuiltins extends JSBuiltinsContainer.SwitchEnum
         }
 
         // Constant array storage is copied on the first write. Each call still gets a new array.
-        @Specialization(guards = {"ordinaryKeys(obj)", "obj.getShape() == shape"}, limit = "3")
+        @Specialization(guards = {"obj.getShape() == shape", "keys != null"}, limit = "3")
         protected JSDynamicObject keysOrdinary(JSObject obj,
                         @Cached("obj.getShape()") Shape shape,
                         @Cached(value = "keyArray(shape)", dimensions = 1) Object[] keys) {
             return JSArray.createEnumerationResult(getContext(), getRealm(), keys);
         }
 
+        @TruffleBoundary
         static Object[] keyArray(Shape shape) {
+            // Shape identity already implies the dynamic type. Check it only on cache fill.
+            if (!JSConfig.FastOwnKeys || shape.getDynamicType() != JSOrdinary.INSTANCE) {
+                return null;
+            }
             return JSShape.getEnumerablePropertyNames(shape).toArray();
         }
 

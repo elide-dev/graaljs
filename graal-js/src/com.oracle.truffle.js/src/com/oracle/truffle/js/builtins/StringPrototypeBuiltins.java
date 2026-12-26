@@ -2899,8 +2899,10 @@ public final class StringPrototypeBuiltins extends JSBuiltinsContainer.SwitchEnu
         }
 
         protected static final class ShortSliceCache {
-            private final ShortSlice[] entries = new ShortSlice[32];
-            @CompilerDirectives.CompilationFinal private int keyOffset = -1;
+            private static final int INDEX_BITS = 5;
+            private final ShortSlice[] entries = new ShortSlice[1 << INDEX_BITS];
+            // Bit position in the UTF-16 slice, or -1 for the original endpoint key.
+            @CompilerDirectives.CompilationFinal private int keyBit = -1;
             @CompilerDirectives.CompilationFinal private boolean full;
 
             @TruffleBoundary
@@ -2917,27 +2919,31 @@ public final class StringPrototypeBuiltins extends JSBuiltinsContainer.SwitchEnu
             // adopt a position if it separates every cached result and the incoming slice.
             @TruffleBoundary
             synchronized TruffleString reindex(TruffleString str, int start, int length) {
-                if (keyOffset >= 0) {
+                if (keyBit >= 0 || full) {
                     return null;
                 }
                 int mask = entries.length - 1;
                 ShortSlice[] reordered = new ShortSlice[entries.length];
-                offsets: for (int offset = 0; offset < length; offset++) {
-                    int slot = Strings.charAt(str, start + offset) & mask;
-                    for (ShortSlice entry : entries) {
-                        if (entry != null) {
-                            int index = Strings.charAt(entry.result, Math.min(offset, entry.length - 1)) & mask;
-                            if (index == slot || reordered[index] != null) {
-                                Arrays.fill(reordered, null);
-                                continue offsets;
+                // Prefer the low bits at any position, then try higher bits for code units
+                // that differ by multiples of the table size.
+                for (int shift = 0; shift < Character.SIZE; shift += INDEX_BITS) {
+                    offsets: for (int offset = 0; offset < length; offset++) {
+                        int slot = (Strings.charAt(str, start + offset) >>> shift) & mask;
+                        for (ShortSlice entry : entries) {
+                            if (entry != null) {
+                                int index = (Strings.charAt(entry.result, Math.min(offset, entry.length - 1)) >>> shift) & mask;
+                                if (index == slot || reordered[index] != null) {
+                                    Arrays.fill(reordered, null);
+                                    continue offsets;
+                                }
+                                reordered[index] = entry;
                             }
-                            reordered[index] = entry;
                         }
+                        TruffleString result = installShortSlice(str, start, length, reordered, slot);
+                        System.arraycopy(reordered, 0, entries, 0, entries.length);
+                        keyBit = offset * Character.SIZE + shift;
+                        return result;
                     }
-                    TruffleString result = installShortSlice(str, start, length, reordered, slot);
-                    System.arraycopy(reordered, 0, entries, 0, entries.length);
-                    keyOffset = offset;
-                    return result;
                 }
                 return null;
             }
@@ -2964,10 +2970,10 @@ public final class StringPrototypeBuiltins extends JSBuiltinsContainer.SwitchEnu
         private TruffleString lookupShortSlice(TruffleString str, int start, int length, ShortSliceCache cache,
                         TruffleString.ReadCharUTF16Node readChar, TruffleString.RegionEqualByteIndexNode equals, InlinedConditionProfile sameSource) throws SlowPathException {
             ShortSlice[] shortSlices = cache.entries;
-            int offset = cache.keyOffset;
+            int bit = cache.keyBit;
             // Start with both endpoints, then use a distinguishing code unit if needed.
-            int key = offset < 0 ? Strings.charAt(readChar, str, start) ^ Strings.charAt(readChar, str, start + length - 1)
-                            : Strings.charAt(readChar, str, start + Math.min(offset, length - 1));
+            int key = bit < 0 ? Strings.charAt(readChar, str, start) ^ Strings.charAt(readChar, str, start + length - 1)
+                            : Strings.charAt(readChar, str, start + Math.min(bit / Character.SIZE, length - 1)) >>> (bit % Character.SIZE);
             int slot = key & (shortSlices.length - 1);
             ShortSlice entry = shortSlices[slot];
             if (CompilerDirectives.injectBranchProbability(CompilerDirectives.SLOWPATH_PROBABILITY, entry == null)) {
@@ -2989,7 +2995,7 @@ public final class StringPrototypeBuiltins extends JSBuiltinsContainer.SwitchEnu
                             Strings.regionEquals(equals, str, start, entry.result, 0, length))) {
                 return entry.result;
             }
-            if (offset < 0) {
+            if (bit < 0) {
                 CompilerDirectives.transferToInterpreterAndInvalidate();
                 TruffleString result = cache.reindex(str, start, length);
                 if (result != null) {

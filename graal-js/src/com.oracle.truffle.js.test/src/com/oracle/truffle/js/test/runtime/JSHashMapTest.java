@@ -287,7 +287,11 @@ public class JSHashMapTest {
                                 }
                             }
                             for (let i = 0; i < 16384; i++) check(probes[i & 1], (i & 1) + 1);
+                            // Switch to the stored keys at the same site, then alternate the two
+                            // paths. Aa and BB have the same hash and must remain distinct.
+                            for (let i = 0; i < 16384; i++) check((i & 2 ? probes : labels)[i & 1], (i & 1) + 1);
                             map.set(probes[0], 42);
+                            check(labels[0], 42);
                             check(probes[0], 42);
                             map.set('extra', 0);
                             set.add('extra');
@@ -299,6 +303,14 @@ public class JSHashMapTest {
                             map.set(labels[0], 99);
                             set.add(labels[0]);
                             check(probes[0], 99);
+                            map.clear();
+                            set.clear();
+                            check(labels[0], undefined);
+                            check(probes[1], undefined);
+                            map.set(probes[1], 7);
+                            set.add(probes[1]);
+                            check(labels[1], 7);
+                            check(probes[1], 7);
                             """);
         }
     }

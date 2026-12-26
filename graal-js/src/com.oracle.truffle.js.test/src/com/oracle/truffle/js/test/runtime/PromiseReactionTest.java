@@ -800,6 +800,30 @@ public class PromiseReactionTest {
     }
 
     @Test
+    public void testAwaitNormalAndAbruptResumption() {
+        try (Context context = JSTest.newContextBuilder().build()) {
+            context.eval(ID, """
+                            const log = [];
+                            const error = {};
+                            async function run(count) {
+                                let value = 0;
+                                for (let i = 0; i < count; ++i) value = await (value + 1);
+                                log.push(value);
+                            }
+                            for (const n of [8, 2, 1, 0]) run(n);
+                            (async () => {
+                                try { await Promise.reject(error); }
+                                catch (e) { log.push(e === error); }
+                                log.push(await undefined === undefined);
+                                log.push(await null === null);
+                                log.push(await error === error);
+                            })();
+                            """);
+            assertEquals("0,1,true,2,true,true,true,8", context.eval(ID, "log.join()").asString());
+        }
+    }
+
+    @Test
     public void testCompiledAwaitFallbackInSharedEngine() {
         ByteArrayOutputStream log = new ByteArrayOutputStream();
         Engine.Builder builder = JSTest.newEngineBuilder().err(log);

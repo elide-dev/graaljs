@@ -286,21 +286,26 @@ public abstract class AbstractAwaitNode extends JavaScriptNode implements Resuma
     }
 
     protected final Completion resumeAwaitCompletion(VirtualFrame frame) {
-        // We have been restored at this point. The frame contains the resumption state.
-        Completion result = (Completion) readAsyncResultNode.execute(frame);
-        echoInput(frame, result.getValue());
-        return result;
+        Object result = readAsyncResultNode.execute(frame);
+        Completion completion = result instanceof Completion c ? c : Completion.forNormal(result);
+        echoInput(frame, completion.getValue());
+        return completion;
     }
 
     protected final Object resumeAwait(VirtualFrame frame) {
-        Completion result = resumeAwaitCompletion(frame);
-        if (resumptionTypeProf.profile(result.isNormal())) {
-            return result.getValue();
-        } else {
-            assert result.isThrow();
-            Object reason = result.getValue();
-            throw JSRuntime.getException(reason, this);
+        // Async generators and modules still provide records for normal completions.
+        Object result = readAsyncResultNode.execute(frame);
+        if (result instanceof Completion completion) {
+            Object value = completion.getValue();
+            echoInput(frame, value);
+            if (resumptionTypeProf.profile(completion.isNormal())) {
+                return value;
+            }
+            assert completion.isThrow();
+            throw JSRuntime.getException(value, this);
         }
+        echoInput(frame, result);
+        return result;
     }
 
     private PromiseCapabilityRecord newPromiseCapability() {

@@ -88,6 +88,13 @@ public class StringSliceTest {
 
     @Test
     public void reuseRotatingHostsAcrossSourceChanges() {
+        checkRotatingHosts(1);
+        // The low five bits of every code unit are identical in these sets.
+        checkRotatingHosts(32);
+        checkRotatingHosts(1024);
+    }
+
+    private static void checkRotatingHosts(int stride) {
         try (TestHelper helper = new TestHelper(JSTest.newContextBuilder().allowExperimentalOptions(true).option("js.string-lazy-substrings", "true"))) {
             helper.enterContext();
             try {
@@ -95,19 +102,19 @@ public class StringSliceTest {
                 TruffleString[] urls = new TruffleString[32];
                 TruffleString[] results = new TruffleString[32];
                 for (int i = 0; i < urls.length; i++) {
-                    urls[i] = Strings.fromJavaString("https://" + (char) ('A' + i) + ".example/a?" + i);
+                    urls[i] = Strings.fromJavaString("https://" + (char) ('A' + stride * i) + ".example/a?" + i);
                 }
                 for (int width : new int[]{8, 32, 32, 32}) {
                     for (int i = 0; i < width; i++) {
                         TruffleString result = (TruffleString) JSFunction.call(slice, Undefined.instance, new Object[]{urls[i]});
-                        assertEquals((char) ('A' + i) + ".example", Strings.toJavaString(result));
+                        assertEquals((char) ('A' + stride * i) + ".example", Strings.toJavaString(result));
                         results[i] = result;
                     }
                 }
                 for (int i = 0; i < urls.length; i++) {
                     assertSame(results[i], JSFunction.call(slice, Undefined.instance, new Object[]{urls[i]}));
                     // A distinct, wider string with the same slice still hits by content.
-                    TruffleString other = Strings.fromJavaString("\u6c34ttps://" + (char) ('A' + i) + ".example/b");
+                    TruffleString other = Strings.fromJavaString("\u6c34ttps://" + (char) ('A' + stride * i) + ".example/b");
                     assertSame(results[i], JSFunction.call(slice, Undefined.instance, new Object[]{other}));
                 }
                 // The same first and last characters do not imply the same contents.

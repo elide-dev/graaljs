@@ -388,6 +388,8 @@ public final class JSHashMap {
         @Child private TruffleString.EqualNode equalNode = TruffleString.EqualNode.create();
         private final ConditionProfile linear = ConditionProfile.create();
         private final BranchProfile possibleMatch = BranchProfile.create();
+        private final BranchProfile linearCollision = BranchProfile.create();
+        @CompilationFinal private boolean seenLinearIdentity;
         @CompilationFinal(dimensions = 0) private volatile EqualKeys[] equalKeys;
 
         private StringLookupNode() {
@@ -417,7 +419,16 @@ public final class JSHashMap {
             }
         }
 
-        private boolean matches(TruffleString key, TruffleString stored, int hash) {
+        private boolean matches(TruffleString key, TruffleString stored, int hash, boolean linearLookup) {
+            if (key == stored) {
+                // Equal-but-distinct probes and misses can use the hash scan alone. Only add
+                // the early identity checks at sites that actually see stored keys.
+                if (linearLookup && !seenLinearIdentity) {
+                    CompilerDirectives.transferToInterpreterAndInvalidate();
+                    seenLinearIdentity = true;
+                }
+                return true;
+            }
             int slot = hash & (CACHE_SIZE - 1);
             EqualKeys[] cache = equalKeys;
             EqualKeys pair = cache == null ? null : cache[slot];
@@ -425,6 +436,9 @@ public final class JSHashMap {
                 return true;
             }
             if (!Strings.equals(equalNode, key, stored)) {
+                if (linearLookup) {
+                    linearCollision.enter();
+                }
                 return false;
             }
             // In Native Image direct comparison of short keys costs less than checking two
@@ -470,7 +484,7 @@ public final class JSHashMap {
             return defaultValue;
         }
         int hash = mixHash(lookup.hashNode.execute(key, TruffleString.Encoding.UTF_16));
-        if (linear && head.key instanceof TruffleString) {
+        if (linear && lookup.seenLinearIdentity && head.key instanceof TruffleString) {
             // Resolve repeated identities without scanning. Never skip a non-string entry, since
             // an interop comparison may have observable effects.
             if (head.key == key && head.hash == hash) {
@@ -493,7 +507,7 @@ public final class JSHashMap {
             if (!(node.key instanceof TruffleString stored)) {
                 return null;
             }
-            if (stored == key || lookup.matches(key, stored, hash)) {
+            if (lookup.matches(key, stored, hash, linear)) {
                 return membership ? Boolean.TRUE : node.value;
             }
         }

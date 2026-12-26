@@ -42,6 +42,7 @@ package com.oracle.truffle.js.builtins;
 
 import java.lang.ref.WeakReference;
 import java.text.Collator;
+import java.text.Normalizer;
 import java.util.ArrayList;
 import java.util.Arrays;
 import java.util.EnumSet;
@@ -3371,24 +3372,24 @@ public final class StringPrototypeBuiltins extends JSBuiltinsContainer.SwitchEnu
                         @Cached TruffleString.FromJavaStringNode fromJavaStringNode) {
             requireObjectCoercible(thisObj);
             TruffleString thisStr = toString(thisObj);
-            Normalizer2 normalizer;
+            Normalizer.Form useForm;
             if (form == Undefined.instance) {
-                normalizer = Normalizer2.getNFCInstance();
+                useForm = Normalizer.Form.NFC;
             } else {
                 TruffleString formStr = toString(form);
                 if (Strings.equals(stringEqualsNode, formStr, Strings.NFC)) {
-                    normalizer = Normalizer2.getNFCInstance();
+                    useForm = Normalizer.Form.NFC;
                 } else if (Strings.equals(stringEqualsNode, formStr, Strings.NFD)) {
-                    normalizer = Normalizer2.getNFDInstance();
+                    useForm = Normalizer.Form.NFD;
                 } else if (Strings.equals(stringEqualsNode, formStr, Strings.NFKC)) {
-                    normalizer = Normalizer2.getNFKCInstance();
+                    useForm = Normalizer.Form.NFKC;
                 } else if (Strings.equals(stringEqualsNode, formStr, Strings.NFKD)) {
-                    normalizer = Normalizer2.getNFKDInstance();
+                    useForm = Normalizer.Form.NFKD;
                 } else {
                     throw Errors.createRangeError("The normalization form should be one of NFC, NFD, NFKC, NFKD.");
                 }
             }
-            String normalized = doNormalize(Strings.toJavaString(toJavaStringNode, thisStr), normalizer, getContext().getStringLengthLimit());
+            String normalized = doNormalize(Strings.toJavaString(toJavaStringNode, thisStr), useForm, getContext().getStringLengthLimit());
             return Strings.fromJavaString(fromJavaStringNode, normalized);
         }
 
@@ -3397,7 +3398,14 @@ public final class StringPrototypeBuiltins extends JSBuiltinsContainer.SwitchEnu
          * result over the string length limit is rejected before it is fully built.
          */
         @TruffleBoundary
-        private static String doNormalize(String str, Normalizer2 normalizer, int stringLengthLimit) {
+        private static String doNormalize(String str, Normalizer.Form form, int stringLengthLimit) {
+            // ICU can load normalization data on first use. Keep that work out of guest compilation.
+            Normalizer2 normalizer = switch (form) {
+                case NFC -> Normalizer2.getNFCInstance();
+                case NFD -> Normalizer2.getNFDInstance();
+                case NFKC -> Normalizer2.getNFKCInstance();
+                case NFKD -> Normalizer2.getNFKDInstance();
+            };
             int length = str.length();
             int start = normalizer.spanQuickCheckYes(str);
             if (start == length) {
@@ -3411,7 +3419,7 @@ public final class StringPrototypeBuiltins extends JSBuiltinsContainer.SwitchEnu
                     end++;
                 }
                 String chunk = normalizer.normalize(str.substring(start, end));
-                if (result.length() + chunk.length() > stringLengthLimit) {
+                if (chunk.length() > stringLengthLimit - result.length()) {
                     throw Errors.createRangeErrorInvalidStringLength();
                 }
                 result.append(chunk);

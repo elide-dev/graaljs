@@ -57,6 +57,7 @@ import org.junit.Test;
 
 import com.oracle.truffle.api.nodes.RootNode;
 import com.oracle.truffle.js.lang.JavaScriptLanguage;
+import com.oracle.truffle.js.nodes.bytecode.JSBytecodeRootNode;
 import com.oracle.truffle.js.nodes.function.JSFunctionExpressionNode;
 import com.oracle.truffle.js.runtime.JSContextOptions;
 import com.oracle.truffle.js.runtime.JSRealm;
@@ -82,17 +83,28 @@ public class PreinitializationCallTargetsTest {
 
     @Test
     public void preInitializationCreatesNestedFunctionCallTargets() throws Exception {
-        assertCallTargetsCreated(preInitializeAndGetFunctions(false));
+        assertCallTargetsCreated(preInitializeAndGetFunctions(false, false));
+    }
+
+    @Test
+    public void preInitializationCreatesBytecodeFunctionCallTargets() throws Exception {
+        assertCallTargetsCreated(preInitializeAndGetFunctions(false, true));
+    }
+
+    @Test
+    public void preInitializationCreatesBytecodeFunctionCallTargetsWithLazyTranslation() throws Exception {
+        assertCallTargetsCreated(preInitializeAndGetFunctions(true, true));
     }
 
     @Test
     public void preInitializationCreatesNestedFunctionCallTargetsWithLazyTranslation() throws Exception {
-        assertCallTargetsCreated(preInitializeAndGetFunctions(true));
+        assertCallTargetsCreated(preInitializeAndGetFunctions(true, false));
     }
 
     /**
      * Without pre-initialization, the call target of a function that has not been called yet is
-     * not created, and with {@code js.lazy-translation} its body is not translated.
+     * not created. With {@code js.lazy-translation}, the AST interpreter also defers translation
+     * of its body.
      */
     @Test
     public void callTargetsAreCreatedOnFirstCallWithoutPreInitialization() throws Exception {
@@ -107,7 +119,7 @@ public class PreinitializationCallTargetsTest {
                 context.leave();
             }
         }
-        try (Context context = JSTest.newContextBuilder().option(JSContextOptions.LAZY_TRANSLATION_NAME, "true").build()) {
+        try (Context context = JSTest.newContextBuilder().option(JSContextOptions.USE_BCI_NAME, "false").option(JSContextOptions.LAZY_TRANSLATION_NAME, "true").build()) {
             context.eval(Source.create("js", SOURCE));
             context.enter();
             try {
@@ -134,7 +146,7 @@ public class PreinitializationCallTargetsTest {
      * context that uses the pre-initialized context, and returns the data of the functions it
      * defines, by name, as they are before any of them is called.
      */
-    private static Map<String, JSFunctionData> preInitializeAndGetFunctions(boolean lazyTranslation) throws Exception {
+    private static Map<String, JSFunctionData> preInitializeAndGetFunctions(boolean lazyTranslation, boolean bytecode) throws Exception {
         Class<?> holder = Class.forName("org.graalvm.polyglot.Engine$ImplHolder", true, PreinitializationCallTargetsTest.class.getClassLoader());
         Method preInitializeEngine = holder.getDeclaredMethod("preInitializeEngine");
         Method resetPreInitializedEngine = holder.getDeclaredMethod("resetPreInitializedEngine");
@@ -142,12 +154,14 @@ public class PreinitializationCallTargetsTest {
         resetPreInitializedEngine.setAccessible(true);
         String[][] properties = {
                         {"polyglot.image-build-time.PreinitializeContexts", "js"},
+                        {"polyglot." + JSContextOptions.USE_BCI_NAME, String.valueOf(bytecode)},
                         {"polyglot." + JSContextOptions.LAZY_TRANSLATION_NAME, String.valueOf(lazyTranslation)},
         };
+        Map<String, String> previous = new HashMap<>();
         Source source = Source.newBuilder("js", SOURCE, "preinit.js").buildLiteral();
         try {
             for (String[] property : properties) {
-                System.setProperty(property[0], property[1]);
+                previous.put(property[0], System.setProperty(property[0], property[1]));
             }
             PreinitializedSources.register(source);
             preInitializeEngine.invoke(null);
@@ -158,16 +172,31 @@ public class PreinitializationCallTargetsTest {
                     Map<String, JSFunctionData> functions = new HashMap<>();
                     JSFunctionData outer = getOuterFunctionData(context);
                     functions.put(OUTER, outer);
-                    collectFunctions(outer.getRootNode(), functions);
+                    if (bytecode) {
+                        JSBytecodeRootNode root = (JSBytecodeRootNode) outer.getRootNode();
+                        var roots = root.getRootNodes();
+                        for (var node : roots.getNodes()) {
+                            if (node != roots.getNode(0)) {
+                                JSFunctionData function = ((JSBytecodeRootNode) node).getFunctionData();
+                                functions.put(Strings.toJavaString(function.getName()), function);
+                            }
+                        }
+                    } else {
+                        collectFunctions(outer.getRootNode(), functions);
+                    }
                     return functions;
                 } finally {
                     context.leave();
                 }
             }
         } finally {
-            for (String[] property : properties) {
-                System.clearProperty(property[0]);
-            }
+            previous.forEach((key, value) -> {
+                if (value == null) {
+                    System.clearProperty(key);
+                } else {
+                    System.setProperty(key, value);
+                }
+            });
             resetPreInitializedEngine.invoke(null);
         }
     }

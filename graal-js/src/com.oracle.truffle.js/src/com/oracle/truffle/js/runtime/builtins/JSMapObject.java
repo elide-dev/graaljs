@@ -51,7 +51,9 @@ import com.oracle.truffle.api.interop.UnknownKeyException;
 import com.oracle.truffle.api.library.CachedLibrary;
 import com.oracle.truffle.api.library.ExportLibrary;
 import com.oracle.truffle.api.library.ExportMessage;
+import com.oracle.truffle.api.nodes.Node;
 import com.oracle.truffle.api.object.Shape;
+import com.oracle.truffle.api.profiles.InlinedConditionProfile;
 import com.oracle.truffle.api.strings.TruffleString;
 import com.oracle.truffle.js.builtins.helper.JSCollectionsHashCodeNode;
 import com.oracle.truffle.js.builtins.helper.JSCollectionsNormalizeNode;
@@ -64,6 +66,7 @@ import com.oracle.truffle.js.runtime.ToDisplayStringFormat;
 import com.oracle.truffle.js.runtime.interop.InteropArray;
 import com.oracle.truffle.js.runtime.objects.JSDynamicObject;
 import com.oracle.truffle.js.runtime.objects.JSNonProxyObject;
+import com.oracle.truffle.js.runtime.objects.Undefined;
 import com.oracle.truffle.js.runtime.util.JSHashMap;
 
 @ExportLibrary(InteropLibrary.class)
@@ -81,6 +84,22 @@ public final class JSMapObject extends JSNonProxyObject {
 
     public Object getOrDefault(Object key, int hashCode, Object defaultValue) {
         return map.getOrDefault(key, hashCode, defaultValue);
+    }
+
+    public Object tryGetString(TruffleString key, JSHashMap.StringLookupNode lookup) {
+        return map.tryGetString(key, Undefined.instance, lookup);
+    }
+
+    public Object getInt(int key, Object defaultValue) {
+        return map.getIntOrDefault(key, defaultValue);
+    }
+
+    public Object tryGetDouble(double key, Node node, InlinedConditionProfile tiny, InlinedConditionProfile doubleHead) {
+        return map.tryGetDouble(key, Undefined.instance, node, tiny, doubleHead);
+    }
+
+    public Object getDouble(double key, Object defaultValue) {
+        return map.getDoubleOrDefault(key, defaultValue);
     }
 
     public boolean has(Object key, int hashCode) {

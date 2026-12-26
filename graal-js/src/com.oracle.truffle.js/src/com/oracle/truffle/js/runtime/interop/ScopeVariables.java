@@ -784,7 +784,8 @@ public final class ScopeVariables implements TruffleObject {
     }
 
     private static boolean isArrowFunctionWithThisCaptured(JSFunctionObject function) {
-        return !JSFunction.isConstructor(function) && JSFunction.isClassPrototypeInitialized(function);
+        // Call-only builtins can capture internal promise state in this slot.
+        return !JSFunction.isBuiltin(function) && !JSFunction.isConstructor(function) && JSFunction.isClassPrototypeInitialized(function);
     }
 
     static final class ReadThisNode extends JavaScriptNode {

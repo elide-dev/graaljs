@@ -42,7 +42,9 @@ package com.oracle.truffle.js.nodes.promise;
 
 import java.util.List;
 
+import com.oracle.truffle.api.CallTarget;
 import com.oracle.truffle.api.CompilerDirectives;
+import com.oracle.truffle.api.RootCallTarget;
 import com.oracle.truffle.api.TruffleStackTraceElement;
 import com.oracle.truffle.api.dsl.Cached;
 import com.oracle.truffle.api.dsl.GenerateUncached;
@@ -61,6 +63,7 @@ import com.oracle.truffle.api.profiles.ConditionProfile;
 import com.oracle.truffle.js.nodes.JavaScriptBaseNode;
 import com.oracle.truffle.js.nodes.access.PropertyGetNode;
 import com.oracle.truffle.js.nodes.control.AwaitNode;
+import com.oracle.truffle.js.nodes.control.AwaitResumeNode;
 import com.oracle.truffle.js.nodes.control.TryCatchNode;
 import com.oracle.truffle.js.nodes.function.JSFunctionCallNode;
 import com.oracle.truffle.js.runtime.Errors;
@@ -69,13 +72,12 @@ import com.oracle.truffle.js.runtime.JSArguments;
 import com.oracle.truffle.js.runtime.JSContext;
 import com.oracle.truffle.js.runtime.JSFrameUtil;
 import com.oracle.truffle.js.runtime.JavaScriptRootNode;
-import com.oracle.truffle.js.runtime.JobCallback;
 import com.oracle.truffle.js.runtime.PromiseHook;
 import com.oracle.truffle.js.runtime.Strings;
 import com.oracle.truffle.js.runtime.builtins.JSFunction;
 import com.oracle.truffle.js.runtime.builtins.JSFunctionData;
 import com.oracle.truffle.js.runtime.builtins.JSFunctionObject;
-import com.oracle.truffle.js.runtime.objects.JSDynamicObject;
+import com.oracle.truffle.js.runtime.objects.AsyncContext;
 import com.oracle.truffle.js.runtime.objects.PromiseCapabilityRecord;
 import com.oracle.truffle.js.runtime.objects.PromiseReactionRecord;
 import com.oracle.truffle.js.runtime.objects.Undefined;
@@ -112,12 +114,89 @@ public abstract class PromiseReactionJobNode extends JavaScriptBaseNode {
         return function;
     }
 
-    private static JSFunctionData createPromiseReactionJobImpl(JSContext context) {
+    public static JSFunctionData createPromiseReactionJobImpl(JSContext context) {
         return JSFunctionData.createCallOnly(context, new PromiseReactionJobRootNode(context).getCallTarget(), 0, Strings.EMPTY_STRING);
     }
 
-    public static class PromiseReactionJobRootNode extends JavaScriptRootNode implements InstrumentableNode {
-        private final JSContext context;
+    public static JSFunctionData createFulfilledAwaitJob(JSContext context) {
+        return JSFunctionData.createCallOnly(context, new FulfilledAwaitJobRootNode(context).getCallTarget(), 0, Strings.EMPTY_STRING);
+    }
+
+    /**
+     * Guard for embedders draining the agent queue in a compiled loop. Recognizes both ordinary
+     * promise reactions and prepared await continuations. Thenable resolution and unrelated
+     * microtasks must still take the host's normal dispatch path.
+     * <p>
+     * A match does not imply a shared call target. Guard each direct call by target identity,
+     * pass the original queued arguments unchanged to {@link JSFunction#callDirectInFunctionRealm},
+     * and leave queue ownership, ordering and checkpoints to the host.
+     */
+    public static boolean isReactionJobTarget(CallTarget target) {
+        return target instanceof RootCallTarget root && root.getRootNode() instanceof AbstractPromiseJobRootNode;
+    }
+
+    public abstract static class AbstractPromiseJobRootNode extends JavaScriptRootNode implements InstrumentableNode {
+        protected final JSContext context;
+
+        AbstractPromiseJobRootNode(JSContext context) {
+            super(context.getLanguage(), null, null);
+            this.context = context;
+        }
+
+        @Override
+        public boolean isCaptureFramesForTrace(@SuppressWarnings("unused") boolean compiledFrame) {
+            return context.isOptionAsyncStackTraces();
+        }
+
+        @Override
+        public boolean hasTag(Class<? extends Tag> tag) {
+            return tag == StandardTags.RootTag.class;
+        }
+
+        @Override
+        public boolean isInstrumentable() {
+            return false;
+        }
+
+        @Override
+        public WrapperNode createWrapper(ProbeNode probe) {
+            throw Errors.shouldNotReachHere();
+        }
+    }
+
+    private static final class FulfilledAwaitJobRootNode extends AbstractPromiseJobRootNode {
+        @Child private AwaitResumeNode resume = AwaitResumeNode.create(false);
+
+        FulfilledAwaitJobRootNode(JSContext context) {
+            super(context);
+        }
+
+        @Override
+        public Object execute(VirtualFrame frame) {
+            Object[] args = frame.getArguments();
+            JSAgent agent = getRealm().getAgent();
+            Object previousData = agent.swapContinuationPreservedEmbedderData(Undefined.instance);
+            AsyncContext previousMapping = agent.asyncContextSwap(AsyncContext.empty());
+            try {
+                CallTarget target = (CallTarget) JSArguments.getUserArgument(args, 0);
+                return resume.execute(target, JSArguments.getUserArgument(args, 1), JSArguments.getUserArgument(args, 2), JSArguments.getUserArgument(args, 3));
+            } finally {
+                agent.asyncContextSwap(previousMapping);
+                agent.setContinuationPreservedEmbedderData(previousData);
+            }
+        }
+
+        @Override
+        protected List<TruffleStackTraceElement> findAsynchronousFrames(Frame frame) {
+            if (!context.isOptionAsyncStackTraces()) {
+                return null;
+            }
+            PromiseCapabilityRecord capability = (PromiseCapabilityRecord) JSArguments.getUserArgument(frame.getArguments(), 2);
+            return AwaitNode.findAsyncStackFramesFromPromise(capability.getPromise());
+        }
+    }
+
+    public static final class PromiseReactionJobRootNode extends AbstractPromiseJobRootNode {
         @Child private PropertyGetNode getReaction;
         @Child private PropertyGetNode getArgument;
         @Child private JSFunctionCallNode callResolveNode;
@@ -127,20 +206,28 @@ public abstract class PromiseReactionJobNode extends JavaScriptBaseNode {
         private final ConditionProfile handlerProf = ConditionProfile.create();
 
         PromiseReactionJobRootNode(JSContext context) {
-            super(context.getLanguage(), null, null);
-            this.context = context;
+            super(context);
             this.getReaction = PropertyGetNode.createGetHidden(REACTION_KEY, context);
             this.getArgument = PropertyGetNode.createGetHidden(ARGUMENT_KEY, context);
         }
 
+        private PromiseReactionRecord reaction(Frame frame) {
+            Object[] args = frame.getArguments();
+            return (PromiseReactionRecord) (JSArguments.getUserArgumentCount(args) == 2 ? JSArguments.getUserArgument(args, 0) : getReaction.getValue(JSFrameUtil.getFunctionObject(frame)));
+        }
+
+        private Object argument(Frame frame) {
+            Object[] args = frame.getArguments();
+            return JSArguments.getUserArgumentCount(args) == 2 ? JSArguments.getUserArgument(args, 1) : getArgument.getValue(JSFrameUtil.getFunctionObject(frame));
+        }
+
         @Override
         public Object execute(VirtualFrame frame) {
-            JSDynamicObject functionObject = JSFrameUtil.getFunctionObject(frame);
-            PromiseReactionRecord reaction = (PromiseReactionRecord) getReaction.getValue(functionObject);
-            Object argument = getArgument.getValue(functionObject);
+            PromiseReactionRecord reaction = reaction(frame);
+            Object argument = argument(frame);
 
             PromiseCapabilityRecord promiseCapability = reaction.getCapability();
-            JobCallback handler = reaction.getHandler();
+            Object handler = reaction.getHandlerCallback();
             assert promiseCapability != null || handler != null;
             JSAgent agent = getRealm().getAgent();
             Object previousEmbedderData = agent.swapContinuationPreservedEmbedderData(reaction.getContinuationPreservedEmbedderData());
@@ -158,7 +245,7 @@ public abstract class PromiseReactionJobNode extends JavaScriptBaseNode {
                     fulfill = reaction.isFulfill();
                 } else {
                     try {
-                        handlerResult = callHandler().executeCall(JSArguments.createOneArg(Undefined.instance, handler.callback(), argument));
+                        handlerResult = callHandler().executeCall(JSArguments.createOneArg(Undefined.instance, handler, argument));
                         // If promiseCapability is undefined, return NormalCompletion(empty).
                         if (promiseCapability == null) {
                             return Undefined.instance;
@@ -224,42 +311,21 @@ public abstract class PromiseReactionJobNode extends JavaScriptBaseNode {
         }
 
         @Override
-        public boolean isCaptureFramesForTrace(@SuppressWarnings("unused") boolean compiledFrame) {
-            return context.isOptionAsyncStackTraces();
-        }
-
-        @Override
         protected List<TruffleStackTraceElement> findAsynchronousFrames(Frame frame) {
             if (!context.isOptionAsyncStackTraces()) {
                 return null;
             }
 
-            JSDynamicObject functionObject = JSFrameUtil.getFunctionObject(frame);
-            PromiseReactionRecord reaction = (PromiseReactionRecord) getReaction.getValue(functionObject);
+            PromiseReactionRecord reaction = reaction(frame);
             PromiseCapabilityRecord promiseCapability = reaction.getCapability();
             if (promiseCapability != null && !promiseCapability.isThrowaway()) {
                 return AwaitNode.findAsyncStackFramesFromPromise(promiseCapability.getPromise());
             }
-            Object argument = getArgument.getValue(functionObject);
-            if (reaction.getHandler() != null && reaction.getHandler().callback() instanceof JSFunctionObject callbackFunction) {
+            Object argument = argument(frame);
+            if (reaction.getHandlerCallback() instanceof JSFunctionObject callbackFunction) {
                 return AwaitNode.findAsyncStackFramesFromHandler(callbackFunction, argument);
             }
             return null;
-        }
-
-        @Override
-        public boolean hasTag(Class<? extends Tag> tag) {
-            return tag == StandardTags.RootTag.class;
-        }
-
-        @Override
-        public boolean isInstrumentable() {
-            return false;
-        }
-
-        @Override
-        public WrapperNode createWrapper(ProbeNode probe) {
-            throw Errors.shouldNotReachHere();
         }
     }
 }

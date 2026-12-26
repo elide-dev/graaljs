@@ -54,8 +54,10 @@ import com.oracle.truffle.api.nodes.RootNode;
 import com.oracle.truffle.js.nodes.JavaScriptNode;
 import com.oracle.truffle.js.nodes.access.JSConstantNode;
 import com.oracle.truffle.js.nodes.access.OrdinaryCreateFromConstructorNode;
+import com.oracle.truffle.js.runtime.JSContextOptions;
 import com.oracle.truffle.js.runtime.JSRealm;
 import com.oracle.truffle.js.runtime.builtins.JSPromise;
+import com.oracle.truffle.js.test.JSTest;
 import com.oracle.truffle.js.test.TestHelper;
 
 /**
@@ -69,7 +71,8 @@ public class NodeCopyTest {
      */
     @Test
     public void uninitializedCopySharesNoNode() {
-        try (TestHelper helper = new TestHelper()) {
+        // This test clones a JavaScriptNode from the AST, not a bytecode root.
+        try (TestHelper helper = new TestHelper(JSTest.newContextBuilder().option(JSContextOptions.USE_BCI_NAME, "false"))) {
             assertSharesNoNode(functionBody(helper, "(function f(a) { return {a: a, b: 1}; })"));
             assertSharesNoNode(functionBody(helper, "(function f(a, p) { return {__proto__: p, a: a}; })"));
         }

@@ -30,6 +30,29 @@ The most notable ones describe how:
 4. [Java concurrency can be used from JavaScript](https://github.com/graalvm/graaljs/blob/master/graal-js/src/com.oracle.truffle.js.test.threading/src/com/oracle/truffle/js/test/threading/ForkJoinTest.java).
 5. [Java objects can be accessed by multiple JavaScript threads, concurrently](https://github.com/graalvm/graaljs/blob/master/graal-js/src/com.oracle.truffle.js.test.threading/src/com/oracle/truffle/js/test/threading/SharedJavaObjects.java).
 
+### Reusing Host Promise Jobs in Elide GraalJS
+
+If your embedder uses the GraalJS runtime API to schedule the same private host callable repeatedly, you can prepare it once.
+The callable must be a `JSFunctionObject` from the supplied `JSRealm`.
+It receives `undefined` as its receiver and no arguments.
+Leave the call frame's argument slots unchanged.
+
+The following example schedules two separate turns while the owning polyglot context is entered.
+
+```java
+JSContext js = realm.getContext();
+JSContext.PreparedPromiseJob job = js.preparePromiseJob(realm, hostFunction);
+js.enqueuePreparedPromiseJob(realm, job);
+js.enqueuePreparedPromiseJob(realm, job);
+```
+
+Each insertion retains its place in the queue, including an insertion made by the running job.
+GraalJS checks custom routing on every insertion.
+If a custom queue declines the job, the owning agent runs it on its ordinary queue.
+Use the handle only with the original context, realm, and agent.
+If you replace the agent, prepare a new handle.
+For jobs that capture different state on each insertion, use `js.enqueuePromiseJob(realm, function)`.
+
 ### Related Documentation
 
 * [Java Interoperability](JavaInteroperability.md)

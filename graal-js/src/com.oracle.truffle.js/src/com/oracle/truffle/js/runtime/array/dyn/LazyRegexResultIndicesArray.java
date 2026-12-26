@@ -51,6 +51,7 @@ import com.oracle.truffle.js.runtime.array.DynamicArray;
 import com.oracle.truffle.js.runtime.array.ScriptArray;
 import com.oracle.truffle.js.runtime.builtins.JSArray;
 import com.oracle.truffle.js.runtime.builtins.JSRegExp;
+import com.oracle.truffle.js.runtime.builtins.JSRegExpGroupsObject;
 import com.oracle.truffle.js.runtime.objects.JSDynamicObject;
 import com.oracle.truffle.js.runtime.objects.Undefined;
 import com.oracle.truffle.js.runtime.util.TRegexUtil.Constants;
@@ -98,13 +99,15 @@ public final class LazyRegexResultIndicesArray extends AbstractConstantLazyArray
         return JSArray.createConstantIntArray(context, JSRealm.get(node), intArray);
     }
 
-    public static Object getIntIndicesArray(JSContext context, Object regexResult, int[] indices,
+    public static Object getIntIndicesArray(JSContext context, JSRegExpGroupsObject groups, int[] indices,
                     Node node, InvokeGetGroupBoundariesMethodNode getStartNode, InvokeGetGroupBoundariesMethodNode getEndNode) {
+        Object[] pairs = groups.getIndices();
         for (int index : indices) {
-            int beginIndex = TRegexResultAccessor.captureGroupStart(regexResult, index, node, getStartNode);
-            if (beginIndex != Constants.CAPTURE_GROUP_NO_MATCH) {
-                int[] intArray = new int[]{beginIndex, TRegexResultAccessor.captureGroupEnd(regexResult, index, node, getEndNode)};
-                return JSArray.createConstantIntArray(context, JSRealm.get(node), intArray);
+            if (pairs[index] == null) {
+                pairs[index] = getIntIndicesArray(context, groups.getRegexResult(), index, node, getStartNode, getEndNode);
+            }
+            if (pairs[index] != Undefined.instance) {
+                return pairs[index];
             }
         }
         return Undefined.instance;
@@ -115,7 +118,8 @@ public final class LazyRegexResultIndicesArray extends AbstractConstantLazyArray
         for (int i = 0; i < lengthInt(object); i++) {
             materializeGroup(context, object, i, node, getStartNode, getEndNode);
         }
-        final Object[] internalArray = getArray(object);
+        // Named properties may still refer to the original pairs after a numbered write.
+        final Object[] internalArray = getArray(object).clone();
         AbstractObjectArray newArray = ZeroBasedObjectArray.makeZeroBasedObjectArray(object, internalArray.length, internalArray.length, internalArray, integrityLevel);
         if (JSConfig.TraceArrayTransitions) {
             traceArrayTransition(this, newArray, index, value);

@@ -42,6 +42,8 @@ package com.oracle.truffle.js.runtime;
 
 import java.util.List;
 
+import com.oracle.truffle.api.CompilerDirectives;
+import com.oracle.truffle.api.CompilerDirectives.CompilationFinal;
 import com.oracle.truffle.api.TruffleStackTraceElement;
 import com.oracle.truffle.api.frame.Frame;
 import com.oracle.truffle.api.frame.FrameDescriptor;
@@ -57,6 +59,7 @@ public abstract class JavaScriptRootNode extends RootNode {
     public static final FrameDescriptor MODULE_DUMMY_FRAMEDESCRIPTOR = FrameDescriptor.newBuilder(0).build();
 
     private final SourceSection sourceSection;
+    @CompilationFinal private transient boolean seenChildRealm;
 
     protected JavaScriptRootNode() {
         this(null, null, null);
@@ -119,6 +122,27 @@ public abstract class JavaScriptRootNode extends RootNode {
 
     public static List<TruffleStackTraceElement> findAsynchronousFrames(JavaScriptRootNode rootNode, Frame frame) {
         return rootNode.findAsynchronousFrames(frame);
+    }
+
+    /**
+     * A compiled root that only uses the main realm can still fold its intrinsics when there are
+     * idle children. Guard every lookup, since another call in this root may have switched realms.
+     */
+    final JSRealm profileRealm(JSRealm mainRealm, JSRealm currentRealm) {
+        if (!seenChildRealm) {
+            if (currentRealm == mainRealm) {
+                return mainRealm;
+            }
+            reportChildRealm();
+        }
+        return currentRealm;
+    }
+
+    final void reportChildRealm() {
+        if (!seenChildRealm) {
+            CompilerDirectives.transferToInterpreterAndInvalidate();
+            seenChildRealm = true;
+        }
     }
 
     protected final JSRealm getRealm() {

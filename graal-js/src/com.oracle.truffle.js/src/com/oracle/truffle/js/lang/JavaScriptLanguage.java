@@ -236,6 +236,16 @@ public final class JavaScriptLanguage extends TruffleLanguage<JSRealm> {
      * the translated body is in the image heap as well, and the functions it defines are found.
      */
     private static void createFunctionCallTargets(RootNode root) {
+        if (root instanceof JSBytecodeRootNode bytecodeRoot) {
+            // The source unit already groups all function roots, including nested functions.
+            for (var node : bytecodeRoot.getRootNodes().getNodes()) {
+                JSFunctionData data = ((JSBytecodeRootNode) node).getFunctionData();
+                if (data != null && data.getRootNode() == node) {
+                    data.getCallTarget();
+                }
+            }
+            return;
+        }
         ArrayDeque<RootNode> roots = new ArrayDeque<>();
         Set<JSFunctionData> seen = new HashSet<>();
         roots.add(root);

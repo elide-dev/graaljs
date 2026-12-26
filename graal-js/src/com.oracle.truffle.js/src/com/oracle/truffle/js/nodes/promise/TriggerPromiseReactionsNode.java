@@ -40,15 +40,21 @@
  */
 package com.oracle.truffle.js.nodes.promise;
 
+import com.oracle.truffle.api.profiles.BranchProfile;
 import com.oracle.truffle.js.nodes.JavaScriptBaseNode;
+import com.oracle.truffle.js.nodes.control.AbstractAwaitNode.AwaitState;
 import com.oracle.truffle.js.runtime.JSContext;
-import com.oracle.truffle.js.runtime.builtins.JSFunctionObject;
+import com.oracle.truffle.js.runtime.JSRealm;
 import com.oracle.truffle.js.runtime.objects.PromiseReactionRecord;
 import com.oracle.truffle.js.runtime.objects.Undefined;
 import com.oracle.truffle.js.runtime.util.SimpleArrayList;
 
 public class TriggerPromiseReactionsNode extends JavaScriptBaseNode {
     private final JSContext context;
+    private final BranchProfile singleReaction = BranchProfile.create();
+    private final BranchProfile pendingAwait = BranchProfile.create();
+    private final BranchProfile exposedAwait = BranchProfile.create();
+    private final BranchProfile reactionList = BranchProfile.create();
     @Child private PromiseReactionJobNode promiseReactionJob;
 
     protected TriggerPromiseReactionsNode(JSContext context) {
@@ -65,12 +71,30 @@ public class TriggerPromiseReactionsNode extends JavaScriptBaseNode {
      * EnqueueJob("PromiseJobs", PromiseReactionJob, << reaction, argument >>).
      */
     public Object execute(Object reactions, Object argument) {
-        SimpleArrayList<?> list = (SimpleArrayList<?>) reactions;
-        for (int i = 0; i < list.size(); i++) {
-            PromiseReactionRecord reaction = (PromiseReactionRecord) list.get(i);
-            JSFunctionObject job = promiseReactionJob.execute(reaction, argument);
-            context.enqueuePromiseJob(getRealm(), job);
+        if (reactions instanceof PromiseReactionRecord reaction) {
+            singleReaction.enter();
+            enqueue(reaction, argument);
+        } else if (reactions instanceof AwaitState state) {
+            pendingAwait.enter();
+            JSRealm realm = getRealm();
+            if (state.job().getRealm() == realm && context.canEnqueueFulfilledAwait(realm)) {
+                state.enqueueFulfilled(realm, argument);
+            } else {
+                // The settling realm, hooks or queue may differ from those at suspension.
+                exposedAwait.enter();
+                enqueue(state.materializeReaction(true), argument);
+            }
+        } else if (reactions != null) {
+            reactionList.enter();
+            SimpleArrayList<?> list = (SimpleArrayList<?>) reactions;
+            for (int i = 0; i < list.size(); i++) {
+                enqueue((PromiseReactionRecord) list.get(i), argument);
+            }
         }
         return Undefined.instance;
+    }
+
+    private void enqueue(PromiseReactionRecord reaction, Object argument) {
+        context.enqueuePromiseReactionJob(getRealm(), promiseReactionJob, reaction, argument);
     }
 }

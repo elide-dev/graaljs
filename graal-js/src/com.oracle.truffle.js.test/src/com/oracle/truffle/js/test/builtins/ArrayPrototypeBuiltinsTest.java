@@ -59,6 +59,204 @@ import com.oracle.truffle.js.test.JSTest;
 public class ArrayPrototypeBuiltinsTest {
 
     @Test
+    public void testFilterPackedIntRetention() {
+        executeSourceForResult("""
+                        function prefix(input, n) {
+                            let calls = 0;
+                            const result = input.filter((value, index) => {
+                                if (index !== calls++) throw Error('repeated callback');
+                                return index < n ? {} : 0;
+                            });
+                            if (calls !== input.length || result === input || result.length !== n || n in result) throw Error('length');
+                            for (let i = 0; i < n; i++) {
+                                if (result[i] !== input[i]) throw Error('selected element');
+                            }
+                            result.push('end');
+                            if (result[n] !== 'end') throw Error('append');
+                        }
+                        for (const len of [8, 9, 32, 64, 65]) {
+                            const input = Array.from({length: len}, (_, j) => (j * 17 + 3) % 97);
+                            for (const n of [1, len, 0, 8, 9, 12, 13, 18, 19, 27, 28, 32]) prefix(input, Math.min(n, len));
+                        }
+                        prefix([1000, 1001, 1002, 1003, 1004, 1005, 1006, 1007, 1008], 9);
+                        true;
+                        """, value -> assertTrue(value.asBoolean()));
+    }
+
+    @Test
+    public void testFilterPackedIntChanges() {
+        executeSourceForResult("""
+                        const input = Array.from({length: 12}, (_, i) => i);
+                        const calls = [];
+                        const result = input.filter(function (value, i, a) {
+                            if (a !== input || this !== calls) throw Error('callback arguments');
+                            this.push(i);
+                            if (i === 0) {
+                                a.push(...Array(32).fill(0));
+                                a[0] = 99;
+                                a[2] = 20;
+                            }
+                            if (i === 2) {
+                                delete a[3];
+                                a[4] = 4.5;
+                                a[5] = 'five';
+                            }
+                            if (i === 6) a.length = 7;
+                            return i !== 1;
+                        }, calls);
+                        [result.length, result.join(), calls.join()].join('|');
+                        """, value -> assertEquals("5|0,20,4.5,five,6|0,1,2,4,5,6", value.asString()));
+    }
+
+    @Test
+    public void testFilterPackedIntTransitions() {
+        executeSourceForResult("""
+                        function check(input) {
+                            const calls = [];
+                            const result = input.filter((value, i, a) => {
+                                calls.push(i);
+                                if (i === 0) {
+                                    a[0] = -1;
+                                    a[1] = 2010;
+                                }
+                                if (i === 1) {
+                                    a.push(...Array(100).fill(0));
+                                    a[2] = 2020;
+                                }
+                                if (i === 2) {
+                                    a.length = 3;
+                                    Object.setPrototypeOf(a, Object.create(Array.prototype, {
+                                        5: {get() {
+                                            calls.push('get');
+                                            a[7] = 7.5;
+                                            return 'inherited';
+                                        }}
+                                    }));
+                                }
+                                return true;
+                            });
+                            if (calls.join() !== '0,1,2,get,5,7') throw Error(calls);
+                            if (result.join() !== '1000,2010,2020,inherited,7.5') throw Error(result);
+                        }
+                        check([1000, 1001, 1002, 1003, 1004, 1005, 1006, 1007, 1008, 1009, 1010, 1011]);
+                        check(Array.from({length: 12}, (_, i) => i + 1000));
+
+                        // Shrinking a writable array can leave its storage and element kind unchanged.
+                        const packed = Array.from({length: 12}, (_, i) => i + 1000);
+                        let calls = 0;
+                        const short = packed.filter((value, i) => {
+                            if (i === 0) packed.length = 4;
+                            calls++;
+                            return true;
+                        });
+                        if (calls !== 4 || short.join() !== '1000,1001,1002,1003') throw Error(short);
+                        true;
+                        """, value -> assertTrue(value.asBoolean()));
+    }
+
+    @Test
+    public void testFilterPackedIntSpecies() {
+        executeSourceForResult("""
+                        const input = Array.from({length: 12}, (_, i) => i);
+                        let partial, lookups = 0;
+                        input.constructor = { [Symbol.species]: function (length) {
+                            if (length !== 0) throw Error('initial length');
+                            partial = this;
+                        }};
+                        const stop = {};
+                        try {
+                            input.filter((value, i) => {
+                                if (i === 3) throw stop;
+                                return i !== 1;
+                            });
+                            throw Error('missing exception');
+                        } catch (e) {
+                            if (e !== stop) throw e;
+                        }
+                        if (partial[0] !== 0 || partial[1] !== 2 || 2 in partial) throw Error('partial result');
+                        input.constructor = {get [Symbol.species]() {
+                            if (++lookups !== 1) throw Error('species lookup');
+                            Object.setPrototypeOf(input, Object.create(Array.prototype, {0: {value: 8}}));
+                            delete input[0];
+                            delete input[2];
+                            return Array;
+                        }};
+                        input.filter((v, i) => i < 4).join();
+                        """, value -> assertEquals("8,1,3", value.asString()));
+    }
+
+    @Test
+    public void testMapPackedIntChanges() {
+        executeSourceForResult("""
+                        const input = Array.from({length: 6}, (_, i) => i + 1);
+                        const calls = [];
+                        const result = input.map(function (value, i, a) {
+                            if (a !== input || this !== calls) throw Error('callback arguments');
+                            this.push(i);
+                            if (i === 0) {
+                                a.push(...Array(32).fill(0));
+                                a[1] = 20;
+                            }
+                            if (i === 1) {
+                                delete a[3];
+                                a[4] = 4.5;
+                            }
+                            return value * 2;
+                        }, calls);
+                        [result.length, 3 in result, result.join(), calls.join()].join('|');
+                        """, value -> assertEquals("6|false|2,40,6,,9,12|0,1,2,4,5", value.asString()));
+    }
+
+    @Test
+    public void testMapPackedIntWidenResult() {
+        executeSourceForResult("""
+                        const input = Array.from({length: 4}, (_, i) => i);
+                        for (const at of [0, 2, 3]) {
+                            for (const other of [0.5, -0, undefined, null, {}, 'text']) {
+                                let calls = 0;
+                                const result = input.map((v, i) => {
+                                    if (i !== calls++) throw Error('unexpected callback');
+                                    return i === at ? other : v + 1;
+                                });
+                                if (calls !== 4 || result === input) throw Error('incomplete map');
+                                for (let j = 0; j < 4; j++) {
+                                    if (!Object.hasOwn(result, j) || !Object.is(result[j], j === at ? other : j + 1)) throw Error('result');
+                                }
+                            }
+                        }
+                        true;
+                        """, value -> assertTrue(value.asBoolean()));
+    }
+
+    @Test
+    public void testMapPackedIntSpecies() {
+        executeSourceForResult("""
+                        const input = Array.from({length: 4}, (_, i) => i + 1);
+                        let partial;
+                        input.constructor = { [Symbol.species]: function (length) {
+                            partial = this;
+                            this.size = length;
+                        }};
+                        const stop = {};
+                        try {
+                            input.map((value, i) => {
+                                if (i === 2) throw stop;
+                                return value * 2;
+                            });
+                        } catch (e) {
+                            if (e !== stop) throw e;
+                        }
+                        if (partial.size !== 4 || partial[0] !== 2 || partial[1] !== 4 || 2 in partial) throw Error('partial result');
+                        input.constructor = {get [Symbol.species]() {
+                            Object.setPrototypeOf(input, Object.create(Array.prototype, {0: {value: 8}}));
+                            delete input[0];
+                            return Array;
+                        }};
+                        input.map(x => x * 2).join();
+                        """, value -> assertEquals("16,4,6,8", value.asString()));
+    }
+
+    @Test
     public void testUnshift() {
         try (Context context = JSTest.newContextBuilder().build()) {
             context.eval(JavaScriptLanguage.ID, "var o = Object.create({ length: 20000, 10: 'foo' }); Array.prototype.unshift.call(o, 'bar');");

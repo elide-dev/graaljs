@@ -98,6 +98,13 @@ public final class JSArray extends JSAbstractArray implements JSConstructorFacto
         return create(context, realm, ScriptArray.createConstantArray(elements), elements, elements.length);
     }
 
+    public static JSArrayObject createEnumerationResult(JSContext context, JSRealm realm, Object[] elements) {
+        if (elements.length == 2) {
+            return create(context, realm, ConstantObjectArray.createConstantPairArray(), elements, elements.length);
+        }
+        return createConstant(context, realm, elements);
+    }
+
     public static JSArrayObject createEmpty(JSContext context, JSRealm realm, int length) {
         if (length < 0) {
             throw Errors.createRangeErrorInvalidArrayLength();

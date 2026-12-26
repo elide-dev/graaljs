@@ -69,7 +69,6 @@ import com.oracle.truffle.js.runtime.objects.JSAttributes;
 import com.oracle.truffle.js.runtime.objects.JSDynamicObject;
 import com.oracle.truffle.js.runtime.objects.JSObject;
 import com.oracle.truffle.js.runtime.objects.JSObjectUtil;
-import com.oracle.truffle.js.runtime.objects.JSProperty;
 import com.oracle.truffle.js.runtime.objects.JSShape;
 import com.oracle.truffle.js.runtime.objects.Null;
 import com.oracle.truffle.js.runtime.objects.PropertyDescriptor;
@@ -574,52 +573,15 @@ public abstract class JSAbstractArray extends JSNonProxy {
             throw Errors.createRangeErrorInvalidArrayLength();
         }
         PropertyDescriptor lenDesc = getOwnProperty(thisObj, LENGTH);
-        if (newLen >= getLength(thisObj)) {
-            return definePropertyLength(thisObj, descriptor, lenDesc, newLen, doThrow);
-        }
-
-        if (!lenDesc.getWritable()) {
+        if (newLen < getLength(thisObj) && !lenDesc.getWritable()) {
             return DefinePropertyUtil.reject(doThrow, ARRAY_LENGTH_NOT_WRITABLE);
         }
-
-        long pos = getLength(thisObj);
-        if (!definePropertyLength(thisObj, descriptor, lenDesc, newLen, doThrow)) {
-            return false;
-        }
-        // If newLen < oldLen, we need to delete all the elements from oldLen-1 to newLen
-        if (JSSlowArray.isJSSlowArray(thisObj)) {
-            return deleteElementsAfterShortening(thisObj, descriptor, doThrow, newLen, lenDesc, pos);
-        } else {
-            // fast array: elements with newLen <= i < oldLen are already deleted by setting newLen
-            return true;
-        }
+        // Both fast and slow arrays delete their own elements in setLength.
+        return definePropertyLength(thisObj, descriptor, lenDesc, newLen, doThrow);
     }
 
     private static void setLengthNotWritable(JSDynamicObject thisObj) {
         arraySetArrayType(thisObj, arrayGetArrayType(thisObj).setLengthNotWritable());
-    }
-
-    private boolean deleteElementsAfterShortening(JSDynamicObject thisObj, PropertyDescriptor descriptor, boolean doThrow, long newLen, PropertyDescriptor lenDesc, long startPos) {
-        assert JSRuntime.isValidArrayLength(newLen);
-        long pos = startPos;
-        while (pos > newLen) {
-            pos--;
-            Object key = Strings.fromLong(pos);
-            Property prop = DefinePropertyUtil.getPropertyByKey(thisObj, key);
-            if (prop != null) {
-                if (JSProperty.isConfigurable(prop)) {
-                    delete(thisObj, key, doThrow);
-                } else {
-                    // delete did not succeed, increase the length to include the current element
-                    long len = pos + 1;
-                    descriptor.setValue(JSRuntime.longToIntOrDouble(len));
-                    definePropertyLength(thisObj, descriptor, lenDesc, len, doThrow);
-                    DefinePropertyUtil.ordinaryDefineOwnProperty(thisObj, LENGTH, descriptor, false);
-                    return DefinePropertyUtil.reject(doThrow, "cannot set the length to expected value");
-                }
-            }
-        }
-        return true;
     }
 
     private boolean definePropertyLength(JSDynamicObject thisObj, PropertyDescriptor descriptor, PropertyDescriptor currentDesc, long len, boolean doThrow) {
@@ -647,7 +609,8 @@ public abstract class JSAbstractArray extends JSNonProxy {
 
         boolean success;
         try {
-            success = setLength(thisObj, len, doThrow);
+            // Converting the descriptor value can redefine an index and make the array slow.
+            success = ((JSAbstractArray) JSObject.getJSClass(thisObj)).setLength(thisObj, len, doThrow);
         } finally {
             int newAttr = JSAttributes.fromConfigurableEnumerableWritable(newConfigurable, newEnumerable, newWritable);
             JSObjectUtil.changePropertyFlags(thisObj, LENGTH, newAttr);

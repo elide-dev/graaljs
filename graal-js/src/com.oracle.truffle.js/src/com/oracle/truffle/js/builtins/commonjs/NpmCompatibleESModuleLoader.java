@@ -68,7 +68,6 @@ import java.util.HashMap;
 import java.util.List;
 import java.util.Locale;
 import java.util.Map;
-import java.util.regex.Pattern;
 import java.util.stream.Stream;
 
 import com.oracle.js.parser.ir.Module.ModuleRequest;
@@ -79,6 +78,7 @@ import com.oracle.truffle.api.source.Source;
 import com.oracle.truffle.api.strings.TruffleString;
 import com.oracle.truffle.js.runtime.Errors;
 import com.oracle.truffle.js.runtime.JSErrorType;
+import com.oracle.truffle.js.runtime.JSContextOptions.ModuleLoaderFactoryMode;
 import com.oracle.truffle.js.runtime.JSException;
 import com.oracle.truffle.js.runtime.JSRealm;
 import com.oracle.truffle.js.runtime.JSRuntime;
@@ -105,24 +105,52 @@ public class NpmCompatibleESModuleLoader extends DefaultESModuleLoader {
     private static final String MODULE_NOT_FOUND = "Module not found: '";
     private static final String UNSUPPORTED_JSON = "JSON packages not supported.";
     private static final String FAILED_BUILTIN = "Failed to load built-in ES module: '";
-    private static final String INVALID_MODULE_SPECIFIER = "Invalid module specifier: '";
+    private static final TruffleString ERROR_CODE = Strings.constant("code");
+    private static final TruffleString INVALID_PACKAGE_TARGET = Strings.constant("ERR_INVALID_PACKAGE_TARGET");
+    private static final URI BlockedTarget = URI.create("custom:///blocked-package-target");
     private static final String UNSUPPORTED_FILE_EXTENSION = "Unsupported file extension: '";
     private static final String UNSUPPORTED_URL_SCHEME = "Unsupported URL scheme: '";
-    private static final String INVALID_PACKAGE_TARGET = "Invalid package export: '";
-    private static final String PACKAGE_PATH_NOT_EXPORTED = "Package subpath is not defined by \"exports\" field: '";
-    private static final String PACKAGE_IMPORT_NOT_DEFINED = "Packages imports do not define the specifier: '";
     private static final String UNSUPPORTED_DIRECTORY_IMPORT = "Unsupported directory import: '";
-    private static final String INVALID_PACKAGE_CONFIGURATION = "Invalid package configuration: '";
-    private static final String CONDITION_TYPE_GRAALJS = "graaljs";
-    private static final String CONDITION_TYPE_IMPORT = "import";
-    private static final String CONDITION_TYPE_REQUIRE = "require";
-    private static final String CONDITION_TYPE_DEFAULT = "default";
     private static final char PACKAGE_EXPORT_WILDCARD = '*';
-    private static final List<String> DEFAULT_CONDITIONS = List.of(CONDITION_TYPE_GRAALJS, CONDITION_TYPE_IMPORT, CONDITION_TYPE_REQUIRE, CONDITION_TYPE_DEFAULT);
+    private static final List<String> DEFAULT_CONDITIONS = List.of("graaljs", "node", "import", "default");
+    private static final List<String> REQUIRE_CONDITIONS = List.of("graaljs", "node", "require", "default");
 
     public List<String> getConditions() {
-        return Stream.concat(this.realm.getContextOptions().getUserConditions().stream(),
-                        DEFAULT_CONDITIONS.stream()).toList();
+        return withUserConditions(DEFAULT_CONDITIONS);
+    }
+
+    private List<String> withUserConditions(List<String> defaults) {
+        List<String> userConditions = realm.getContextOptions().getUserConditions();
+        return userConditions.isEmpty() ? defaults : Stream.concat(userConditions.stream(), defaults.stream()).toList();
+    }
+
+    private record PackageRequest(List<String> conditions, String referrer, boolean require) {
+        String importedFrom() {
+            return require ? "" : " imported from " + referrer;
+        }
+    }
+
+    @TruffleBoundary
+    static TruffleFile resolveRequire(JSRealm realm, String specifier, TruffleFile directory) {
+        // Do not initialize or replace an embedder's ES module loader when resolving require().
+        NpmCompatibleESModuleLoader loader = realm.getContextOptions().getModuleLoaderFactoryMode() == ModuleLoaderFactoryMode.DEFAULT &&
+                        realm.getModuleLoader() instanceof NpmCompatibleESModuleLoader npm ? npm : create(realm);
+        TruffleLanguage.Env env = realm.getEnv();
+        PackageRequest request = new PackageRequest(loader.withUserConditions(REQUIRE_CONDITIONS), directory.getPath(), true);
+        // The caller supplies a directory. Package scope lookup starts at the referrer's parent.
+        URI parent = directory.resolve(PACKAGE_JSON).toUri();
+        URI resolved = specifier.startsWith("#") ? loader.packageImportsResolve(specifier, parent, request, env) : loader.packageResolve(specifier, parent, request, env);
+        if (resolved == TryCustomESM) {
+            return null;
+        }
+        validateEncodedSeparators(resolved, null, env);
+        TruffleFile file = env.getPublicTruffleFile(resolved);
+        // An explicit exports/imports target must resolve exactly. Never fall back to main,
+        // index.js, or a private subpath when the selected target is absent.
+        if (!CommonJSResolution.fileExists(file)) {
+            throw CommonJSRequireBuiltin.fail(specifier);
+        }
+        return file;
     }
 
     public static NpmCompatibleESModuleLoader create(JSRealm realm) {
@@ -401,15 +429,13 @@ public class NpmCompatibleESModuleLoader extends DefaultESModuleLoader {
                 // 3. Otherwise, if specifier starts with "/", "./" or "../", then
                 // 3.1 Set resolved to the URL resolution of specifier relative to parentURL.
                 resolved = resolveRelativeToParent(specifier, parentURL);
-            } else if (!specifier.isEmpty() && specifier.charAt(0) == '#') {
-                // 4. Otherwise, if specifier starts with "#", then
-                // 4.1 Set resolved to the result of PACKAGE_IMPORTS_RESOLVE(specifier, parentURL,
-                // defaultConditions).
-                resolved = packageImportsResolve(specifier, parentURL, getConditions(), env);
             } else {
-                // 5.1 Note: specifier is now a bare specifier.
-                // 5.2 Set resolvedURL the result of PACKAGE_RESOLVE(specifier, parentURL).
-                resolved = packageResolve(specifier, parentURL, env);
+                // 4. Resolve internal package imports. 5. Resolve bare package specifiers.
+                TruffleFile referrer = env.getPublicTruffleFile(parentURL);
+                PackageRequest request = new PackageRequest(getConditions(), referrer.getPath(), false);
+                // An in-memory source can have only a working directory as its referrer.
+                URI base = referrer.isDirectory() ? referrer.resolve(PACKAGE_JSON).toUri() : parentURL;
+                resolved = specifier.startsWith("#") ? packageImportsResolve(specifier, base, request, env) : packageResolve(specifier, base, request, env);
             }
         }
         if (resolved == null) {
@@ -423,11 +449,7 @@ public class NpmCompatibleESModuleLoader extends DefaultESModuleLoader {
         if (isFileURI(resolved)) {
             // 7.1 If resolvedURL contains any percent encodings of "/" or "\" ("%2f" and "%5C"
             // respectively), then
-            String resolvedUpperCase = resolved.toString().toUpperCase(Locale.ROOT);
-            if (resolvedUpperCase.contains("%2F") || resolvedUpperCase.contains("%5C")) {
-                // 7.1.1 Throw an Invalid Module Specifier error.
-                throw fail(INVALID_MODULE_SPECIFIER, specifier);
-            }
+            validateEncodedSeparators(resolved, parentURL, env);
             validateModuleFile(env.getPublicTruffleFile(resolved), specifier);
             // 7.4 Set resolved to the real path of resolved, maintaining the same URL querystring
             // and fragment components.
@@ -439,13 +461,13 @@ public class NpmCompatibleESModuleLoader extends DefaultESModuleLoader {
     /**
      * PACKAGE_IMPORTS_RESOLVE(specifier, parentURL, conditions).
      */
-    private URI packageImportsResolve(String specifier, URI parentURL, List<String> conditions, TruffleLanguage.Env env) {
+    private URI packageImportsResolve(String specifier, URI parentURL, PackageRequest request, TruffleLanguage.Env env) {
         // 1. Assert: specifier begins with "#" (it is always called with a specifier that begins
         // with "#").
         // 2. If specifier is exactly equal to "#", then
-        if (specifier.equals("#")) {
+        if (specifier.equals("#") || specifier.startsWith("#/") || specifier.endsWith("/")) {
             // 2.1 Throw an Invalid Module Specifier error.
-            throw fail(INVALID_MODULE_SPECIFIER, specifier);
+            throw invalidSpecifier(specifier, "is not a valid internal imports specifier name", request);
         }
         // 3. Let packageURL be the result of LOOKUP_PACKAGE_SCOPE (parentURL).
         var packageURL = lookupPackageScope(parentURL, env);
@@ -459,15 +481,17 @@ public class NpmCompatibleESModuleLoader extends DefaultESModuleLoader {
                 // 4.2.1 Let resolved be the result of
                 // PACKAGE_IMPORTS_EXPORTS_RESOLVE(specifier, pjson.imports, packageURL, true,
                 // conditions).
-                URI resolved = packageImportsExportsResolve(specifier, imports, packageURL, true, conditions, env);
+                URI resolved = packageImportsExportsResolve(specifier, imports, packageURL, true, request, env);
                 // 4.2.2 If resolved is not null or undefined, return resolved.
-                if (resolved != null) {
+                if (resolved != null && resolved != BlockedTarget) {
                     return resolved;
                 }
             }
         }
         // 5. Throw a Package Import Not Defined error.
-        throw fail(PACKAGE_IMPORT_NOT_DEFINED, specifier);
+        String location = packageURL == null ? "" : " in package " + packagePath(packageURL, env);
+        throw packageError(JSErrorType.TypeError, "ERR_PACKAGE_IMPORT_NOT_DEFINED",
+                        "Package import specifier \"" + specifier + "\" is not defined" + location + " imported from " + request.referrer());
     }
 
     /**
@@ -538,7 +562,7 @@ public class NpmCompatibleESModuleLoader extends DefaultESModuleLoader {
     /**
      * PACKAGE_EXPORTS_RESOLVE(packageURL, subpath, exports, conditions).
      */
-    private URI packageExportsResolve(URI packageURL, String subpath, Object exports, List<String> conditions, TruffleLanguage.Env env) {
+    private URI packageExportsResolve(URI packageURL, String subpath, Object exports, PackageRequest request, TruffleLanguage.Env env) {
         URI resolved = null;
         // 1. If exports is an Object with both a key starting with "." and a key not starting with
         // ".",
@@ -553,7 +577,8 @@ public class NpmCompatibleESModuleLoader extends DefaultESModuleLoader {
                 // If exports is an Object with both a key starting with "." and a key not starting
                 // with ".", throw an Invalid Package Configuration error.
                 if (i != 0 && hasStartingWithDot != startingWithDot) {
-                    throw fail(INVALID_PACKAGE_CONFIGURATION, packageURL.toString());
+                    throw invalidConfig(packageURL, request, env, "\"exports\" cannot contain some keys starting with '.' and some not. " +
+                                    "The exports object must either be an object of package subpath keys or an object of main entry condition name keys only.");
                 }
                 hasStartingWithDot = startingWithDot;
             }
@@ -576,9 +601,9 @@ public class NpmCompatibleESModuleLoader extends DefaultESModuleLoader {
             if (mainExport != null) {
                 // 2.4.1 Let resolved be the result of PACKAGE_TARGET_RESOLVE(packageURL,
                 // mainExport, null, false, conditions).
-                resolved = packageTargetResolve(packageURL, mainExport, null, false, conditions, env);
+                resolved = packageTargetResolve(packageURL, subpath, mainExport, null, false, request, env);
                 // 2.4.2 If resolved is not null or undefined, return resolved.
-                if (resolved != null) {
+                if (resolved != null && resolved != BlockedTarget) {
                     return resolved;
                 }
             }
@@ -587,19 +612,32 @@ public class NpmCompatibleESModuleLoader extends DefaultESModuleLoader {
             if (exports instanceof JSObject exportsObj && hasStartingWithDot) {
                 // 3.1 Assert: subpath begins with "./".
                 if (!subpath.startsWith("./")) {
-                    throw fail(INVALID_MODULE_SPECIFIER, subpath);
+                    throw invalidSpecifier(subpath, "is not a valid package subpath", request);
                 }
                 // 3.2 Let resolved be the result of PACKAGE_IMPORTS_EXPORTS_RESOLVE( subpath,
                 // exports, packageURL, false, conditions).
-                resolved = packageImportsExportsResolve(subpath, exportsObj, packageURL, false, conditions, env);
+                resolved = packageImportsExportsResolve(subpath, exportsObj, packageURL, false, request, env);
                 // 3.3 If resolved is not null or undefined, return resolved.
-                if (resolved != null) {
+                if (resolved != null && resolved != BlockedTarget) {
                     return resolved;
                 }
             }
         }
         // 4. Throw a Package Path Not Exported error.
-        throw fail(PACKAGE_PATH_NOT_EXPORTED, subpath);
+        String reason = subpath.equals(DOT) ? "No \"exports\" main defined in " : "Package subpath '" + subpath + "' is not defined by \"exports\" in ";
+        throw packageError(JSErrorType.Error, "ERR_PACKAGE_PATH_NOT_EXPORTED", reason + packagePath(packageURL, env) + request.importedFrom());
+    }
+
+    private static boolean invalidSegment(String segment) {
+        String decoded = segment;
+        if (segment.indexOf('%') >= 0) {
+            try {
+                decoded = URI.create("./" + segment).getPath().substring(2);
+            } catch (IllegalArgumentException e) {
+                return true;
+            }
+        }
+        return decoded.isEmpty() || decoded.equals(DOT) || decoded.equals(DOT + DOT) || decoded.equalsIgnoreCase(NODE_MODULES);
     }
 
     private static boolean containsOnlyOne(String s, char c) {
@@ -610,12 +648,10 @@ public class NpmCompatibleESModuleLoader extends DefaultESModuleLoader {
     /**
      * PATTERN_KEY_COMPARE(keyA, keyB).
      */
-    private static int patternKeyCompare(String keyA, String keyB, URI packageURL) {
+    private static int patternKeyCompare(String keyA, String keyB) {
         // 1. Assert: keyA contains only a single "*".
         // 2. Assert: keyB contains only a single "*".
-        if (!containsOnlyOne(keyA, PACKAGE_EXPORT_WILDCARD) || !containsOnlyOne(keyB, PACKAGE_EXPORT_WILDCARD)) {
-            throw fail(INVALID_PACKAGE_TARGET, packageURL.toString());
-        }
+        assert containsOnlyOne(keyA, PACKAGE_EXPORT_WILDCARD) && containsOnlyOne(keyB, PACKAGE_EXPORT_WILDCARD);
         // 3. Let baseLengthA be the index of "*" in keyA.
         var baseLengthA = keyA.indexOf(PACKAGE_EXPORT_WILDCARD);
         // 4. Let baseLengthB be the index of "*" in keyB.
@@ -643,11 +679,11 @@ public class NpmCompatibleESModuleLoader extends DefaultESModuleLoader {
     /**
      * PACKAGE_IMPORTS_EXPORTS_RESOLVE(matchKey, matchObj, packageURL, isImports, conditions).
      */
-    private URI packageImportsExportsResolve(String matchKey, JSObject matchObj, URI packageURL, boolean isImports, List<String> conditions, TruffleLanguage.Env env) {
+    private URI packageImportsExportsResolve(String matchKey, JSObject matchObj, URI packageURL, boolean isImports, PackageRequest request, TruffleLanguage.Env env) {
         // 1. If matchKey ends in "/", then
         if (matchKey.endsWith("/")) {
             // 1.1 Throw an Invalid Module Specifier error.
-            throw fail(INVALID_MODULE_SPECIFIER, matchKey);
+            throw invalidSpecifier(matchKey, "is not a valid package subpath", request);
         }
         // 2.If matchKey is a key of matchObj and does not contain "*", then
         if (!matchKey.contains("*") && matchObj.hasOwnProperty(fromJavaString(matchKey))) {
@@ -655,14 +691,14 @@ public class NpmCompatibleESModuleLoader extends DefaultESModuleLoader {
             var target = JSObject.get(matchObj, fromJavaString(matchKey));
             // 2.2 Return the result of PACKAGE_TARGET_RESOLVE(packageURL, target, null, isImports,
             // conditions).
-            return packageTargetResolve(packageURL, target, null, isImports, conditions, env);
+            return packageTargetResolve(packageURL, matchKey, target, null, isImports, request, env);
         }
         // 3. Let expansionKeys be the list of keys of matchObj containing only a
         // single "*", sorted by the sorting function PATTERN_KEY_COMPARE which orders in
         // descending order of specificity
         var expansionKeys = JSObject.ownPropertyKeys(matchObj).stream().map(key -> key.toString()).//
                         filter(key -> containsOnlyOne(key, PACKAGE_EXPORT_WILDCARD)).//
-                        sorted((keyA, keyB) -> patternKeyCompare(keyA, keyB, packageURL)).toList();
+                        sorted(NpmCompatibleESModuleLoader::patternKeyCompare).toList();
         for (var expansionKey : expansionKeys) {
             // 4. For each key expansionKey in expansionKeys, do
             // 4.1 Let patternBase be the substring of expansionKey up to but excluding the first
@@ -686,7 +722,7 @@ public class NpmCompatibleESModuleLoader extends DefaultESModuleLoader {
                     // 4.2.2.3 Return the result of
                     // PACKAGE_TARGET_RESOLVE(packageURL, target, patternMatch, isImports,
                     // conditions).
-                    return packageTargetResolve(packageURL, target, patternMatch, isImports, conditions, env);
+                    return packageTargetResolve(packageURL, expansionKey, target, patternMatch, isImports, request, env);
                 }
             }
         }
@@ -697,7 +733,7 @@ public class NpmCompatibleESModuleLoader extends DefaultESModuleLoader {
     /**
      * PACKAGE_TARGET_RESOLVE(packageURL, target, patternMatch, isImports, conditions).
      */
-    private URI packageTargetResolve(URI packageURL, Object target, String patternMatch, boolean isImports, List<String> conditions, TruffleLanguage.Env env) {
+    private URI packageTargetResolve(URI packageURL, String key, Object target, String patternMatch, boolean isImports, PackageRequest request, TruffleLanguage.Env env) {
         // 1. If target is a String, then
         if (target instanceof TruffleString targetTStr) {
             String targetStr = targetTStr.toString();
@@ -707,34 +743,31 @@ public class NpmCompatibleESModuleLoader extends DefaultESModuleLoader {
                 // 1.1.1 If isImports is false, or if target starts with "../" or "/", or if target
                 // is a valid URL, then
                 if (!isImports || targetStr.startsWith("../") || targetStr.startsWith("/") || isValidUrl) {
-                    throw fail(INVALID_PACKAGE_TARGET, targetStr);
+                    throw invalidTarget(packageURL, key, target, isImports, request, env);
                 }
-                // 1.1.2 If patternMatch is a String, then
-                if (patternMatch != null) {
-                    // 1.1.2.1 Return PACKAGE_RESOLVE(target with every instance of "*" replaced by
-                    // patternMatch, packageURL + "/").
-                    return packageResolve(targetStr.replaceAll(Pattern.quote(String.valueOf(PACKAGE_EXPORT_WILDCARD)), patternMatch),
-                                    packageURL, env);
-                } else {
-                    // 1.1.3 Return PACKAGE_RESOLVE(target, packageURL + "/").
-                    return packageResolve(targetStr, packageURL, env);
-                }
+                String external = patternMatch == null ? targetStr : targetStr.replace("*", patternMatch);
+                return packageResolve(external, packageURL.resolve(PACKAGE_JSON), request, env);
             } else {
                 // 1.2 If target split on "/" or "\" contains any "", ".", "..", or "node_modules"
                 // segments after the first "." segment, case insensitive and including percent
                 // encoded variants,
-                for (String seg : targetStr.substring(2).split("[/|\\\\]")) {
-                    if (seg.isEmpty() || seg.equals(DOT) || seg.equals(DOT + DOT) || seg.equalsIgnoreCase(NODE_MODULES)) {
+                for (String seg : targetStr.substring(2).split("[/\\\\]")) {
+                    if (invalidSegment(seg)) {
                         // throw an Invalid Package Target error.
-                        throw fail(INVALID_PACKAGE_TARGET, targetStr);
+                        throw invalidTarget(packageURL, key, target, isImports, request, env);
                     }
                 }
                 // 1.3 Let resolvedTarget be the URL resolution of the concatenation of packageURL
                 // and target.
-                var resolvedTarget = resolveRelativeToParent(targetStr, packageURL);
+                URI resolvedTarget;
+                try {
+                    resolvedTarget = resolveRelativeToParent(targetStr, packageURL);
+                } catch (IllegalArgumentException e) {
+                    throw invalidTarget(packageURL, key, target, isImports, request, env);
+                }
                 // 1.4 Assert: packageURL is contained in resolvedTarget.
                 if (!resolvedTarget.normalize().getPath().startsWith(packageURL.normalize().getPath())) {
-                    throw fail(INVALID_PACKAGE_TARGET, targetStr);
+                    throw invalidTarget(packageURL, key, target, isImports, request, env);
                 }
                 // 1.5 If patternMatch is null, then
                 if (patternMatch == null) {
@@ -743,24 +776,24 @@ public class NpmCompatibleESModuleLoader extends DefaultESModuleLoader {
                 }
                 // 1.6 If patternMatch split on "/" or "\" contains any "", ".", "..", or
                 // "node_modules" segments, case insensitive and including percent encoded variants.
-                for (String seg : patternMatch.split("[/|\\\\]")) {
-                    if (seg.isEmpty() || seg.equals(DOT) || seg.equals(DOT + DOT) || seg.equalsIgnoreCase(NODE_MODULES)) {
+                for (String seg : patternMatch.split("[/\\\\]")) {
+                    if (invalidSegment(seg)) {
                         // throw an Invalid Module Specifier error.
-                        throw fail(INVALID_MODULE_SPECIFIER, patternMatch);
+                        throw invalidSpecifier(patternMatch, "is not a valid package subpath", request);
                     }
                 }
                 // 1.7 Return the URL resolution of resolvedTarget with every instance of "*"
                 // replaced with patternMatch.
-                return asURI(resolvedTarget.toString().replaceAll(Pattern.quote(String.valueOf(PACKAGE_EXPORT_WILDCARD)), patternMatch));
+                return asURI(resolvedTarget.toString().replace("*", patternMatch));
             }
         } else if (target instanceof JSObject targetObj && !JSArray.isJSArray(targetObj)) {
             // 2 Otherwise, if target is a non-null Object, then
 
             // 2.1 If target contains any index property keys, as defined in ECMA-262 6.1.7 Array
             // Index, throw an Invalid Package Configuration error.
-            for (var key : targetObj.ownPropertyKeys()) {
-                if (JSRuntime.isArrayIndex(key)) {
-                    throw fail(INVALID_PACKAGE_CONFIGURATION, targetObj.toString());
+            for (var property : targetObj.ownPropertyKeys()) {
+                if (JSRuntime.isArrayIndex(property)) {
+                    throw invalidConfig(packageURL, request, env, "\"exports\" cannot contain numeric property keys.");
                 }
             }
 
@@ -768,13 +801,13 @@ public class NpmCompatibleESModuleLoader extends DefaultESModuleLoader {
             for (var keyTStr : JSObject.ownPropertyKeys(targetObj)) {
                 var p = keyTStr.toString();
                 // 2.2.1 If p equals "default" or conditions contains an entry for p, then
-                if (p.equals("default") || conditions.contains(p)) {
+                if (p.equals("default") || request.conditions().contains(p)) {
                     // 2.2.1 Let targetValue be the value of the p property in target.
                     var targetValue = JSObject.get(targetObj, keyTStr);
                     // 2.2.2 Let resolved be the result of
                     // PACKAGE_TARGET_RESOLVE(packageURL, targetValue, patternMatch, isImports,
                     // conditions).
-                    var resolved = packageTargetResolve(packageURL, targetValue, patternMatch, isImports, conditions, env);
+                    var resolved = packageTargetResolve(packageURL, key, targetValue, patternMatch, isImports, request, env);
                     // 2.2.3 If resolved is equal to undefined, continue the loop
                     if (resolved != null) {
                         // 2.2.4 Return resolved
@@ -788,41 +821,47 @@ public class NpmCompatibleESModuleLoader extends DefaultESModuleLoader {
             // 3. Otherwise, if target is an Array, then
             // 3.1 If _target.length is zero, return null.
             long length = JSArray.arrayGetLength(targetObj);
-            if (length == 0) {
-                return null;
-            }
-            // 3.2 For each item targetValue in target, do
+            JSException lastInvalid = null;
+            boolean blocked = length == 0;
             for (int i = 0; i < length; i++) {
-                var targetValue = JSObject.get(targetObj, i);
-                // 3.2.1 Let resolved be the result of PACKAGE_TARGET_RESOLVE( packageURL,
-                // targetValue, patternMatch, isImports, conditions), continuing the loop on any
-                // Invalid Package Target error.
-                var resolved = packageTargetResolve(packageURL, targetValue, patternMatch, isImports, conditions, env);
-                // 3.2.2 If resolved is undefined, continue the loop.
-                // 3.2.3 Return resolved.
-                if (resolved != null) {
-                    return resolved;
+                try {
+                    URI resolved = packageTargetResolve(packageURL, key, JSObject.get(targetObj, i), patternMatch, isImports, request, env);
+                    if (resolved == BlockedTarget) {
+                        blocked = true;
+                        lastInvalid = null;
+                    } else if (resolved != null) {
+                        return resolved;
+                    }
+                } catch (JSException e) {
+                    if (!INVALID_PACKAGE_TARGET.equals(JSObject.get((JSObject) e.getErrorObject(), ERROR_CODE))) {
+                        throw e;
+                    }
+                    lastInvalid = e;
                 }
             }
+            if (lastInvalid != null) {
+                throw lastInvalid;
+            }
+            return blocked ? BlockedTarget : null;
         }
-        // 4. Otherwise, if target is null, return null.
-        if (target == null) {
-            return null;
+        // An explicit JSON null blocks further conditions, unlike an unmatched condition.
+        if (target == Null.instance) {
+            return BlockedTarget;
         }
         // 5. Otherwise throw an Invalid Package Target error.
-        throw fail(INVALID_PACKAGE_TARGET, target.toString());
+        throw invalidTarget(packageURL, key, target, isImports, request, env);
     }
 
     /**
      * PACKAGE_RESOLVE(packageSpecifier, parentURL).
      */
-    private URI packageResolve(String packageSpecifier, URI parentURL, TruffleLanguage.Env env) {
+    private URI packageResolve(String packageSpecifier, URI parentURL, PackageRequest request, TruffleLanguage.Env env) {
         // 1. Let packageName be undefined.
         String packageName;
         // 2. If packageSpecifier is an empty string, then
         if (packageSpecifier.isEmpty()) {
             // Throw an Invalid Module Specifier error.
-            throw fail(INVALID_MODULE_SPECIFIER, packageSpecifier);
+            throw invalidSpecifier(packageSpecifier, "is not a valid package name", request);
         }
         // 3. Note: we ignore Node.js builtin module names.
         int packageSpecifierSeparator = packageSpecifier.indexOf('/');
@@ -839,7 +878,7 @@ public class NpmCompatibleESModuleLoader extends DefaultESModuleLoader {
             // 5. Otherwise, if packageSpecifier does not contain a "/" separator, then
             if (packageSpecifierSeparator == -1) {
                 // Throw an Invalid Module Specifier error.
-                throw fail(INVALID_MODULE_SPECIFIER, packageSpecifier);
+                throw invalidSpecifier(packageSpecifier, "is not a valid package name", request);
             }
             // Set packageName to the substring of packageSpecifier until the second "/" separator
             int secondSeparator = packageSpecifier.indexOf('/', packageSpecifierSeparator + 1);
@@ -853,24 +892,43 @@ public class NpmCompatibleESModuleLoader extends DefaultESModuleLoader {
         // 6. If packageName starts with "." or contains "\" or "%", then
         if (packageName.charAt(0) == '.' || packageName.indexOf('\\') >= 0 || packageName.indexOf('%') >= 0) {
             // Throw an Invalid Module Specifier error.
-            throw fail(INVALID_MODULE_SPECIFIER, packageSpecifier);
+            throw invalidSpecifier(packageSpecifier, "is not a valid package name", request);
         }
         // 7. Let packageSubpath be "." concatenated with the substring of packageSpecifier from the
         // position at the length of packageName.
         String packageSpecifierSub = packageSpecifier.substring(packageName.length());
         String packageSubpath = DOT + packageSpecifierSub;
 
-        if (packageSubpath.endsWith(SLASH)) {
+        if (!request.require() && packageSubpath.endsWith(SLASH)) {
             // Throw an Invalid Module Specifier error.
-            throw fail(INVALID_MODULE_SPECIFIER, packageSpecifier);
+            throw invalidSpecifier(packageSpecifier, "is not a valid package name", request);
         }
 
         // 8. Let selfUrl be the result of PACKAGE_SELF_RESOLVE(packageName, packageSubpath,
         // parentURL).
-        URI selfUrl = packageSelfResolve(packageName, packageSubpath, parentURL, env);
+        URI selfUrl = packageSelfResolve(packageName, packageSubpath, parentURL, request, env);
         // 9. If selfUrl is not undefined, return selfUrl.
         if (selfUrl != null) {
             return selfUrl;
+        }
+        if (request.require()) {
+            // LOAD_PACKAGE_EXPORTS precedes legacy file and directory lookup at each level.
+            TruffleFile directory = env.getPublicTruffleFile(parentURL).getParent();
+            for (TruffleFile modules : CommonJSResolution.getNodeModulesPaths(directory)) {
+                TruffleFile folder = joinPaths(modules, packageName);
+                if (folder.isDirectory()) {
+                    URI packageURL = folder.toUri();
+                    PackageJson pjson = readPackageJson(packageURL, env);
+                    if (pjson != null && pjson.hasExportsProperty()) {
+                        return packageExportsResolve(packageURL, packageSubpath, pjson.getExportsProperty(), request, env);
+                    }
+                }
+                TruffleFile legacy = CommonJSResolution.loadAsFileOrDirectory(realm, joinPaths(modules, packageSpecifier));
+                if (legacy != null) {
+                    return legacy.toUri();
+                }
+            }
+            return TryCustomESM;
         }
         TruffleFile currentParentUrl = env.getPublicTruffleFile(parentURL);
         // 10. While parentURL is not the file system root,
@@ -891,7 +949,7 @@ public class NpmCompatibleESModuleLoader extends DefaultESModuleLoader {
             if (pjson != null && pjson.hasExportsProperty()) {
                 // 10.5.1 Return the result of PACKAGE_EXPORTS_RESOLVE(packageURL, packageSubpath,
                 // pjson.exports, defaultConditions).
-                return packageExportsResolve(packageUrl, packageSubpath, pjson.getExportsProperty(), getConditions(), env);
+                return packageExportsResolve(packageUrl, packageSubpath, pjson.getExportsProperty(), request, env);
             } else if (packageSubpath.equals(DOT)) {
                 // 10.6 Otherwise, if packageSubpath is equal to ".", then
                 // 10.6.1 If pjson.main is a string, then return the URL resolution of main in
@@ -922,7 +980,7 @@ public class NpmCompatibleESModuleLoader extends DefaultESModuleLoader {
     /**
      * PACKAGE_SELF_RESOLVE(packageName, packageSubpath, parentURL).
      */
-    private URI packageSelfResolve(String packageName, String packageSubpath, URI parentURL, TruffleLanguage.Env env) {
+    private URI packageSelfResolve(String packageName, String packageSubpath, URI parentURL, PackageRequest request, TruffleLanguage.Env env) {
         // 1. Let packageURL be the result of LOOKUP_PACKAGE_SCOPE(parentURL).
         URI packageUrl = lookupPackageScope(parentURL, env);
         // 2. If packageURL is null, then Return undefined.
@@ -939,7 +997,7 @@ public class NpmCompatibleESModuleLoader extends DefaultESModuleLoader {
         if (pjson.namePropertyEquals(packageName)) {
             // 5.1. Return the result of PACKAGE_EXPORTS_RESOLVE(packageURL, packageSubpath,
             // pjson.exports, defaultConditions).
-            return packageExportsResolve(packageUrl, packageSubpath, pjson.getExportsProperty(), getConditions(), env);
+            return packageExportsResolve(packageUrl, packageSubpath, pjson.getExportsProperty(), request, env);
         }
         // 6. Otherwise, return undefined.
         return null;
@@ -959,12 +1017,12 @@ public class NpmCompatibleESModuleLoader extends DefaultESModuleLoader {
                 break;
             }
             // 2.2 If scopeURL ends in a "node_modules" path segment, return null.
-            if (scopeUrl.toString().endsWith(NODE_MODULES)) {
+            if (env.getPublicTruffleFile(scopeUrl).endsWith(NODE_MODULES)) {
                 return null;
             }
             // 2.3 Let pjsonURL be the resolution of "package.json" within scopeURL.
             // 2.4 if the file at pjsonURL exists, then Return scopeURL
-            if (readPackageJson(scopeUrl, env) != null) {
+            if (fileExists(scopeUrl.resolve(PACKAGE_JSON), env)) {
                 return scopeUrl;
             }
         }
@@ -1011,7 +1069,7 @@ public class NpmCompatibleESModuleLoader extends DefaultESModuleLoader {
         }
 
         private static boolean hasNonNullProperty(JSObject object, TruffleString keyName) {
-            if (JSObject.hasProperty(object, keyName)) {
+            if (object.hasOwnProperty(keyName)) {
                 Object value = JSObject.get(object, keyName);
                 return value != Null.instance && value != Undefined.instance;
             }
@@ -1028,7 +1086,7 @@ public class NpmCompatibleESModuleLoader extends DefaultESModuleLoader {
         }
 
         public boolean hasImportsProperty() {
-            return (JSObject.get(jsonObj, IMPORTS_PROPERTY_NAME) instanceof JSObject);
+            return jsonObj.hasOwnProperty(IMPORTS_PROPERTY_NAME) && JSObject.get(jsonObj, IMPORTS_PROPERTY_NAME) instanceof JSObject;
         }
 
         public JSObject getImportsProperty() {
@@ -1048,8 +1106,7 @@ public class NpmCompatibleESModuleLoader extends DefaultESModuleLoader {
         }
 
         public boolean namePropertyEquals(String name) {
-            Object nameValue = JSObject.get(jsonObj, NAME);
-            return (nameValue instanceof TruffleString nameStr) && name.equals(nameStr.toString());
+            return jsonObj.hasOwnProperty(NAME) && JSObject.get(jsonObj, NAME) instanceof TruffleString nameStr && name.equals(nameStr.toString());
         }
     }
 
@@ -1058,9 +1115,17 @@ public class NpmCompatibleESModuleLoader extends DefaultESModuleLoader {
         if (!fileExists(pjsonUrl, env)) {
             return null;
         }
-        JSObject jsonObj = loadJsonObject(env.getPublicTruffleFile(pjsonUrl), realm);
+        JSObject jsonObj;
+        try {
+            jsonObj = loadJsonObject(env.getPublicTruffleFile(pjsonUrl), realm);
+        } catch (JSException e) {
+            if (e.getErrorType() != JSErrorType.SyntaxError) {
+                throw e;
+            }
+            jsonObj = null;
+        }
         if (jsonObj == null) {
-            throw failMessage(INVALID_PACKAGE_CONFIGURATION);
+            throw packageError(JSErrorType.Error, "ERR_INVALID_PACKAGE_CONFIG", "Invalid package config " + packagePath(packageUrl, env));
         }
         return new PackageJson(jsonObj);
     }
@@ -1126,6 +1191,44 @@ public class NpmCompatibleESModuleLoader extends DefaultESModuleLoader {
             refPath = realm.getContextOptions().getRequireCwd();
         }
         return realm.getEnv().getPublicTruffleFile(refPath);
+    }
+
+    private static void validateEncodedSeparators(URI resolved, URI parentURL, TruffleLanguage.Env env) {
+        String rawPath = resolved.getRawPath();
+        if (rawPath != null && rawPath.indexOf('%') >= 0) {
+            String upperPath = rawPath.toUpperCase(Locale.ROOT);
+            if (upperPath.contains("%2F") || upperPath.contains("%5C")) {
+                String origin = parentURL == null ? "" : " imported from " + env.getPublicTruffleFile(parentURL).getPath();
+                throw packageError(JSErrorType.TypeError, "ERR_INVALID_MODULE_SPECIFIER", "Invalid module \"" + rawPath + "\" must not include encoded \"/\" or \"\\\" characters" + origin);
+            }
+        }
+    }
+
+    private static String packagePath(URI packageURL, TruffleLanguage.Env env) {
+        return env.getPublicTruffleFile(packageURL.resolve(PACKAGE_JSON)).getPath();
+    }
+
+    private static JSException invalidSpecifier(String specifier, String reason, PackageRequest request) {
+        return packageError(JSErrorType.TypeError, "ERR_INVALID_MODULE_SPECIFIER", "Invalid module \"" + specifier + "\" " + reason + request.importedFrom());
+    }
+
+    private static JSException invalidConfig(URI packageURL, PackageRequest request, TruffleLanguage.Env env, String reason) {
+        String base = request.require() ? "" : " while importing " + request.referrer();
+        return packageError(JSErrorType.Error, "ERR_INVALID_PACKAGE_CONFIG", "Invalid package config " + packagePath(packageURL, env) + base + ". " + reason);
+    }
+
+    private static JSException invalidTarget(URI packageURL, String key, Object target, boolean isImports, PackageRequest request, TruffleLanguage.Env env) {
+        String label = isImports ? "imports" : "exports";
+        String value = JSRuntime.quote(target.toString());
+        String reason = key.equals(DOT) ? "Invalid \"exports\" main target " + value + " defined" : "Invalid \"" + label + "\" target " + value + " defined for '" + key + "'";
+        String hint = !isImports && target instanceof TruffleString str && !str.isEmpty() && !str.toString().startsWith("./") ? "; targets must start with \"./\"" : "";
+        return packageError(JSErrorType.Error, "ERR_INVALID_PACKAGE_TARGET", reason + " in the package config " + packagePath(packageURL, env) + request.importedFrom() + hint);
+    }
+
+    private static JSException packageError(JSErrorType type, String code, String message) {
+        JSException error = JSException.create(type, message);
+        JSObjectUtil.putDataProperty((JSObject) error.getErrorObject(), ERROR_CODE, Strings.fromJavaString(code));
+        return error;
     }
 
     private static JSException failUnsupportedURLScheme(URI uri) {

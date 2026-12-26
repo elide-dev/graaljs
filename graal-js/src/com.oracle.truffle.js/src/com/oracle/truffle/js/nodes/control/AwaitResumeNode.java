@@ -41,11 +41,14 @@
 package com.oracle.truffle.js.nodes.control;
 
 import com.oracle.truffle.api.CallTarget;
+import com.oracle.truffle.api.CompilerDirectives;
 import com.oracle.truffle.api.frame.MaterializedFrame;
 import com.oracle.truffle.js.nodes.JavaScriptBaseNode;
 import com.oracle.truffle.js.nodes.function.InternalCallNode;
 import com.oracle.truffle.js.runtime.JSArguments;
 import com.oracle.truffle.js.runtime.JSFrameUtil;
+import com.oracle.truffle.js.runtime.JSRealm;
+import com.oracle.truffle.js.runtime.builtins.JSFunction;
 import com.oracle.truffle.js.runtime.objects.Completion;
 import com.oracle.truffle.js.runtime.objects.Undefined;
 
@@ -55,7 +58,7 @@ public class AwaitResumeNode extends JavaScriptBaseNode {
 
     AwaitResumeNode(boolean rejected) {
         this.rejected = rejected;
-        this.executeResumeNode = InternalCallNode.create();
+        this.executeResumeNode = rejected ? InternalCallNode.create() : InternalCallNode.createForFulfilledAwait();
     }
 
     public static AwaitResumeNode create(boolean rejected) {
@@ -71,7 +74,19 @@ public class AwaitResumeNode extends JavaScriptBaseNode {
         }
         if (getLanguageOptions().bytecodeInterpreter()) {
             MaterializedFrame continuationFrame = JSFrameUtil.castMaterializedFrame(asyncContext);
-            executeResumeNode.execute(asyncTarget, new Object[]{continuationFrame, resumptionValue}, continuationFrame.getArguments());
+            // With multiple realms, inlining a bytecode continuation into a compiled reaction
+            // can force its virtual operand frame to escape. Keep the continuation as a separate
+            // compilation target in this case, with the realm selected from the saved arguments.
+            if (CompilerDirectives.inCompiledCode() && !CompilerDirectives.hasNextTier() && !CompilerDirectives.inCompilationRoot() && !getJSContext().neverCreatedChildRealms()) {
+                JSRealm previousRealm = JSFunction.enterFunctionRealm(this, continuationFrame.getArguments());
+                try {
+                    asyncTarget.call(this, continuationFrame, resumptionValue);
+                } finally {
+                    JSFunction.leaveFunctionRealm(this, previousRealm);
+                }
+            } else {
+                executeResumeNode.execute(asyncTarget, new Object[]{continuationFrame, resumptionValue}, continuationFrame.getArguments());
+            }
         } else {
             executeResumeNode.execute(asyncTarget, JSArguments.createResumeArguments(asyncContext, generator, resumptionValue));
         }

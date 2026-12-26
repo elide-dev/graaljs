@@ -25,7 +25,7 @@ suite = {
         {
            "name" : "regex",
            "subdir" : True,
-           "version" : "ec282aeb732c1c8f16d28e5610b5a2d4092caa4b",
+           "version" : "408d8968aa0a5c4debfc8948af0ada3fa53400ec",
            "urls" : [
                 {"url" : "https://github.com/elide-dev/graal.git", "kind" : "git"},
             ]
@@ -357,6 +357,7 @@ suite = {
         "sdk:POLYGLOT",
         "mx:JUNIT",
         "GRAALJS",
+        "truffle:TRUFFLE_TEST",
       ],
       "requires" : [
         "java.scripting",
@@ -660,6 +661,7 @@ suite = {
         "sdk:POLYGLOT",
         "GRAALJS",
         "GRAALJS_SCRIPTENGINE",
+        "truffle:TRUFFLE_TEST",
       ],
       "maven" : False,
     },

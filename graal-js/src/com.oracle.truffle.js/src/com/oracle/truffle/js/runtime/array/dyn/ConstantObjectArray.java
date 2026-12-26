@@ -56,6 +56,11 @@ import com.oracle.truffle.js.runtime.objects.Undefined;
 public final class ConstantObjectArray extends AbstractConstantArray {
     private static final ConstantObjectArray CONSTANT_OBJECT_ARRAY = new ConstantObjectArray(false, INTEGRITY_LEVEL_NONE, createCache()).maybePreinitializeCache();
     private static final ConstantObjectArray CONSTANT_HOLES_OBJECT_ARRAY = new ConstantObjectArray(true, INTEGRITY_LEVEL_NONE, createCache()).maybePreinitializeCache();
+    private static final ConstantObjectArray CONSTANT_PAIR_ARRAY = new ConstantObjectArray(false, INTEGRITY_LEVEL_NONE, createCache()).maybePreinitializeCache();
+
+    public static ConstantObjectArray createConstantPairArray() {
+        return CONSTANT_PAIR_ARRAY;
+    }
 
     public static ConstantObjectArray createConstantObjectArray() {
         return CONSTANT_OBJECT_ARRAY;
@@ -87,6 +92,14 @@ public final class ConstantObjectArray extends AbstractConstantArray {
 
     @Override
     public Object getElementInBounds(JSDynamicObject object, int index) {
+        // Keep constant offsets for escape analysis of freshly enumerated pairs. Range changes
+        // can keep this strategy but replace the backing store with one of a different length.
+        if (this == CONSTANT_PAIR_ARRAY) {
+            Object[] pair = getArray(object);
+            if (pair.length == 2) {
+                return index == 0 ? pair[0] : pair[1];
+            }
+        }
         Object value = getElementInBoundsDirect(object, index);
         if (holes && value == null) {
             return Undefined.instance;

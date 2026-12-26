@@ -54,7 +54,9 @@ import com.oracle.truffle.js.runtime.builtins.JSAbstractArray;
 import com.oracle.truffle.js.runtime.builtins.JSArray;
 import com.oracle.truffle.js.runtime.builtins.JSArrayObject;
 import com.oracle.truffle.js.runtime.builtins.JSOrdinary;
+import com.oracle.truffle.js.runtime.objects.JSAttributes;
 import com.oracle.truffle.js.runtime.objects.JSObject;
+import com.oracle.truffle.js.runtime.objects.JSObjectUtil;
 import com.oracle.truffle.js.runtime.objects.Null;
 
 public final class TruffleJSONParser {
@@ -217,7 +219,13 @@ public final class TruffleJSONParser {
             jsonValue = entryRecord.value();
             parseRecord.entries().put(jsonKey, entryRecord);
         }
-        JSRuntime.createDataProperty(object, jsonKey, jsonValue);
+        // Until parsing finishes the fresh object contains only default data properties.
+        // This also overwrites duplicate keys without consulting inherited setters.
+        if (object.getShape().getPropertyCount() < 8 && JSOrdinary.isJSOrdinaryObject(object)) {
+            JSObjectUtil.defineDataProperty(context, object, jsonKey, jsonValue, JSAttributes.getDefault());
+        } else {
+            JSRuntime.createDataProperty(object, jsonKey, jsonValue);
+        }
     }
 
     private Object parseJSONArray(JSRealm realm) {

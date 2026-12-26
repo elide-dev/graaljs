@@ -70,6 +70,7 @@ import com.oracle.truffle.api.dsl.Bind;
 import com.oracle.truffle.api.dsl.Idempotent;
 import com.oracle.truffle.api.dsl.NeverDefault;
 import com.oracle.truffle.api.dsl.NonIdempotent;
+import com.oracle.truffle.api.frame.MaterializedFrame;
 import com.oracle.truffle.api.frame.VirtualFrame;
 import com.oracle.truffle.api.instrumentation.AllocationReporter;
 import com.oracle.truffle.api.nodes.Node;
@@ -81,9 +82,11 @@ import com.oracle.truffle.js.lang.JavaScriptLanguage;
 import com.oracle.truffle.js.nodes.ThrowTypeErrorRootNode;
 import com.oracle.truffle.js.nodes.access.GetPrototypeNode;
 import com.oracle.truffle.js.nodes.cast.JSToObjectNode;
+import com.oracle.truffle.js.nodes.control.AbstractAwaitNode;
 import com.oracle.truffle.js.nodes.function.JSBuiltin;
 import com.oracle.truffle.js.nodes.interop.ForeignObjectPrototypeNode;
 import com.oracle.truffle.js.nodes.promise.BuiltinPromiseRejectionTracker;
+import com.oracle.truffle.js.nodes.promise.PromiseReactionJobNode;
 import com.oracle.truffle.js.runtime.array.TypedArray;
 import com.oracle.truffle.js.runtime.array.TypedArrayFactory;
 import com.oracle.truffle.js.runtime.builtins.JSAdapter;
@@ -169,6 +172,7 @@ import com.oracle.truffle.js.runtime.builtins.wasm.JSWebAssemblyTable;
 import com.oracle.truffle.js.runtime.builtins.wasm.JSWebAssemblyTag;
 import com.oracle.truffle.js.runtime.java.JavaImporter;
 import com.oracle.truffle.js.runtime.java.JavaPackage;
+import com.oracle.truffle.js.runtime.objects.AsyncContext;
 import com.oracle.truffle.js.runtime.objects.JSDynamicObject;
 import com.oracle.truffle.js.runtime.objects.JSModuleRecord;
 import com.oracle.truffle.js.runtime.objects.JSObject;
@@ -176,6 +180,8 @@ import com.oracle.truffle.js.runtime.objects.JSPrototypeData;
 import com.oracle.truffle.js.runtime.objects.JSShape;
 import com.oracle.truffle.js.runtime.objects.JSShapeData;
 import com.oracle.truffle.js.runtime.objects.Null;
+import com.oracle.truffle.js.runtime.objects.PromiseCapabilityRecord;
+import com.oracle.truffle.js.runtime.objects.PromiseReactionRecord;
 import com.oracle.truffle.js.runtime.objects.ScriptOrModule;
 import com.oracle.truffle.js.runtime.objects.Undefined;
 import com.oracle.truffle.js.runtime.util.CompilableBiFunction;
@@ -912,7 +918,7 @@ public class JSContext {
 
     public static JSContext createContext(Evaluator evaluator, JavaScriptLanguage language, TruffleLanguage.Env env) {
         JSContextOptions contextOptions = JSContextOptions.fromOptionValues(env.getSandboxPolicy(), env.getOptions());
-        JSLanguageOptions languageOptions = JSLanguageOptions.fromContextOptions(contextOptions);
+        JSLanguageOptions languageOptions = JSLanguageOptions.fromContextOptions(env.getSandboxPolicy(), contextOptions);
         JSContext context = new JSContext(evaluator, language, languageOptions, env);
         if (!env.isPreInitialization()) {
             context.updateStableOptions(contextOptions, StableContextOptionValue.UpdateKind.INITIALIZE);
@@ -1011,9 +1017,94 @@ public class JSContext {
      * ES abstract operation HostEnqueuePromiseJob.
      */
     public final void enqueuePromiseJob(JSRealm realm, JSFunctionObject job) {
+        enqueuePromiseJob(realm, job, null);
+    }
+
+    public final void enqueuePromiseJob(JSRealm realm, JSFunctionObject job, JobCallback then) {
         invalidatePromiseQueueNotUsedAssumption();
         JSAgent agent = realm.getAgent();
-        agent.enqueuePromiseJob(job);
+        if (agent.hasCustomPromiseJobQueue()) {
+            agent.enqueueRoutedPromiseJob(job, null, then);
+        } else {
+            agent.enqueuePromiseJob(job);
+        }
+    }
+
+    /**
+     * Reusable call arguments for a host job belonging to one realm and agent. Each enqueue
+     * creates a separate queue entry, including when the same job is already running.
+     */
+    public static final class PreparedPromiseJob {
+        private final JSRealm realm;
+        private final JSAgent agent;
+        private final Object[] arguments;
+
+        private PreparedPromiseJob(JSRealm realm, JSFunctionObject job) {
+            this.realm = realm;
+            this.agent = realm.getAgent();
+            this.arguments = JSArguments.createZeroArg(Undefined.instance, job);
+        }
+    }
+
+    /**
+     * Prepare a private host callable for repeated calls with an undefined receiver and no
+     * arguments. The host must leave the call arguments unchanged. Use the ordinary function
+     * overload for jobs that capture per-insertion state.
+     *
+     * @throws IllegalArgumentException if the realm or function belongs to a different owner
+     */
+    public final PreparedPromiseJob preparePromiseJob(JSRealm realm, JSFunctionObject job) {
+        if (realm.getContext() != this || job.getRealm() != realm) {
+            throw new IllegalArgumentException("Promise job must belong to the supplied realm and context");
+        }
+        return new PreparedPromiseJob(realm, job);
+    }
+
+    /**
+     * Enqueue one turn of a prepared host job. Routing is checked on every insertion, so a
+     * custom queue installed after preparation can accept or decline the job as usual.
+     *
+     * @throws IllegalArgumentException if the realm, context or agent differs from preparation
+     */
+    public final void enqueuePreparedPromiseJob(JSRealm realm, PreparedPromiseJob job) {
+        JSAgent agent = realm.getAgent();
+        if (realm != job.realm || agent != job.agent || realm.getContext() != this) {
+            throw new IllegalArgumentException("Prepared promise job belongs to a different realm, context or agent");
+        }
+        invalidatePromiseQueueNotUsedAssumption();
+        if (agent.hasCustomPromiseJobQueue()) {
+            agent.enqueueRoutedPromiseJob((JSFunctionObject) JSArguments.getFunctionObject(job.arguments), null, null);
+        } else {
+            agent.enqueuePromiseJob(job.arguments);
+        }
+    }
+
+    public final boolean canEnqueueFulfilledAwait(JSRealm realm) {
+        JSAgent agent = realm.getAgent();
+        return !hasPromiseHook() && !agent.hasCustomPromiseJobQueue() && agent.getAsyncContextMapping() == AsyncContext.empty() && agent.getContinuationPreservedEmbedderData() == Undefined.instance;
+    }
+
+    public final void enqueueFulfilledAwait(JSRealm realm, JSFunctionObject job, CallTarget resumeTarget, MaterializedFrame frame, PromiseCapabilityRecord capability, Object value) {
+        invalidatePromiseQueueNotUsedAssumption();
+        // Every queued entry must also work with host drains that invoke JSFunction.call.
+        realm.getAgent().enqueuePromiseJob(JSArguments.create(Undefined.instance, job, resumeTarget, frame, capability, value));
+    }
+
+    public final void enqueuePromiseReactionJob(JSRealm realm, PromiseReactionJobNode createJob, PromiseReactionRecord reaction, Object argument) {
+        invalidatePromiseQueueNotUsedAssumption();
+        JSAgent agent = realm.getAgent();
+        if (agent.hasCustomPromiseJobQueue()) {
+            agent.enqueueRoutedPromiseJob(createJob.execute(reaction, argument), reaction, null);
+        } else if (reaction.getAsyncContextMapping() != AsyncContext.empty() || reaction.getContinuationPreservedEmbedderData() != Undefined.instance || hasPromiseHook()) {
+            // Preserve the original host enqueue path for context-bound jobs and promise hooks.
+            agent.enqueuePromiseJob(createJob.execute(reaction, argument));
+        } else {
+            if (reaction.getCapability() == null && reaction.isFulfill() && AbstractAwaitNode.tryEnqueueFulfilledAwait(realm, reaction.getHandlerCallback(), argument)) {
+                return;
+            }
+            Object[] arguments = JSArguments.create(Undefined.instance, realm.getPromiseReactionJob(), reaction, argument);
+            agent.enqueuePromiseJob(arguments);
+        }
     }
 
     public final void signalAsyncWaiterRecordUsage() {
@@ -1946,9 +2037,8 @@ public class JSContext {
         return languageOptions;
     }
 
-    void patchLanguageAndParserOptions(JSContextOptions contextOptions) {
+    void patchLanguageAndParserOptions(JSLanguageOptions newLanguageOptions) {
         CompilerAsserts.neverPartOfCompilation();
-        JSLanguageOptions newLanguageOptions = JSLanguageOptions.fromContextOptions(contextOptions);
         if (!languageOptions.equals(newLanguageOptions)) {
             languageOptions = newLanguageOptions;
             parserOptions = JSParserOptions.fromLanguageOptions(newLanguageOptions);

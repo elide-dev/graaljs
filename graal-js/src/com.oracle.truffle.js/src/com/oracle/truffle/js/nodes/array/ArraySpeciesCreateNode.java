@@ -73,10 +73,19 @@ import com.oracle.truffle.js.runtime.objects.Undefined;
 @ImportStatic({JSObject.class, Symbol.class})
 public abstract class ArraySpeciesCreateNode extends JavaScriptBaseNode {
 
-    public abstract Object execute(Object originalArray, long length);
+    public final Object execute(Object originalArray, long length) {
+        return execute(originalArray, length, false);
+    }
+
+    /** Return null if the caller can materialize the intrinsic Array after filling its storage. */
+    public final Object executeOrDeferIntrinsic(Object originalArray, long length) {
+        return execute(originalArray, length, true);
+    }
+
+    protected abstract Object execute(Object originalArray, long length, boolean deferIntrinsic);
 
     @Specialization
-    static Object doArraySpeciesCreate(Object originalArray, long length,
+    static Object doArraySpeciesCreate(Object originalArray, long length, boolean deferIntrinsic,
                     @Bind Node node,
                     @Cached(parameters = {"CONSTRUCTOR", "getJSContext()"}) PropertyGetNode getConstructorNode,
                     @Cached(parameters = {"SYMBOL_SPECIES", "getJSContext()"}) PropertyGetNode getSpeciesNode,
@@ -114,6 +123,9 @@ public abstract class ArraySpeciesCreateNode extends JavaScriptBaseNode {
                 ctor = getSpeciesNode.getValue(ctor);
                 ctor = ctor == Null.instance ? Undefined.instance : ctor;
             }
+        }
+        if (deferIntrinsic && (ctor == Undefined.instance || ctor == JSRealm.get(node).getArrayConstructor())) {
+            return null;
         }
         if (arraySpeciesEmpty.profile(node, ctor == Undefined.instance)) {
             return arrayCreateNode.execute(length);

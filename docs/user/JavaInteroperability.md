@@ -30,6 +30,71 @@ context.eval("js", jsSourceCode);
 
 See the [Guide to Embedding Languages](https://www.graalvm.org/reference-manual/embed-languages/) on how to interact with a guest language such as JavaScript from a Java host application.
 
+### Control guest time in the Elide fork
+
+Implement `com.oracle.truffle.js.api.JSClock` from `org.graalvm.js:js-language` and use its `createContext` method to build and initialize the context.
+The following example advances time by two seconds between guest turns.
+
+```java
+var elapsed = new java.util.concurrent.atomic.AtomicLong();
+var clock = new com.oracle.truffle.js.api.JSClock() {
+    public long epochNanos() { return 1_700_000_000_000_000_000L + elapsed.get(); }
+    public long monotonicNanos() { return elapsed.get(); }
+};
+try (Context context = clock.createContext(Context.newBuilder("js").option("js.performance", "true"))) {
+    context.eval("js", "Date.now()"); // 1700000000000
+    elapsed.addAndGet(2_000_000_000L);
+    context.eval("js", "performance.now()"); // 2000
+}
+```
+
+The wall clock supplies nanoseconds since the Unix epoch for `Date`, `Intl.DateTimeFormat`, and `Temporal.Now` when enabled.
+The monotonic clock can start at any value and must never move backwards.
+Each realm samples both clocks at initialization or restoration to establish its performance origin.
+The `js.timer-resolution` option still applies.
+Host timeouts, scheduling, and randomness remain independent of guest time.
+Contexts created with the regular builder continue to use system clocks.
+
+To reproduce `Math.random()` during debugging, pass a thread-safe `LongSupplier` to `createContext`.
+Each realm requests one seed at initialization or restoration, including child realms and workers.
+Each then draws from its own generator without further calls to the supplier.
+
+```java
+var seeds = new java.util.concurrent.atomic.AtomicLong(42);
+try (Context context = clock.createContext(Context.newBuilder("js"), seeds::getAndIncrement)) {
+    context.eval("js", "Math.random()");
+}
+```
+
+To repeat a run, reset the seed sequence and create realms in the same order.
+The seeded stream matches Java's `SplittableRandom(seed).nextDouble()` sequence.
+The realm stores its current position in one 64-bit field, so a checkpoint that preserves the realm also preserves the next draw.
+Calling the internal `JSRealm.getSplittableRandom()` accessor materializes a Java generator and prevents this compact representation.
+The supplier leaves cryptographic randomness unchanged.
+
+### Route Promise jobs between realms in the Elide fork
+
+A host that provides separate microtask queues can override `JSAgent.getPromiseReactionFallbackQueue(oppositeHandler, registrationContext)`.
+GraalJS calls this hook at registration when a reaction can run without a handler and the opposite branch has a callable handler.
+The host can identify the opposite callback's queue without invoking the callback.
+Return an opaque queue token or `null` for ordinary routing.
+Avoid retaining the callback or its captured values in the token.
+
+Override `JSAgent.hasCustomPromiseJobQueue()` to return true while custom queues are active.
+The agent will receive a separate callable for each reaction, even if the registering realm had an empty async context.
+Override `routePromiseJob(job, reaction, then)` to inspect the reaction or thenable callback at enqueue time.
+Both metadata arguments are null for other jobs.
+Return false to keep a job on the ordinary agent queue.
+Return true only after accepting a job that the host will invoke once with an undefined receiver and no arguments.
+The host can run that job at its next checkpoint with `JSFunction.call(JSArguments.createZeroArg(Undefined.instance, job))` in the entered context.
+
+For reactions, use the selected handler's queue when `PromiseReactionRecord.getHandler()` is present.
+Otherwise use `getFallbackQueue()` if present, then the recorded registration context.
+A host whose default queue is represented by `null` can return a dedicated token to select that queue explicitly.
+This matters when a child registers a reaction and the opposite handler belongs to its parent.
+The forwarding job still propagates the original value or rejection without calling the opposite handler.
+Both missing handlers preserve the registration context.
+
 ## ScriptEngine (JSR 223)
 
 JavaScript running on a GraalVM JDK is fully compatible with JSR 223 and supports the `ScriptEngine API`.

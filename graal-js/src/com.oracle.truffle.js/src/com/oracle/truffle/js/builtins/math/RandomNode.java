@@ -53,6 +53,6 @@ public abstract class RandomNode extends JSBuiltinNode {
 
     @Specialization
     protected double random() {
-        return getRealm().getSplittableRandom().nextDouble();
+        return getRealm().nextRandomDouble();
     }
 }

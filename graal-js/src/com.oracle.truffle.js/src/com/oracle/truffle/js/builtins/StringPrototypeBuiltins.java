@@ -40,9 +40,11 @@
  */
 package com.oracle.truffle.js.builtins;
 
+import java.lang.ref.WeakReference;
 import java.text.Collator;
 import java.text.Normalizer;
 import java.util.ArrayList;
+import java.util.Arrays;
 import java.util.EnumSet;
 import java.util.List;
 import java.util.Locale;
@@ -64,6 +66,7 @@ import com.oracle.truffle.api.dsl.Specialization;
 import com.oracle.truffle.api.interop.InteropLibrary;
 import com.oracle.truffle.api.library.CachedLibrary;
 import com.oracle.truffle.api.nodes.Node;
+import com.oracle.truffle.api.nodes.SlowPathException;
 import com.oracle.truffle.api.profiles.BranchProfile;
 import com.oracle.truffle.api.profiles.ConditionProfile;
 import com.oracle.truffle.api.profiles.InlinedBranchProfile;
@@ -123,6 +126,7 @@ import com.oracle.truffle.js.nodes.access.IsRegExpNode;
 import com.oracle.truffle.js.nodes.access.PropertyGetNode;
 import com.oracle.truffle.js.nodes.access.PropertySetNode;
 import com.oracle.truffle.js.nodes.access.RequireObjectCoercibleNode;
+import com.oracle.truffle.js.nodes.binary.JSConcatStringsNode;
 import com.oracle.truffle.js.nodes.cast.JSToIntegerAsIntNode;
 import com.oracle.truffle.js.nodes.cast.JSToNumberNode;
 import com.oracle.truffle.js.nodes.cast.JSToRegExpNode;
@@ -145,6 +149,7 @@ import com.oracle.truffle.js.runtime.JSRealm;
 import com.oracle.truffle.js.runtime.JSRuntime;
 import com.oracle.truffle.js.runtime.Strings;
 import com.oracle.truffle.js.runtime.Symbol;
+import com.oracle.truffle.js.runtime.array.ByteArrayAccess;
 import com.oracle.truffle.js.runtime.builtins.BuiltinEnum;
 import com.oracle.truffle.js.runtime.builtins.JSArray;
 import com.oracle.truffle.js.runtime.builtins.JSFunction;
@@ -434,6 +439,28 @@ public final class StringPrototypeBuiltins extends JSBuiltinsContainer.SwitchEnu
         @Child private JSToStringNode toStringNode;
         @Child private JSToIntegerAsIntNode toIntegerNode;
 
+        /** Retain only a short copied result, never the source or a view of its backing array. */
+        @TruffleBoundary
+        protected static TruffleString copySlice(TruffleString str, int start, int length) {
+            char[] chars = new char[length];
+            for (int i = 0; i < length; i++) {
+                chars[i] = Strings.charAt(str, start + i);
+            }
+            return Strings.fromCharArray(TruffleString.FromCharArrayUTF16Node.getUncached(), chars);
+        }
+
+        protected static TruffleString detached(TruffleString value) {
+            return copySlice(value, 0, Strings.length(value));
+        }
+
+        protected static boolean sameString(TruffleString.EqualNode equals, TruffleString value, TruffleString cached) {
+            return Strings.equals(equals, value, cached);
+        }
+
+        protected static boolean posInBounds(TruffleString thisStr, int pos) {
+            return pos >= 0 && pos < Strings.length(thisStr);
+        }
+
         protected static int within(int value, int min, int max) {
             assert min <= max;
             if (value >= max) {
@@ -620,10 +647,6 @@ public final class StringPrototypeBuiltins extends JSBuiltinsContainer.SwitchEnu
             super(context, builtin);
         }
 
-        protected static boolean posInBounds(TruffleString thisStr, int pos) {
-            return pos >= 0 && pos < Strings.length(thisStr);
-        }
-
         @Specialization(guards = {"posInBounds(thisStr, pos)"})
         protected int charCodeAtInBounds(TruffleString thisStr, int pos,
                         @Cached @Shared TruffleString.ReadCharUTF16Node readChar) {
@@ -801,7 +824,25 @@ public final class StringPrototypeBuiltins extends JSBuiltinsContainer.SwitchEnu
             super(context, builtin);
         }
 
-        @Specialization(guards = "isUndefined(position)")
+        @Idempotent
+        protected static boolean isSingleAscii(TruffleString search) {
+            return Strings.length(search) == 1 && Strings.charAt(search, 0) <= 0x7f;
+        }
+
+        protected static char[] singleUnit(TruffleString search) {
+            return new char[]{Strings.charAt(search, 0)};
+        }
+
+        // Cache the delimiter array once. A change of needle falls back to the ordinary string search.
+        @Specialization(guards = {"isUndefined(position)", "searchStr == cachedSearch", "isSingleAscii(cachedSearch)"}, limit = "1")
+        protected static int indexOfSingleUnit(TruffleString thisStr, @SuppressWarnings("unused") TruffleString searchStr, @SuppressWarnings("unused") Object position,
+                        @Cached("searchStr") @SuppressWarnings("unused") TruffleString cachedSearch,
+                        @Cached(value = "singleUnit(cachedSearch)", dimensions = 1) char[] needle,
+                        @Cached TruffleString.CharIndexOfAnyCharUTF16Node indexOfNode) {
+            return Strings.indexOfAny(indexOfNode, thisStr, needle);
+        }
+
+        @Specialization(guards = "isUndefined(position)", replaces = "indexOfSingleUnit")
         protected int indexOfStringUndefined(TruffleString thisStr, TruffleString searchStr, @SuppressWarnings("unused") Object position,
                         @Cached @Shared TruffleString.ByteIndexOfStringNode indexOfStringNode) {
             return Strings.indexOf(indexOfStringNode, thisStr, searchStr);
@@ -980,7 +1021,33 @@ public final class StringPrototypeBuiltins extends JSBuiltinsContainer.SwitchEnu
             return Strings.isTString(thisObj) && Strings.isTString(separator) && limit == Undefined.instance;
         }
 
-        @Specialization(guards = {"isES6OrNewer()", "isUndefined(limit)"})
+        @Idempotent
+        protected static boolean shortSplit(TruffleString input, TruffleString separator) {
+            return Strings.length(separator) == 1 && Strings.length(input) <= 64;
+        }
+
+        @TruffleBoundary
+        protected static Object[] splitPair(TruffleString input, TruffleString separator) {
+            int position = Strings.indexOf(input, separator);
+            if (position < 0 || Strings.indexOf(input, separator, position + 1) >= 0) {
+                return null;
+            }
+            return new Object[]{copySlice(input, 0, position), copySlice(input, position + 1, Strings.length(input) - position - 1)};
+        }
+
+        // Constant arrays copy on write. Keep only detached strings at the call site and give
+        // every caller a fresh array, even when the same pair is returned repeatedly.
+        @Specialization(guards = {"isES6OrNewer()", "isUndefined(limit)", "shortSplit(input, separator)", "pair != null",
+                        "sameString(equals, input, cachedInput)", "sameString(equals, separator, cachedSeparator)"}, limit = "2")
+        protected Object splitPairCached(@SuppressWarnings("unused") TruffleString input, @SuppressWarnings("unused") TruffleString separator, @SuppressWarnings("unused") Object limit,
+                        @Cached(value = "splitPair(input, separator)", dimensions = 1) Object[] pair,
+                        @Cached("detached(input)") @SuppressWarnings("unused") TruffleString cachedInput,
+                        @Cached("detached(separator)") @SuppressWarnings("unused") TruffleString cachedSeparator,
+                        @Cached @SuppressWarnings("unused") TruffleString.EqualNode equals) {
+            return JSArray.createConstant(getContext(), getRealm(), pair);
+        }
+
+        @Specialization(guards = {"isES6OrNewer()", "isUndefined(limit)"}, replaces = "splitPairCached")
         protected Object splitES6StrStrUndefined(TruffleString thisStr, TruffleString sepStr, @SuppressWarnings("unused") Object limit,
                         @Cached @Shared StringSplitter stringSplitter,
                         @Cached @Shared InlinedConditionProfile zeroLimit) {
@@ -1078,15 +1145,28 @@ public final class StringPrototypeBuiltins extends JSBuiltinsContainer.SwitchEnu
 
             private static Object[] regularSplitIntl(Node node, TruffleString input, int limit, TruffleString separator, int endParam, JSStringSplitNode parent,
                             InlinedBranchProfile growBranch) {
-                SimpleArrayList<Object> splits = SimpleArrayList.create(limit);
-                int start = 0;
-                int end = endParam;
+                TruffleString first = parent.substring(input, 0, endParam);
+                if (limit == 1) {
+                    return new Object[]{first};
+                }
+                int separatorLength = Strings.length(separator);
+                int start = endParam + separatorLength;
+                int end = parent.indexOf(input, separator, start);
+                if (end == -1) {
+                    return new Object[]{first, parent.substring(input, start)};
+                }
+                if (limit == 2) {
+                    return new Object[]{first, parent.substring(input, start, end - start)};
+                }
+                // Each remaining match consumes at least separatorLength code units.
+                SimpleArrayList<Object> splits = SimpleArrayList.create(Math.min(limit, 2L + (Strings.length(input) - start) / separatorLength));
+                splits.add(first, node, growBranch);
                 while (end != -1) {
                     splits.add(parent.substring(input, start, end - start), node, growBranch);
                     if (splits.size() == limit) {
                         return splits.toArray();
                     }
-                    start = end + Strings.length(separator);
+                    start = end + separatorLength;
                     end = parent.indexOf(input, separator, start);
                 }
                 splits.add(parent.substring(input, start), node, growBranch);
@@ -1189,12 +1269,23 @@ public final class StringPrototypeBuiltins extends JSBuiltinsContainer.SwitchEnu
 
         @Specialization
         protected Object concat(Object thisObj, Object[] args,
+                        @Cached JSConcatStringsNode concatNode,
+                        @Cached JSConcatStringsNode.ShortJoinNode shortJoin,
                         @Cached JSToStringNode toString2Node,
                         @Cached TruffleStringBuilder.AppendStringNode appendStringNode,
                         @Cached TruffleStringBuilder.ToStringNode sbToStringNode) {
             requireObjectCoercible(thisObj);
+            TruffleString first = toString(thisObj);
+            if (args.length == 0) {
+                return first;
+            } else if (args.length == 1) {
+                return concatNode.executeTString(first, toString2Node.executeString(args[0]));
+            } else if (args.length == 2 && args[0] instanceof TruffleString middle && args[1] instanceof TruffleString last &&
+                            (long) Strings.length(first) + Strings.length(middle) + Strings.length(last) <= JSConcatStringsNode.ShortJoinNode.limit(getContext().getStringLengthLimit())) {
+                return shortJoin.execute(first, middle, last);
+            }
             var sb = stringBuilderProfile.newStringBuilder();
-            stringBuilderProfile.append(appendStringNode, sb, toString(thisObj));
+            stringBuilderProfile.append(appendStringNode, sb, first);
             for (Object o : args) {
                 stringBuilderProfile.append(appendStringNode, sb, toString2Node.executeString(o));
                 TruffleSafepoint.poll(this);
@@ -1307,6 +1398,7 @@ public final class StringPrototypeBuiltins extends JSBuiltinsContainer.SwitchEnu
      * Implementation of the String.prototype.replace() method as specified by ECMAScript 5.1 in
      * 15.5.4.11.
      */
+    @ImportStatic(JSStringIndexOfNode.class)
     public abstract static class JSStringReplaceNode extends JSStringReplaceBaseNode {
 
         @Child private TruffleString.ByteIndexOfStringNode stringIndexOfNode;
@@ -1315,13 +1407,90 @@ public final class StringPrototypeBuiltins extends JSBuiltinsContainer.SwitchEnu
             super(context, builtin);
         }
 
+        @Idempotent
+        protected static boolean isShortUnitReplace(TruffleString input, TruffleString search, TruffleString replacement) {
+            // A one-unit replacement, including a lone '$', cannot contain a substitution.
+            return Strings.length(search) == 1 && Strings.length(replacement) == 1 && Strings.length(input) <= 64;
+        }
+
+        @TruffleBoundary
+        protected static TruffleString copyReplacingUnit(TruffleString input, TruffleString search, TruffleString replacement) {
+            int position = Strings.indexOf(input, search);
+            if (position < 0) {
+                return null;
+            }
+            char[] chars = new char[Strings.length(input)];
+            for (int i = 0; i < chars.length; i++) {
+                chars[i] = Strings.charAt(input, i);
+            }
+            chars[position] = Strings.charAt(replacement, 0);
+            return Strings.fromCharArray(TruffleString.FromCharArrayUTF16Node.getUncached(), chars);
+        }
+
+        // Even a single wide code unit can be a lazy view of a large input. Store the
+        // code units themselves, never a reference to either argument.
+        protected static char unit(TruffleString value) {
+            return Strings.charAt(value, 0);
+        }
+
+        protected static boolean matches(TruffleString.ReadCharUTF16Node read, TruffleString value, char unit) {
+            return Strings.charAt(read, value, 0) == unit;
+        }
+
+        protected static boolean matchesNeedle(TruffleString.ReadCharUTF16Node read, TruffleString value, char[] needle) {
+            return matches(read, value, needle[0]);
+        }
+
+        @Specialization(guards = {"isShortUnitReplace(input, searchValue, replaceValue)", "matches(read, searchValue, cachedSearch)", "matches(read, replaceValue, cachedReplacement)",
+                        "result != null", "sameString(equals, input, cachedInput)"}, limit = "2")
+        protected TruffleString replaceRepeatedUnit(TruffleString input, @SuppressWarnings("unused") TruffleString searchValue, @SuppressWarnings("unused") TruffleString replaceValue,
+                        @Cached("unit(searchValue)") @SuppressWarnings("unused") char cachedSearch,
+                        @Cached("unit(replaceValue)") @SuppressWarnings("unused") char cachedReplacement,
+                        @Cached @Shared @SuppressWarnings("unused") TruffleString.ReadCharUTF16Node read,
+                        @Cached("copyReplacingUnit(input, searchValue, replaceValue)") TruffleString result,
+                        @Cached("detached(input)") @SuppressWarnings("unused") TruffleString cachedInput,
+                        @Cached @Exclusive @SuppressWarnings("unused") TruffleString.EqualNode equals) {
+            checkResultLength(Strings.length(input));
+            return result;
+        }
+
+        @Specialization(guards = {"isShortUnitReplace(input, searchValue, replaceValue)", "matchesNeedle(read, searchValue, needle)"}, limit = "1", replaces = "replaceRepeatedUnit")
+        protected TruffleString replaceSingleUnit(TruffleString input, @SuppressWarnings("unused") TruffleString searchValue, TruffleString replaceValue,
+                        @Cached(value = "singleUnit(searchValue)", dimensions = 1) char[] needle,
+                        @Cached TruffleString.CharIndexOfAnyCharUTF16Node search,
+                        @Cached @Shared TruffleString.ReadCharUTF16Node read,
+                        @Cached TruffleString.GetStringCompactionLevelNode compaction,
+                        @Cached TruffleString.SwitchEncodingNode switchEncoding,
+                        @Cached TruffleString.CopyToByteArrayNode copy,
+                        @Cached TruffleString.FromByteArrayNode fromBytes) {
+            int pos = Strings.indexOfAny(search, input, needle);
+            if (replaceNecessaryProfile.profile(pos < 0)) {
+                return input;
+            }
+            checkResultLength(Strings.length(input));
+            char replacement = Strings.charAt(read, replaceValue, 0);
+            if (replacement == needle[0]) {
+                return input;
+            }
+            if (replacement <= 0xff && compaction.execute(input, TruffleString.Encoding.UTF_16) == TruffleString.CompactionLevel.S1) {
+                TruffleString latin1 = switchEncoding.execute(input, TruffleString.Encoding.ISO_8859_1);
+                byte[] result = copy.execute(latin1, TruffleString.Encoding.ISO_8859_1);
+                result[pos] = (byte) replacement;
+                return switchEncoding.execute(fromBytes.execute(result, TruffleString.Encoding.ISO_8859_1, false), TruffleString.Encoding.UTF_16);
+            }
+            // Copy UTF-16 units, including when the match is only half of a surrogate pair.
+            byte[] result = copy.execute(input, TruffleString.Encoding.UTF_16);
+            ByteArrayAccess.nativeOrder().putInt16(result, pos << 1, replacement);
+            return fromBytes.execute(result, TruffleString.Encoding.UTF_16, false);
+        }
+
         @SuppressWarnings("truffle-static-method")
         @Specialization(guards = "stringEquals(equalsNode, cachedReplaceValue, replaceValue)", limit = "1")
         protected Object replaceStringCached(TruffleString thisObj, TruffleString searchValue, @SuppressWarnings("unused") TruffleString replaceValue,
                         @Bind Node node,
                         @Cached("replaceValue") TruffleString cachedReplaceValue,
                         @Cached(value = "parseReplaceValue(replaceValue)", dimensions = 1) ReplaceStringParser.Token[] cachedParsedReplaceValue,
-                        @SuppressWarnings("unused") @Cached TruffleString.EqualNode equalsNode,
+                        @SuppressWarnings("unused") @Cached @Exclusive TruffleString.EqualNode equalsNode,
                         @Cached @Shared InlinedBranchProfile dollarProfile) {
             requireObjectCoercible(thisObj);
             return builtinReplaceString(searchValue, cachedReplaceValue, thisObj, cachedParsedReplaceValue, dollarProfile, node);
@@ -1379,7 +1548,14 @@ public final class StringPrototypeBuiltins extends JSBuiltinsContainer.SwitchEnu
                 appendSubstitution(sb, input, replaceString, searchString, pos, this, node, dollarProfile);
             }
             append(sb, input, pos + Strings.length(searchString), Strings.length(input));
+            checkResultLength(Strings.builderLength(sb));
             return builderToString(sb);
+        }
+
+        private void checkResultLength(long length) {
+            if (length > getContext().getStringLengthLimit()) {
+                throw Errors.createRangeErrorInvalidStringLength(this);
+            }
         }
 
         private Object builtinReplaceString(TruffleString searchString, TruffleString replaceString, Object o, ReplaceStringParser.Token[] parsedReplaceParam, InlinedBranchProfile dollarProfile,
@@ -1389,14 +1565,27 @@ public final class StringPrototypeBuiltins extends JSBuiltinsContainer.SwitchEnu
             if (replaceNecessaryProfile.profile(pos < 0)) {
                 return input;
             }
-            var sb = Strings.builderCreate();
+            boolean literal = parsedReplaceParam != null && ReplaceStringParser.isLiteral(parsedReplaceParam, replaceString);
+            TruffleStringBuilderUTF16 sb;
+            if (literal) {
+                long length = (long) Strings.length(input) - Strings.length(searchString) + Strings.length(replaceString);
+                checkResultLength(length);
+                sb = Strings.builderCreate((int) length);
+            } else {
+                sb = Strings.builderCreate();
+            }
             append(sb, input, 0, pos);
-            if (parsedReplaceParam == null) {
+            if (literal) {
+                append(sb, replaceString);
+            } else if (parsedReplaceParam == null) {
                 appendSubstitution(sb, input, replaceString, searchString, pos, this, node, dollarProfile);
             } else {
                 ReplaceStringParser.processParsed(parsedReplaceParam, new ReplaceStringConsumer(sb, input, replaceString, searchString, pos), this);
             }
             append(sb, input, pos + Strings.length(searchString), Strings.length(input));
+            if (!literal) {
+                checkResultLength(Strings.builderLength(sb));
+            }
             return builderToString(sb);
         }
 
@@ -2079,8 +2268,50 @@ public final class StringPrototypeBuiltins extends JSBuiltinsContainer.SwitchEnu
             return (byte) (c & ~0x20);
         }
 
+        private static void writeChar(byte[] result, boolean latin1, int index, char c) {
+            if (latin1) {
+                result[index] = (byte) c;
+            } else {
+                ByteArrayAccess.nativeOrder().putInt16(result, index << 1, c);
+            }
+        }
+
+        private static TruffleString trySimpleUpperCase(TruffleString str, boolean latin1, TruffleString.ReadCharUTF16Node readChar,
+                        TruffleString.FromByteArrayNode fromBytes, TruffleString.SwitchEncodingNode switchEncoding) {
+            int length = Strings.length(str);
+            byte[] result = null;
+            for (int i = 0; i < length; i++) {
+                char c = Strings.charAt(readChar, str, i);
+                // Latin-1 except micro sign, sharp s and y with diaeresis. Box drawing,
+                // geometric shapes, miscellaneous symbols and dingbats have no case.
+                if (c == 0xb5 || c == 0xdf || (c >= 0xff && (c < 0x2500 || c > 0x27bf))) {
+                    return null;
+                }
+                if (isLowerCaseAscii(c) || (c >= 0xe0 && c <= 0xfe && c != 0xf7)) {
+                    if (result == null) {
+                        // All accepted mappings preserve the input width. Transfer the
+                        // completed buffer directly to the resulting string.
+                        result = new byte[latin1 ? length : length * 2];
+                        for (int j = 0; j < i; j++) {
+                            writeChar(result, latin1, j, Strings.charAt(readChar, str, j));
+                        }
+                    }
+                    c -= 0x20;
+                }
+                if (result != null) {
+                    writeChar(result, latin1, i, c);
+                }
+            }
+            if (result == null) {
+                return str;
+            }
+            TruffleString.Encoding encoding = latin1 ? TruffleString.Encoding.ISO_8859_1 : TruffleString.Encoding.UTF_16;
+            return switchEncoding.execute(fromBytes.execute(result, encoding, false), TruffleString.Encoding.UTF_16);
+        }
+
         @Specialization
         protected final Object toUpperCaseString(TruffleString thisStr,
+                        @Cached TruffleString.ReadCharUTF16Node readChar,
                         @Cached TruffleString.CodeRangeEqualsNode codeRangeEquals,
                         @Cached TruffleString.ByteIndexOfCodePointSetNode indexOfCodePointSet,
                         @Cached TruffleString.SwitchEncodingNode switchEncodingNode,
@@ -2105,6 +2336,11 @@ public final class StringPrototypeBuiltins extends JSBuiltinsContainer.SwitchEnu
                         }
                     }
                     return switchEncodingNode.execute(fromByteArrayNode.execute(buf, TruffleString.Encoding.US_ASCII, false), TruffleString.Encoding.UTF_16);
+                }
+            } else if (!locale && Strings.length(thisStr) <= 32) {
+                TruffleString result = trySimpleUpperCase(thisStr, codeRangeEquals.execute(thisStr, CodeRange.LATIN_1), readChar, fromByteArrayNode, switchEncodingNode);
+                if (result != null) {
+                    return result;
                 }
             }
             return toUpperCaseJava(thisStr, fromJavaString, toJavaString);
@@ -2599,7 +2835,7 @@ public final class StringPrototypeBuiltins extends JSBuiltinsContainer.SwitchEnu
      * Implementation of the String.prototype.slice() method as specified by ECMAScript 5.1 in
      * 15.5.4.13.
      */
-    public abstract static class JSStringSliceNode extends JSStringOperation {
+    public abstract static class JSStringSliceNode extends JSStringOperation implements JSBuiltinNode.Inlineable {
 
         @Child private TruffleString.SubstringByteIndexNode substringNode = TruffleString.SubstringByteIndexNode.create();
 
@@ -2607,7 +2843,177 @@ public final class StringPrototypeBuiltins extends JSBuiltinsContainer.SwitchEnu
             super(context, builtin);
         }
 
-        @Specialization
+        protected static boolean shortRange(TruffleString str, int start, int length) {
+            return start >= 0 && length > 0 && length <= 16 && start <= Strings.length(str) - length;
+        }
+
+        protected static boolean sameSlice(TruffleString str, int start, int length, TruffleString result, TruffleString.RegionEqualByteIndexNode equals) {
+            return Strings.length(result) == length && Strings.regionEquals(equals, str, start, result, 0, length);
+        }
+
+        protected static int span(int start, int end) {
+            return end - start;
+        }
+
+        protected static int remaining(TruffleString str, int start) {
+            return Strings.length(str) - start;
+        }
+
+        @Specialization(guards = {"shortRange(str, start, span(start, end))", "sameSlice(str, start, span(start, end), result, equals)"}, limit = "4")
+        protected Object sliceShort(TruffleString str, int start, int end,
+                        @Cached("copySlice(str, start, span(start, end))") TruffleString result,
+                        @Cached @Shared TruffleString.RegionEqualByteIndexNode equals) {
+            return result;
+        }
+
+        @Specialization(guards = {"isUndefined(end)", "shortRange(str, start, remaining(str, start))", "sameSlice(str, start, remaining(str, start), result, equals)"}, limit = "4")
+        protected Object sliceShortTail(TruffleString str, int start, Object end,
+                        @Cached("copySlice(str, start, remaining(str, start))") TruffleString result,
+                        @Cached @Shared TruffleString.RegionEqualByteIndexNode equals) {
+            return result;
+        }
+
+        // The source is only an identity shortcut. Even a short input may itself be a view
+        // into a much larger buffer, so hold only the detached result strongly.
+        protected static final class ShortSlice extends WeakReference<TruffleString> {
+            final TruffleString result;
+            final int start;
+            final int length;
+
+            ShortSlice(TruffleString str, int start, int length) {
+                super(str);
+                this.start = start;
+                this.length = length;
+                this.result = copySlice(str, start, length);
+            }
+
+            boolean sameSource(TruffleString str) {
+                // Native Image can inline the weak read. Keep the referent local to this comparison.
+                return JSConfig.SubstrateVM ? get() == str : refersTo(str);
+            }
+        }
+
+        protected static final class ShortSliceCache {
+            private final ShortSlice[] entries = new ShortSlice[32];
+            @CompilerDirectives.CompilationFinal private int keyOffset = -1;
+            @CompilerDirectives.CompilationFinal private boolean full;
+
+            @TruffleBoundary
+            private boolean allSlotsUsed() {
+                for (ShortSlice entry : entries) {
+                    if (entry == null) {
+                        return false;
+                    }
+                }
+                return true;
+            }
+
+            // Try one reindexing when the endpoints collide. Keep the same capacity and only
+            // adopt a position if it separates every cached result and the incoming slice.
+            @TruffleBoundary
+            synchronized TruffleString reindex(TruffleString str, int start, int length) {
+                if (keyOffset >= 0) {
+                    return null;
+                }
+                int mask = entries.length - 1;
+                ShortSlice[] reordered = new ShortSlice[entries.length];
+                offsets: for (int offset = 0; offset < length; offset++) {
+                    int slot = Strings.charAt(str, start + offset) & mask;
+                    for (ShortSlice entry : entries) {
+                        if (entry != null) {
+                            int index = Strings.charAt(entry.result, Math.min(offset, entry.length - 1)) & mask;
+                            if (index == slot || reordered[index] != null) {
+                                Arrays.fill(reordered, null);
+                                continue offsets;
+                            }
+                            reordered[index] = entry;
+                        }
+                    }
+                    TruffleString result = installShortSlice(str, start, length, reordered, slot);
+                    System.arraycopy(reordered, 0, entries, 0, entries.length);
+                    keyOffset = offset;
+                    return result;
+                }
+                return null;
+            }
+        }
+
+        protected static ShortSliceCache newShortSlices() {
+            return new ShortSliceCache();
+        }
+
+        protected static boolean cacheableRange(TruffleString str, int start, int length) {
+            return shortRange(str, start, length) && length > 1 && length < Strings.length(str);
+        }
+
+        // Keep allocation, weak reference initialization and publication out of the hit path.
+        @TruffleBoundary
+        private static TruffleString installShortSlice(TruffleString str, int start, int length, ShortSlice[] shortSlices, int slot) {
+            // Concurrent misses can overwrite each other. Entries are immutable and every
+            // hit validates the actual input before returning a result.
+            ShortSlice entry = new ShortSlice(str, start, length);
+            shortSlices[slot] = entry;
+            return entry.result;
+        }
+
+        private TruffleString lookupShortSlice(TruffleString str, int start, int length, ShortSliceCache cache,
+                        TruffleString.ReadCharUTF16Node readChar, TruffleString.RegionEqualByteIndexNode equals, InlinedConditionProfile sameSource) throws SlowPathException {
+            ShortSlice[] shortSlices = cache.entries;
+            int offset = cache.keyOffset;
+            // Start with both endpoints, then use a distinguishing code unit if needed.
+            int key = offset < 0 ? Strings.charAt(readChar, str, start) ^ Strings.charAt(readChar, str, start + length - 1)
+                            : Strings.charAt(readChar, str, start + Math.min(offset, length - 1));
+            int slot = key & (shortSlices.length - 1);
+            ShortSlice entry = shortSlices[slot];
+            if (CompilerDirectives.injectBranchProbability(CompilerDirectives.SLOWPATH_PROBABILITY, entry == null)) {
+                // Once all slots are populated the compiled loop can omit installation. Still
+                // handle a racing miss if another thread reindexed the table.
+                if (cache.full) {
+                    CompilerDirectives.transferToInterpreterAndInvalidate();
+                    cache.full = false;
+                }
+                TruffleString result = installShortSlice(str, start, length, shortSlices, slot);
+                if (cache.allSlotsUsed()) {
+                    CompilerDirectives.transferToInterpreterAndInvalidate();
+                    cache.full = true;
+                }
+                return result;
+            }
+            // Check the range on the entry itself, without reading the result's string metadata.
+            if (entry.length == length && (sameSource.profile(this, entry.start == start && entry.sameSource(str)) ||
+                            Strings.regionEquals(equals, str, start, entry.result, 0, length))) {
+                return entry.result;
+            }
+            if (offset < 0) {
+                CompilerDirectives.transferToInterpreterAndInvalidate();
+                TruffleString result = cache.reindex(str, start, length);
+                if (result != null) {
+                    return result;
+                }
+            }
+            // Do not keep rebuilding the table for a changing or oversized working set.
+            throw new SlowPathException();
+        }
+
+        @Specialization(guards = "cacheableRange(str, start, span(start, end))", replaces = "sliceShort", rewriteOn = SlowPathException.class)
+        protected Object sliceShortMany(TruffleString str, int start, int end,
+                        @Cached(value = "newShortSlices()", neverDefault = true) @Shared ShortSliceCache cache,
+                        @Cached @Shared TruffleString.ReadCharUTF16Node readChar,
+                        @Cached @Shared TruffleString.RegionEqualByteIndexNode equals,
+                        @Cached @Shared InlinedConditionProfile sameSource) throws SlowPathException {
+            return lookupShortSlice(str, start, span(start, end), cache, readChar, equals, sameSource);
+        }
+
+        @Specialization(guards = {"isUndefined(end)", "cacheableRange(str, start, remaining(str, start))"}, replaces = "sliceShortTail", rewriteOn = SlowPathException.class)
+        protected Object sliceShortTailMany(TruffleString str, int start, @SuppressWarnings("unused") Object end,
+                        @Cached(value = "newShortSlices()", neverDefault = true) @Shared ShortSliceCache cache,
+                        @Cached @Shared TruffleString.ReadCharUTF16Node readChar,
+                        @Cached @Shared TruffleString.RegionEqualByteIndexNode equals,
+                        @Cached @Shared InlinedConditionProfile sameSource) throws SlowPathException {
+            return lookupShortSlice(str, start, remaining(str, start), cache, readChar, equals, sameSource);
+        }
+
+        @Specialization(replaces = "sliceShortMany")
         protected Object sliceStringIntInt(TruffleString thisObj, int start, int end,
                         @Cached @Shared InlinedConditionProfile offsetProfile1,
                         @Cached @Shared InlinedConditionProfile offsetProfile2,
@@ -2632,7 +3038,7 @@ public final class StringPrototypeBuiltins extends JSBuiltinsContainer.SwitchEnu
                             offsetProfile1, offsetProfile2, canReturnEmpty);
         }
 
-        @Specialization(guards = "isUndefined(end)")
+        @Specialization(guards = "isUndefined(end)", replaces = "sliceShortTailMany")
         protected Object sliceStringIntUndefined(TruffleString str, int start, @SuppressWarnings("unused") Object end,
                         @Cached @Shared InlinedConditionProfile offsetProfile1,
                         @Cached @Shared InlinedConditionProfile canReturnEmpty) {
@@ -2664,6 +3070,48 @@ public final class StringPrototypeBuiltins extends JSBuiltinsContainer.SwitchEnu
                 return Strings.substring(getContext(), substringNode, s, begin, (int) iend - begin);
             } else {
                 return Strings.EMPTY_STRING;
+            }
+        }
+
+        @Override
+        public Inlined createInlined() {
+            return JSStringSliceNodeGen.InlinedNodeGen.create(getContext(), getBuiltin(), getArguments());
+        }
+
+        public abstract static class Inlined extends JSStringSliceNode implements JSBuiltinNode.Inlined {
+            public Inlined(JSContext context, JSBuiltin builtin) {
+                super(context, builtin);
+            }
+
+            @Override
+            @Specialization(guards = "!isString(thisObj)", replaces = "sliceStringIntInt")
+            protected Object sliceObjectIntInt(Object thisObj, int start, int end,
+                            @Cached @Shared InlinedConditionProfile offsetProfile1,
+                            @Cached @Shared InlinedConditionProfile offsetProfile2,
+                            @Cached @Shared InlinedConditionProfile canReturnEmpty) {
+                throw rewriteToCall();
+            }
+
+            @Override
+            @Specialization(replaces = {"sliceStringIntInt", "sliceObjectIntInt", "sliceStringIntUndefined"})
+            protected Object sliceGeneric(Object thisObj, Object start, Object end,
+                            @Cached @Shared InlinedConditionProfile isUndefined,
+                            @Cached @Shared InlinedConditionProfile canReturnEmpty,
+                            @Cached @Shared InlinedConditionProfile offsetProfile1,
+                            @Cached @Shared InlinedConditionProfile offsetProfile2) {
+                throw rewriteToCall();
+            }
+
+            protected abstract Object executeWithArguments(Object receiver, Object start, Object end);
+
+            @Override
+            public Object callInlined(Object[] arguments) {
+                int count = JSArguments.getUserArgumentCount(arguments);
+                if (count == 0) {
+                    throw rewriteToCall();
+                }
+                return executeWithArguments(JSArguments.getThisObject(arguments), JSArguments.getUserArgument(arguments, 0),
+                                count > 1 ? JSArguments.getUserArgument(arguments, 1) : Undefined.instance);
             }
         }
     }
@@ -2841,24 +3289,67 @@ public final class StringPrototypeBuiltins extends JSBuiltinsContainer.SwitchEnu
     /**
      * Implementation of the String.prototype.codePointAt() method of ECMAScript6/Harmony.
      */
-    public abstract static class JSStringCodePointAtNode extends JSStringOperation {
+    public abstract static class JSStringCodePointAtNode extends JSStringOperation implements JSBuiltinNode.Inlineable {
 
         public JSStringCodePointAtNode(JSContext context, JSBuiltin builtin) {
             super(context, builtin);
         }
 
-        @Specialization
-        protected Object codePointAt(Object thisObj, Object position,
-                        @Cached TruffleString.CodePointAtByteIndexNode codePointAtRawNode,
-                        @Cached InlinedBranchProfile undefinedBranch) {
-            requireObjectCoercible(thisObj);
-            TruffleString thisStr = toString(thisObj);
-            int pos = toIntegerAsInt(position);
-            if (pos < 0 || Strings.length(thisStr) <= pos) {
-                undefinedBranch.enter(this);
-                return Undefined.instance;
+        @Specialization(guards = "posInBounds(string, pos)")
+        protected int codePointAtInBounds(TruffleString string, int pos,
+                        @Cached @Shared TruffleString.ReadCharUTF16Node readChar) {
+            // ECMAScript indexes UTF-16 code units. Only a leading surrogate can need a second read.
+            char first = Strings.charAt(readChar, string, pos);
+            if (Character.isHighSurrogate(first) && pos + 1 < Strings.length(string)) {
+                char second = Strings.charAt(readChar, string, pos + 1);
+                if (Character.isLowSurrogate(second)) {
+                    return Character.toCodePoint(first, second);
+                }
             }
-            return Strings.codePointAt(codePointAtRawNode, thisStr, pos);
+            return first;
+        }
+
+        @SuppressWarnings("unused")
+        @Specialization(guards = "!posInBounds(string, pos)")
+        protected Object codePointAtOutOfBounds(TruffleString string, int pos) {
+            return Undefined.instance;
+        }
+
+        @Specialization(replaces = {"codePointAtInBounds", "codePointAtOutOfBounds"})
+        protected Object codePointAtGeneric(Object thisObj, Object position,
+                        @Cached @Shared TruffleString.ReadCharUTF16Node readChar) {
+            requireObjectCoercible(thisObj);
+            TruffleString string = toString(thisObj);
+            int pos = toIntegerAsInt(position);
+            return posInBounds(string, pos) ? codePointAtInBounds(string, pos, readChar) : Undefined.instance;
+        }
+
+        @Override
+        public Inlined createInlined() {
+            return JSStringCodePointAtNodeGen.InlinedNodeGen.create(getContext(), getBuiltin(), getArguments());
+        }
+
+        public abstract static class Inlined extends JSStringCodePointAtNode implements JSBuiltinNode.Inlined {
+            public Inlined(JSContext context, JSBuiltin builtin) {
+                super(context, builtin);
+            }
+
+            @Override
+            @Specialization
+            protected Object codePointAtGeneric(Object thisObj, Object position,
+                            @Cached @Shared TruffleString.ReadCharUTF16Node readChar) {
+                throw rewriteToCall();
+            }
+
+            protected abstract Object executeWithArguments(Object arg0, Object arg1);
+
+            @Override
+            public Object callInlined(Object[] arguments) {
+                if (JSArguments.getUserArgumentCount(arguments) < 1) {
+                    throw rewriteToCall();
+                }
+                return executeWithArguments(JSArguments.getThisObject(arguments), JSArguments.getUserArgument(arguments, 0));
+            }
         }
     }
 

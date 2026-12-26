@@ -85,6 +85,7 @@ import com.oracle.truffle.js.runtime.interop.JSInteropUtil;
 import com.oracle.truffle.js.runtime.objects.JSDynamicObject;
 import com.oracle.truffle.js.runtime.objects.JSObject;
 import com.oracle.truffle.js.runtime.objects.JSProperty;
+import com.oracle.truffle.js.runtime.objects.Nullish;
 import com.oracle.truffle.js.runtime.util.JSClassProfile;
 
 /**
@@ -201,9 +202,14 @@ public abstract class DeletePropertyNode extends JSTargetableNode {
         return doJSOrdinaryObject(targetObject, key, toPropertyKeyNode, getPropertyFlags, removeKey);
     }
 
+    @Specialization
+    protected static boolean doNullish(Nullish target, Object key) {
+        throw Errors.createTypeErrorCannotDeletePropertyOf(key, target);
+    }
+
     @SuppressWarnings("truffle-static-method")
     @Specialization(guards = {"!isJSOrdinaryObject(targetObject)", "!isJSGlobalObject(targetObject)"})
-    protected final boolean doJSObject(JSDynamicObject targetObject, Object key,
+    protected final boolean doJSObject(JSObject targetObject, Object key,
                     @Bind Node node,
                     @Cached("createIsFastArray()") IsArrayNode isArrayNode,
                     @Cached InlinedConditionProfile arrayProfile,

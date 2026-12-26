@@ -184,14 +184,14 @@ public final class JSONBuiltins extends JSBuiltinsContainer.SwitchEnum<JSONBuilt
 
         @Specialization(guards = "isUndefined(reviver)")
         protected Object parseString(TruffleString text, @SuppressWarnings("unused") Object reviver) {
-            return parseIntl(text, Mode.WithoutReviver, getRealm());
+            return getRealm().parseJSON(text);
         }
 
         @Specialization(guards = "!isCallable.executeBoolean(reviver)", replaces = "parseString")
         protected Object parseUnfiltered(Object text, @SuppressWarnings("unused") Object reviver,
                         @Cached @Shared @SuppressWarnings("unused") IsCallableNode isCallable,
                         @Cached @Shared JSToStringNode toStringNode) {
-            return parseIntl(toStringNode.executeString(text), Mode.WithoutReviver, getRealm());
+            return getRealm().parseJSON(toStringNode.executeString(text));
         }
 
         @Specialization(guards = "isCallable.executeBoolean(reviver)")
@@ -330,9 +330,13 @@ public final class JSONBuiltins extends JSBuiltinsContainer.SwitchEnum<JSONBuilt
         private Object stringifyIntl(Object value, Object space, Object replacerFnObj, List<Object> replacerList, Node node, GetGapNode getGapNode) {
             final TruffleString gap = getGapNode.execute(node, space);
 
-            JSObject wrapper = JSOrdinary.create(getContext(), getRealm());
-            createWrapperPropertyNode.executeVoid(wrapper, value);
-            return jsonStringifyStringNode.execute(new JSONData(gap, replacerFnObj, replacerList), Strings.EMPTY_STRING, wrapper);
+            // Only a callable replacer can observe the synthetic root holder as its receiver.
+            JSObject wrapper = null;
+            if (replacerFnObj != null) {
+                wrapper = JSOrdinary.create(getContext(), getRealm());
+                createWrapperPropertyNode.executeVoid(wrapper, value);
+            }
+            return jsonStringifyStringNode.execute(new JSONData(gap, replacerFnObj, replacerList), value, wrapper);
         }
     }
 

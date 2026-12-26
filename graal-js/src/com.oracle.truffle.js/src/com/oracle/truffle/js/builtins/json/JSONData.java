@@ -47,7 +47,9 @@ import com.oracle.truffle.api.strings.TruffleString;
 
 public class JSONData {
 
-    protected List<Object> stack = new ArrayList<>();
+    // Most records have no nested containers. Allocate the remaining path only on descent.
+    private Object root;
+    private List<Object> nested;
     private int indent;
     private final TruffleString gap;
     private final List<Object> propertyList;
@@ -82,14 +84,29 @@ public class JSONData {
     }
 
     public void pushStack(Object value) {
-        stack.add(value);
+        if (root == null) {
+            root = value;
+        } else {
+            if (nested == null) {
+                nested = new ArrayList<>(4);
+            }
+            nested.add(value);
+        }
+    }
+
+    public boolean contains(Object value) {
+        return (root != null && value.equals(root)) || (nested != null && nested.contains(value));
     }
 
     public boolean stackTooDeep() {
-        return stack.size() > MAX_STACK_SIZE;
+        return nested != null && nested.size() >= MAX_STACK_SIZE;
     }
 
     public void popStack() {
-        stack.remove(stack.size() - 1);
+        if (nested == null || nested.isEmpty()) {
+            root = null;
+        } else {
+            nested.remove(nested.size() - 1);
+        }
     }
 }

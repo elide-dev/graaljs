@@ -45,6 +45,7 @@ import com.oracle.truffle.api.TruffleSafepoint;
 import com.oracle.truffle.api.dsl.Cached;
 import com.oracle.truffle.api.dsl.Cached.Exclusive;
 import com.oracle.truffle.api.dsl.Cached.Shared;
+import com.oracle.truffle.api.dsl.Fallback;
 import com.oracle.truffle.api.dsl.ImportStatic;
 import com.oracle.truffle.api.dsl.Specialization;
 import com.oracle.truffle.api.interop.InteropLibrary;
@@ -56,6 +57,8 @@ import com.oracle.truffle.api.interop.UnsupportedMessageException;
 import com.oracle.truffle.api.interop.UnsupportedTypeException;
 import com.oracle.truffle.api.library.CachedLibrary;
 import com.oracle.truffle.api.profiles.InlinedBranchProfile;
+import com.oracle.truffle.api.profiles.InlinedConditionProfile;
+import com.oracle.truffle.api.strings.TruffleString;
 import com.oracle.truffle.js.builtins.MapPrototypeBuiltinsFactory.CreateMapIteratorNodeGen;
 import com.oracle.truffle.js.builtins.MapPrototypeBuiltinsFactory.JSMapClearNodeGen;
 import com.oracle.truffle.js.builtins.MapPrototypeBuiltinsFactory.JSMapDeleteNodeGen;
@@ -68,6 +71,7 @@ import com.oracle.truffle.js.builtins.MapPrototypeBuiltinsFactory.MapGetOrInsert
 import com.oracle.truffle.js.builtins.MapPrototypeBuiltinsFactory.MapGetSizeNodeGen;
 import com.oracle.truffle.js.builtins.helper.JSCollectionsHashCodeNode;
 import com.oracle.truffle.js.builtins.helper.JSCollectionsNormalizeNode;
+import com.oracle.truffle.js.nodes.JavaScriptBaseNode;
 import com.oracle.truffle.js.nodes.access.PropertySetNode;
 import com.oracle.truffle.js.nodes.cast.LongToIntOrDoubleNode;
 import com.oracle.truffle.js.nodes.function.JSBuiltin;
@@ -81,11 +85,13 @@ import com.oracle.truffle.js.runtime.JSArguments;
 import com.oracle.truffle.js.runtime.JSConfig;
 import com.oracle.truffle.js.runtime.JSContext;
 import com.oracle.truffle.js.runtime.JSRuntime;
+import com.oracle.truffle.js.runtime.SafeInteger;
 import com.oracle.truffle.js.runtime.builtins.BuiltinEnum;
 import com.oracle.truffle.js.runtime.builtins.JSMap;
 import com.oracle.truffle.js.runtime.builtins.JSMapIterator;
 import com.oracle.truffle.js.runtime.builtins.JSMapObject;
 import com.oracle.truffle.js.runtime.builtins.JSOrdinary;
+import com.oracle.truffle.js.runtime.builtins.JSSetObject;
 import com.oracle.truffle.js.runtime.objects.JSDynamicObject;
 import com.oracle.truffle.js.runtime.objects.JSObject;
 import com.oracle.truffle.js.runtime.objects.Undefined;
@@ -293,18 +299,93 @@ public final class MapPrototypeBuiltins extends JSBuiltinsContainer.SwitchEnum<M
         }
     }
 
+    /** Primitive reads only. Invalid receivers, interop and conversions require a real frame. */
+    abstract static class InlinedLookupNode extends JavaScriptBaseNode implements JSBuiltinNode.Inlined {
+        private final boolean mapGet;
+
+        InlinedLookupNode(boolean mapGet) {
+            this.mapGet = mapGet;
+        }
+
+        @Override
+        public final Object callInlined(Object[] arguments) {
+            Object receiver = JSArguments.getThisObject(arguments);
+            if (JSArguments.getUserArgumentCount(arguments) == 0 ||
+                            (mapGet ? !(receiver instanceof JSMapObject) : !(receiver instanceof JSSetObject))) {
+                throw rewriteToCall();
+            }
+            Object key = JSArguments.getUserArgument(arguments, 0);
+            // JSTypes implicitly widens SafeInteger to double. Ordinary lookup normalizes it and
+            // must still observe foreign identity comparisons on a hash collision.
+            if (key instanceof SafeInteger) {
+                throw rewriteToCall();
+            }
+            return executeLookup(receiver, key);
+        }
+
+        protected abstract Object executeLookup(Object receiver, Object key);
+
+        @Specialization
+        protected Object doInt(Object receiver, int key) {
+            return mapGet ? ((JSMapObject) receiver).getInt(key, Undefined.instance) : ((JSSetObject) receiver).hasInt(key);
+        }
+
+        @Specialization
+        protected Object doDouble(Object receiver, double key,
+                        @Cached InlinedConditionProfile tiny,
+                        @Cached InlinedConditionProfile doubleHead,
+                        @Cached InlinedBranchProfile fallback,
+                        @Cached InlinedConditionProfile integral) {
+            Object value = mapGet ? ((JSMapObject) receiver).tryGetDouble(key, this, tiny, doubleHead) : ((JSSetObject) receiver).tryHasDouble(key, this, tiny, doubleHead);
+            if (value != null) {
+                return value;
+            }
+            fallback.enter(this);
+            if (integral.profile(this, (int) key == key)) {
+                return doInt(receiver, (int) key);
+            }
+            return mapGet ? ((JSMapObject) receiver).getDouble(key, Undefined.instance) : ((JSSetObject) receiver).hasDouble(key);
+        }
+
+        @Specialization
+        protected Object doString(Object receiver, TruffleString key,
+                        @Cached(neverDefault = true) JSHashMap.StringLookupNode lookup) {
+            Object value = mapGet ? ((JSMapObject) receiver).tryGetString(key, lookup) : ((JSSetObject) receiver).tryHasString(key, lookup);
+            if (value == null) {
+                throw rewriteToCall();
+            }
+            return value;
+        }
+
+        @Fallback
+        @SuppressWarnings("unused")
+        protected Object doOther(Object receiver, Object key) {
+            throw rewriteToCall();
+        }
+    }
+
     /**
      * Implementation of the Map.prototype.get().
      */
     @ImportStatic({JSConfig.class})
-    public abstract static class JSMapGetNode extends JSMapOperation {
+    public abstract static class JSMapGetNode extends JSMapOperation implements JSBuiltinNode.Inlineable {
 
         public JSMapGetNode(JSContext context, JSBuiltin builtin) {
             super(context, builtin);
         }
 
+        @Override
+        public Inlined createInlined() {
+            return MapPrototypeBuiltinsFactory.InlinedLookupNodeGen.create(true);
+        }
+
         @Specialization
         protected Object doMap(JSMapObject thisObj, Object key) {
+            if (key instanceof Integer intKey) {
+                return thisObj.getInt(intKey, Undefined.instance);
+            } else if (key instanceof Double doubleKey) {
+                return thisObj.getDouble(doubleKey, Undefined.instance);
+            }
             Object normalizedKey = normalize(key);
             int hashCode = hashCode(normalizedKey);
             return thisObj.getOrDefault(normalizedKey, hashCode, Undefined.instance);

@@ -62,8 +62,11 @@ import com.oracle.truffle.api.interop.UnknownIdentifierException;
 import com.oracle.truffle.api.interop.UnsupportedMessageException;
 import com.oracle.truffle.api.interop.UnsupportedTypeException;
 import com.oracle.truffle.api.library.CachedLibrary;
+import com.oracle.truffle.api.nodes.ExplodeLoop;
 import com.oracle.truffle.api.nodes.Node;
 import com.oracle.truffle.api.object.DynamicObject;
+import com.oracle.truffle.api.object.PropertyGetter;
+import com.oracle.truffle.api.object.Shape;
 import com.oracle.truffle.api.profiles.ConditionProfile;
 import com.oracle.truffle.api.profiles.InlinedBranchProfile;
 import com.oracle.truffle.api.profiles.InlinedConditionProfile;
@@ -141,6 +144,7 @@ import com.oracle.truffle.js.runtime.objects.JSAttributes;
 import com.oracle.truffle.js.runtime.objects.JSDynamicObject;
 import com.oracle.truffle.js.runtime.objects.JSObject;
 import com.oracle.truffle.js.runtime.objects.JSObjectUtil;
+import com.oracle.truffle.js.runtime.objects.JSProperty;
 import com.oracle.truffle.js.runtime.objects.JSShape;
 import com.oracle.truffle.js.runtime.objects.Null;
 import com.oracle.truffle.js.runtime.objects.PropertyDescriptor;
@@ -547,6 +551,7 @@ public final class ObjectFunctionBuiltins extends JSBuiltinsContainer.SwitchEnum
 
     protected abstract static class ObjectDefineOperation extends ObjectOperation {
 
+        @Child private JSGetOwnPropertyNode getOwnPropertyNode;
         @Child private ToPropertyDescriptorNode toPropertyDescriptorNode;
 
         public ObjectDefineOperation(JSContext context, JSBuiltin builtin) {
@@ -565,8 +570,13 @@ public final class ObjectFunctionBuiltins extends JSBuiltinsContainer.SwitchEnum
         protected JSObject intlDefineProperties(JSObject obj, JSDynamicObject descs) {
             List<Pair<Object, PropertyDescriptor>> descriptors = new ArrayList<>();
             JSClass descsClass = JSObject.getJSClass(descs);
+            if (getOwnPropertyNode == null) {
+                CompilerDirectives.transferToInterpreterAndInvalidate();
+                // Check enumerability without materializing lazy values such as Error.stack.
+                getOwnPropertyNode = insert(JSGetOwnPropertyNode.create(false, true, false, false, false));
+            }
             for (Object key : descsClass.ownPropertyKeys(descs)) {
-                PropertyDescriptor keyDesc = descsClass.getOwnProperty(descs, key);
+                PropertyDescriptor keyDesc = getOwnPropertyNode.execute(descs, key);
                 if (keyDesc != null && keyDesc.getEnumerable()) {
                     PropertyDescriptor desc = toPropertyDescriptor(descsClass.get(descs, key));
                     Boundaries.listAdd(descriptors, new Pair<>(key, desc));
@@ -842,6 +852,12 @@ public final class ObjectFunctionBuiltins extends JSBuiltinsContainer.SwitchEnum
             super(context, builtin);
         }
 
+        @Override
+        public boolean isSplitImmediately() {
+            // A call on an exotic object during initialization must not generalize unrelated sites.
+            return true;
+        }
+
         private JSDynamicObject keys(Object obj) {
             assert JSObject.isJSObject(obj) || JSRuntime.isForeignObject(obj);
             UnmodifiableArrayList<? extends Object> keyList = enumerableOwnPropertyNames(obj);
@@ -854,7 +870,29 @@ public final class ObjectFunctionBuiltins extends JSBuiltinsContainer.SwitchEnum
             return JSArray.createEmptyChecked(getContext(), realm, 0);
         }
 
-        @Specialization(guards = "isJSDynamicObject(thisObj)")
+        static boolean ordinaryKeys(JSDynamicObject object) {
+            return JSConfig.FastOwnKeys && JSOrdinary.isJSOrdinaryObject(object);
+        }
+
+        // Constant array storage is copied on the first write. Each call still gets a new array.
+        @Specialization(guards = {"ordinaryKeys(obj)", "obj.getShape() == shape"}, limit = "3")
+        protected JSDynamicObject keysOrdinary(JSObject obj,
+                        @Cached("obj.getShape()") Shape shape,
+                        @Cached(value = "keyArray(shape)", dimensions = 1) Object[] keys) {
+            return JSArray.createEnumerationResult(getContext(), getRealm(), keys);
+        }
+
+        static Object[] keyArray(Shape shape) {
+            return JSShape.getEnumerablePropertyNames(shape).toArray();
+        }
+
+        @Specialization(guards = "ordinaryKeys(obj)")
+        protected JSDynamicObject keysManyShapes(JSObject obj) {
+            return JSShape.createEnumerableKeysArray(getContext(), getRealm(), obj.getShape());
+        }
+
+        // A first call with a function or array must leave the ordinary shape cache reachable.
+        @Specialization(guards = "!ordinaryKeys(thisObj)")
         protected JSDynamicObject keysDynamicObject(JSDynamicObject thisObj) {
             return keys(toOrAsJSObject(thisObj));
         }
@@ -978,7 +1016,7 @@ public final class ObjectFunctionBuiltins extends JSBuiltinsContainer.SwitchEnum
         }
 
         protected boolean isNumberNumber(Object a, Object b) {
-            return a instanceof Number && b instanceof Number;
+            return JSRuntime.isNumber(a) && JSRuntime.isNumber(b);
         }
     }
 
@@ -1088,6 +1126,42 @@ public final class ObjectFunctionBuiltins extends JSBuiltinsContainer.SwitchEnum
         }
 
         protected abstract JSDynamicObject executeEvaluated(Object obj);
+
+        @Override
+        public boolean isSplitImmediately() {
+            return !entries;
+        }
+
+        @TruffleBoundary
+        static PropertyGetter[] valueGetters(Shape shape) {
+            if (!JSConfig.FastOwnKeys || shape.getDynamicType() != JSOrdinary.INSTANCE || shape.getPropertyCount() > 8) {
+                return null;
+            }
+            var keys = JSShape.getEnumerablePropertyNames(shape);
+            PropertyGetter[] getters = new PropertyGetter[keys.size()];
+            for (int i = 0; i < getters.length; i++) {
+                var key = keys.get(i);
+                var property = shape.getProperty(key);
+                // An accessor or proxy could mutate later properties during enumeration.
+                if (!JSProperty.isData(property) || JSProperty.isDataSpecial(property)) {
+                    return null;
+                }
+                getters[i] = shape.makePropertyGetter(key);
+            }
+            return getters;
+        }
+
+        @ExplodeLoop
+        @Specialization(guards = {"!entries", "obj.getShape() == shape", "getters != null"}, limit = "3")
+        protected JSDynamicObject valuesOrdinary(JSObject obj,
+                        @Cached("obj.getShape()") Shape shape,
+                        @Cached(value = "valueGetters(shape)", dimensions = 1) PropertyGetter[] getters) {
+            Object[] values = new Object[getters.length];
+            for (int i = 0; i < getters.length; i++) {
+                values[i] = getters[i].get(obj);
+            }
+            return JSArray.createEnumerationResult(getContext(), getRealm(), values);
+        }
 
         @Specialization(guards = "isJSObject(obj)")
         protected JSDynamicObject valuesOrEntriesJSObject(JSDynamicObject obj) {

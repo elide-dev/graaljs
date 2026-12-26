@@ -1,5 +1,5 @@
 /*
- * Copyright (c) 2019, 2023, Oracle and/or its affiliates. All rights reserved.
+ * Copyright (c) 2019, 2026, Oracle and/or its affiliates. All rights reserved.
  * DO NOT ALTER OR REMOVE COPYRIGHT NOTICES OR THIS FILE HEADER.
  *
  * The Universal Permissive License (UPL), Version 1.0
@@ -42,6 +42,7 @@ package com.oracle.truffle.js.test.interop;
 
 import static org.junit.Assert.assertEquals;
 import static org.junit.Assert.assertFalse;
+import static org.junit.Assert.assertSame;
 import static org.junit.Assert.assertTrue;
 
 import java.math.BigInteger;
@@ -213,6 +214,143 @@ public class BigIntTest {
 
             value = context.eval(JavaScriptLanguage.ID, "-(2n**1100n)");
             assertFalse(value.fitsInDouble());
+        }
+    }
+
+    @Test
+    public void testClearForeignAtSignedLongBoundaries() {
+        BigInteger min = BigInteger.valueOf(Long.MIN_VALUE);
+        BigInteger max = BigInteger.valueOf(Long.MAX_VALUE);
+        BigInteger limit = BigInteger.ONE.shiftLeft(70);
+        try (Context context = JSTest.newContextBuilder().build()) {
+            Value convert = context.eval(JavaScriptLanguage.ID, "value => BigInt(value)");
+            for (BigInteger value : List.of(BigInteger.ZERO, min, max, min.subtract(BigInteger.ONE), max.add(BigInteger.ONE),
+                            limit.negate(), limit.subtract(BigInteger.ONE), limit, limit.negate().subtract(BigInteger.ONE))) {
+                BigInt foreign = BigInt.fromForeignBigInteger(value);
+                BigInt local = foreign.clearForeign();
+                assertTrue(foreign.isForeign());
+                assertFalse(local.isForeign());
+                assertSame(local, local.clearForeign());
+                assertArithmeticResult(value, foreign.shiftRight(0));
+                assertEquals(value, local.bigIntegerValue());
+                assertEquals(value.bitLength() < Long.SIZE, local.fitsInLong());
+                if (!local.fitsInLong()) {
+                    assertSame(value, local.bigIntegerValue());
+                }
+                Value converted = convert.execute(new ForeignBigInteger(value));
+                assertTrue(isJSBigInt(converted));
+                assertEquals(value, converted.asBigInteger());
+            }
+        }
+    }
+
+    private static void assertArithmeticResult(BigInteger expected, BigInt result) {
+        assertFalse(result.isForeign());
+        assertEquals(expected, result.bigIntegerValue());
+        assertEquals(expected.signum(), result.signum());
+        assertEquals(expected.bitLength(), result.bitLength());
+        assertEquals(expected.bitLength() < Long.SIZE, result.fitsInLong());
+        BigInt fromMagnitude = BigInt.fromBigInteger(expected);
+        assertEquals(fromMagnitude, result);
+        assertEquals(fromMagnitude.hashCode(), result.hashCode());
+        assertEquals(0, fromMagnitude.compareTo(result));
+    }
+
+    @Test
+    public void testMultiplyAddShift() {
+        BigInteger signBit = BigInteger.ONE.shiftLeft(63);
+        for (BigInteger base : List.of(BigInteger.valueOf(8), signBit, signBit.shiftLeft(1))) {
+            for (int delta = -1; delta <= 1; delta++) {
+                BigInteger positive = base.add(BigInteger.valueOf(delta));
+                for (BigInteger input : List.of(positive, positive.negate())) {
+                    BigInteger sum = input.multiply(BigInteger.valueOf(31)).add(BigInteger.valueOf(5));
+                    BigInt result = BigInt.fromBigInteger(input).multiplyAdd(BigInt.valueOf(31), BigInt.valueOf(5));
+                    assertArithmeticResult(sum, result);
+                    assertArithmeticResult(sum.shiftRight(4), result.shiftRight(4));
+                    assertArithmeticResult(sum.shiftLeft(4), result.shiftRight(-4));
+                }
+            }
+        }
+    }
+
+    @Test
+    public void testArithmeticAcrossWordBoundaries() {
+        BigInteger signBit = BigInteger.ONE.shiftLeft(63);
+        BigInteger limit = BigInteger.ONE.shiftLeft(70);
+        for (BigInteger boundary : List.of(BigInteger.ZERO, signBit, signBit.shiftLeft(1), limit.subtract(signBit), limit, limit.shiftLeft(1))) {
+            for (int delta = -1; delta <= 1; delta++) {
+                BigInteger input = boundary.add(BigInteger.valueOf(delta));
+                checkArithmetic(input);
+                checkArithmetic(input.negate());
+            }
+        }
+    }
+
+    private static void checkArithmetic(BigInteger input) {
+        // Produce an intermediate without relying on a saved BigInteger magnitude.
+        BigInt value = BigInt.fromBigInteger(input).multiplyAdd(BigInt.ONE, BigInt.ZERO);
+        assertArithmeticResult(input, value);
+        assertArithmeticResult(input.negate(), value.negate());
+        assertEquals(input.longValue(), value.longValue());
+        assertEquals(input.doubleValue(), value.doubleValue(), 0);
+        if (input.bitLength() < Long.SIZE) {
+            assertEquals(input.longValueExact(), value.longValueExact());
+        } else {
+            JSTest.assertThrows(value::longValueExact, ArithmeticException.class);
+        }
+        BigInteger unsigned = input.mod(BigInteger.ONE.shiftLeft(64));
+        assertArithmeticResult(unsigned, BigInt.valueOfUnsigned(input.longValue()));
+        assertArithmeticResult(unsigned, value.toBigUint64());
+        assertArithmeticResult(BigInteger.valueOf(input.longValue()), value.toBigInt64());
+        for (BigInteger operand : List.of(BigInteger.valueOf(Long.MIN_VALUE), BigInteger.valueOf(Integer.MIN_VALUE - 1L), BigInteger.valueOf(Integer.MIN_VALUE),
+                        BigInteger.valueOf(-31), BigInteger.ONE.negate(), BigInteger.ZERO, BigInteger.ONE, BigInteger.valueOf(31), BigInteger.valueOf(Integer.MAX_VALUE),
+                        BigInteger.valueOf(Integer.MAX_VALUE + 1L), BigInteger.valueOf(Long.MAX_VALUE), BigInteger.ONE.shiftLeft(64), BigInteger.ONE.shiftLeft(71))) {
+            BigInt other = BigInt.fromBigInteger(operand);
+            assertEquals(input.equals(operand), value.equals(other));
+            assertEquals(input.compareTo(operand), value.compareTo(other));
+            assertEquals(input.compareTo(BigInteger.valueOf(operand.longValue())), value.compareValueTo(operand.longValue()));
+            assertArithmeticResult(input.add(operand), value.add(other));
+            assertArithmeticResult(input.add(operand), other.add(value));
+            assertArithmeticResult(input.subtract(operand), value.subtract(other));
+            BigInteger product = input.multiply(operand);
+            assertArithmeticResult(product, value.multiply(other));
+            assertArithmeticResult(product, other.multiply(value));
+            for (BigInteger offset : List.of(BigInteger.valueOf(5), BigInteger.valueOf(Long.MIN_VALUE), BigInteger.valueOf(Long.MAX_VALUE), input)) {
+                BigInteger expected = product.add(offset);
+                BigInt sum = value.multiplyAdd(other, BigInt.fromBigInteger(offset));
+                assertArithmeticResult(expected, sum);
+                assertArithmeticResult(expected.shiftRight(4), sum.shiftRightNonNegative(BigInt.valueOf(4)));
+            }
+        }
+        for (int shift : new int[]{-65, -64, -1, 0, 1, 4, 62, 63, 64, 65, 69, 70, 71, 127}) {
+            assertArithmeticResult(input.shiftLeft(shift), value.shiftLeft(shift));
+            assertArithmeticResult(input.shiftRight(shift), value.shiftRight(shift));
+        }
+        for (BigInt count : List.of(BigInt.MAX_INT, BigInt.valueOf(1L << 31), BigInt.valueOfUnsigned(Long.MIN_VALUE), BigInt.ONE.shiftLeft(64), BigInt.ONE.shiftLeft(100))) {
+            assertArithmeticResult(input.signum() < 0 ? BigInteger.ONE.negate() : BigInteger.ZERO, value.shiftRightNonNegative(count));
+        }
+    }
+
+    @Test
+    public void testShiftedMultiplyAdd() {
+        try (Context context = JSTest.newContextBuilder().build()) {
+            assertTrue(context.eval(JavaScriptLanguage.ID, """
+                            (() => {
+                                const big = [1n << 63n, (1n << 63n) + 1n];
+                                const small = [8n, 9n];
+                                const wideOp = i => (big[i] * 31n + 5n) >> 4n;
+                                const smallOp = i => (small[i] * 31n + 5n) >> 4n;
+                                const keys = new Map([[17870283321406128128n, 15n], [17870283321406128130n, 17n]]);
+                                for (let i = 0; i < 16; i++) {
+                                    if (keys.get(wideOp(i & 1)) !== smallOp(i & 1)) return false;
+                                }
+                                return (wideOp(0) >> -4n) === (big[0] * 31n)
+                                    && (-wideOp(0) >> (1n << 64n)) === -1n
+                                    && (wideOp(1) << -(1n << 64n)) === 0n
+                                    && (0n >> -(1n << 64n)) === 0n;
+                            })()
+                            """).asBoolean());
+            JSTest.assertThrows(() -> context.eval(JavaScriptLanguage.ID, "1n >> -(1n << 64n)"), JSErrorType.RangeError);
         }
     }
 

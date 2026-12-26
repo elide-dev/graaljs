@@ -60,10 +60,12 @@ import java.util.Objects;
 import java.util.Random;
 import java.util.SplittableRandom;
 import java.util.WeakHashMap;
+import java.util.function.LongSupplier;
 
 import org.graalvm.collections.Pair;
 import org.graalvm.home.HomeFinder;
 import org.graalvm.options.OptionValues;
+import org.graalvm.polyglot.Context;
 import org.graalvm.shadowed.com.ibm.icu.text.DateFormat;
 import org.graalvm.shadowed.com.ibm.icu.text.SimpleDateFormat;
 import org.graalvm.shadowed.com.ibm.icu.text.TimeZoneFormat;
@@ -94,6 +96,7 @@ import com.oracle.truffle.api.object.Shape;
 import com.oracle.truffle.api.profiles.InlinedBranchProfile;
 import com.oracle.truffle.api.source.Source;
 import com.oracle.truffle.api.strings.TruffleString;
+import com.oracle.truffle.js.api.JSClock;
 import com.oracle.truffle.js.builtins.AbstractModuleSourcePrototype;
 import com.oracle.truffle.js.builtins.AsyncIteratorPrototypeBuiltins;
 import com.oracle.truffle.js.builtins.AsyncIteratorHelperPrototypeBuiltins;
@@ -122,6 +125,7 @@ import com.oracle.truffle.js.builtins.commonjs.NpmCompatibleESModuleLoader;
 import com.oracle.truffle.js.builtins.foreign.ForeignIterablePrototypeBuiltins;
 import com.oracle.truffle.js.builtins.foreign.ForeignIteratorPrototypeBuiltins;
 import com.oracle.truffle.js.builtins.json.JSON;
+import com.oracle.truffle.js.builtins.json.TruffleJSONParser;
 import com.oracle.truffle.js.builtins.temporal.TemporalNowBuiltins;
 import com.oracle.truffle.js.builtins.testing.PolyglotInternalBuiltins;
 import com.oracle.truffle.js.builtins.testing.RealmFunctionBuiltins;
@@ -130,6 +134,7 @@ import com.oracle.truffle.js.builtins.web.JSTextEncoder;
 import com.oracle.truffle.js.lang.JavaScriptLanguage;
 import com.oracle.truffle.js.nodes.JavaScriptBaseNode;
 import com.oracle.truffle.js.nodes.function.JSBuiltin;
+import com.oracle.truffle.js.nodes.promise.PromiseReactionJobNode;
 import com.oracle.truffle.js.runtime.JSContext.BuiltinFunctionKey;
 import com.oracle.truffle.js.runtime.array.TypedArray;
 import com.oracle.truffle.js.runtime.array.TypedArrayFactory;
@@ -456,6 +461,7 @@ public class JSRealm {
     private JSFunctionObject promiseAllSettledKeyedFunctionObject;
     /** Promise.resolve function object, null in ES5 mode. */
     private JSFunctionObject promiseResolveFunctionObject;
+    @CompilationFinal private JSFunctionObject promiseReactionJob;
     private Object unhandledPromiseRejectionHandler;
 
     private final JSDynamicObject ordinaryHasInstanceFunction;
@@ -598,7 +604,31 @@ public class JSRealm {
     public static final long NANOSECONDS_PER_MILLISECOND = 1000000;
     public static final long NANOSECONDS_PER_SECOND = 1000 * NANOSECONDS_PER_MILLISECOND;
     private SplittableRandom splittableRandom;
+    private long seededRandomState;
     private long nanoToZeroTimeOffset;
+    private TruffleJSONParser jsonParser;
+
+    @TruffleBoundary
+    public Object parseJSON(TruffleString input) {
+        // Loan the parser only while this realm owns it. A nested parse gets a separate parser.
+        TruffleJSONParser parser = jsonParser;
+        jsonParser = null;
+        if (parser == null) {
+            parser = new TruffleJSONParser(getContext());
+        }
+        try {
+            return parser.parse(input, this);
+        } finally {
+            // parse clears the input reference even on a syntax error.
+            jsonParser = parser;
+        }
+    }
+
+    private record RealmSources(JSClock clock, LongSupplier randomSeeds) {
+    }
+
+    private static final ThreadLocal<RealmSources> INITIAL_SOURCES = new ThreadLocal<>();
+    private RealmSources sources;
     private long nanoTimeOrigin;
 
     /**
@@ -1202,14 +1232,30 @@ public class JSRealm {
         // In the interpreter, checking the assumption would incur more overhead than the
         // indirection, so we do that only in compiled code.
         if (CompilerDirectives.inCompiledCode()) {
-            if (CompilerDirectives.isPartialEvaluationConstant(node) && node != null && JavaScriptLanguage.get(node).getJSContext().isSingleRealm()) {
-                assert mainRealm == mainRealm.currentRealm;
-                return mainRealm;
+            if (CompilerDirectives.isPartialEvaluationConstant(node) && node != null) {
+                if (JavaScriptLanguage.get(node).getJSContext().isSingleRealm()) {
+                    assert mainRealm == mainRealm.currentRealm;
+                    return mainRealm;
+                }
+                if (CompilerDirectives.isPartialEvaluationConstant(mainRealm) && node.getRootNode() instanceof JavaScriptRootNode root) {
+                    return root.profileRealm(mainRealm, mainRealm.currentRealm);
+                }
             }
         } else {
             assert mainRealm.currentRealm == mainRealm || !JavaScriptLanguage.get(node).getJSContext().isSingleRealm();
+            if (mainRealm.currentRealm != mainRealm) {
+                reportChildRealm(node);
+            }
         }
         return mainRealm.currentRealm;
+    }
+
+    // A profile guard can deoptimize back to the lookup or transition that triggered it.
+    // Record the child on interpreter reentry even if execution skipped the compiled guard.
+    private static void reportChildRealm(Node node) {
+        if (node != null && node.getRootNode() instanceof JavaScriptRootNode root) {
+            root.reportChildRealm();
+        }
     }
 
     private boolean allowEnterLeave(Node node, JSRealm otherRealm) {
@@ -1221,6 +1267,11 @@ public class JSRealm {
 
     public JSRealm enterRealm(Node node, JSRealm childRealm) {
         assert allowEnterLeave(node, childRealm);
+        // Keep the enter/restore pair out of compiled paths that have only used the main
+        // realm. The first real transition invalidates the profile before changing any state.
+        if (CompilerDirectives.inInterpreter() || CompilerDirectives.isPartialEvaluationConstant(node)) {
+            reportChildRealm(node);
+        }
         JSRealm prev = this.currentRealm;
         this.currentRealm = childRealm;
         return prev;
@@ -1922,6 +1973,23 @@ public class JSRealm {
         return promiseResolveFunctionObject;
     }
 
+    /** Reactions without host bindings can share one internal function per realm. */
+    final JSFunctionObject getPromiseReactionJob() {
+        JSFunctionObject job = promiseReactionJob;
+        if (CompilerDirectives.injectBranchProbability(SLOWPATH_PROBABILITY, job == null)) {
+            // Shared code can see an uninitialized job once per realm.
+            enterOncePerContextBranch();
+            job = createPromiseReactionJob();
+        }
+        return job;
+    }
+
+    @TruffleBoundary
+    private JSFunctionObject createPromiseReactionJob() {
+        JSFunctionData data = context.getOrCreateBuiltinFunctionData(BuiltinFunctionKey.PromiseReactionJob, PromiseReactionJobNode::createPromiseReactionJobImpl);
+        return promiseReactionJob = JSFunction.create(this, data);
+    }
+
     public final Object getUnhandledPromiseRejectionHandler() {
         return unhandledPromiseRejectionHandler;
     }
@@ -2414,8 +2482,7 @@ public class JSRealm {
      * Optional globals that context pre-initialization can define
      * ({@link JSContextOptions#PREINIT_OPTIONAL_GLOBALS}), in the order {@link #addOptionalGlobals()}
      * defines them. Scripting and Java interop globals depend on the run-time environment, so they
-     * are always defined when the context is patched, as are the stack trace API and explicit
-     * resource management properties.
+     * are always defined when the context is patched.
      */
     private enum OptionalGlobal {
         GLOBAL,
@@ -2426,6 +2493,8 @@ public class JSRealm {
         PRINT,
         CRYPTO,
         PERFORMANCE,
+        STACK_TRACE_API,
+        EXPLICIT_RESOURCE_MANAGEMENT,
         COMMONJS
     }
 
@@ -2447,21 +2516,28 @@ public class JSRealm {
     /**
      * Brings the optional globals defined during context pre-initialization in line with the
      * run-time options: defines the newly enabled ones and removes the disabled ones. Then defines
-     * the stack trace API and explicit resource management properties, and the globals that depend
-     * on the run-time environment.
+     * the globals that depend on the run-time environment.
      */
     private void patchOptionalGlobals(EnumSet<OptionalGlobal> preinitialized) {
+        boolean addedGlobal = false;
         for (OptionalGlobal global : OptionalGlobal.values()) {
             boolean enabled = isOptionalGlobalEnabled(global);
             boolean defined = preinitialized.contains(global);
             if (enabled && !defined) {
                 defineOptionalGlobal(global);
+                addedGlobal |= global != OptionalGlobal.STACK_TRACE_API;
+            } else if (enabled && addedGlobal && global == OptionalGlobal.EXPLICIT_RESOURCE_MANAGEMENT) {
+                // Keep the disposal constructors after globals such as print in property order.
+                removeOptionalGlobal(global);
+                defineOptionalGlobal(global);
             } else if (!enabled && defined) {
                 removeOptionalGlobal(global);
             }
         }
-        addStackTraceAPI();
-        addExplicitResourceManagement();
+        if (preinitialized.contains(OptionalGlobal.STACK_TRACE_API) && getContextOptions().isStackTraceAPI()) {
+            // Error.stackTraceLimit starts at the run-time js.stack-trace-limit.
+            Properties.putUncached(getErrorConstructor(JSErrorType.Error), JSError.STACK_TRACE_LIMIT_PROPERTY_NAME, JSContextOptions.STACK_TRACE_LIMIT.getValue(getOptions()));
+        }
         addScriptingGlobals();
         if (isJavaInteropEnabled()) {
             setupJavaInterop();
@@ -2482,6 +2558,8 @@ public class JSRealm {
             case PRINT -> options.isPrint();
             case CRYPTO -> options.isCrypto();
             case PERFORMANCE -> options.isPerformance();
+            case STACK_TRACE_API -> options.isStackTraceAPI();
+            case EXPLICIT_RESOURCE_MANAGEMENT -> options.isExplicitResourceManagement();
             case COMMONJS -> options.isCommonJSRequire();
         };
     }
@@ -2496,6 +2574,8 @@ public class JSRealm {
             case PRINT -> addPrintGlobals();
             case CRYPTO -> addCryptoGlobal();
             case PERFORMANCE -> addPerformanceGlobal();
+            case STACK_TRACE_API -> addStackTraceAPI();
+            case EXPLICIT_RESOURCE_MANAGEMENT -> addExplicitResourceManagement();
             case COMMONJS -> defineCommonJSGlobals();
         }
     }
@@ -2523,6 +2603,20 @@ public class JSRealm {
                 removeGlobalProperty(PerformanceBuiltins.FUNCTION_NAME);
                 removeGlobalProperty(PerformanceBuiltins.OBJECT_NAME);
                 performanceObject = null;
+            }
+            case STACK_TRACE_API -> {
+                JSFunctionObject errorConstructor = getErrorConstructor(JSErrorType.Error);
+                Properties.removeKeyUncached(errorConstructor, ErrorFunctionBuiltins.ErrorFunction.captureStackTrace.getKey());
+                Properties.removeKeyUncached(errorConstructor, JSError.STACK_TRACE_LIMIT_PROPERTY_NAME);
+            }
+            case EXPLICIT_RESOURCE_MANAGEMENT -> {
+                removeGlobalProperty(Strings.fromJavaString(JSErrorType.SuppressedError.name()));
+                removeGlobalProperty(JSDisposableStack.CLASS_NAME);
+                removeGlobalProperty(JSAsyncDisposableStack.CLASS_NAME);
+                Properties.removeKeyUncached(getSymbolConstructor(), Strings.DISPOSE);
+                Properties.removeKeyUncached(getSymbolConstructor(), Strings.ASYNC_DISPOSE);
+                Properties.removeKeyUncached(getIteratorPrototype(), Symbol.SYMBOL_DISPOSE);
+                Properties.removeKeyUncached(getAsyncIteratorPrototype(), Symbol.SYMBOL_ASYNC_DISPOSE);
             }
             case COMMONJS -> {
                 removeGlobalProperty(Strings.REQUIRE_PROPERTY_NAME);
@@ -3104,7 +3198,7 @@ public class JSRealm {
         truffleLanguageEnv = newEnv;
         getContext().setAllocationReporter(newEnv);
         getContextOptions().setOptionValues(newEnv.getSandboxPolicy(), newEnv.getOptions());
-        getContext().patchLanguageAndParserOptions(contextOptions);
+        getContext().patchLanguageAndParserOptions(JSLanguageOptions.fromContextOptions(newEnv.getSandboxPolicy(), contextOptions));
         getContext().updateStableOptions(contextOptions, StableContextOptionValue.UpdateKind.PATCH);
 
         setOutputStreamsFromEnv(newEnv);
@@ -3304,8 +3398,8 @@ public class JSRealm {
     }
 
     @TruffleBoundary
-    private static long getNanoTime() {
-        return System.nanoTime();
+    private long getNanoTime() {
+        return sources == null ? System.nanoTime() : sources.clock().monotonicNanos();
     }
 
     /**
@@ -3313,9 +3407,16 @@ public class JSRealm {
      * time, to be in the same range as ECMAScript's `Date.now()`.
      */
     public long nanoTimeWallClock() {
+        return updateResolution(readEpochNanos());
+    }
+
+    @TruffleBoundary
+    private long readEpochNanos() {
+        if (sources != null) {
+            return sources.clock().epochNanos();
+        }
         Instant instant = Instant.now();
-        long ns = instant.getEpochSecond() * NANOSECONDS_PER_SECOND + instant.getNano();
-        return updateResolution(ns);
+        return instant.getEpochSecond() * NANOSECONDS_PER_SECOND + instant.getNano();
     }
 
     public long nanoTimeOrigin() {
@@ -3423,14 +3524,67 @@ public class JSRealm {
         return getEnv().getTimeZone();
     }
 
+    public static Context createContextWithClock(Context.Builder builder, JSClock clock) {
+        return createContextWithClock(builder, clock, null);
+    }
+
+    public static Context createContextWithClock(Context.Builder builder, JSClock clock, LongSupplier randomSeeds) {
+        // A restored realm is patched during build(), a fresh one during initialize().
+        RealmSources previous = INITIAL_SOURCES.get();
+        INITIAL_SOURCES.set(new RealmSources(Objects.requireNonNull(clock), randomSeeds));
+        try {
+            Context context = builder.build();
+            try {
+                context.initialize(JavaScriptLanguage.ID);
+                return context;
+            } catch (RuntimeException | Error e) {
+                context.close();
+                throw e;
+            }
+        } finally {
+            if (previous == null) {
+                INITIAL_SOURCES.remove();
+            } else {
+                INITIAL_SOURCES.set(previous);
+            }
+        }
+    }
+
+    /** Workers initialize independent realms with the embedder's clock and seed source. */
+    public TruffleContext createAgentContext() {
+        var builder = getEnv().newInnerContextBuilder().inheritAllAccess(true);
+        if (sources != null) {
+            builder.config(RealmSources.class.getName(), sources);
+        }
+        return builder.build();
+    }
+
     private void initTimeOffsetAndRandom() {
         assert !getEnv().isPreInitialization();
 
         if (getContextOptions().isCrypto()) {
             secureRandom = CryptoBuiltins.getSecureRandomInstance();
         }
-        splittableRandom = new SplittableRandom();
-        nanoToZeroTimeOffset = -System.nanoTime();
+        if (parentRealm != null) {
+            sources = parentRealm.sources;
+        } else {
+            // Truffle leaves the config null for an inner context built without config entries.
+            Map<String, Object> config = getEnv().getConfig();
+            if (config != null && config.get(RealmSources.class.getName()) instanceof RealmSources inherited) {
+                sources = inherited;
+            } else {
+                sources = INITIAL_SOURCES.get();
+                INITIAL_SOURCES.remove();
+            }
+        }
+        LongSupplier randomSeeds = sources == null ? null : sources.randomSeeds();
+        if (randomSeeds == null) {
+            splittableRandom = new SplittableRandom();
+        } else {
+            splittableRandom = null;
+            seededRandomState = randomSeeds.getAsLong();
+        }
+        nanoToZeroTimeOffset = -getNanoTime();
         nanoTimeOrigin = nanoTimeWallClock();
     }
 
@@ -3438,8 +3592,29 @@ public class JSRealm {
         return (SecureRandom) secureRandom;
     }
 
+    /**
+     * Materialize the generator only if a caller explicitly requests it. Subsequent JavaScript
+     * draws must share the same generator with that caller.
+     */
     public final SplittableRandom getSplittableRandom() {
+        if (splittableRandom == null) {
+            splittableRandom = new SplittableRandom(seededRandomState);
+        }
         return splittableRandom;
+    }
+
+    public final double nextRandomDouble() {
+        if (splittableRandom != null) {
+            return splittableRandom.nextDouble();
+        }
+        // Keep the seeded stream in the realm as one checkpointable word. SplitMix64 with a
+        // fixed increment and the upper 53 bits matches new SplittableRandom(seed).nextDouble().
+        seededRandomState += 0x9e3779b97f4a7c15L;
+        long bits = seededRandomState;
+        bits = (bits ^ (bits >>> 30)) * 0xbf58476d1ce4e5b9L;
+        bits = (bits ^ (bits >>> 27)) * 0x94d049bb133111ebL;
+        bits ^= bits >>> 31;
+        return (bits >>> 11) * 0x1.0p-53;
     }
 
     public JSRealm getParent() {

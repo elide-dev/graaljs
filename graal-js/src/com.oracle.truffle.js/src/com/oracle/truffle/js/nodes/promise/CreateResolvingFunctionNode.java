@@ -68,29 +68,34 @@ import com.oracle.truffle.js.runtime.builtins.JSFunctionObject;
 import com.oracle.truffle.js.runtime.builtins.JSPromise;
 import com.oracle.truffle.js.runtime.builtins.JSPromiseObject;
 import com.oracle.truffle.js.runtime.objects.JSDynamicObject;
-import com.oracle.truffle.js.runtime.objects.JSObjectUtil;
 import com.oracle.truffle.js.runtime.objects.Undefined;
 import com.oracle.truffle.js.runtime.util.Pair;
 
 public class CreateResolvingFunctionNode extends JavaScriptBaseNode {
 
-    static final class AlreadyResolved {
-        boolean value;
+    // Resolving functions are call-only. Store their shared state in the lexical-this slot
+    // instead of adding two hidden properties to each function.
+    private static final class ResolvingState {
+        final JSDynamicObject promise;
+        boolean alreadyResolved;
+
+        ResolvingState(JSDynamicObject promise) {
+            this.promise = promise;
+        }
     }
 
-    static final HiddenKey ALREADY_RESOLVED_KEY = new HiddenKey("AlreadyResolved");
+    private static ResolvingState getState(JSFunctionObject function) {
+        return (ResolvingState) JSFunction.getLexicalThis(function);
+    }
+
     static final HiddenKey PROMISE_KEY = new HiddenKey("Promise");
     static final HiddenKey THENABLE_KEY = new HiddenKey("thenable");
     static final HiddenKey THEN_KEY = new HiddenKey("then");
 
     private final JSContext context;
-    @Child private PropertySetNode setAlreadyResolvedNode;
-    @Child private PropertySetNode setPromiseNode;
 
     protected CreateResolvingFunctionNode(JSContext context) {
         this.context = context;
-        this.setAlreadyResolvedNode = PropertySetNode.createSetHidden(ALREADY_RESOLVED_KEY, context);
-        this.setPromiseNode = PropertySetNode.createSetHidden(PROMISE_KEY, context);
     }
 
     public static CreateResolvingFunctionNode create(JSContext context) {
@@ -98,25 +103,20 @@ public class CreateResolvingFunctionNode extends JavaScriptBaseNode {
     }
 
     public Pair<JSDynamicObject, JSDynamicObject> execute(JSDynamicObject promise) {
-        AlreadyResolved alreadyResolved = new AlreadyResolved();
-        JSFunctionObject resolve = createPromiseResolveFunction(promise, alreadyResolved);
-        JSFunctionObject reject = createPromiseRejectFunction(promise, alreadyResolved);
+        ResolvingState state = new ResolvingState(promise);
+        JSFunctionObject resolve = createPromiseResolveFunction(state);
+        JSFunctionObject reject = createPromiseRejectFunction(state);
         return new Pair<>(resolve, reject);
     }
 
-    private JSFunctionObject createPromiseResolveFunction(JSDynamicObject promise, AlreadyResolved alreadyResolved) {
+    private JSFunctionObject createPromiseResolveFunction(ResolvingState state) {
         JSFunctionData functionData = context.getOrCreateBuiltinFunctionData(JSContext.BuiltinFunctionKey.PromiseResolveFunction, (c) -> createPromiseResolveFunctionImpl(c));
-        JSFunctionObject function = JSFunction.create(getRealm(), functionData);
-        setPromiseNode.setValue(function, promise);
-        setAlreadyResolvedNode.setValue(function, alreadyResolved);
-        return function;
+        return JSFunction.createLexicalThis(getRealm(), functionData, JSFrameUtil.NULL_MATERIALIZED_FRAME, state);
     }
 
     private static JSFunctionData createPromiseResolveFunctionImpl(JSContext context) {
         class PromiseResolveRootNode extends JavaScriptRootNode implements AsyncHandlerRootNode {
             @Child private JavaScriptNode resolutionNode = AccessIndexedArgumentNode.create(0);
-            @Child private PropertyGetNode getPromiseNode;
-            @Child private PropertyGetNode getAlreadyResolvedNode = PropertyGetNode.createGetHidden(ALREADY_RESOLVED_KEY, context);
             @Child private PropertyGetNode getThenNode;
             @Child private IsCallableNode isCallableNode = IsCallableNode.create();
             @Child private IsObjectNode isObjectNode = IsObjectNode.create();
@@ -132,15 +132,14 @@ public class CreateResolvingFunctionNode extends JavaScriptBaseNode {
 
             @Override
             public Object execute(VirtualFrame frame) {
-                JSFunctionObject functionObject = JSFrameUtil.getFunctionObject(frame);
-                JSPromiseObject promise = (JSPromiseObject) getPromise(functionObject);
+                ResolvingState state = getState(JSFrameUtil.getFunctionObject(frame));
+                JSPromiseObject promise = (JSPromiseObject) state.promise;
                 Object resolution = resolutionNode.execute(frame);
-                AlreadyResolved alreadyResolved = (AlreadyResolved) getAlreadyResolvedNode.getValue(functionObject);
-                if (alreadyResolvedProfile.profile(alreadyResolved.value)) {
+                if (alreadyResolvedProfile.profile(state.alreadyResolved)) {
                     context.notifyPromiseRejectionTracker(promise, JSPromise.REJECTION_TRACKER_OPERATION_RESOLVE_AFTER_RESOLVED, resolution, JSAgent.get(this));
                     return Undefined.instance;
                 }
-                alreadyResolved.value = true;
+                state.alreadyResolved = true;
                 context.notifyPromiseHook(PromiseHook.TYPE_RESOLVE, promise);
 
                 if (resolution == promise) {
@@ -163,7 +162,7 @@ public class CreateResolvingFunctionNode extends JavaScriptBaseNode {
                 JSAgent agent = getRealm().getAgent();
                 JobCallback thenJobCallback = new JobCallback(then, agent.getAsyncContextMapping(), agent.getContinuationPreservedEmbedderData());
                 JSFunctionObject job = promiseResolveThenableJob(promise, resolution, thenJobCallback);
-                context.enqueuePromiseJob(getRealm(), job);
+                context.enqueuePromiseJob(getRealm(), job, thenJobCallback);
                 return Undefined.instance;
             }
 
@@ -181,14 +180,6 @@ public class CreateResolvingFunctionNode extends JavaScriptBaseNode {
                     getThenNode = insert(PropertyGetNode.create(JSPromise.THEN, false, context));
                 }
                 return getThenNode.getValue(resolution);
-            }
-
-            private Object getPromise(JSDynamicObject functionObject) {
-                if (getPromiseNode == null) {
-                    CompilerDirectives.transferToInterpreterAndInvalidate();
-                    getPromiseNode = insert(PropertyGetNode.createGetHidden(PROMISE_KEY, context));
-                }
-                return getPromiseNode.getValue(functionObject);
             }
 
             private Object rejectPromise(JSPromiseObject promise, AbstractTruffleException exception) {
@@ -222,8 +213,7 @@ public class CreateResolvingFunctionNode extends JavaScriptBaseNode {
             @Override
             public AsyncStackTraceInfo getAsyncStackTraceInfo(JSFunctionObject handlerFunction) {
                 assert JSFunction.isJSFunction(handlerFunction) && ((RootCallTarget) JSFunction.getFunctionData(handlerFunction).getCallTarget()).getRootNode() == this;
-                JSDynamicObject promise = (JSDynamicObject) JSObjectUtil.getHiddenProperty(handlerFunction, PROMISE_KEY);
-                return new AsyncStackTraceInfo(promise, null);
+                return new AsyncStackTraceInfo(getState(handlerFunction).promise, null);
             }
         }
         return JSFunctionData.createCallOnly(context, new PromiseResolveRootNode().getCallTarget(), 1, Strings.EMPTY_STRING);
@@ -254,44 +244,37 @@ public class CreateResolvingFunctionNode extends JavaScriptBaseNode {
         return JSFunctionData.createCallOnly(context, new PromiseResolveThenableJob().getCallTarget(), 0, Strings.EMPTY_STRING);
     }
 
-    private JSFunctionObject createPromiseRejectFunction(JSDynamicObject promise, AlreadyResolved alreadyResolved) {
+    private JSFunctionObject createPromiseRejectFunction(ResolvingState state) {
         JSFunctionData functionData = context.getOrCreateBuiltinFunctionData(JSContext.BuiltinFunctionKey.PromiseRejectFunction, (c) -> createPromiseRejectFunctionImpl(c));
-        JSFunctionObject function = JSFunction.create(getRealm(), functionData);
-        setPromiseNode.setValue(function, promise);
-        setAlreadyResolvedNode.setValue(function, alreadyResolved);
-        return function;
+        return JSFunction.createLexicalThis(getRealm(), functionData, JSFrameUtil.NULL_MATERIALIZED_FRAME, state);
     }
 
     private static JSFunctionData createPromiseRejectFunctionImpl(JSContext context) {
         class PromiseRejectRootNode extends JavaScriptRootNode implements AsyncHandlerRootNode {
             @Child private JavaScriptNode reasonNode;
-            @Child private PropertyGetNode getPromiseNode;
-            @Child private PropertyGetNode getAlreadyResolvedNode = PropertyGetNode.createGetHidden(ALREADY_RESOLVED_KEY, context);
             @Child private RejectPromiseNode rejectPromiseNode;
             private final ConditionProfile alreadyResolvedProfile = ConditionProfile.create();
 
             @Override
             public Object execute(VirtualFrame frame) {
                 init();
-                JSFunctionObject functionObject = JSFrameUtil.getFunctionObject(frame);
-                JSPromiseObject promise = (JSPromiseObject) getPromiseNode.getValue(functionObject);
+                ResolvingState state = getState(JSFrameUtil.getFunctionObject(frame));
+                JSPromiseObject promise = (JSPromiseObject) state.promise;
                 Object reason = reasonNode.execute(frame);
-                AlreadyResolved alreadyResolved = (AlreadyResolved) getAlreadyResolvedNode.getValue(functionObject);
-                if (alreadyResolvedProfile.profile(alreadyResolved.value)) {
+                if (alreadyResolvedProfile.profile(state.alreadyResolved)) {
                     context.notifyPromiseRejectionTracker(promise, JSPromise.REJECTION_TRACKER_OPERATION_REJECT_AFTER_RESOLVED, reason, JSAgent.get(this));
                     return Undefined.instance;
                 }
-                alreadyResolved.value = true;
+                state.alreadyResolved = true;
                 context.notifyPromiseHook(PromiseHook.TYPE_RESOLVE, promise);
 
                 return rejectPromiseNode.execute(promise, reason);
             }
 
             public void init() {
-                if (reasonNode == null || getPromiseNode == null || rejectPromiseNode == null) {
+                if (reasonNode == null || rejectPromiseNode == null) {
                     CompilerDirectives.transferToInterpreterAndInvalidate();
                     reasonNode = insert(AccessIndexedArgumentNode.create(0));
-                    getPromiseNode = insert(PropertyGetNode.createGetHidden(PROMISE_KEY, context));
                     rejectPromiseNode = insert(RejectPromiseNode.create(context));
                 }
             }
@@ -299,8 +282,7 @@ public class CreateResolvingFunctionNode extends JavaScriptBaseNode {
             @Override
             public AsyncStackTraceInfo getAsyncStackTraceInfo(JSFunctionObject handlerFunction) {
                 assert JSFunction.isJSFunction(handlerFunction) && ((RootCallTarget) JSFunction.getFunctionData(handlerFunction).getCallTarget()).getRootNode() == this;
-                JSDynamicObject promise = (JSDynamicObject) JSObjectUtil.getHiddenProperty(handlerFunction, PROMISE_KEY);
-                return new AsyncStackTraceInfo(promise, null);
+                return new AsyncStackTraceInfo(getState(handlerFunction).promise, null);
             }
         }
         return JSFunctionData.createCallOnly(context, new PromiseRejectRootNode().getCallTarget(), 1, Strings.EMPTY_STRING);

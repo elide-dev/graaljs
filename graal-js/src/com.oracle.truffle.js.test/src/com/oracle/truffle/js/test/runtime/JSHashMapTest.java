@@ -44,12 +44,16 @@ import static org.hamcrest.CoreMatchers.containsString;
 import static org.hamcrest.MatcherAssert.assertThat;
 import static org.junit.Assert.assertEquals;
 import static org.junit.Assert.assertFalse;
+import static org.junit.Assert.assertNotSame;
 import static org.junit.Assert.assertNull;
+import static org.junit.Assert.assertSame;
 import static org.junit.Assert.assertThrows;
 import static org.junit.Assert.assertTrue;
 
+import java.lang.ref.Reference;
 import java.lang.reflect.Field;
 import java.util.ArrayList;
+import java.util.Arrays;
 import java.util.List;
 import java.util.Random;
 
@@ -60,18 +64,27 @@ import com.oracle.truffle.api.interop.InteropLibrary;
 import com.oracle.truffle.api.interop.TruffleObject;
 import com.oracle.truffle.api.library.ExportLibrary;
 import com.oracle.truffle.api.library.ExportMessage;
+import com.oracle.truffle.api.profiles.InlinedConditionProfile;
+import com.oracle.truffle.api.strings.TruffleString;
 import com.oracle.truffle.api.utilities.TriState;
 import com.oracle.truffle.js.builtins.helper.JSCollectionsHashCodeNode;
 import com.oracle.truffle.js.builtins.helper.JSCollectionsNormalizeNode;
 import com.oracle.truffle.js.lang.JavaScriptLanguage;
 import com.oracle.truffle.js.runtime.BigInt;
 import com.oracle.truffle.js.runtime.JSException;
+import com.oracle.truffle.js.runtime.SafeInteger;
 import com.oracle.truffle.js.runtime.Strings;
 import com.oracle.truffle.js.runtime.SuppressFBWarnings;
 import com.oracle.truffle.js.runtime.Symbol;
+import com.oracle.truffle.js.runtime.builtins.JSFunction;
+import com.oracle.truffle.js.runtime.builtins.JSFunctionObject;
+import com.oracle.truffle.js.runtime.builtins.JSMap;
+import com.oracle.truffle.js.runtime.builtins.JSSet;
 import com.oracle.truffle.js.runtime.objects.Null;
+import com.oracle.truffle.js.runtime.objects.Undefined;
 import com.oracle.truffle.js.runtime.util.JSHashMap;
 import com.oracle.truffle.js.test.JSTest;
+import com.oracle.truffle.js.test.TestHelper;
 import com.oracle.truffle.js.test.polyglot.ForeignBoxedObject;
 import com.oracle.truffle.js.test.polyglot.ForeignNull;
 
@@ -167,6 +180,245 @@ public class JSHashMapTest {
         map.put(foreignNull, hashKey(foreignNull), "nil");
         assertEquals("nil", map.get(foreignNull, hashKey(foreignNull)));
         assertEquals("nil", map.get(jsNull, hashKey(jsNull)));
+    }
+
+    @Test
+    public void testStringLookupDefersForeignHashCollision() {
+        JSHashMap map = new JSHashMap();
+        var lookup = JSHashMap.StringLookupNode.create();
+        var key = Strings.fromJavaString("BB");
+        var collision = Strings.fromJavaString("Aa");
+        assertEquals(hashKey(key), hashKey(collision));
+        var other = Strings.fromJavaString("other");
+        var foreign = normalizeKey(new ForeignIdentityKey(hashKey(key)));
+        map.put(collision, hashKey(collision), "collision");
+        map.put(other, hashKey(other), "value");
+        map.put(foreign, hashKey(foreign), "foreign");
+        for (int i = 0; i < 4; i++) {
+            map.put(i, hashKey(i), i);
+            assertNull(map.tryGetString(key, "absent", lookup));
+            assertNull(map.tryHasString(key, lookup));
+            assertEquals("absent", map.getOrDefault(key, hashKey(key), "absent"));
+            assertEquals("value", map.tryGetString(Strings.fromJavaString("other"), "absent", lookup));
+        }
+    }
+
+    @Test
+    public void testClearedEqualStringCache() throws ReflectiveOperationException {
+        var lookup = JSHashMap.StringLookupNode.create();
+        var map = new JSHashMap();
+        String key = "x".repeat(512);
+        var stored = Strings.fromJavaString(key);
+        int hash = hashKey(stored);
+        map.put(stored, hash, 42);
+        Field field = JSHashMap.StringLookupNode.class.getDeclaredField("equalKeys");
+        field.setAccessible(true);
+        for (int i = 0; i < 32; i++) {
+            var probe = Strings.fromJavaString(key);
+            assertEquals(Boolean.TRUE, map.tryHasString(probe, lookup));
+            assertEquals(42, map.tryGetString(probe, "absent", lookup));
+            Reference<?>[] cache = (Reference<?>[]) field.get(lookup);
+            Reference<?> pair = Arrays.stream(cache).filter(entry -> entry != null).findFirst().orElseThrow();
+            Field storedField = pair.getClass().getDeclaredField("stored");
+            storedField.setAccessible(true);
+            Reference<?> storedRef = (Reference<?>) storedField.get(pair);
+            assertSame(probe, pair.get());
+            assertSame(stored, storedRef.get());
+            // A collected key on either side must allow the next probe to refill this slot.
+            if (i % 2 == 0) {
+                pair.clear();
+            } else {
+                storedRef.clear();
+            }
+        }
+    }
+
+    @Test
+    public void testRepeatedEqualStringLookups() {
+        var lookup = JSHashMap.StringLookupNode.create();
+        String prefix = "\u672c".repeat(1022);
+        var stored = Strings.fromJavaString(prefix + "Aa");
+        var probe = Strings.lazySubstring(Strings.fromJavaString("\u672c".repeat(262144) + prefix + "Aa"), 262144);
+        var collision = Strings.fromJavaString(prefix + "BB");
+        assertNotSame(stored, probe);
+        int hash = hashKey(stored);
+        assertEquals(hash, hashKey(collision));
+        JSHashMap map = new JSHashMap();
+        map.put(stored, hash, 1);
+        for (int i = 0; i < 3; i++) {
+            map.put(i, hashKey(i), i);
+        }
+        for (int i = 1; i <= 8; i++) {
+            assertEquals(i, map.tryGetString(probe, "absent", lookup));
+            assertEquals(Boolean.TRUE, map.tryHasString(probe, lookup));
+            assertEquals(Boolean.FALSE, map.tryHasString(collision, lookup));
+            map.put(Strings.fromJavaString(prefix + "Aa"), hash, i + 1);
+        }
+        // Promotion reverses bucket order. A cached pair must not skip a foreign comparison.
+        var foreign = normalizeKey(new ForeignIdentityKey(hash));
+        map.put(foreign, hash, "foreign");
+        assertNull(map.tryGetString(probe, "absent", lookup));
+        assertNull(map.tryHasString(probe, lookup));
+        assertTrue(map.remove(foreign, hash));
+        assertEquals(9, map.tryGetString(probe, "absent", lookup));
+        assertTrue(map.remove(stored, hash));
+        map.put(collision, hash, 10);
+        assertEquals("absent", map.tryGetString(probe, "absent", lookup));
+        assertEquals(Boolean.FALSE, map.tryHasString(probe, lookup));
+        map.put(stored, hash, 11);
+        assertEquals(11, map.tryGetString(probe, "absent", lookup));
+        assertEquals(10, map.tryGetString(Strings.fromJavaString(prefix + "BB"), "absent", lookup));
+        map.clear();
+        assertEquals(Boolean.FALSE, map.tryHasString(probe, lookup));
+    }
+
+    @Test
+    public void testInlinedRepeatedStringKeys() {
+        try (Context context = JSTest.newContextBuilder().build()) {
+            context.eval(JavaScriptLanguage.ID, """
+                            const prefix = '\u672c'.repeat(1022);
+                            const labels = ['Aa', 'BB', 'cc', 'dd'].map(s => prefix + s);
+                            const probes = ['Aa', 'BB'].map(s => ('!' + prefix + s).slice(1));
+                            const map = new Map(labels.map((key, i) => [key, i + 1]));
+                            const set = new Set(labels);
+                            function check(key, expected) {
+                                if (map.get(key) !== expected || set.has(key) !== (expected !== undefined)) {
+                                    throw Error('wrong key or stale entry');
+                                }
+                            }
+                            for (let i = 0; i < 16384; i++) check(probes[i & 1], (i & 1) + 1);
+                            map.set(probes[0], 42);
+                            check(probes[0], 42);
+                            map.set('extra', 0);
+                            set.add('extra');
+                            check(('?' + labels[0]).slice(1), 42);
+                            map.delete(labels[0]);
+                            set.delete(labels[0]);
+                            check(probes[0], undefined);
+                            check(probes[1], 2);
+                            map.set(labels[0], 99);
+                            set.add(labels[0]);
+                            check(probes[0], 99);
+                            """);
+        }
+    }
+
+    @Test
+    public void testInlinedLookupObservesForeignKeyBeforeHit() {
+        try (TestHelper helper = new TestHelper(JSTest.newContextBuilder())) {
+            helper.enterContext();
+            try {
+                for (boolean buckets : new boolean[]{false, true}) {
+                    checkForeignBeforeHit(helper, buckets, 1.5d, SafeInteger.valueOf(1L << 32));
+                    checkForeignBeforeHit(helper, buckets, Strings.constant("warm"), Strings.constant("key"));
+                }
+            } finally {
+                helper.leaveContext();
+            }
+        }
+    }
+
+    private static void checkForeignBeforeHit(TestHelper helper, boolean buckets, Object warmKey, Object probe) {
+        var read = (JSFunctionObject) helper.runNoPolyglot("(m, s, k) => k !== undefined && m.get(k) === 1 && s.has(k)");
+        var map = JSMap.create(helper.getJSContext(), helper.getRealm());
+        var set = JSSet.create(helper.getJSContext(), helper.getRealm());
+        Object key = normalizeKey(probe);
+        ForeignIdentityKey mapKey = new ForeignIdentityKey(hashKey(key));
+        ForeignIdentityKey setKey = new ForeignIdentityKey(hashKey(key));
+        // Linear lookup visits insertion order. Promotion reverses the order within each bucket.
+        if (buckets) {
+            map.put(key, hashKey(key), 1);
+            set.add(key, hashKey(key));
+        }
+        map.put(mapKey, hashKey(mapKey), 2);
+        set.add(setKey, hashKey(setKey));
+        for (Object k : new Object[]{buckets ? 2 : key, warmKey, 0}) {
+            map.put(k, hashKey(k), 1);
+            set.add(k, hashKey(k));
+        }
+        // Keep the parameter slot generic without executing a lookup. Otherwise warming with
+        // doubles can widen the incoming SafeInteger before the collection sees it.
+        assertEquals(false, JSFunction.call(read, Undefined.instance, new Object[]{map, set, Undefined.instance}));
+        for (int i = 0; i < 100; i++) {
+            assertEquals(true, JSFunction.call(read, Undefined.instance, new Object[]{map, set, warmKey}));
+        }
+        mapKey.comparedPrimitive = false;
+        setKey.comparedPrimitive = false;
+        // Call directly so the polyglot boundary does not export the SafeInteger as a double.
+        assertEquals(true, JSFunction.call(read, Undefined.instance, new Object[]{map, set, probe}));
+        assertTrue(mapKey.comparedPrimitive);
+        assertTrue(setKey.comparedPrimitive);
+    }
+
+    private static Object tryTinyDouble(JSHashMap map, double key) {
+        return map.tryGetDouble(key, "absent", null, InlinedConditionProfile.getUncached(), InlinedConditionProfile.getUncached());
+    }
+
+    @Test
+    public void testTinyDoubleLookupChecksBothStoredKeys() {
+        for (double raw : new double[]{0.0d, -0.0d, 1.0d, -2.75d}) {
+            // Integral doubles bypass normalization here. For the fraction, supply a wrong hash.
+            int hash = raw == -2.75d ? ~Double.hashCode(raw) : Double.hashCode(raw);
+            Object fraction = normalizeKey(ForeignBoxedObject.createNew(1.25d));
+            JSHashMap map = new JSHashMap();
+            map.put(raw, hash, "raw");
+            assertNull(tryTinyDouble(map, raw));
+            assertNull(map.getDoubleOrDefault(raw, null));
+            map.put(fraction, hashKey(fraction), "fraction");
+            assertNull(map.getDoubleOrDefault(raw, null));
+            assertEquals("fraction", map.getDoubleOrDefault(1.25d, null));
+            assertTrue(map.remove(raw, hash));
+            map.put(raw, hash, "raw");
+            for (JSHashMap current : new JSHashMap[]{map, map.copy()}) {
+                assertEquals("raw", current.get(raw, hash));
+                assertNull(tryTinyDouble(current, raw));
+                assertEquals("fraction", tryTinyDouble(current, 1.25d));
+                assertNull(current.getDoubleOrDefault(raw, null));
+                assertEquals("fraction", current.getDoubleOrDefault(1.25d, null));
+            }
+        }
+    }
+
+    @Test
+    public void testRawDoubleKeysAcrossBucketPromotion() {
+        for (double raw : new double[]{1.0d, 0.0d, -0.0d}) {
+            JSHashMap map = new JSHashMap();
+            // Bypass JSCollectionsNormalizeNode deliberately. Only generic lookup sees this key.
+            map.put(raw, Double.hashCode(raw), "raw");
+            map.put(1.5d, Double.hashCode(1.5d), "fraction");
+            for (int key = 3; key <= 5; key++) {
+                map.put(key, Integer.hashCode(key), "integer");
+                assertEquals(key, map.size());
+                assertEquals("raw", map.get(raw, Double.hashCode(raw)));
+                assertNull(map.getIntOrDefault((int) raw, null));
+                assertNull(map.getDoubleOrDefault(raw, null));
+                assertEquals("fraction", map.getDoubleOrDefault(1.5d, null));
+                assertEquals("integer", map.getIntOrDefault(key, null));
+                assertEquals("integer", map.getDoubleOrDefault(key, null));
+            }
+        }
+    }
+
+    @Test
+    public void testPrimitiveLookupsRespectPrecomputedHashes() {
+        var lookup = JSHashMap.StringLookupNode.create();
+        var first = Strings.fromJavaString("first");
+        var second = Strings.fromJavaString("second");
+        JSHashMap map = new JSHashMap();
+        // Direct callers can supply a hash that does not match the normalized key. Promotion
+        // must not change which entries are visible to a lookup using the canonical hash.
+        for (Object key : new Object[]{first, second, 128, 1.5d}) {
+            map.put(key, ~hashKey(key), "wrong hash");
+        }
+        for (boolean buckets : new boolean[]{false, true}) {
+            if (buckets) {
+                map.put(0, 0, "extra");
+            }
+            assertEquals("absent", map.tryGetString(first, "absent", lookup));
+            assertEquals(Boolean.FALSE, map.tryHasString(second, lookup));
+            assertNull(map.getIntOrDefault(128, null));
+            assertNull(map.getDoubleOrDefault(1.5d, null));
+        }
     }
 
     @Test
@@ -1072,6 +1324,7 @@ public class JSHashMapTest {
     @ExportLibrary(InteropLibrary.class)
     static final class ForeignIdentityKey implements TruffleObject {
         private final int identityHashCode;
+        private boolean comparedPrimitive;
 
         ForeignIdentityKey(int identityHashCode) {
             this.identityHashCode = identityHashCode;
@@ -1079,6 +1332,9 @@ public class JSHashMapTest {
 
         @ExportMessage
         TriState isIdenticalOrUndefined(Object other) {
+            if (other instanceof Double || other instanceof TruffleString) {
+                comparedPrimitive = true;
+            }
             return TriState.valueOf(other instanceof ForeignIdentityKey otherKey && identityHashCode == otherKey.identityHashCode);
         }
 

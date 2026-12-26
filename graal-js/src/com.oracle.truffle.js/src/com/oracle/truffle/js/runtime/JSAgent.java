@@ -65,6 +65,7 @@ import com.oracle.truffle.js.runtime.builtins.JSPromise;
 import com.oracle.truffle.js.runtime.builtins.JSPromiseObject;
 import com.oracle.truffle.js.runtime.objects.AsyncContext;
 import com.oracle.truffle.js.runtime.objects.JSDynamicObject;
+import com.oracle.truffle.js.runtime.objects.PromiseReactionRecord;
 import com.oracle.truffle.js.runtime.objects.Undefined;
 
 /**
@@ -80,9 +81,10 @@ public abstract class JSAgent {
     private boolean canBlock;
 
     /**
-     * ECMA 8.4 "PromiseJobs" job queue.
+     * ECMA 8.4 "PromiseJobs" job queue. Each entry owns its call arguments unless it shares
+     * the fixed receiver and callable of a reusable host job.
      */
-    private final Deque<JSFunctionObject> promiseJobsQueue;
+    private final Deque<Object[]> promiseJobsQueue;
 
     /**
      * According to ECMA2017 8.4 the queue of pending jobs (promises reactions) must be processed
@@ -102,6 +104,8 @@ public abstract class JSAgent {
     private final Deque<WeakReference<JSFinalizationRegistryObject>> finalizationRegistryQueue;
 
     private final Deque<WaiterRecord> waitAsyncJobsQueue;
+    // Infinite waits can be enqueued by another agent. Set before publication and never reset.
+    private volatile boolean asyncWaiterSeen;
 
     private PromiseRejectionTracker promiseRejectionTracker;
 
@@ -127,22 +131,71 @@ public abstract class JSAgent {
         return canBlock;
     }
 
+    /**
+     * An embedder may use the opposite handler's queue for a reaction without a handler.
+     * Called at registration only when exactly one of the callbacks is callable and the
+     * handlerless reaction can still run. Return a queue token, or null for ordinary routing.
+     * The token is host metadata only. Do not retain the callback or invoke guest code.
+     */
+    public Object getPromiseReactionFallbackQueue(Object oppositeHandler, AsyncContext registrationContext) {
+        return null;
+    }
+
+    /**
+     * Return true when the host needs a separate callable for every reaction, including
+     * callbacks registered from the default async context. Check this at enqueue time so
+     * installing a queue after warmup takes effect for pending promises.
+     */
+    protected boolean hasCustomPromiseJobQueue() {
+        return false;
+    }
+
+    /**
+     * Return true to take ownership of this job. Return false to keep it on the agent queue.
+     * The host must schedule an accepted job exactly once, with no arguments and an undefined
+     * receiver. At most one of reaction and then is present, according to the kind of job.
+     */
+    protected boolean routePromiseJob(JSFunctionObject job, PromiseReactionRecord reaction, JobCallback then) {
+        return false;
+    }
+
+    @TruffleBoundary
+    final void enqueueRoutedPromiseJob(JSFunctionObject job, PromiseReactionRecord reaction, JobCallback then) {
+        if (!routePromiseJob(job, reaction, then)) {
+            enqueuePromiseJob(job);
+        }
+    }
+
     public final JobCallback hostMakeJobCallback(Object callback) {
         return new JobCallback(callback, getAsyncContextMapping());
     }
 
-    @TruffleBoundary
     public final void enqueuePromiseJob(JSFunctionObject job) {
-        promiseJobsQueue.push(job);
+        promiseJobsQueue.push(JSArguments.createZeroArg(Undefined.instance, job));
+    }
+
+    // Sharing this insertion across prepared reactions and awaits keeps their compiled paths small.
+    @TruffleBoundary
+    final void enqueuePromiseJob(Object[] arguments) {
+        promiseJobsQueue.push(arguments);
     }
 
     @TruffleBoundary
     public void enqueueWaitAsyncPromiseJob(WaiterRecord waiter) {
+        asyncWaiterSeen = true;
         waitAsyncJobsQueue.push(waiter);
         // Wake up agent to process waitAsync and promise queue now.
         if (waiter.isReadyToResolve()) {
             waiter.getAgent().wake();
         }
+    }
+
+    /**
+     * Called once before the first promise job of an outermost drain. Embedders can run
+     * higher-priority work here without observing individual promises. Jobs enqueued by the
+     * callback join the same FIFO. Empty and nested drains do not invoke the callback.
+     */
+    protected void beforePromiseJobs() {
     }
 
     @TruffleBoundary
@@ -151,19 +204,28 @@ public abstract class JSAgent {
         Object previousEmbedderData = swapContinuationPreservedEmbedderData(Undefined.instance);
         try {
             interopBoundaryEnter();
+            boolean pendingCheckpoint = interopCallStackDepth == 1;
             boolean checkWaiterRecords = !waitAsyncJobsQueue.isEmpty();
             while (!promiseJobsQueue.isEmpty() || checkWaiterRecords) {
                 if (checkWaiterRecords) {
                     checkWaiterRecords = processWaitAsyncJobs();
                 }
+                // A ready Atomics.waitAsync waiter can enqueue the first reaction of the batch.
+                if (pendingCheckpoint && !promiseJobsQueue.isEmpty()) {
+                    pendingCheckpoint = false;
+                    beforePromiseJobs();
+                    // The callback may have drained jobs or registered a waiter through nested JS.
+                    checkWaiterRecords = !waitAsyncJobsQueue.isEmpty();
+                }
                 if (!promiseJobsQueue.isEmpty()) {
-                    JSFunctionObject nextJob = promiseJobsQueue.pollLast();
+                    Object[] nextJob = promiseJobsQueue.pollLast();
                     try {
-                        JSFunction.call(nextJob, Undefined.instance, JSArguments.EMPTY_ARGUMENTS_ARRAY);
+                        JSFunction.call(nextJob);
                     } catch (AbstractTruffleException ex) {
                         topLevelRejection = ex;
                     }
-                    checkWaiterRecords = true;
+                    // A reaction may have registered or notified a waiter, even in the last job.
+                    checkWaiterRecords = asyncWaiterSeen && !waitAsyncJobsQueue.isEmpty();
                 }
             }
         } catch (Throwable t) {

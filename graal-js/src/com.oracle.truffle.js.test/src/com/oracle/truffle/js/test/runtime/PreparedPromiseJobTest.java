@@ -1,0 +1,271 @@
+/*
+ * Copyright (c) 2026, Oracle and/or its affiliates. All rights reserved.
+ * DO NOT ALTER OR REMOVE COPYRIGHT NOTICES OR THIS FILE HEADER.
+ *
+ * The Universal Permissive License (UPL), Version 1.0
+ *
+ * Subject to the condition set forth below, permission is hereby granted to any
+ * person obtaining a copy of this software, associated documentation and/or
+ * data (collectively the "Software"), free of charge and under any and all
+ * copyright rights in the Software, and any and all patent rights owned or
+ * freely licensable by each licensor hereunder covering either (i) the
+ * unmodified Software as contributed to or provided by such licensor, or (ii)
+ * the Larger Works (as defined below), to deal in both
+ *
+ * (a) the Software, and
+ *
+ * (b) any piece of software and/or hardware listed in the lrgrwrks.txt file if
+ * one is included with the Software each a "Larger Work" to which the Software
+ * is contributed by such licensors),
+ *
+ * without restriction, including without limitation the rights to copy, create
+ * derivative works of, display, perform, and distribute the Software and make,
+ * use, sell, offer for sale, import, export, have made, and have sold the
+ * Software and the Larger Work(s), and to sublicense the foregoing rights on
+ * either these or other terms.
+ *
+ * This license is subject to the following condition:
+ *
+ * The above copyright notice and either this complete permission notice or at a
+ * minimum a reference to the UPL must be included in all copies or substantial
+ * portions of the Software.
+ *
+ * THE SOFTWARE IS PROVIDED "AS IS", WITHOUT WARRANTY OF ANY KIND, EXPRESS OR
+ * IMPLIED, INCLUDING BUT NOT LIMITED TO THE WARRANTIES OF MERCHANTABILITY,
+ * FITNESS FOR A PARTICULAR PURPOSE AND NONINFRINGEMENT. IN NO EVENT SHALL THE
+ * AUTHORS OR COPYRIGHT HOLDERS BE LIABLE FOR ANY CLAIM, DAMAGES OR OTHER
+ * LIABILITY, WHETHER IN AN ACTION OF CONTRACT, TORT OR OTHERWISE, ARISING FROM,
+ * OUT OF OR IN CONNECTION WITH THE SOFTWARE OR THE USE OR OTHER DEALINGS IN THE
+ * SOFTWARE.
+ */
+package com.oracle.truffle.js.test.runtime;
+
+import static org.junit.Assert.assertEquals;
+import static org.junit.Assert.assertFalse;
+import static org.junit.Assert.assertNull;
+import static org.junit.Assert.assertSame;
+import static org.junit.Assert.assertThrows;
+
+import java.util.ArrayList;
+import java.util.List;
+
+import org.graalvm.polyglot.Context;
+import org.junit.Test;
+
+import com.oracle.truffle.api.CompilerDirectives.TruffleBoundary;
+import com.oracle.truffle.api.frame.VirtualFrame;
+import com.oracle.truffle.js.lang.JavaScriptLanguage;
+import com.oracle.truffle.js.runtime.Errors;
+import com.oracle.truffle.js.runtime.JSAgent;
+import com.oracle.truffle.js.runtime.JSArguments;
+import com.oracle.truffle.js.runtime.JSContext;
+import com.oracle.truffle.js.runtime.JSContext.PreparedPromiseJob;
+import com.oracle.truffle.js.runtime.JSException;
+import com.oracle.truffle.js.runtime.JSRealm;
+import com.oracle.truffle.js.runtime.JavaScriptRootNode;
+import com.oracle.truffle.js.runtime.JobCallback;
+import com.oracle.truffle.js.runtime.PromiseHook;
+import com.oracle.truffle.js.runtime.Strings;
+import com.oracle.truffle.js.runtime.builtins.JSFunction;
+import com.oracle.truffle.js.runtime.builtins.JSFunctionData;
+import com.oracle.truffle.js.runtime.builtins.JSFunctionObject;
+import com.oracle.truffle.js.runtime.objects.PromiseReactionRecord;
+import com.oracle.truffle.js.runtime.objects.Undefined;
+
+public class PreparedPromiseJobTest {
+    private static final class Agent extends JSAgent {
+        int checkpoints;
+        boolean routing;
+        JSFunctionObject accepted;
+        final List<JSFunctionObject> routed = new ArrayList<>();
+
+        Agent() {
+            super(false);
+        }
+
+        @Override
+        public void wake() {
+            throw new AssertionError();
+        }
+
+        @Override
+        protected void beforePromiseJobs() {
+            checkpoints++;
+        }
+
+        @Override
+        protected boolean hasCustomPromiseJobQueue() {
+            return routing;
+        }
+
+        @Override
+        protected boolean routePromiseJob(JSFunctionObject job, PromiseReactionRecord reaction, JobCallback then) {
+            assertNull(reaction);
+            assertNull(then);
+            routed.add(job);
+            return job == accepted;
+        }
+    }
+
+    private static JSFunctionObject hostJob(JSRealm realm, Runnable action) {
+        JSContext context = realm.getContext();
+        JavaScriptRootNode root = new JavaScriptRootNode(context.getLanguage()) {
+            @Override
+            public Object execute(VirtualFrame frame) {
+                runHostJob(frame.getArguments(), action);
+                return Undefined.instance;
+            }
+        };
+        return JSFunction.create(realm, JSFunctionData.createCallOnly(context, root.getCallTarget(), 0, Strings.TEST));
+    }
+
+    @TruffleBoundary
+    private static void runHostJob(Object[] arguments, Runnable action) {
+        assertSame(Undefined.instance, JSArguments.getThisObject(arguments));
+        assertEquals(0, JSArguments.getUserArgumentCount(arguments));
+        action.run();
+    }
+
+    @Test
+    public void repeatedAndInterleaved() {
+        try (Context context = Context.newBuilder("js").allowExperimentalOptions(true).build()) {
+            JSRealm realm = JavaScriptLanguage.getJSRealm(context);
+            JSContext js = realm.getContext();
+            Agent agent = new Agent();
+            realm.setAgent(agent);
+            context.enter();
+            try {
+                StringBuilder calls = new StringBuilder();
+                JSFunctionObject a = hostJob(realm, () -> calls.append('a'));
+                PreparedPromiseJob first = js.preparePromiseJob(realm, a);
+                PreparedPromiseJob second = js.preparePromiseJob(realm, hostJob(realm, () -> calls.append('b')));
+                for (int i = 0; i < 2048; i++) {
+                    js.enqueuePreparedPromiseJob(realm, first);
+                    js.enqueuePreparedPromiseJob(realm, first);
+                    js.enqueuePreparedPromiseJob(realm, second);
+                    js.enqueuePromiseJob(realm, a);
+                }
+                assertFalse(js.getLanguage().getPromiseJobsQueueEmptyAssumption().isValid());
+                js.processAllPendingPromiseJobs(realm);
+                assertEquals("aaba".repeat(2048), calls.toString());
+                js.processAllPendingPromiseJobs(realm);
+                assertEquals(1, agent.checkpoints);
+            } finally {
+                context.leave();
+            }
+        }
+    }
+
+    @Test
+    public void nestedDrainAndThrow() {
+        try (Context context = Context.newBuilder("js").allowExperimentalOptions(true).build()) {
+            JSRealm realm = JavaScriptLanguage.getJSRealm(context);
+            JSContext js = realm.getContext();
+            Agent agent = new Agent();
+            realm.setAgent(agent);
+            context.enter();
+            try {
+                List<String> calls = new ArrayList<>();
+                PreparedPromiseJob[] job = new PreparedPromiseJob[1];
+                job[0] = js.preparePromiseJob(realm, hostJob(realm, () -> {
+                    calls.add("start");
+                    if (calls.size() == 1) {
+                        js.enqueuePreparedPromiseJob(realm, job[0]);
+                        agent.processAllPromises(false);
+                        calls.add("throw");
+                        throw Errors.createTypeError("test");
+                    }
+                }));
+                js.enqueuePreparedPromiseJob(realm, job[0]);
+                js.enqueuePromiseJob(realm, hostJob(realm, () -> calls.add("ordinary")));
+                assertThrows(JSException.class, () -> agent.processAllPromises(false));
+                assertEquals(List.of("start", "ordinary", "start", "throw"), calls);
+                assertEquals(1, agent.checkpoints);
+                js.enqueuePreparedPromiseJob(realm, job[0]);
+                agent.processAllPromises(false);
+                assertEquals(5, calls.size());
+                assertEquals(2, agent.checkpoints);
+            } finally {
+                context.leave();
+            }
+        }
+    }
+
+    @Test
+    public void lateRoutingAndFallback() {
+        try (Context context = Context.newBuilder("js").allowExperimentalOptions(true).build()) {
+            JSRealm realm = JavaScriptLanguage.getJSRealm(context);
+            JSContext js = realm.getContext();
+            Agent agent = new Agent();
+            realm.setAgent(agent);
+            context.enter();
+            try {
+                List<String> calls = new ArrayList<>();
+                JSFunctionObject a = hostJob(realm, () -> calls.add("a"));
+                JSFunctionObject b = hostJob(realm, () -> calls.add("b"));
+                PreparedPromiseJob first = js.preparePromiseJob(realm, a);
+                PreparedPromiseJob second = js.preparePromiseJob(realm, b);
+                js.enqueuePreparedPromiseJob(realm, first);
+                agent.accepted = a;
+                agent.routing = true;
+                js.enqueuePreparedPromiseJob(realm, first);
+                js.enqueuePreparedPromiseJob(realm, second);
+                agent.routing = false;
+                js.enqueuePreparedPromiseJob(realm, first);
+                assertEquals(List.of(a, b), agent.routed);
+                agent.processAllPromises(false);
+                assertEquals(List.of("a", "b", "a"), calls);
+                JSFunction.call(JSArguments.createZeroArg(Undefined.instance, agent.routed.get(0)));
+                assertEquals(List.of("a", "b", "a", "a"), calls);
+            } finally {
+                context.leave();
+            }
+        }
+    }
+
+    @Test
+    public void promiseHooksInstalledAfterPreparation() {
+        try (Context context = Context.newBuilder("js").allowExperimentalOptions(true).build()) {
+            JSRealm realm = JavaScriptLanguage.getJSRealm(context);
+            JSContext js = realm.getContext();
+            context.enter();
+            try {
+                JSFunctionObject job = hostJob(realm, () -> context.eval("js", "Promise.resolve(1).then(() => {});"));
+                PreparedPromiseJob prepared = js.preparePromiseJob(realm, job);
+                int[] events = new int[4];
+                js.setPromiseHook((type, promise, parent) -> events[type]++);
+                js.enqueuePromiseJob(realm, job);
+                js.enqueuePreparedPromiseJob(realm, prepared);
+                js.processAllPendingPromiseJobs(realm);
+                assertEquals(4, events[PromiseHook.TYPE_INIT]);
+                assertEquals(4, events[PromiseHook.TYPE_RESOLVE]);
+                assertEquals(2, events[PromiseHook.TYPE_BEFORE]);
+                assertEquals(2, events[PromiseHook.TYPE_AFTER]);
+            } finally {
+                context.leave();
+            }
+        }
+    }
+
+    @Test
+    public void rejectWrongOwner() {
+        try (Context context = Context.newBuilder("js").allowExperimentalOptions(true).build()) {
+            JSRealm realm = JavaScriptLanguage.getJSRealm(context);
+            JSContext js = realm.getContext();
+            context.enter();
+            try {
+                JSRealm child = realm.createChildRealm();
+                JSFunctionObject job = hostJob(realm, () -> {
+                    throw new AssertionError();
+                });
+                PreparedPromiseJob prepared = js.preparePromiseJob(realm, job);
+                assertThrows(IllegalArgumentException.class, () -> js.preparePromiseJob(child, job));
+                assertThrows(IllegalArgumentException.class, () -> js.enqueuePreparedPromiseJob(child, prepared));
+                realm.setAgent(new Agent());
+                assertThrows(IllegalArgumentException.class, () -> js.enqueuePreparedPromiseJob(realm, prepared));
+            } finally {
+                context.leave();
+            }
+        }
+    }
+}

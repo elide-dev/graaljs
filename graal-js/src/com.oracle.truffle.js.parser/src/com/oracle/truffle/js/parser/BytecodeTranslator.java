@@ -855,64 +855,55 @@ public final class BytecodeTranslator extends com.oracle.js.parser.ir.visitor.Tr
         boolean isGlobal;
         boolean isEval = false;
         boolean isIndirectEval = false;
-        boolean inDirectEval;
         if (environment instanceof EvalEnvironment) {
             isEval = true;
             boolean isDirectEval = ((EvalEnvironment) environment).isDirectEval();
             isIndirectEval = !isDirectEval;
             Environment evalParent = environment.getParent();
             isGlobal = evalParent == null || (isDirectEval && (!isStrict && evalParent.function().isGlobal()));
-            inDirectEval = isDirectEval || (evalParent != null && evalParent.function().inDirectEval());
         } else if (environment instanceof DebugEnvironment) {
             isGlobal = environment.getParent() == null;
             isEval = true;
-            inDirectEval = true;
         } else {
             isGlobal = environment == null && argumentNames == null;
-            inDirectEval = environment != null && currentFunction().inDirectEval();
         }
         boolean functionMode = !isGlobal || (isStrict && isIndirectEval);
-
-        boolean lazyTranslation = context.getLanguageOptions().lazyTranslation() && functionMode && !functionNode.isProgram() && !inDirectEval;
 
         TruffleString functionName = getFunctionName(functionNode);
         JSFunctionData functionData;
         ParseResult.Expr functionRoot;
         JSFrameSlot blockScopeSlot;
-        if (lazyTranslation) {
-            throw Errors.notImplemented("LazyTranslation");
-        } else {
-            Environment prevEnv = environment;
-            try (EnvironmentCloseable functionEnv = enterFunctionEnvironment(functionNode, isStrict, isGlobal, hasSyntheticArguments)) {
-                FunctionEnvironment currentFunction = currentFunction();
-                List<ParseResult.Void> declarations = prepareFunctionEntry(functionNode, functionName, functionMode, isEval);
+        // js.lazy-translation applies only to the AST interpreter. Translate all bytecode roots
+        // for this source together, including nested function bodies.
+        Environment prevEnv = environment;
+        try (EnvironmentCloseable functionEnv = enterFunctionEnvironment(functionNode, isStrict, isGlobal, hasSyntheticArguments)) {
+            FunctionEnvironment currentFunction = currentFunction();
+            List<ParseResult.Void> declarations = prepareFunctionEntry(functionNode, functionName, functionMode, isEval);
 
-                TranslatedFunctionBody body = translateFunctionBody(functionNode, declarations);
+            TranslatedFunctionBody body = translateFunctionBody(functionNode, declarations);
 
-                boolean needsParentFrame = currentFunction.needsParentFrame();
-                blockScopeSlot = needsParentFrame && prevEnv != null ? prevEnv.getCurrentBlockScopeSlot() : null;
+            boolean needsParentFrame = currentFunction.needsParentFrame();
+            blockScopeSlot = needsParentFrame && prevEnv != null ? prevEnv.getCurrentBlockScopeSlot() : null;
 
-                if (translationPass == null) {
-                    functionData = factory.createFunctionData(context, functionNode.getLength(), functionName, isConstructor, isDerivedConstructor, isStrict, isBuiltin,
-                                    needsParentFrame, isGeneratorFunction, isAsyncFunction, isClassConstructor, strictFunctionProperties, needsNewTarget, functionNode.isModule());
-                } else {
-                    boolean finalNeedsParentFrame = needsParentFrame;
-                    functionData = translationPass.resolveFunctionData(functionId,
-                                    () -> factory.createFunctionData(context, functionNode.getLength(), functionName, isConstructor, isDerivedConstructor, isStrict, isBuiltin,
-                                                    finalNeedsParentFrame, isGeneratorFunction, isAsyncFunction, isClassConstructor, strictFunctionProperties, needsNewTarget,
-                                                    functionNode.isModule()));
-                }
-
-                if (functionNode.isModule()) {
-                    functionRoot = createModuleRoot(functionId, functionNode, functionData, currentFunction, body);
-                } else {
-                    functionRoot = createFunctionRoot(functionId, functionNode, functionData, currentFunction, body.body());
-                }
-
-                // Freeze after root creation to allow registration of async/generator variables.
-                currentFunction.freeze();
-
+            if (translationPass == null) {
+                functionData = factory.createFunctionData(context, functionNode.getLength(), functionName, isConstructor, isDerivedConstructor, isStrict, isBuiltin,
+                                needsParentFrame, isGeneratorFunction, isAsyncFunction, isClassConstructor, strictFunctionProperties, needsNewTarget, functionNode.isModule());
+            } else {
+                boolean finalNeedsParentFrame = needsParentFrame;
+                functionData = translationPass.resolveFunctionData(functionId,
+                                () -> factory.createFunctionData(context, functionNode.getLength(), functionName, isConstructor, isDerivedConstructor, isStrict, isBuiltin,
+                                                finalNeedsParentFrame, isGeneratorFunction, isAsyncFunction, isClassConstructor, strictFunctionProperties, needsNewTarget,
+                                                functionNode.isModule()));
             }
+
+            if (functionNode.isModule()) {
+                functionRoot = createModuleRoot(functionId, functionNode, functionData, currentFunction, body);
+            } else {
+                functionRoot = createFunctionRoot(functionId, functionNode, functionData, currentFunction, body.body());
+            }
+
+            // Freeze after root creation to allow registration of async/generator variables.
+            currentFunction.freeze();
         }
 
         ParseResult.Expr lexicalThis = isArrowFunction && functionNode.needsThis() && !currentFunction().getNonArrowParentFunction().isDerivedConstructor() ? createThisNode() : null;
@@ -3316,7 +3307,25 @@ public final class BytecodeTranslator extends com.oracle.js.parser.ir.visitor.Tr
         Expression rhsExpr = binaryNode.getRhs();
         ParseResult.Expr result;
         boolean isEqual = binaryNode.isTokenType(TokenType.EQ) || binaryNode.isTokenType(TokenType.EQ_STRICT);
-        if (isEqual && (lhsExpr instanceof UnaryNode lhsUnary && lhsExpr.isTokenType(TokenType.TYPEOF) && rhsExpr instanceof LiteralNode<?> rhsLit && rhsLit.isString())) {
+        if (JSConfig.UseSuperOperations && binaryNode.isTokenType(TokenType.ADD) && lhsExpr instanceof BinaryNode prefix && prefix.isTokenType(TokenType.ADD) &&
+                        prefix.getLhs() instanceof IndexNode && rhsExpr instanceof IndexNode &&
+                        (prefix.getRhs() instanceof IndexNode || (prefix.getRhs() instanceof LiteralNode<?> literal && literal.isString()))) {
+            ParseResult.Expr first = transform(prefix.getLhs());
+            ParseResult.Expr second = transform(prefix.getRhs());
+            ParseResult.Expr pair = tagExpression((ParseResult.Expr) b -> {
+                b.beginAddJoin(true);
+                first.accept(b);
+                second.accept(b);
+                b.endAddJoin();
+            }, prefix);
+            ParseResult.Expr last = transform(rhsExpr);
+            result = b -> {
+                b.beginAddJoin(false);
+                pair.accept(b);
+                last.accept(b);
+                b.endAddJoin();
+            };
+        } else if (isEqual && (lhsExpr instanceof UnaryNode lhsUnary && lhsExpr.isTokenType(TokenType.TYPEOF) && rhsExpr instanceof LiteralNode<?> rhsLit && rhsLit.isString())) {
             result = factory.createTypeofEquals(createTypeofOperand(lhsUnary), (TruffleString) rhsLit.getValue());
         } else if (isEqual && (rhsExpr instanceof UnaryNode rhsUnary && rhsUnary.isTokenType(TokenType.TYPEOF) && lhsExpr instanceof LiteralNode<?> lhsLit && lhsLit.isString())) {
             result = factory.createTypeofEquals(createTypeofOperand(rhsUnary), (TruffleString) lhsLit.getValue());
@@ -3865,7 +3874,8 @@ public final class BytecodeTranslator extends com.oracle.js.parser.ir.visitor.Tr
     private ParseResult.Expr createPrivateFieldSet(AccessNode accessNode, ParseResult.Expr base, ParseResult.Expr rhs) {
         VarRef privateNameVar = environment.findLocalVar(accessNode.getPrivateNameTS());
         ParseResult.Expr privateName = privateNameVar.emitRead();
-        return factory.createPrivateFieldSet(insertPrivateBrandCheck(base, privateNameVar), privateName, rhs, accessNode.getPrivateNameTS());
+        ParseResult.Expr brand = getPrivateBrandNode(privateNameVar);
+        return factory.createPrivateFieldSet(base, privateName, rhs, brand, accessNode.getPrivateNameTS());
     }
 
     private ParseResult.Expr insertPrivateBrandCheck(ParseResult.Expr base, ParseResult.Expr privateBrand) {
@@ -3877,13 +3887,12 @@ public final class BytecodeTranslator extends com.oracle.js.parser.ir.visitor.Tr
     }
 
     private ParseResult.Expr insertPrivateBrandCheck(ParseResult.Expr base, VarRef privateNameVar) {
+        return insertPrivateBrandCheck(base, getPrivateBrandNode(privateNameVar));
+    }
+
+    private ParseResult.Expr getPrivateBrandNode(VarRef privateNameVar) {
         JSFrameSlot frameSlot = privateNameVar.getFrameSlot();
-        if (JSFrameUtil.needsPrivateBrandCheck(frameSlot)) {
-            ParseResult.Expr brand = getPrivateBrandNode(frameSlot, privateNameVar);
-            return factory.createPrivateBrandCheck(base, brand);
-        } else {
-            return base;
-        }
+        return JSFrameUtil.needsPrivateBrandCheck(frameSlot) ? getPrivateBrandNode(frameSlot, privateNameVar) : null;
     }
 
     private ParseResult.Expr getPrivateBrandNode(JSFrameSlot frameSlot, VarRef privateNameVar) {
@@ -3944,6 +3953,8 @@ public final class BytecodeTranslator extends com.oracle.js.parser.ir.visitor.Tr
             assert !property.isProto();
 
             final int currentElementIndex = property.isStatic() ? staticElementCount++ : instanceElementCount++;
+            // Only classes with element decorators defer method definitions until all keys have been evaluated.
+            List<ParseResult.Void> definitions = classNode.hasClassElementDecorators() ? (property.isStatic() ? staticDefinitions : instanceDefinitions) : members;
             // Decorator expressions are evaluated before this element's key and value. Private
             // contexts additionally retain the lexical scope and private-member metadata needed
             // by context.access closures.
@@ -4114,7 +4125,6 @@ public final class BytecodeTranslator extends com.oracle.js.parser.ir.visitor.Tr
                 }
                 members.add(result);
                 if (!property.isClassField() && !property.isClassStaticBlock()) {
-                    List<ParseResult.Void> definitions = property.isStatic() ? staticDefinitions : instanceDefinitions;
                     definitions.add(b -> {
                         applyElementDecorators.acceptVoid(b);
                         if (property.isPrivate()) {
@@ -4223,7 +4233,6 @@ public final class BytecodeTranslator extends com.oracle.js.parser.ir.visitor.Tr
                     };
                 }
                 members.add(result);
-                List<ParseResult.Void> definitions = property.isStatic() ? staticDefinitions : instanceDefinitions;
                 definitions.add(b -> {
                     applyElementDecorators.acceptVoid(b);
                     if (property.isPrivate()) {
@@ -4860,8 +4869,7 @@ public final class BytecodeTranslator extends com.oracle.js.parser.ir.visitor.Tr
                 boolean hasInstanceElementDecorators = classNode.getClassElements().stream().anyMatch(element -> !element.isStatic() && element.getDecorators() != null);
                 VarRef classDecoratorsVar = hasClassDecorators ? environment.createTempVar("classDecorators") : null;
                 ParseResult.Expr classDecorators = hasClassDecorators ? classDecoratorsVar.emitRead() : null;
-                // Class decorators are evaluated after the heritage expression but before the
-                // class body, and their values are invoked in reverse source order.
+                // Evaluate the class decorator expressions before the heritage expression.
                 ParseResult.Void initClassDecorators = hasClassDecorators
                                 ? classDecoratorsVar.emitWrite(factory.createDecoratorListEvaluation(transformClassDecorators(classNode.getDecorators())))
                                 : ParseResult.empty();
@@ -4928,7 +4936,7 @@ public final class BytecodeTranslator extends com.oracle.js.parser.ir.visitor.Tr
                                 : ParseResult.empty();
                 ParseResult.Void setInferredClassName = inferredClassName == null ? ParseResult.empty() : factory.createNamedEvaluation(classFunction, inferredClassName);
 
-                classDefinition = createVoidBlock(initCtorParentAndProto, initClassDecorators, initCtor, initCtorPrototype, setInferredClassName, initInstanceFields, initStaticElements,
+                classDefinition = createVoidBlock(initClassDecorators, initCtorParentAndProto, initCtor, initCtorPrototype, setInferredClassName, initInstanceFields, initStaticElements,
                                 initStaticExtraInitializers, initInstanceExtraInitializers, setPrivateBrand, classElements, setElements, setInitializersNode,
                                 writeInternalConstructorBrand, initClassExtraInitializers, applyClassDecorators, writeClassBinding,
                                 runStaticExtraInitializers, initializeStaticElements, runClassExtraInitializers);

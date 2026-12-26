@@ -157,6 +157,25 @@ public final class JSConfig {
     // SubstrateVM
     public static final boolean SubstrateVM = TruffleOptions.AOT;
 
+    /** Fixed during image generation so analysis can remove the unused JavaScript translator. */
+    enum Interpreter {
+        BOTH,
+        AST,
+        BYTECODE
+    }
+
+    static final Interpreter ImageInterpreter = SubstrateVM ? imageInterpreter() : Interpreter.BOTH;
+
+    private static Interpreter imageInterpreter() {
+        String value = System.getProperty("truffle.js.ImageInterpreter", "both");
+        return switch (value) {
+            case "both" -> Interpreter.BOTH;
+            case "ast" -> Interpreter.AST;
+            case "bytecode" -> Interpreter.BYTECODE;
+            default -> throw new IllegalArgumentException("truffle.js.ImageInterpreter must be both, ast or bytecode, found " + value);
+        };
+    }
+
     // Tracing
     public static final boolean TracePolymorphicPropertyAccess = Boolean.FALSE; // Unreachability
     public static final boolean TraceMegamorphicPropertyAccess = false;

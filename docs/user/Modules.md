@@ -220,6 +220,18 @@ At runtime, the option `js.commonjs-require-cwd` can be used to specify the main
 The `require()` built-in function resolves packages according to the default Node.js' [package resolution protocol](https://nodejs.org/api/modules.html#modules_all_together) starting from the directory specified via `js.commonjs-require-cwd`.
 When no directory is provided with the option, the current working directory of the application will be used.
 
+##### Package Entry Points
+
+The built-in resolver honors the `exports` and `imports` maps in _package.json_.
+For a conditional entry point, `require()` selects matching CommonJS conditions and ES module imports select matching import conditions.
+Both recognize `node`, `graaljs`, `default` and configured user conditions.
+The order of keys in the package determines which matching entry wins.
+
+For example, a package with `"exports": { "import": "./esm.mjs", "require": "./common.cjs" }` can provide a separate implementation for each loader.
+Requesting an unexported subpath raises an error with `code` set to `ERR_PACKAGE_PATH_NOT_EXPORTED`.
+An undefined internal `#` import uses `ERR_PACKAGE_IMPORT_NOT_DEFINED`.
+Packages without an exports map retain legacy CommonJS entry point resolution.
+
 ##### Node.js core modules mockups
 
 Some JavaScript applications or NPM modules might need functionalities that are available in Node.js' built-in modules (for example, `'fs'` and `'buffer'`).

@@ -165,14 +165,18 @@ public final class JSRegExp extends JSNonProxy implements JSConstructorFactory.D
         @Override
         public Object get(JSDynamicObject object) {
             JSRegExpGroupsObject groups = (JSRegExpGroupsObject) object;
-            Object regexResult = groups.getRegexResult();
             if (groups.isIndices()) {
-                return LazyRegexResultIndicesArray.getIntIndicesArray(JavaScriptLanguage.getCurrentLanguage().getJSContext(), regexResult, groupIndices,
-                                null, InvokeGetGroupBoundariesMethodNode.getUncached(), InvokeGetGroupBoundariesMethodNode.getUncached());
+                return getIndicesUncached(groups);
             } else {
-                TruffleString input = groups.getInputString();
-                return TRegexMaterializeResult.materializeGroupUncached(regexResult, groupIndices, input);
+                return TRegexMaterializeResult.materializeGroupUncached(groups.getRegexResult(), groupIndices, groups.getInputString());
             }
+        }
+
+        // Descriptor reads have no cached language node to keep the allocation reporter constant.
+        @TruffleBoundary
+        private Object getIndicesUncached(JSRegExpGroupsObject groups) {
+            return LazyRegexResultIndicesArray.getIntIndicesArray(JavaScriptLanguage.getCurrentLanguage().getJSContext(), groups, groupIndices,
+                            null, InvokeGetGroupBoundariesMethodNode.getUncached(), InvokeGetGroupBoundariesMethodNode.getUncached());
         }
 
         @TruffleBoundary
@@ -257,10 +261,10 @@ public final class JSRegExp extends JSNonProxy implements JSConstructorFactory.D
         initialize(ctx, thisObj, regex);
     }
 
-    public static JSDynamicObject createGroupsObject(JSRealm realm, JSObjectFactory groupsFactory, Object regexResult, TruffleString input, boolean isIndices) {
+    public static JSDynamicObject createGroupsObject(JSRealm realm, JSObjectFactory groupsFactory, Object regexResult, Object inputOrIndices) {
         var proto = groupsFactory.getPrototype(realm);
         var shape = groupsFactory.getShape(realm, proto);
-        var newObj = groupsFactory.initProto(new JSRegExpGroupsObject(shape, proto, regexResult, input, isIndices), realm, proto);
+        var newObj = groupsFactory.initProto(new JSRegExpGroupsObject(shape, proto, regexResult, inputOrIndices), realm, proto);
         return groupsFactory.trackAllocation(newObj);
     }
 

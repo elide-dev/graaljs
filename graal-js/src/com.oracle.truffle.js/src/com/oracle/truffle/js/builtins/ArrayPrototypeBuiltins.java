@@ -44,9 +44,11 @@ import static com.oracle.truffle.js.runtime.builtins.JSAbstractArray.arrayGetArr
 import static com.oracle.truffle.js.runtime.builtins.JSAbstractArray.arrayGetLength;
 import static com.oracle.truffle.js.runtime.builtins.JSAbstractArray.arraySetArrayType;
 
+import java.util.Arrays;
 import java.util.Comparator;
 
 import com.oracle.truffle.api.CompilerDirectives;
+import com.oracle.truffle.api.CompilerDirectives.CompilationFinal;
 import com.oracle.truffle.api.CompilerDirectives.TruffleBoundary;
 import com.oracle.truffle.api.HostCompilerDirectives.InliningCutoff;
 import com.oracle.truffle.api.TruffleSafepoint;
@@ -130,6 +132,7 @@ import com.oracle.truffle.js.nodes.array.ArrayCreateNode;
 import com.oracle.truffle.js.nodes.array.ArrayLengthNode.ArrayLengthWriteNode;
 import com.oracle.truffle.js.nodes.array.ArraySpeciesCreateNode;
 import com.oracle.truffle.js.nodes.array.JSArrayDeleteRangeNode;
+import com.oracle.truffle.js.nodes.array.JSArrayElementIndexNode;
 import com.oracle.truffle.js.nodes.array.JSArrayFirstElementIndexNode;
 import com.oracle.truffle.js.nodes.array.JSArrayLastElementIndexNode;
 import com.oracle.truffle.js.nodes.array.JSArrayNextElementIndexNode;
@@ -171,6 +174,8 @@ import com.oracle.truffle.js.runtime.Symbol;
 import com.oracle.truffle.js.runtime.array.ScriptArray;
 import com.oracle.truffle.js.runtime.array.SparseArray;
 import com.oracle.truffle.js.runtime.array.TypedArray;
+import com.oracle.truffle.js.runtime.array.dyn.ConstantIntArray;
+import com.oracle.truffle.js.runtime.array.dyn.ZeroBasedIntArray;
 import com.oracle.truffle.js.runtime.builtins.BuiltinEnum;
 import com.oracle.truffle.js.runtime.builtins.JSArray;
 import com.oracle.truffle.js.runtime.builtins.JSArrayBufferView;
@@ -573,11 +578,15 @@ public final class ArrayPrototypeBuiltins extends JSBuiltinsContainer.SwitchEnum
          * ES6, 9.4.2.3 ArraySpeciesCreate(originalArray, length).
          */
         protected final Object arraySpeciesCreate(Object originalArray, long length) {
+            return getArraySpeciesCreate().execute(originalArray, length);
+        }
+
+        private ArraySpeciesCreateNode getArraySpeciesCreate() {
             if (arraySpeciesCreate == null) {
                 CompilerDirectives.transferToInterpreterAndInvalidate();
                 arraySpeciesCreate = insert(ArraySpeciesCreateNode.create());
             }
-            return arraySpeciesCreate.execute(originalArray, length);
+            return arraySpeciesCreate;
         }
 
         protected Object construct(Object constructor, Object... userArgs) {
@@ -992,11 +1001,12 @@ public final class ArrayPrototypeBuiltins extends JSBuiltinsContainer.SwitchEnum
             return arrayGetArrayType(thisObj) instanceof SparseArray;
         }
 
-        protected static boolean isArrayWithoutHolesAndNotSealed(JSArrayObject thisObj, TestArrayNode hasHolesNode, TestArrayNode isSealedNode) {
-            return !hasHolesNode.executeBoolean(thisObj) && !isSealedNode.executeBoolean(thisObj);
+        protected static boolean canShiftRange(JSArrayObject thisObj, TestArrayNode hasHolesNode, TestArrayNode isSealedNode) {
+            // A read-only length must fail only after the element writes and final deletion.
+            return !hasHolesNode.executeBoolean(thisObj) && !isSealedNode.executeBoolean(thisObj) && !arrayGetArrayType(thisObj).isLengthNotWritable();
         }
 
-        @Specialization(guards = {"isArrayWithoutHolesAndNotSealed(thisObj, hasHolesNode, isSealedNode)"})
+        @Specialization(guards = "canShiftRange(thisObj, hasHolesNode, isSealedNode)")
         protected Object shiftWithoutHoles(JSArrayObject thisObj,
                         @Shared @Cached("createHasHolesOrUnused()") @SuppressWarnings("unused") TestArrayNode hasHolesNode,
                         @Shared @Cached("createIsSealed()") @SuppressWarnings("unused") TestArrayNode isSealedNode,
@@ -1035,12 +1045,8 @@ public final class ArrayPrototypeBuiltins extends JSBuiltinsContainer.SwitchEnum
             }
         }
 
-        protected static boolean isArrayWithHolesOrSealed(JSArrayObject thisObj, TestArrayNode hasHolesNode, TestArrayNode isSealedNode) {
-            return (hasHolesNode.executeBoolean(thisObj) || isSealedNode.executeBoolean(thisObj)) && !isSparseArray(thisObj);
-        }
-
-        @Specialization(guards = {"isArrayWithHolesOrSealed(thisObj, hasHolesNode, isSealedNode)"})
-        protected Object shiftWithHoles(JSArrayObject thisObj,
+        @Specialization(guards = {"!canShiftRange(thisObj, hasHolesNode, isSealedNode)", "!isSparseArray(thisObj)"})
+        protected Object shiftElementWise(JSArrayObject thisObj,
                         @Shared @Cached("createHasHolesOrUnused()") @SuppressWarnings("unused") TestArrayNode hasHolesNode,
                         @Shared @Cached("createIsSealed()") @SuppressWarnings("unused") TestArrayNode isSealedNode,
                         @Shared @Cached("create(THROW_ERROR)") DeletePropertyNode deletePropertyNode,
@@ -2214,6 +2220,9 @@ public final class ArrayPrototypeBuiltins extends JSBuiltinsContainer.SwitchEnum
     public abstract static class JSArrayFilterNode extends ArrayForEachIndexCallOperation {
         private final ValueProfile arrayTypeProfile = ValueProfile.createClassProfile();
         private final ValueProfile resultArrayTypeProfile = ValueProfile.createClassProfile();
+        @Child private DefaultCallbackNode intCallback;
+        @Child private JSToBooleanNode predicateToBoolean = JSToBooleanNode.create();
+        @CompilationFinal private int capacityHint = -1;
 
         public JSArrayFilterNode(JSContext context, JSBuiltin builtin, boolean isTypedArrayImplementation) {
             super(context, builtin, isTypedArrayImplementation);
@@ -2228,6 +2237,11 @@ public final class ArrayPrototypeBuiltins extends JSBuiltinsContainer.SwitchEnum
             Object resultArray;
             if (isTypedArrayImplementation) {
                 resultArray = JSArray.createEmpty(getContext(), getRealm(), 0);
+            } else if (length > JSConfig.InitialArraySize && length <= 64 && thisJSObj instanceof JSArrayObject array && isPackedIntArray(array, length)) {
+                resultArray = getArraySpeciesConstructorNode().getArraySpeciesCreate().executeOrDeferIntrinsic(array, 0);
+                if (resultArray == null) {
+                    return filterInt(array, callbackFn, thisArg, (int) length);
+                }
             } else {
                 resultArray = getArraySpeciesConstructorNode().arraySpeciesCreate(thisJSObj, 0);
             }
@@ -2238,6 +2252,62 @@ public final class ArrayPrototypeBuiltins extends JSBuiltinsContainer.SwitchEnum
             } else {
                 return resultArray;
             }
+        }
+
+        private static boolean isPackedIntArray(JSArrayObject array, long length) {
+            ScriptArray type = arrayGetArrayType(array);
+            return type instanceof ConstantIntArray || (type instanceof ZeroBasedIntArray && JSArray.arrayGetUsedLength(array) == length);
+        }
+
+        private Object filterInt(JSArrayObject array, Object callback, Object thisArg, int length) {
+            if (intCallback == null) {
+                CompilerDirectives.transferToInterpreterAndInvalidate();
+                intCallback = insert(new DefaultCallbackNode());
+            }
+            int hint = capacityHint;
+            int halfLength = (length + 1) / 2;
+            // A positive hint means earlier calls consistently retained the same number of
+            // elements. Allocate once outside the loop. Keep allocation lazy for variable sizes.
+            int[] storage = hint > 0 ? new int[Math.min(hint, length)] : null;
+            int kept = 0;
+            int i = 0;
+            for (; i < length && JSArray.isJSFastArray(array); i++) {
+                // Species lookup and each callback can replace the storage or introduce holes.
+                ScriptArray type = arrayGetArrayType(array);
+                int value;
+                if (type instanceof ZeroBasedIntArray ints && i < JSArray.arrayGetUsedLength(array)) {
+                    value = ints.getInBoundsFastInt(array, i);
+                } else if (type instanceof ConstantIntArray constants && constants.hasElement(array, i)) {
+                    value = ConstantIntArray.getElementInt(array, i);
+                } else {
+                    break;
+                }
+                if (predicateToBoolean.executeBoolean(intCallback.apply(i, value, array, callback, thisArg, null))) {
+                    if (storage == null) {
+                        storage = new int[halfLength];
+                    } else if (kept == storage.length) {
+                        if (capacityHint > 0) {
+                            // A larger result invalidates the size prediction for this call site.
+                            CompilerDirectives.transferToInterpreterAndInvalidate();
+                            capacityHint = 0;
+                        }
+                        storage = Arrays.copyOf(storage, Math.min(length, Math.max(kept * 2, halfLength)));
+                    }
+                    storage[kept++] = value;
+                }
+            }
+            reportLoopCount(i);
+            JSArrayObject result = kept == 0 ? JSArray.createEmptyZeroLength(getContext(), getRealm())
+                            : JSArray.create(getContext(), getRealm(), ZeroBasedIntArray.createZeroBasedIntArray(), storage, kept, kept);
+            if (i < length) {
+                // Continue from the first unread index with the already selected values.
+                forEachIndexCall(array, callback, thisArg, i, length, new FilterState(result, kept));
+            } else if (capacityHint != kept && capacityHint != 0) {
+                // Stop speculating when the result size varies, including a transition to empty.
+                CompilerDirectives.transferToInterpreterAndInvalidate();
+                capacityHint = capacityHint < 0 ? kept : 0;
+            }
+            return result;
         }
 
         private JSTypedArrayObject getTypedResult(JSTypedArrayObject thisJSObj, JSArrayObject resultArray) {
@@ -2332,6 +2402,9 @@ public final class ArrayPrototypeBuiltins extends JSBuiltinsContainer.SwitchEnum
     }
 
     public abstract static class JSArrayMapNode extends ArrayForEachIndexCallOperation {
+        @Child private DefaultCallbackNode intCallback;
+        @Child private WriteElementNode writeOwnNode;
+
         public JSArrayMapNode(JSContext context, JSBuiltin builtin, boolean isTypedArrayImplementation) {
             super(context, builtin, isTypedArrayImplementation);
         }
@@ -2342,8 +2415,63 @@ public final class ArrayPrototypeBuiltins extends JSBuiltinsContainer.SwitchEnum
             long length = getLength(thisJSObj);
             Object callbackFn = checkCallbackIsFunction(callback);
 
-            Object resultArray = getArraySpeciesConstructorNode().createEmptyContainer(thisJSObj, length, true);
+            Object resultArray;
+            if (!isTypedArrayImplementation && length > 0 && length <= JSConfig.MaxFlatArraySize && thisJSObj instanceof JSArrayObject array &&
+                            arrayGetArrayType(array) instanceof ZeroBasedIntArray && JSArray.arrayGetUsedLength(array) == length) {
+                resultArray = getArraySpeciesConstructorNode().getArraySpeciesCreate().executeOrDeferIntrinsic(array, length);
+                if (resultArray == null) {
+                    return mapInt(array, callbackFn, thisArg, (int) length);
+                }
+            } else {
+                resultArray = getArraySpeciesConstructorNode().createEmptyContainer(thisJSObj, length, true);
+            }
             return forEachIndexCall(thisJSObj, callbackFn, thisArg, 0, length, resultArray);
+        }
+
+        private Object mapInt(JSArrayObject array, Object callback, Object thisArg, int length) {
+            // Species lookup and every callback can change the receiver, even its backing store.
+            if (!JSArray.isJSFastArray(array) || !(arrayGetArrayType(array) instanceof ZeroBasedIntArray first) || JSArray.arrayGetUsedLength(array) == 0) {
+                return resumeMap(array, callback, thisArg, length, 0, null, null);
+            }
+            if (intCallback == null) {
+                CompilerDirectives.transferToInterpreterAndInvalidate();
+                intCallback = insert(new DefaultCallbackNode());
+            }
+            // Wait for the first result before committing to integer storage.
+            Object firstValue = intCallback.apply(0, first.getInBoundsFastInt(array, 0), array, callback, thisArg, null);
+            if (!(firstValue instanceof Integer firstInt)) {
+                return resumeMap(array, callback, thisArg, length, 0, null, firstValue);
+            }
+            int[] storage = new int[length];
+            storage[0] = firstInt;
+            for (int i = 1; i < length; i++) {
+                if (!JSArray.isJSFastArray(array) || !(arrayGetArrayType(array) instanceof ZeroBasedIntArray type) || i >= JSArray.arrayGetUsedLength(array)) {
+                    return resumeMap(array, callback, thisArg, length, i, storage, null);
+                }
+                Object mapped = intCallback.apply(i, type.getInBoundsFastInt(array, i), array, callback, thisArg, null);
+                if (!(mapped instanceof Integer value)) {
+                    return resumeMap(array, callback, thisArg, length, i, storage, mapped);
+                }
+                storage[i] = value;
+            }
+            reportLoopCount(length);
+            return JSArray.createZeroBasedIntArray(getContext(), getRealm(), storage);
+        }
+
+        private Object resumeMap(JSArrayObject array, Object callback, Object thisArg, int length, int i, int[] storage, Object pending) {
+            // Preserve only the completed prefix. Never replay the callback that widened the result.
+            JSArrayObject result = i == 0 ? JSArray.createEmptyChecked(getContext(), getRealm(), length)
+                            : JSArray.create(getContext(), getRealm(), ZeroBasedIntArray.createZeroBasedIntArray(), storage, length, i);
+            if (pending != null) {
+                if (writeOwnNode == null) {
+                    CompilerDirectives.transferToInterpreterAndInvalidate();
+                    writeOwnNode = insert(WriteElementNode.create(getContext(), true, true));
+                }
+                writeOwnNode.executeWithTargetAndIndexAndValue(result, i, pending);
+                i++;
+            }
+            reportLoopCount(i);
+            return forEachIndexCall(array, callback, thisArg, i, length, result);
         }
 
         @Override
@@ -3127,7 +3255,10 @@ public final class ArrayPrototypeBuiltins extends JSBuiltinsContainer.SwitchEnum
                     assert !lowerExists && !upperExists; // No action required.
                 }
 
-                if (hasHoles) {
+                // Lookahead may trigger extra HasProperty traps. Recheck after each pair
+                // because a getter or setter can install a proxy on the prototype chain.
+                if (hasHoles && lower + 1 < upper - 1 &&
+                                (getContext().getArrayPrototypeNoElementsAssumption().isValid() || JSArrayElementIndexNode.isSuitableForEnumBasedProcessing(array, length))) {
                     long nextLower = nextElementIndex(array, lower, length);
                     long nextUpper = previousElementIndex(array, upper);
                     if ((length - nextLower - 1) >= nextUpper) {

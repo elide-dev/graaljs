@@ -57,6 +57,7 @@ import com.oracle.truffle.js.runtime.JSContextOptions.UnhandledRejectionsTrackin
  * @see JSParserOptions
  */
 public record JSLanguageOptions(
+                SandboxPolicy sandboxPolicy,
                 int ecmaScriptVersion,
                 boolean strict,
                 boolean annexB,
@@ -139,7 +140,11 @@ public record JSLanguageOptions(
                 BytecodeConfig bytecodeConfig) {
 
     public boolean bytecodeInterpreter() {
-        return bytecodeConfig != null;
+        return switch (JSConfig.ImageInterpreter) {
+            case AST -> false;
+            case BYTECODE -> true;
+            case BOTH -> bytecodeConfig != null;
+        };
     }
 
     public boolean hasForeignObjectPrototype() {
@@ -147,10 +152,10 @@ public record JSLanguageOptions(
     }
 
     public static JSLanguageOptions fromOptionValues(SandboxPolicy sandboxPolicy, OptionValues optionValues) {
-        return fromContextOptions(JSContextOptions.fromOptionValues(sandboxPolicy, optionValues));
+        return fromContextOptions(sandboxPolicy, JSContextOptions.fromOptionValues(sandboxPolicy, optionValues));
     }
 
-    public static JSLanguageOptions fromContextOptions(JSContextOptions options) {
+    public static JSLanguageOptions fromContextOptions(SandboxPolicy sandboxPolicy, JSContextOptions options) {
         CompilerAsserts.neverPartOfCompilation();
         boolean nashornCompatibilityMode = options.isNashornCompatibilityMode();
         int ecmascriptVersion = options.getEcmaScriptVersion();
@@ -234,6 +239,7 @@ public record JSLanguageOptions(
         BytecodeConfig bytecodeConfig = options.getBytecodeConfig();
 
         return new JSLanguageOptions(
+                        sandboxPolicy,
                         ecmascriptVersion,
                         strict,
                         annexB,

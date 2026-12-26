@@ -54,11 +54,14 @@ import com.oracle.truffle.js.runtime.GraalJSException;
 import com.oracle.truffle.js.runtime.GraalJSException.JSStackTraceElement;
 import com.oracle.truffle.js.runtime.JSContext;
 import com.oracle.truffle.js.runtime.Properties;
+import com.oracle.truffle.js.runtime.builtins.JSDictionary;
 import com.oracle.truffle.js.runtime.builtins.JSError;
 import com.oracle.truffle.js.runtime.builtins.JSErrorObject;
 import com.oracle.truffle.js.runtime.objects.JSAttributes;
 import com.oracle.truffle.js.runtime.objects.JSObject;
+import com.oracle.truffle.js.runtime.objects.JSObjectUtil;
 import com.oracle.truffle.js.runtime.objects.JSProperty;
+import com.oracle.truffle.js.runtime.objects.PropertyDescriptor;
 import com.oracle.truffle.js.runtime.objects.Undefined;
 
 public final class InitErrorObjectNode extends JavaScriptBaseNode {
@@ -184,16 +187,25 @@ public final class InitErrorObjectNode extends JavaScriptBaseNode {
                         @Cached DynamicObject.GetPropertyFlagsNode getStackPropertyFlags,
                         @Cached DynamicObject.PutConstantNode putStackProperty) {
             int stackPropertyFlags = getStackPropertyFlags.execute(errorObj, JSError.STACK_NAME, JSProperty.MISSING);
-            int attrs = JSAttributes.getDefaultNotEnumerable();
+            if (stackPropertyFlags == JSProperty.MISSING && JSDictionary.isJSDictionaryObject(errorObj)) {
+                PropertyDescriptor current = JSDictionary.INSTANCE.getOwnProperty(errorObj, JSError.STACK_NAME);
+                int flags = current == null ? JSProperty.MISSING : current.getFlags();
+                JSObjectUtil.defineProxyProperty(errorObj, JSError.STACK_NAME, JSError.STACK_PROXY, stackAttributes(flags));
+                return;
+            }
+            Properties.putConstant(putStackProperty, errorObj, JSError.STACK_NAME, JSError.STACK_PROXY, stackAttributes(stackPropertyFlags) | JSProperty.PROXY);
+        }
+
+        private static int stackAttributes(int stackPropertyFlags) {
             if (stackPropertyFlags != JSProperty.MISSING) {
                 if (!JSProperty.isConfigurable(stackPropertyFlags)) {
                     throw Errors.createTypeErrorCannotRedefineProperty(JSError.STACK_NAME);
                 }
                 if (JSProperty.isEnumerable(stackPropertyFlags)) {
-                    attrs = JSAttributes.getDefault();
+                    return JSAttributes.getDefault();
                 }
             }
-            Properties.putConstant(putStackProperty, errorObj, JSError.STACK_NAME, JSError.STACK_PROXY, attrs | JSProperty.PROXY);
+            return JSAttributes.getDefaultNotEnumerable();
         }
     }
 }

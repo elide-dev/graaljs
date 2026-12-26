@@ -58,9 +58,8 @@ public class FulfillPromiseNode extends JavaScriptBaseNode {
 
     public Object execute(JSPromiseObject promise, Object value) {
         assert JSPromise.isPending(promise);
-        var reactions = promise.getPromiseFulfillReactions();
         promise.setPromiseResult(value);
-        promise.clearPromiseReactions();
+        var reactions = promise.takePromiseReactions(true);
         JSPromise.setPromiseState(promise, JSPromise.FULFILLED);
         return triggerPromiseReactions.execute(reactions, value);
     }

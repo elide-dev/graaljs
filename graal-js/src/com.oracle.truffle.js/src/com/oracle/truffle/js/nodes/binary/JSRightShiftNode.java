@@ -95,6 +95,9 @@ public abstract class JSRightShiftNode extends JSBinaryNode {
 
     @Specialization
     public static BigInt doBigInt(BigInt a, BigInt b) {
+        if (b.signum() >= 0) {
+            return a.shiftRightNonNegative(b);
+        }
         return JSLeftShiftNode.doBigInt(a, b.negate());
     }
 

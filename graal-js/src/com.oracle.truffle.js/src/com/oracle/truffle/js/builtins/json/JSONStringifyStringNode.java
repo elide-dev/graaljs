@@ -92,7 +92,7 @@ public abstract class JSONStringifyStringNode extends JavaScriptBaseNode {
         this.stringBuilderProfile = StringBuilderProfile.create(context.getStringLengthLimit());
     }
 
-    public abstract Object execute(Object data, Object keyStr, JSObject holder);
+    public abstract Object execute(Object data, Object root, JSObject holder);
 
     @NeverDefault
     public static JSONStringifyStringNode create(JSContext context) {
@@ -100,11 +100,11 @@ public abstract class JSONStringifyStringNode extends JavaScriptBaseNode {
     }
 
     @Specialization
-    public Object jsonStrMain(Object jsonData, TruffleString keyStr, JSObject holder) {
+    public Object jsonStrMain(Object jsonData, Object root, JSObject holder) {
         try {
             assert jsonData instanceof JSONData;
             JSONData data = (JSONData) jsonData;
-            Object value = getPreparedJSONPropertyValue(data, keyStr, holder);
+            Object value = prepareJSONPropertyValue(data, Strings.EMPTY_STRING, holder, root);
             if (!isStringifyable(value)) {
                 return Undefined.instance;
             }
@@ -510,7 +510,7 @@ public abstract class JSONStringifyStringNode extends JavaScriptBaseNode {
     }
 
     private static void checkCycle(JSONData data, Object value) {
-        if (data.stack.contains(value)) {
+        if (data.contains(value)) {
             throw Errors.createTypeError("Converting circular structure to JSON");
         }
     }

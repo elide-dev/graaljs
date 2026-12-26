@@ -1,5 +1,5 @@
 /*
- * Copyright (c) 2018, 2025, Oracle and/or its affiliates. All rights reserved.
+ * Copyright (c) 2018, 2026, Oracle and/or its affiliates. All rights reserved.
  * DO NOT ALTER OR REMOVE COPYRIGHT NOTICES OR THIS FILE HEADER.
  *
  * The Universal Permissive License (UPL), Version 1.0
@@ -46,6 +46,7 @@ import java.time.LocalTime;
 
 import org.graalvm.shadowed.com.ibm.icu.impl.Grego;
 import org.graalvm.shadowed.com.ibm.icu.text.DateFormat;
+import org.graalvm.shadowed.com.ibm.icu.util.BasicTimeZone;
 import org.graalvm.shadowed.com.ibm.icu.util.GregorianCalendar;
 import org.graalvm.shadowed.com.ibm.icu.util.TimeZone;
 
@@ -382,20 +383,27 @@ public final class JSDate extends JSNonProxy implements JSConstructorFactory.Def
     }
 
     private static int getOffset(TimeZone timeZone, long t, boolean isUTC) {
-        int rawOffset = timeZone.getRawOffset();
-        long date = isUTC ? (t + rawOffset) : t; // now in local standard millis
+        if (isUTC) {
+            return timeZone.getOffset(t);
+        }
+        if (timeZone instanceof BasicTimeZone zone) {
+            // ECMAScript uses the offset before the transition for both skipped and repeated local times.
+            int[] offsets = new int[2];
+            zone.getOffsetFromLocal(t, BasicTimeZone.LocalOption.FORMER, BasicTimeZone.LocalOption.FORMER, offsets);
+            return offsets[0] + offsets[1];
+        }
+        return getLocalOffsetFallback(timeZone, t);
+    }
 
+    private static int getLocalOffsetFallback(TimeZone timeZone, long date) {
+        int rawOffset = timeZone.getRawOffset();
         int[] fields = new int[6];
         int offset = getOffset(timeZone, date, fields);
-
-        if (isUTC) {
-            return offset;
-        }
 
         // getOffset() does not match the needs of ECMAScript specification
         // when local time does not exist (during STD->DST transition) or when
         // it occurs twice (during DST->STD transition). We have to check
-        // for these corner cases by looking back in time. This apporach
+        // for these corner cases by looking back in time. This approach
         // is taken from TimeZone.getOffset() that does similar tricks
         // (but is not ECMAScript compliant still).
 

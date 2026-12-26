@@ -42,15 +42,23 @@ package com.oracle.truffle.js.test.builtins;
 
 import static org.junit.Assert.assertEquals;
 
+import java.util.concurrent.CompletableFuture;
+
 import org.graalvm.polyglot.Context;
 import org.graalvm.polyglot.PolyglotException;
 import org.graalvm.polyglot.Value;
+import org.graalvm.polyglot.proxy.ProxyExecutable;
 import org.junit.Assert;
 import org.junit.Test;
 
 import com.oracle.truffle.js.lang.JavaScriptLanguage;
+import com.oracle.truffle.js.runtime.JSAgentWaiterList.JSAgentWaiterListEntry;
 import com.oracle.truffle.js.runtime.JSContextOptions;
+import com.oracle.truffle.js.runtime.Strings;
+import com.oracle.truffle.js.runtime.builtins.JSSharedArrayBuffer;
+import com.oracle.truffle.js.runtime.objects.JSDynamicObject;
 import com.oracle.truffle.js.test.JSTest;
+import com.oracle.truffle.js.test.TestHelper;
 
 public class AtomicsBuiltinsTest {
 
@@ -98,6 +106,50 @@ public class AtomicsBuiltinsTest {
             Assert.assertTrue(result.hasMember("value"));
             Assert.assertTrue(result.hasMember("async"));
             Assert.assertTrue(result.getMember("async").asBoolean());
+        }
+    }
+
+    @Test
+    public void testWaitAsyncEnqueuedByPromiseJob() {
+        try (Context context = JSTest.newContextBuilder().option(JSContextOptions.ECMASCRIPT_VERSION_NAME, JSContextOptions.ECMASCRIPT_VERSION_STAGING).build()) {
+            context.eval(JavaScriptLanguage.ID, """
+                            const a = new Int32Array(new SharedArrayBuffer(4));
+                            const events = [];
+                            Promise.resolve().then(() => {
+                                events.push("start");
+                                Atomics.waitAsync(a, 0, 0).value.then(result => events.push(result));
+                                events.push(Atomics.notify(a, 0, 1));
+                            });
+                            Promise.resolve().then(() => {
+                                events.push("next");
+                                Promise.resolve().then(() => events.push("nested"));
+                            });
+                            """);
+            assertEquals("start,1,next,ok,nested", context.eval(JavaScriptLanguage.ID, "events.join()").asString());
+        }
+    }
+
+    @Test
+    public void testFirstWaitAsyncNotifiedFromAnotherThreadInLastJob() {
+        // Finite waits are enqueued by the owner at registration, infinite waits by the notifier.
+        for (double timeout : new double[]{60_000, Double.POSITIVE_INFINITY}) {
+            try (TestHelper helper = new TestHelper(JSTest.newContextBuilder().option(JSContextOptions.ECMASCRIPT_VERSION_NAME, JSContextOptions.ECMASCRIPT_VERSION_STAGING))) {
+                helper.runVoid("var sab = new SharedArrayBuffer(4);");
+                JSDynamicObject buffer = (JSDynamicObject) helper.getBinding(Strings.constant("sab"));
+                JSAgentWaiterListEntry list = JSSharedArrayBuffer.getWaiterList(buffer).getListForIndex(0);
+                Value bindings = helper.getPolyglotContext().getBindings(JavaScriptLanguage.ID);
+                bindings.putMember("timeout", timeout);
+                bindings.putMember("notifyOtherThread", (ProxyExecutable) args -> CompletableFuture.supplyAsync(() -> JSAgentWaiterListEntry.notifyWaiters(list, 1)).join());
+                helper.runVoid("""
+                                const events = [];
+                                Promise.resolve().then(() => {
+                                    const wait = Atomics.waitAsync(new Int32Array(sab), 0, 0, timeout);
+                                    wait.value.then(result => events.push(result));
+                                    events.push(notifyOtherThread());
+                                });
+                                """);
+                assertEquals("1,ok", helper.runValue("events.join()").asString());
+            }
         }
     }
 

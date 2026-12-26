@@ -43,7 +43,6 @@ package com.oracle.truffle.js.nodes.binary;
 import java.util.Set;
 
 import com.oracle.truffle.api.CompilerDirectives;
-import com.oracle.truffle.api.CompilerDirectives.TruffleBoundary;
 import com.oracle.truffle.api.HostCompilerDirectives.InliningCutoff;
 import com.oracle.truffle.api.bytecode.OperationProxy;
 import com.oracle.truffle.api.dsl.Bind;
@@ -124,7 +123,6 @@ public abstract class JSMultiplyNode extends JSBinaryNode {
     }
 
     @Specialization
-    @TruffleBoundary
     public static BigInt doBigInts(BigInt a, BigInt b) {
         try {
             return a.multiply(b);

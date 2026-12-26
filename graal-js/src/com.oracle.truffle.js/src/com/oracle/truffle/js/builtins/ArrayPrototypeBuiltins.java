@@ -2808,6 +2808,8 @@ public final class ArrayPrototypeBuiltins extends JSBuiltinsContainer.SwitchEnum
     public abstract static class JSArraySortNode extends AbstractArraySortNode {
 
         @Child private DeletePropertyNode deletePropertyNode; // DeletePropertyOrThrow
+        @Child private JSFunctionCallNode compareCall;
+        @Child private JSToNumberNode compareNumber;
         @Child private InteropLibrary interopNode;
         @Child private ImportValueNode importValueNode;
 
@@ -2906,14 +2908,79 @@ public final class ArrayPrototypeBuiltins extends JSBuiltinsContainer.SwitchEnum
         }
 
         private void sortAndWriteBack(Object[] array, Object thisObj, Object comparefn, InlinedConditionProfile compareProfile) {
-            Comparator<Object> comparator = getComparator(thisObj, comparefn, compareProfile);
-            Boundaries.arraySort(array, comparator);
+            // Keep small arrays on TimSort's insertion sort and bound the extra workspace.
+            if (!isTypedArrayImplementation && comparefn instanceof JSFunctionObject function && array.length >= 32 && array.length <= 4096) {
+                array = mergeSort(array, function);
+            } else {
+                Comparator<Object> comparator = getComparator(thisObj, comparefn, compareProfile);
+                Boundaries.arraySort(array, comparator);
+            }
 
             for (int i = 0; i < array.length; i++) {
                 write(thisObj, i, array[i]);
             }
 
             reportLoopCount(array.length); // best effort guess, let's not go for n*log(n)
+        }
+
+        // Sort only the snapshot. A comparator can mutate the receiver, reenter or throw.
+        private Object[] mergeSort(Object[] values, JSFunctionObject compare) {
+            if (compareCall == null || compareNumber == null) {
+                CompilerDirectives.transferToInterpreterAndInvalidate();
+                compareCall = insert(JSFunctionCallNode.createCall());
+                compareNumber = insert(JSToNumberNode.create());
+            }
+            int n = values.length;
+            // Preserve linear time on ordered inputs. Only reverse strictly descending
+            // sequences so equal elements always keep their original positions.
+            boolean descending = greaterThan(compare, values[0], values[1]);
+            int run = 2;
+            while (run < n && greaterThan(compare, values[run - 1], values[run]) == descending) {
+                run++;
+                TruffleSafepoint.poll(this);
+            }
+            if (run == n) {
+                if (descending) {
+                    for (int i = 0; i < n / 2; i++) {
+                        Object value = values[i];
+                        values[i] = values[n - 1 - i];
+                        values[n - 1 - i] = value;
+                    }
+                }
+                return values;
+            }
+            Object[] output = new Object[n];
+            for (int width = 1; width < n; width *= 2) {
+                for (int first = 0; first < n; first += 2 * width) {
+                    int middle = Math.min(first + width, n);
+                    int end = Math.min(first + 2 * width, n);
+                    int left = first;
+                    int right = middle;
+                    for (int i = first; i < end; i++) {
+                        if (left == middle || (right < end && greaterThan(compare, values[left], values[right]))) {
+                            output[i] = values[right++];
+                        } else {
+                            output[i] = values[left++];
+                        }
+                    }
+                    TruffleSafepoint.poll(this);
+                }
+                Object[] swap = values;
+                values = output;
+                output = swap;
+            }
+            return values;
+        }
+
+        private boolean greaterThan(JSFunctionObject compare, Object left, Object right) {
+            if (right == Undefined.instance) {
+                return false;
+            } else if (left == Undefined.instance) {
+                return true;
+            }
+            Object result = compareCall.executeCall(JSArguments.create(Undefined.instance, compare, left, right));
+            // +/-0 and NaN preserve the original order.
+            return JSRuntime.doubleValue((Number) compareNumber.execute(result)) > 0;
         }
 
         @TruffleBoundary

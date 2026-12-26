@@ -103,6 +103,34 @@ public class ObjectEnumerationTest {
     }
 
     @Test
+    public void retainKeysAcrossDestinationChanges() {
+        try (Context context = JSTest.newContextBuilder().build()) {
+            assertTrue(context.eval(ID, """
+                            const records = [{a: 1, b: 2}, {a: 3, b: 4}];
+                            function store(kept, i) {
+                                const result = Object.keys(records[i]);
+                                kept[i] = result;
+                                return result[i];
+                            }
+                            function fill(kept, n) {
+                                for (let j = 0; j < n; j++) {
+                                    const i = j & 1;
+                                    if (store(kept, i) !== (i ? 'b' : 'a')) throw Error('read');
+                                }
+                                if (kept[0] === kept[1] || kept.some(a => a.join() !== 'a,b')) throw Error('retention');
+                            }
+                            const original = [null, null];
+                            fill(original, 20000);
+                            original[0][0] = 'changed';
+                            for (let i = 0; i < 10000; i++) fill([null, null], 2);
+                            const fresh = [null, null];
+                            fill(fresh, 2);
+                            original[0][0] === 'changed' && original[1][0] === 'a' && fresh[0] !== original[0];
+                            """).asBoolean());
+        }
+    }
+
+    @Test
     public void indexedReadsAfterPairMutation() {
         try (Context context = JSTest.newContextBuilder().build()) {
             assertTrue(context.eval(ID, """

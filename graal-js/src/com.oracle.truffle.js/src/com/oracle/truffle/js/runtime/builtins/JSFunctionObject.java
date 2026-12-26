@@ -60,6 +60,8 @@ import com.oracle.truffle.js.nodes.interop.ExportValueNode;
 import com.oracle.truffle.js.nodes.interop.JSInteropExecuteNode;
 import com.oracle.truffle.js.nodes.interop.JSInteropInstantiateNode;
 import com.oracle.truffle.js.nodes.unary.IsCallableNode;
+import com.oracle.truffle.js.runtime.JSAgent;
+import com.oracle.truffle.js.runtime.JSArguments;
 import com.oracle.truffle.js.runtime.JSException;
 import com.oracle.truffle.js.runtime.JSFrameUtil;
 import com.oracle.truffle.js.runtime.JSRealm;
@@ -276,10 +278,39 @@ public abstract class JSFunctionObject extends JSNonProxyObject {
         return new Wrapped(shape, proto, functionData, realm, boundTargetFunction);
     }
 
-    public static final class Unbound extends JSFunctionObject {
+    public static sealed class Unbound extends JSFunctionObject permits PreparedJob {
         protected Unbound(Shape shape, JSDynamicObject proto, JSFunctionData functionData, MaterializedFrame enclosingFrame, JSRealm realm, Object classPrototype) {
             super(shape, proto, functionData, enclosingFrame, realm, classPrototype);
             assert !functionData.isBound();
+        }
+    }
+
+    /**
+     * A private call-only host function which is also its own prepared queue handle. The reusable
+     * arguments are never returned to the host. Ordinary JS functions have no extra fields.
+     */
+    public static final class PreparedJob extends Unbound {
+        private final JSAgent agent;
+        private final Object[] arguments;
+
+        PreparedJob(Shape shape, JSDynamicObject proto, JSFunctionData data, JSRealm realm, Object state) {
+            super(shape, proto, data, JSFrameUtil.NULL_MATERIALIZED_FRAME, realm, state);
+            this.agent = realm.getAgent();
+            this.arguments = JSArguments.createZeroArg(Undefined.instance, this);
+        }
+
+        public boolean isOwnedBy(JSRealm realm) {
+            return getRealm() == realm && realm.getAgent() == agent;
+        }
+
+        /** Only this job can supply its own private argument array to the queue. */
+        public boolean ownsArguments(Object[] args) {
+            return arguments == args;
+        }
+
+        /** Add a distinct FIFO entry, respecting queues installed after registration. */
+        public void enqueue(JSRealm realm) {
+            realm.getContext().enqueueBoundPromiseJob(realm, this, arguments);
         }
     }
 

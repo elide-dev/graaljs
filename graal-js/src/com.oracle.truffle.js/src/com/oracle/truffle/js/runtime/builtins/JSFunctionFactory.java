@@ -91,12 +91,28 @@ public abstract class JSFunctionFactory {
         assert enclosingFrame != null; // use JSFrameUtil.NULL_MATERIALIZED_FRAME instead
         assert shape.getDynamicType() == JSFunction.INSTANCE;
         JSFunctionObject obj = JSFunctionObject.create(shape, prototype, functionData, enclosingFrame, realm, classPrototype);
+        initialize(obj, realm, prototype, functionData);
+        return obj;
+    }
+
+    public final JSFunctionObject.PreparedJob createPreparedJob(JSRealm realm, JSFunctionData functionData, Object state) {
+        CompilerAsserts.partialEvaluationConstant(this);
+        if (realm.getContext() != context || functionData.getContext() != context || context.getFunctionFactory(functionData) != this ||
+                        !functionData.isBuiltin() || functionData.isConstructor() || functionData.isBound() || functionData.isGenerator() || functionData.isAsync() || functionData.needsParentFrame()) {
+            throw new IllegalArgumentException("Expected a call-only host function in the supplied realm's context");
+        }
+        JSDynamicObject prototype = getPrototype(realm);
+        JSFunctionObject.PreparedJob job = new JSFunctionObject.PreparedJob(getShape(realm, prototype), prototype, functionData, realm, state);
+        initialize(job, realm, prototype, functionData);
+        return job;
+    }
+
+    private void initialize(JSFunctionObject obj, JSRealm realm, JSDynamicObject prototype, JSFunctionData functionData) {
         objectFactory.initProto(obj, realm, prototype);
         initProperties(obj, functionData);
         if (context.getEcmaScriptVersion() < 6 && functionData.hasStrictFunctionProperties()) {
             initES5StrictProperties(obj, realm);
         }
-        return obj;
     }
 
     protected abstract void initProperties(JSFunctionObject obj, JSFunctionData functionData);

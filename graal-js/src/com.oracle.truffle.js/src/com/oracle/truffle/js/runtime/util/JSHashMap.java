@@ -559,6 +559,15 @@ public final class JSHashMap {
         return defaultValue;
     }
 
+    /** Return Java null if this is not a single normalized double entry. */
+    public Boolean tryHasSingletonDouble(double key, com.oracle.truffle.api.nodes.Node node, InlinedConditionProfile singleton) {
+        // A monomorphic one-entry Set needs neither the dummy value nor a tail probe.
+        if (singleton.profile(node, size == 1 && head instanceof DoubleKeyNode)) {
+            return ((DoubleKeyNode) head).matches(key);
+        }
+        return null;
+    }
+
     /** Return Java null to request a normal numeric lookup. */
     public Object tryGetDouble(double key, Object defaultValue, com.oracle.truffle.api.nodes.Node node, InlinedConditionProfile tiny, InlinedConditionProfile doubleHead) {
         assert defaultValue != null;

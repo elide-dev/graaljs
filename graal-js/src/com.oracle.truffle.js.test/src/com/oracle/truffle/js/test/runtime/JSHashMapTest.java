@@ -350,6 +350,27 @@ public class JSHashMapTest {
         assertTrue(setKey.comparedPrimitive);
     }
 
+    @Test
+    public void testFractionalSetChangesShape() {
+        try (Context context = JSTest.newContextBuilder().build()) {
+            assertEquals(true, context.eval("js", """
+                            const s = new Set([1.5]);
+                            function has(x) { return s.has(x); }
+                            for (let i = 0; i < 20000; i++) {
+                                if (has(0.5 + (i & 1)) !== !!(i & 1)) throw Error('singleton');
+                            }
+                            s.add(0.5);
+                            if (!has(0.5) || !has(1.5)) throw Error('pair');
+                            s.add(0);
+                            if (!has(-0) || !has(1.5)) throw Error('integral');
+                            s.clear();
+                            if (has(1.5)) throw Error('cleared');
+                            s.add(NaN);
+                            has(NaN) && !has(1.5);
+                            """).asBoolean());
+        }
+    }
+
     private static Object tryTinyDouble(JSHashMap map, double key) {
         return map.tryGetDouble(key, "absent", null, InlinedConditionProfile.getUncached(), InlinedConditionProfile.getUncached());
     }

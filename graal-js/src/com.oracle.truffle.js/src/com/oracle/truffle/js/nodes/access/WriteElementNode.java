@@ -832,7 +832,13 @@ public class WriteElementNode extends JSTargetableNode {
                         @Cached InlinedBranchProfile jsObjectValueBranch,
                         @Cached InlinedBranchProfile objectValueBranch,
                         @Cached InlinedConditionProfile inBoundsIf,
+                        @Cached InlinedBranchProfile repeatedWrite,
                         @Cached CreateWritableProfileAccess createWritableProfile) {
+            // A loop updating the same array takes the copy-on-write path only once. Keep
+            // the transition out of compiled code until this site sees another such write.
+            if (inBoundsIf.wasTrue(this)) {
+                repeatedWrite.enter(this);
+            }
             if (inBoundsIf.profile(this, index >= 0 && index < 0x7fff_ffff && constantArray.length(target) <= Integer.MAX_VALUE)) {
                 // Note: createWritable* must only be used if the array length fits in int.
                 ScriptArray newArray;

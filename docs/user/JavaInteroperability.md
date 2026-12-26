@@ -95,6 +95,12 @@ This matters when a child registers a reaction and the opposite handler belongs 
 The forwarding job still propagates the original value or rejection without calling the opposite handler.
 Both missing handlers preserve the registration context.
 
+When custom queues, promise hooks, and async context data are absent, GraalJS can reuse one thenable job function per realm.
+Each queued adoption has its own arguments.
+Hosts that drain the agent queue in compiled code can recognize this case with `CreateResolvingFunctionNode.isPreparedThenableJobTarget(target)`.
+Guard direct calls by target identity and forward the original arguments unchanged through `JSFunction.callDirectInFunctionRealm`.
+The existing `PromiseReactionJobNode.isReactionJobTarget` check continues to exclude thenable jobs.
+
 ## ScriptEngine (JSR 223)
 
 JavaScript running on a GraalVM JDK is fully compatible with JSR 223 and supports the `ScriptEngine API`.

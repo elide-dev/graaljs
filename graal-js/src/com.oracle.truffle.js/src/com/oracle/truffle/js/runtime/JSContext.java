@@ -411,6 +411,7 @@ public class JSContext {
         PromiseRejectFunction,
         PromiseGetCapabilitiesExecutor,
         PromiseResolveThenableJob,
+        PreparedThenableJob,
         PromiseReactionJob,
         PromiseAllResolveElement,
         PromiseAllSettledResolveElement,
@@ -1079,7 +1080,21 @@ public class JSContext {
         }
     }
 
+    public final boolean tryEnqueuePromiseResolveThenableJob(JSRealm realm, JSPromiseObject promise, Object thenable, JobCallback then) {
+        if (!canPreparePromiseJob(realm)) {
+            return false;
+        }
+        invalidatePromiseQueueNotUsedAssumption();
+        // Only the callable is shared. Overlapping adoptions have distinct argument arrays.
+        realm.getAgent().enqueuePromiseJob(JSArguments.create(Undefined.instance, realm.getPreparedThenableJob(), promise, thenable, then));
+        return true;
+    }
+
     public final boolean canEnqueueFulfilledAwait(JSRealm realm) {
+        return canPreparePromiseJob(realm);
+    }
+
+    private boolean canPreparePromiseJob(JSRealm realm) {
         JSAgent agent = realm.getAgent();
         return !hasPromiseHook() && !agent.hasCustomPromiseJobQueue() && agent.getAsyncContextMapping() == AsyncContext.empty() && agent.getContinuationPreservedEmbedderData() == Undefined.instance;
     }

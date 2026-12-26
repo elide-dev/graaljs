@@ -40,6 +40,7 @@
  */
 package com.oracle.truffle.js.nodes.promise;
 
+import com.oracle.truffle.api.CallTarget;
 import com.oracle.truffle.api.CompilerDirectives;
 import com.oracle.truffle.api.RootCallTarget;
 import com.oracle.truffle.api.exception.AbstractTruffleException;
@@ -56,6 +57,7 @@ import com.oracle.truffle.js.nodes.control.TryCatchNode;
 import com.oracle.truffle.js.nodes.unary.IsCallableNode;
 import com.oracle.truffle.js.runtime.Errors;
 import com.oracle.truffle.js.runtime.JSAgent;
+import com.oracle.truffle.js.runtime.JSArguments;
 import com.oracle.truffle.js.runtime.JSContext;
 import com.oracle.truffle.js.runtime.JSFrameUtil;
 import com.oracle.truffle.js.runtime.JavaScriptRootNode;
@@ -161,8 +163,10 @@ public class CreateResolvingFunctionNode extends JavaScriptBaseNode {
                 }
                 JSAgent agent = getRealm().getAgent();
                 JobCallback thenJobCallback = new JobCallback(then, agent.getAsyncContextMapping(), agent.getContinuationPreservedEmbedderData());
-                JSFunctionObject job = promiseResolveThenableJob(promise, resolution, thenJobCallback);
-                context.enqueuePromiseJob(getRealm(), job, thenJobCallback);
+                if (!context.tryEnqueuePromiseResolveThenableJob(getRealm(), promise, resolution, thenJobCallback)) {
+                    JSFunctionObject job = promiseResolveThenableJob(promise, resolution, thenJobCallback);
+                    context.enqueuePromiseJob(getRealm(), job, thenJobCallback);
+                }
                 return Undefined.instance;
             }
 
@@ -217,6 +221,39 @@ public class CreateResolvingFunctionNode extends JavaScriptBaseNode {
             }
         }
         return JSFunctionData.createCallOnly(context, new PromiseResolveRootNode().getCallTarget(), 1, Strings.EMPTY_STRING);
+    }
+
+    /** Host drains must guard direct calls by target identity and forward the queued arguments. */
+    public static boolean isPreparedThenableJobTarget(CallTarget target) {
+        return target instanceof RootCallTarget root && root.getRootNode() instanceof PreparedThenableJob;
+    }
+
+    public static JSFunctionData createPreparedThenableJobImpl(JSContext context) {
+        return JSFunctionData.createCallOnly(context, new PreparedThenableJob(context).getCallTarget(), 0, Strings.EMPTY_STRING);
+    }
+
+    private static final class PreparedThenableJob extends JavaScriptRootNode {
+        @Child private PromiseResolveThenableNode resolve;
+
+        PreparedThenableJob(JSContext context) {
+            super(context.getLanguage(), null, null);
+            resolve = PromiseResolveThenableNode.create(context);
+        }
+
+        @Override
+        public Object execute(VirtualFrame frame) {
+            Object[] args = frame.getArguments();
+            JSPromiseObject promise = (JSPromiseObject) JSArguments.getUserArgument(args, 0);
+            Object thenable = JSArguments.getUserArgument(args, 1);
+            JobCallback then = (JobCallback) JSArguments.getUserArgument(args, 2);
+            JSAgent agent = getRealm().getAgent();
+            Object previous = agent.swapContinuationPreservedEmbedderData(then.hostDefined());
+            try {
+                return resolve.execute(promise, thenable, then);
+            } finally {
+                agent.setContinuationPreservedEmbedderData(previous);
+            }
+        }
     }
 
     private static JSFunctionData createPromiseResolveThenableJobImpl(JSContext context) {

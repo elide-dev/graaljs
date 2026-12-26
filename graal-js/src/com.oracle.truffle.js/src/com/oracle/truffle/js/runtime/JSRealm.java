@@ -134,6 +134,7 @@ import com.oracle.truffle.js.builtins.web.JSTextEncoder;
 import com.oracle.truffle.js.lang.JavaScriptLanguage;
 import com.oracle.truffle.js.nodes.JavaScriptBaseNode;
 import com.oracle.truffle.js.nodes.function.JSBuiltin;
+import com.oracle.truffle.js.nodes.promise.CreateResolvingFunctionNode;
 import com.oracle.truffle.js.nodes.promise.PromiseReactionJobNode;
 import com.oracle.truffle.js.runtime.JSContext.BuiltinFunctionKey;
 import com.oracle.truffle.js.runtime.array.TypedArray;
@@ -462,6 +463,7 @@ public class JSRealm {
     /** Promise.resolve function object, null in ES5 mode. */
     private JSFunctionObject promiseResolveFunctionObject;
     @CompilationFinal private JSFunctionObject promiseReactionJob;
+    @CompilationFinal private JSFunctionObject preparedThenableJob;
     private Object unhandledPromiseRejectionHandler;
 
     private final JSDynamicObject ordinaryHasInstanceFunction;
@@ -1988,6 +1990,21 @@ public class JSRealm {
     private JSFunctionObject createPromiseReactionJob() {
         JSFunctionData data = context.getOrCreateBuiltinFunctionData(BuiltinFunctionKey.PromiseReactionJob, PromiseReactionJobNode::createPromiseReactionJobImpl);
         return promiseReactionJob = JSFunction.create(this, data);
+    }
+
+    final JSFunctionObject getPreparedThenableJob() {
+        JSFunctionObject job = preparedThenableJob;
+        if (CompilerDirectives.injectBranchProbability(SLOWPATH_PROBABILITY, job == null)) {
+            enterOncePerContextBranch();
+            job = createPreparedThenableJob();
+        }
+        return job;
+    }
+
+    @TruffleBoundary
+    private JSFunctionObject createPreparedThenableJob() {
+        JSFunctionData data = context.getOrCreateBuiltinFunctionData(BuiltinFunctionKey.PreparedThenableJob, CreateResolvingFunctionNode::createPreparedThenableJobImpl);
+        return preparedThenableJob = JSFunction.create(this, data);
     }
 
     public final Object getUnhandledPromiseRejectionHandler() {

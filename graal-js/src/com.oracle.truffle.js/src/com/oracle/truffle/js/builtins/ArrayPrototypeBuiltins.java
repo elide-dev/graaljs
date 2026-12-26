@@ -1956,7 +1956,9 @@ public final class ArrayPrototypeBuiltins extends JSBuiltinsContainer.SwitchEnum
 
             long newLength = len - actualDeleteCount + itemCount;
             setLength(thisObj, newLength);
-            reportLoopCount(len);
+            // A sparse array can have billions of holes and only one insertion. Charging
+            // its logical length compiles every invocation before the call site stabilizes.
+            reportLoopCount(itemCount);
             return aObj;
         }
 
@@ -2007,10 +2009,20 @@ public final class ArrayPrototypeBuiltins extends JSBuiltinsContainer.SwitchEnum
             if (!hasProperty(thisObj, kPlusStart)) {
                 kPlusStart = nextElementIndex(thisObj, kPlusStart, deleteEnd);
             }
+            long copied = 0;
             while (kPlusStart < deleteEnd) {
+                copied++;
                 Object fromValue = read(thisObj, kPlusStart);
                 writeOwn(aObj, kPlusStart - actualStart, fromValue);
                 kPlusStart = nextElementIndex(thisObj, kPlusStart, deleteEnd);
+            }
+            reportLoopCount(copied);
+        }
+
+        private void reportSpliceMoves(long len, long actualStart, long actualDeleteCount, long itemCount) {
+            if (actualDeleteCount != itemCount) {
+                // The elementwise path moves the suffix and deletes any surplus slots.
+                reportLoopCount(len - actualStart - Math.min(actualDeleteCount, itemCount));
             }
         }
 
@@ -2029,6 +2041,7 @@ public final class ArrayPrototypeBuiltins extends JSBuiltinsContainer.SwitchEnum
                 branchB.enter();
                 spliceJSObjectMove(thisObj, len, actualStart, actualDeleteCount, itemCount);
             }
+            reportSpliceMoves(len, actualStart, actualDeleteCount, itemCount);
         }
 
         private void spliceJSObjectMove(JSObject thisObj, long len, long actualStart, long actualDeleteCount, long itemCount) {
@@ -2064,6 +2077,7 @@ public final class ArrayPrototypeBuiltins extends JSBuiltinsContainer.SwitchEnum
                 branchB.enter();
                 spliceJSArrayElementwiseWalkDown(thisObj, len, actualStart, actualDeleteCount, itemCount);
             }
+            reportSpliceMoves(len, actualStart, actualDeleteCount, itemCount);
         }
 
         private void spliceJSArrayElementwiseWalkDown(JSArrayObject thisObj, long len, long actualStart, long actualDeleteCount, long itemCount) {
@@ -2113,6 +2127,7 @@ public final class ArrayPrototypeBuiltins extends JSBuiltinsContainer.SwitchEnum
             } catch (UnsupportedMessageException | InvalidArrayIndexException | UnsupportedTypeException e) {
                 throw Errors.createTypeErrorInteropException(thisObj, e, "splice", this);
             }
+            reportSpliceMoves(len, actualStart, actualDeleteCount, itemCount);
         }
 
         private static void spliceForeignArrayMove(Object thisObj, long len, long actualStart, long actualDeleteCount, long itemCount, InteropLibrary arrays)

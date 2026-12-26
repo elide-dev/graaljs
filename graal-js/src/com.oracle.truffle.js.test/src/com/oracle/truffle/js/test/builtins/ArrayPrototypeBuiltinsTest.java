@@ -59,6 +59,47 @@ import com.oracle.truffle.js.test.JSTest;
 public class ArrayPrototypeBuiltinsTest {
 
     @Test
+    public void testIntegerSortLexicographicOrder() {
+        executeSourceForResult("""
+                        const a = [-2147483648, 2147483647, -1, -10, -100, 0, 1, 10, 100, 11, 9, 90, -99, 1000000000];
+                        for (let i = 0; i < 1000; ++i) a.push((i * 123456789) | 0);
+                        const strings = a.map(String).sort();
+                        a.sort().every((n, i) => String(n) === strings[i]);
+                        """, value -> assertTrue(value.asBoolean()));
+    }
+
+    @Test
+    public void testStableSortWithCallbacks() {
+        executeSourceForResult("""
+                        for (const n of [31, 32, 33, 127, 1000, 4095, 4096, 4097]) {
+                            const ordered = Array.from({length:n}, (_, i) => i);
+                            let count = 0;
+                            function cmp(x, y) { count++; return x-y; }
+                            ordered.sort(cmp);
+                            ordered.reverse().sort(cmp);
+                            if (ordered.some((x, i) => x !== i) || count > 2*n) throw Error('ordered');
+                            const a = Array.from({length:n}, (_, i) => ({key:i % 7, i}));
+                            a.push(undefined);
+                            a.length++;
+                            let mutated = false;
+                            a.sort((x, y) => {
+                                if (!mutated) { a[0] = 'modified'; mutated = true; }
+                                return {valueOf() { return x.key === y.key ? NaN : x.key - y.key; }};
+                            });
+                            if (a[n] !== undefined || !(n in a) || (n+1) in a) throw Error('tail');
+                            for (let i = 1; i < n; ++i) {
+                                const x = a[i-1], y = a[i];
+                                if (x.key > y.key || (x.key === y.key && x.i >= y.i)) throw Error('unstable');
+                            }
+                            const err = {};
+                            try { a.sort(() => { throw err; }); throw Error('missing exception'); }
+                            catch (e) { if (e !== err) throw e; }
+                        }
+                        true;
+                        """, value -> assertTrue(value.asBoolean()));
+    }
+
+    @Test
     public void testFilterPackedIntRetention() {
         executeSourceForResult("""
                         function prefix(input, n) {

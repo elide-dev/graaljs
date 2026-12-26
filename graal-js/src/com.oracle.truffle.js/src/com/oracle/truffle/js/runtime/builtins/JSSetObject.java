@@ -81,6 +81,11 @@ public final class JSSetObject extends JSNonProxyObject {
         return map.getIntOrDefault(key, null) != null;
     }
 
+    public Boolean tryHasDouble(double key, Node node, InlinedConditionProfile singleton, InlinedConditionProfile tiny, InlinedConditionProfile doubleHead) {
+        Boolean result = map.tryHasSingletonDouble(key, node, singleton);
+        return result != null ? result : tryHasDouble(key, node, tiny, doubleHead);
+    }
+
     public Boolean tryHasDouble(double key, Node node, InlinedConditionProfile tiny, InlinedConditionProfile doubleHead) {
         Object value = map.tryGetDouble(key, Boolean.FALSE, node, tiny, doubleHead);
         return value == null ? null : value == PRESENT;

@@ -411,6 +411,7 @@ public class JSContext {
         PromiseRejectFunction,
         PromiseGetCapabilitiesExecutor,
         PromiseResolveThenableJob,
+        PreparedThenableJob,
         PromiseReactionJob,
         PromiseAllResolveElement,
         PromiseAllSettledResolveElement,
@@ -1034,15 +1035,32 @@ public class JSContext {
      * Reusable call arguments for a host job belonging to one realm and agent. Each enqueue
      * creates a separate queue entry, including when the same job is already running.
      */
-    public static final class PreparedPromiseJob {
+    public static class PreparedPromiseJob {
         private final JSRealm realm;
         private final JSAgent agent;
         private final Object[] arguments;
 
-        private PreparedPromiseJob(JSRealm realm, JSFunctionObject job) {
+        /**
+         * A short-lived host controller can extend this class to hold the prepared state inline.
+         * The callable must be private to the host and leave its argument slots unchanged.
+         */
+        protected PreparedPromiseJob(JSRealm realm, JSFunctionObject job) {
+            if (job.getRealm() != realm) {
+                throw new IllegalArgumentException("Promise job must belong to the supplied realm");
+            }
             this.realm = realm;
             this.agent = realm.getAgent();
             this.arguments = JSArguments.createZeroArg(Undefined.instance, job);
+        }
+
+        /** Test the registration realm and its current agent without triggering routing. */
+        public final boolean isOwnedBy(JSRealm owner) {
+            return owner == realm && owner.getAgent() == agent;
+        }
+
+        /** Return the original private host callable, keeping the call arguments encapsulated. */
+        public final JSFunctionObject getCallable() {
+            return (JSFunctionObject) JSArguments.getFunctionObject(arguments);
         }
     }
 
@@ -1054,7 +1072,7 @@ public class JSContext {
      * @throws IllegalArgumentException if the realm or function belongs to a different owner
      */
     public final PreparedPromiseJob preparePromiseJob(JSRealm realm, JSFunctionObject job) {
-        if (realm.getContext() != this || job.getRealm() != realm) {
+        if (realm.getContext() != this) {
             throw new IllegalArgumentException("Promise job must belong to the supplied realm and context");
         }
         return new PreparedPromiseJob(realm, job);
@@ -1068,18 +1086,32 @@ public class JSContext {
      */
     public final void enqueuePreparedPromiseJob(JSRealm realm, PreparedPromiseJob job) {
         JSAgent agent = realm.getAgent();
-        if (realm != job.realm || agent != job.agent || realm.getContext() != this) {
+        if (!job.isOwnedBy(realm) || realm.getContext() != this) {
             throw new IllegalArgumentException("Prepared promise job belongs to a different realm, context or agent");
         }
         invalidatePromiseQueueNotUsedAssumption();
         if (agent.hasCustomPromiseJobQueue()) {
-            agent.enqueueRoutedPromiseJob((JSFunctionObject) JSArguments.getFunctionObject(job.arguments), null, null);
+            agent.enqueueRoutedPromiseJob(job.getCallable(), null, null);
         } else {
             agent.enqueuePromiseJob(job.arguments);
         }
     }
 
+    public final boolean tryEnqueuePromiseResolveThenableJob(JSRealm realm, JSPromiseObject promise, Object thenable, JobCallback then) {
+        if (!canPreparePromiseJob(realm)) {
+            return false;
+        }
+        invalidatePromiseQueueNotUsedAssumption();
+        // Only the callable is shared. Overlapping adoptions have distinct argument arrays.
+        realm.getAgent().enqueuePromiseJob(JSArguments.create(Undefined.instance, realm.getPreparedThenableJob(), promise, thenable, then));
+        return true;
+    }
+
     public final boolean canEnqueueFulfilledAwait(JSRealm realm) {
+        return canPreparePromiseJob(realm);
+    }
+
+    private boolean canPreparePromiseJob(JSRealm realm) {
         JSAgent agent = realm.getAgent();
         return !hasPromiseHook() && !agent.hasCustomPromiseJobQueue() && agent.getAsyncContextMapping() == AsyncContext.empty() && agent.getContinuationPreservedEmbedderData() == Undefined.instance;
     }

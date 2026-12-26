@@ -49,6 +49,8 @@ import java.util.EnumSet;
 import java.util.List;
 import java.util.Locale;
 
+import org.graalvm.shadowed.com.ibm.icu.text.Normalizer2;
+
 import com.oracle.truffle.api.CompilerDirectives;
 import com.oracle.truffle.api.CompilerDirectives.TruffleBoundary;
 import com.oracle.truffle.api.HostCompilerDirectives.InliningCutoff;
@@ -1298,6 +1300,7 @@ public final class StringPrototypeBuiltins extends JSBuiltinsContainer.SwitchEnu
         @Child protected JSFunctionCallNode functionReplaceCallNode;
         protected final ConditionProfile functionalReplaceProfile = ConditionProfile.create();
         protected final ConditionProfile replaceNecessaryProfile = ConditionProfile.create();
+        private final StringBuilderProfile stringBuilderProfile;
 
         @Child protected TruffleStringBuilder.ToStringNode builderToStringNode = TruffleStringBuilder.ToStringNode.create();
         @Child protected TruffleStringBuilder.AppendStringNode appendStringNode = TruffleStringBuilder.AppendStringNode.create();
@@ -1305,6 +1308,7 @@ public final class StringPrototypeBuiltins extends JSBuiltinsContainer.SwitchEnu
 
         public JSStringReplaceBaseNode(JSContext context, JSBuiltin builtin) {
             super(context, builtin);
+            this.stringBuilderProfile = StringBuilderProfile.create(context.getStringLengthLimit());
         }
 
         protected ReplaceStringParser.Token[] parseReplaceValue(TruffleString replaceValue) {
@@ -1377,15 +1381,15 @@ public final class StringPrototypeBuiltins extends JSBuiltinsContainer.SwitchEnu
         }
 
         void append(TruffleStringBuilderUTF16 sb, TruffleString s) {
-            Strings.builderAppend(appendStringNode, sb, s);
+            stringBuilderProfile.append(appendStringNode, sb, s);
         }
 
         void append(TruffleStringBuilderUTF16 sb, TruffleString s, int fromIndex, int toIndex) {
-            Strings.builderAppend(appendSubStringNode, sb, s, fromIndex, toIndex);
+            stringBuilderProfile.append(appendSubStringNode, sb, s, fromIndex, toIndex);
         }
 
         void appendLen(TruffleStringBuilderUTF16 sb, TruffleString s, int fromIndex, int length) {
-            Strings.builderAppendLen(appendSubStringNode, sb, s, fromIndex, length);
+            stringBuilderProfile.appendLen(appendSubStringNode, sb, s, fromIndex, length);
         }
 
         TruffleString builderToString(TruffleStringBuilderUTF16 sb) {
@@ -1637,11 +1641,13 @@ public final class StringPrototypeBuiltins extends JSBuiltinsContainer.SwitchEnu
             TruffleString thisStr = toString(thisObj);
             if (isSearchValueEmpty.profile(node, Strings.isEmpty(searchValue))) {
                 int len = Strings.length(thisStr);
-                var sb = Strings.builderCreate((len + 1) * Strings.length(replaceValue) + len);
+                long estimatedLength = (long) (len + 1) * Strings.length(replaceValue) + len;
+                var sb = Strings.builderCreate((int) Math.min(estimatedLength, getContext().getStringLengthLimit()));
                 appendSubstitution(sb, thisStr, replaceValue, searchValue, 0, this, node, dollarProfile);
                 for (int i = 0; i < len; i++) {
                     appendLen(sb, thisStr, i, 1);
                     appendSubstitution(sb, thisStr, replaceValue, searchValue, i + 1, this, node, dollarProfile);
+                    TruffleSafepoint.poll(this);
                 }
                 return builderToString(sb);
             }
@@ -1654,6 +1660,7 @@ public final class StringPrototypeBuiltins extends JSBuiltinsContainer.SwitchEnu
                     break;
                 }
                 position = nextPosition + Strings.length(searchValue);
+                TruffleSafepoint.poll(this);
             }
             return builderToString(sb);
         }
@@ -1716,6 +1723,7 @@ public final class StringPrototypeBuiltins extends JSBuiltinsContainer.SwitchEnu
                         appendLen(sb, thisStr, position, 1);
                     }
                     ++position;
+                    TruffleSafepoint.poll(this);
                 }
                 return builderToString(sb);
             }
@@ -1726,6 +1734,7 @@ public final class StringPrototypeBuiltins extends JSBuiltinsContainer.SwitchEnu
                     break;
                 }
                 position = nextPosition + Strings.length(searchString);
+                TruffleSafepoint.poll(this);
             }
             return builderToString(sb);
         }
@@ -1942,10 +1951,6 @@ public final class StringPrototypeBuiltins extends JSBuiltinsContainer.SwitchEnu
                 int matchEnd = TRegexResultAccessor.captureGroupEnd(result, 0, node, getEnd);
                 append(sb, input, thisIndex, matchStart);
                 replacer.appendReplacementRegex(sb, input, result, groupCount, replaceValue, this, tRegexCompiledRegex, matchStart, matchEnd);
-                if (Strings.builderLength(sb) > getContext().getStringLengthLimit()) {
-                    CompilerDirectives.transferToInterpreter();
-                    throw Errors.createRangeErrorInvalidStringLength();
-                }
                 thisIndex = matchEnd;
                 if (thisIndex == Strings.length(input) && matchEnd - matchStart == 0) {
                     // Avoid getting empty match at end of string twice.
@@ -3358,6 +3363,8 @@ public final class StringPrototypeBuiltins extends JSBuiltinsContainer.SwitchEnu
      */
     public abstract static class JSStringNormalizeNode extends JSStringOperation {
 
+        private static final int NORMALIZE_CHUNK_LENGTH = 1 << 16;
+
         public JSStringNormalizeNode(JSContext context, JSBuiltin builtin) {
             super(context, builtin);
         }
@@ -3386,12 +3393,43 @@ public final class StringPrototypeBuiltins extends JSBuiltinsContainer.SwitchEnu
                     throw Errors.createRangeError("The normalization form should be one of NFC, NFD, NFKC, NFKD.");
                 }
             }
-            return Strings.fromJavaString(fromJavaStringNode, doNormalize(Strings.toJavaString(toJavaStringNode, thisStr), useForm));
+            String normalized = doNormalize(Strings.toJavaString(toJavaStringNode, thisStr), useForm, getContext().getStringLengthLimit());
+            return Strings.fromJavaString(fromJavaStringNode, normalized);
         }
 
+        /**
+         * Normalizes the string chunk by chunk, cutting at normalization boundaries, so that a
+         * result over the string length limit is rejected before it is fully built.
+         */
         @TruffleBoundary
-        private static String doNormalize(String thisStr, Normalizer.Form form) {
-            return Normalizer.normalize(thisStr, form);
+        private static String doNormalize(String str, Normalizer.Form form, int stringLengthLimit) {
+            // ICU can load normalization data on first use. Keep that work out of guest compilation.
+            Normalizer2 normalizer = switch (form) {
+                case NFC -> Normalizer2.getNFCInstance();
+                case NFD -> Normalizer2.getNFDInstance();
+                case NFKC -> Normalizer2.getNFKCInstance();
+                case NFKD -> Normalizer2.getNFKDInstance();
+            };
+            int length = str.length();
+            int start = normalizer.spanQuickCheckYes(str);
+            if (start == length) {
+                return str;
+            }
+            StringBuilder result = new StringBuilder(length);
+            result.append(str, 0, start);
+            while (start < length) {
+                int end = Math.min(start + NORMALIZE_CHUNK_LENGTH, length);
+                while (end < length && (Character.isLowSurrogate(str.charAt(end)) || !normalizer.hasBoundaryBefore(str.codePointAt(end)))) {
+                    end++;
+                }
+                String chunk = normalizer.normalize(str.substring(start, end));
+                if (chunk.length() > stringLengthLimit - result.length()) {
+                    throw Errors.createRangeErrorInvalidStringLength();
+                }
+                result.append(chunk);
+                start = end;
+            }
+            return result.toString();
         }
     }
 

@@ -105,7 +105,9 @@ public final class AsyncFunctionBodyNode extends JavaScriptNode {
             Object[] arguments = frame.getArguments();
             VirtualFrame asyncFrame = JSArguments.getResumeExecutionContext(arguments);
             PromiseCapabilityRecord promiseCapability = (PromiseCapabilityRecord) JSArguments.getResumeGeneratorOrPromiseCapability(arguments);
-            Completion resumptionValue = JSArguments.getResumeCompletion(arguments);
+            // Normal results can live directly in the frame. Completion is an internal record,
+            // never a guest value. Keep the record for abrupt completions.
+            Object resumptionValue = JSArguments.getResumeCompletionType(arguments) == Completion.Type.Normal ? JSArguments.getResumeCompletionValue(arguments) : JSArguments.getResumeCompletion(arguments);
             writeAsyncResult.executeWrite(asyncFrame, resumptionValue);
 
             try {
@@ -236,7 +238,7 @@ public final class AsyncFunctionBodyNode extends JavaScriptNode {
         MaterializedFrame materializedFrame = frame.materialize();
         ensureAsyncCallTargetInitialized();
         writeAsyncContext.executeWrite(frame, AsyncRootNode.createAsyncContext(asyncCallNode.getCallTarget(), promiseCapability, materializedFrame));
-        Object unusedInitialResult = null;
+        Object unusedInitialResult = Undefined.instance;
         JSFunction.callDirectInFunctionRealm(asyncCallNode, JSArguments.createResumeArguments(materializedFrame, promiseCapability, Completion.Type.Normal, unusedInitialResult));
     }
 

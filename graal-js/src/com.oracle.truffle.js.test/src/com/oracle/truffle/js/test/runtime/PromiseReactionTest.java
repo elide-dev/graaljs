@@ -48,6 +48,7 @@ import static org.junit.Assert.assertNotSame;
 import static org.junit.Assert.assertNull;
 import static org.junit.Assert.assertSame;
 
+import java.io.ByteArrayOutputStream;
 import java.lang.reflect.Field;
 import java.util.ArrayDeque;
 import java.util.ArrayList;
@@ -73,6 +74,7 @@ import com.oracle.truffle.api.object.HiddenKey;
 import com.oracle.truffle.js.lang.JavaScriptLanguage;
 import com.oracle.truffle.js.nodes.control.AbstractAwaitNode;
 import com.oracle.truffle.js.nodes.promise.AsyncHandlerRootNode;
+import com.oracle.truffle.js.nodes.promise.CreateResolvingFunctionNode;
 import com.oracle.truffle.js.nodes.promise.PromiseReactionJobNode;
 import com.oracle.truffle.js.runtime.JSAgent;
 import com.oracle.truffle.js.runtime.JSAgentWaiterList.WaiterRecord;
@@ -583,6 +585,60 @@ public class PromiseReactionTest {
     }
 
     @Test
+    public void testOverlappingPreparedThenables() throws ReflectiveOperationException {
+        Context.Builder builder = JSTest.newContextBuilder();
+        if (Engine.supportsCompilation()) {
+            builder.option("engine.CompileOnly", "HostReactionDrain").option("engine.CompileImmediately", "true");
+            builder.option("engine.BackgroundCompilation", "false").option("engine.CompilationFailureAction", "Throw");
+        }
+        try (Context context = builder.build()) {
+            JSAgent agent = JavaScriptLanguage.getJSRealm(context).getAgent();
+            Field queueField = JSAgent.class.getDeclaredField("promiseJobsQueue");
+            queueField.setAccessible(true);
+            Deque<?> queue = (Deque<?>) queueField.get(agent);
+            context.enter();
+            agent.interopBoundaryEnter();
+            try {
+                context.eval(ID, """
+                                const log = [];
+                                function adopt(id) {
+                                    const obj = {get then() {
+                                        log.push('get' + id);
+                                        return function(resolve, reject) {
+                                            log.push(this === obj);
+                                            if (id === 1) adopt(3);
+                                            resolve(id);
+                                            reject('ignored');
+                                            throw new Error('ignored');
+                                        };
+                                    }};
+                                    Promise.resolve(obj).then(v => log.push(v));
+                                }
+                                adopt(1);
+                                adopt(2);
+                                """);
+                assertEquals(2, queue.size());
+                Object[] a = (Object[]) queue.getLast();
+                Object[] b = (Object[]) queue.getFirst();
+                assertNotSame(a, b);
+                JSFunctionObject job = (JSFunctionObject) JSArguments.getFunctionObject(a);
+                assertSame(job, JSArguments.getFunctionObject(b));
+                assertEquals(true, CreateResolvingFunctionNode.isPreparedThenableJobTarget(JSFunction.getCallTarget(job)));
+                assertFalse(PromiseReactionJobNode.isReactionJobTarget(JSFunction.getCallTarget(job)));
+                var drain = new HostReactionDrain(JavaScriptLanguage.getJSContext(context).getLanguage(), job).getCallTarget();
+                assertEquals(3, drain.call(queue));
+                while (!queue.isEmpty()) {
+                    JSFunction.call((Object[]) queue.removeLast());
+                }
+            } finally {
+                agent.interopBoundaryExit();
+                context.leave();
+            }
+            assertEquals("get1,get2,true,get3,true,true,1,2,3", context.eval(ID, "log.join()").asString());
+        }
+    }
+
+    @Test
     public void testSpeciesAndThenable() {
         try (Context context = JSTest.newContextBuilder().build()) {
             context.eval(ID, """
@@ -799,6 +855,60 @@ public class PromiseReactionTest {
     }
 
     @Test
+    public void testAwaitNormalAndAbruptResumption() {
+        try (Context context = JSTest.newContextBuilder().build()) {
+            context.eval(ID, """
+                            const log = [];
+                            const error = {};
+                            async function run(count) {
+                                let value = 0;
+                                for (let i = 0; i < count; ++i) value = await (value + 1);
+                                log.push(value);
+                            }
+                            for (const n of [8, 2, 1, 0]) run(n);
+                            (async () => {
+                                try { await Promise.reject(error); }
+                                catch (e) { log.push(e === error); }
+                                log.push(await undefined === undefined);
+                                log.push(await null === null);
+                                log.push(await error === error);
+                            })();
+                            """);
+            assertEquals("0,1,true,2,true,true,true,8", context.eval(ID, "log.join()").asString());
+        }
+    }
+
+    @Test
+    public void testCompiledAwaitFallbackInSharedEngine() {
+        ByteArrayOutputStream log = new ByteArrayOutputStream();
+        Engine.Builder builder = JSTest.newEngineBuilder().err(log);
+        if (Engine.supportsCompilation()) {
+            builder.option("engine.TraceCompilation", "true").option("engine.CompileOnly", "compiledAwaitFallback").option("engine.CompileImmediately", "true");
+            builder.option("engine.BackgroundCompilation", "false").option("engine.CompilationFailureAction", "Throw");
+        }
+        Source source = Source.create(ID, """
+                        async function compiledAwaitFallback(p) {
+                            try { return await p; } catch (e) { return -e; }
+                        }
+                        let resolve, log = [];
+                        const pending = new Promise(r => resolve = r);
+                        pending.then(v => log.push(v));
+                        compiledAwaitFallback(pending).then(v => log.push(v + 1));
+                        compiledAwaitFallback(Promise.reject(7)).then(v => log.push(v));
+                        resolve(41);
+                        """);
+        try (Engine engine = builder.build();
+                        Context first = JSTest.newContextBuilder().engine(engine).build();
+                        Context second = JSTest.newContextBuilder().engine(engine).build()) {
+            for (Context context : List.of(first, second)) {
+                context.eval(source);
+                assertEquals("41,-7,42", context.eval(ID, "log.join()").asString());
+            }
+        }
+        assertFalse(log.toString(), log.toString().contains("opt failed"));
+    }
+
+    @Test
     public void testFirstReactionInSharedEngine() {
         Engine.Builder builder = JSTest.newEngineBuilder();
         if (Engine.supportsCompilation()) {
@@ -963,12 +1073,14 @@ public class PromiseReactionTest {
     }
 
     private static final class HostReactionDrain extends JavaScriptRootNode {
+        private final boolean thenables;
         @Child private DirectCallNode first;
         @Child private IndirectCallNode other = IndirectCallNode.create();
 
         HostReactionDrain(JavaScriptLanguage language, JSFunctionObject job) {
             super(language);
             first = DirectCallNode.create(JSFunction.getCallTarget(job));
+            thenables = CreateResolvingFunctionNode.isPreparedThenableJobTarget(first.getCallTarget());
         }
 
         @Override
@@ -977,7 +1089,7 @@ public class PromiseReactionTest {
             int count = 0;
             while (queue.peekLast() instanceof Object[] next) {
                 var target = JSFunction.getCallTarget((JSFunctionObject) JSArguments.getFunctionObject(next));
-                if (!PromiseReactionJobNode.isReactionJobTarget(target)) {
+                if (thenables ? !CreateResolvingFunctionNode.isPreparedThenableJobTarget(target) : !PromiseReactionJobNode.isReactionJobTarget(target)) {
                     break;
                 }
                 queue.removeLast();

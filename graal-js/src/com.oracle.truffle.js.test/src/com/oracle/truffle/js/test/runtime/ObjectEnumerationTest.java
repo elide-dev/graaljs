@@ -47,6 +47,7 @@ import static org.junit.Assert.assertTrue;
 import org.graalvm.polyglot.Context;
 import org.junit.Test;
 
+import com.oracle.truffle.js.runtime.JSContextOptions;
 import com.oracle.truffle.js.runtime.builtins.JSDictionary;
 import com.oracle.truffle.js.runtime.objects.JSDynamicObject;
 import com.oracle.truffle.js.test.JSTest;
@@ -79,6 +80,24 @@ public class ObjectEnumerationTest {
                             delete r.b;
                             r.a = r;
                             keys(r).join() === 'a,c' && values(r)[0] === r && values(r)[1] === 'three';
+                            """).asBoolean());
+        }
+    }
+
+    @Test
+    public void retainedKeysUseCalleeRealm() {
+        try (Context context = JSTest.newContextBuilder().option(JSContextOptions.V8_REALM_BUILTIN_NAME, "true").build()) {
+            assertTrue(context.eval(ID, """
+                            const child = Realm.createAllowCrossRealmAccess();
+                            const keys = Realm.global(child).Object.keys;
+                            const records = [{a: 1, b: 2}, {a: 3, b: 4}];
+                            const kept = [null, null];
+                            for (let i = 0; i < 10000; ++i) kept[i & 1] = keys(records[i & 1]);
+                            if (Object.getPrototypeOf(kept[0]) !== Realm.global(child).Array.prototype) throw Error('realm');
+                            kept[0][0] = 'changed';
+                            Object.defineProperty(records[1], 'a', {enumerable: false});
+                            kept[0] !== kept[1] && kept[1].join() === 'a,b' && keys(records[1]).join() === 'b' &&
+                                keys(records[0]).join() === 'a,b' && keys([1,2]).join() === '0,1';
                             """).asBoolean());
         }
     }

@@ -186,6 +186,10 @@ public abstract class JSAbstractArray extends JSNonProxy {
             } else if (arg1 == Undefined.instance) {
                 return -1;
             }
+            if (arg0 instanceof Integer left && arg1 instanceof Integer right) {
+                // Spreading integers can leave the resulting array with object storage.
+                return DefaultJSArrayIntegerComparator.compareInts(left, right);
+            }
             TruffleString str0 = JSRuntime.toString(arg0);
             TruffleString str1 = JSRuntime.toString(arg1);
             if (str0 == null) {
@@ -205,17 +209,33 @@ public abstract class JSAbstractArray extends JSNonProxy {
         public int compare(Object arg0, Object arg1) {
             int i1 = (int) JSRuntime.toInteger((Number) arg0);
             int i2 = (int) JSRuntime.toInteger((Number) arg1);
+            return compareInts(i1, i2);
+        }
+
+        private static int compareInts(int i1, int i2) {
             if (i1 == i2) {
                 return 0;
             }
-            if (i1 <= 0 && i2 > 0) {
-                return -1;
-            } else if (i2 <= 0 && i1 > 0) {
-                return 1;
+            // '-' sorts before every digit. Within each sign, compare the magnitude's
+            // decimal digits left to right. Widen before negating Integer.MIN_VALUE.
+            if ((i1 < 0) != (i2 < 0)) {
+                return i1 < 0 ? -1 : 1;
             }
-            TruffleString str0 = Strings.fromInt(i1);
-            TruffleString str1 = Strings.fromInt(i2);
-            return Strings.compareTo(str0, str1);
+            return Long.compare(decimalKey(i1), decimalKey(i2));
+        }
+
+        private static long decimalKey(int value) {
+            if (value == 0) {
+                return 0;
+            }
+            long digits = Math.abs((long) value);
+            int padding = 0;
+            while (digits < 1_000_000_000L) {
+                digits *= 10;
+                padding++;
+            }
+            // A proper prefix sorts first, e.g. "1" before "10" before "100".
+            return digits * 10 - padding;
         }
     }
 

@@ -47,6 +47,7 @@ import java.util.Map;
 import com.oracle.truffle.api.CompilerDirectives;
 import com.oracle.truffle.api.CompilerDirectives.TruffleBoundary;
 import com.oracle.truffle.api.HostCompilerDirectives.InliningCutoff;
+import com.oracle.truffle.api.TruffleSafepoint;
 import com.oracle.truffle.api.dsl.Bind;
 import com.oracle.truffle.api.dsl.Cached;
 import com.oracle.truffle.api.dsl.Cached.Shared;
@@ -432,7 +433,9 @@ public final class ObjectFunctionBuiltins extends JSBuiltinsContainer.SwitchEnum
                     JSDynamicObject propDesc = fromPropertyDescriptorNode.execute(desc, getContext());
                     Properties.putWithFlags(putPropDescNode, retObj, key, propDesc, JSAttributes.configurableEnumerableWritable());
                 }
+                TruffleSafepoint.poll(this);
             }
+            reportLoopCount(this, size);
             return retObj;
         }
 
@@ -465,7 +468,9 @@ public final class ObjectFunctionBuiltins extends JSBuiltinsContainer.SwitchEnum
                             JSDynamicObject propDesc = fromPropertyDescriptorNode.execute(desc, getContext());
                             Properties.putWithFlags(putPropDescNode, result, Strings.fromJavaString(fromJavaString, member), propDesc, JSAttributes.configurableEnumerableWritable());
                         }
+                        TruffleSafepoint.poll(node);
                     }
+                    reportLoopCount(node, size);
                 }
                 if (interop.hasArrayElements(thisObj)) {
                     long size = interop.getArraySize(thisObj);
@@ -479,7 +484,9 @@ public final class ObjectFunctionBuiltins extends JSBuiltinsContainer.SwitchEnum
                             JSDynamicObject propDesc = fromPropertyDescriptorNode.execute(desc, getContext());
                             Properties.putWithFlags(putPropDescNode, result, Strings.fromLong(fromLong, i), propDesc, JSAttributes.configurableEnumerableWritable());
                         }
+                        TruffleSafepoint.poll(node);
                     }
+                    reportLoopCount(node, size);
                 }
             } catch (InteropException iex) {
             }
@@ -875,14 +882,19 @@ public final class ObjectFunctionBuiltins extends JSBuiltinsContainer.SwitchEnum
         }
 
         // Constant array storage is copied on the first write. Each call still gets a new array.
-        @Specialization(guards = {"ordinaryKeys(obj)", "obj.getShape() == shape"}, limit = "3")
+        @Specialization(guards = {"obj.getShape() == shape", "keys != null"}, limit = "3")
         protected JSDynamicObject keysOrdinary(JSObject obj,
                         @Cached("obj.getShape()") Shape shape,
                         @Cached(value = "keyArray(shape)", dimensions = 1) Object[] keys) {
             return JSArray.createEnumerationResult(getContext(), getRealm(), keys);
         }
 
+        @TruffleBoundary
         static Object[] keyArray(Shape shape) {
+            // Shape identity already implies the dynamic type. Check it only on cache fill.
+            if (!JSConfig.FastOwnKeys || shape.getDynamicType() != JSOrdinary.INSTANCE) {
+                return null;
+            }
             return JSShape.getEnumerablePropertyNames(shape).toArray();
         }
 
@@ -1063,7 +1075,8 @@ public final class ObjectFunctionBuiltins extends JSBuiltinsContainer.SwitchEnum
                         @Cached("create(false)") JSGetOwnPropertyNode getOwnProperty,
                         @Cached ListSizeNode listSize,
                         @Cached ListGetNode listGet,
-                        @Cached JSClassProfile classProfile) {
+                        @Cached JSClassProfile classProfile,
+                        @Bind Node node) {
             List<Object> ownPropertyKeys = JSObject.ownPropertyKeys(from, classProfile);
             int size = listSize.execute(ownPropertyKeys);
             for (int i = 0; i < size; i++) {
@@ -1074,7 +1087,9 @@ public final class ObjectFunctionBuiltins extends JSBuiltinsContainer.SwitchEnum
                     Object propValue = read.executeWithTargetAndIndex(from, nextKey);
                     write.executeWithTargetAndIndexAndValue(to, nextKey, propValue);
                 }
+                TruffleSafepoint.poll(node);
             }
+            reportLoopCount(node, size);
         }
 
         @InliningCutoff
@@ -1095,7 +1110,9 @@ public final class ObjectFunctionBuiltins extends JSBuiltinsContainer.SwitchEnum
                     for (long i = 0; i < length; i++) {
                         Object value = toJSType.executeWithTarget(fromInterop.readArrayElement(from, i));
                         write.executeWithTargetAndIndexAndValue(to, Strings.fromLong(fromLong, i), value);
+                        TruffleSafepoint.poll(this);
                     }
+                    reportLoopCount(this, length);
                 }
                 if (fromInterop.hasMembers(from)) {
                     Object members = fromInterop.getMembers(from);
@@ -1105,7 +1122,9 @@ public final class ObjectFunctionBuiltins extends JSBuiltinsContainer.SwitchEnum
                         String stringKey = Strings.interopAsString(stringInterop, key);
                         Object value = toJSType.executeWithTarget(fromInterop.readMember(from, stringKey));
                         write.executeWithTargetAndIndexAndValue(to, Strings.fromJavaString(fromJavaString, stringKey), value);
+                        TruffleSafepoint.poll(this);
                     }
+                    reportLoopCount(this, length);
                 }
             } catch (UnsupportedMessageException | InvalidArrayIndexException | UnknownIdentifierException e) {
                 throw Errors.createTypeErrorInteropException(from, e, "CopyDataProperties", this);

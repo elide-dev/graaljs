@@ -66,13 +66,8 @@ public class AwaitResumeNode extends JavaScriptBaseNode {
     }
 
     public Object execute(CallTarget asyncTarget, Object asyncContext, Object generator, Object result) {
-        Completion resumptionValue;
-        if (rejected) {
-            resumptionValue = Completion.forThrow(result);
-        } else {
-            resumptionValue = Completion.forNormal(result);
-        }
         if (getLanguageOptions().bytecodeInterpreter()) {
+            Completion resumptionValue = rejected ? Completion.forThrow(result) : Completion.forNormal(result);
             MaterializedFrame continuationFrame = JSFrameUtil.castMaterializedFrame(asyncContext);
             // With multiple realms, inlining a bytecode continuation into a compiled reaction
             // can force its virtual operand frame to escape. Keep the continuation as a separate
@@ -88,7 +83,7 @@ public class AwaitResumeNode extends JavaScriptBaseNode {
                 executeResumeNode.execute(asyncTarget, new Object[]{continuationFrame, resumptionValue}, continuationFrame.getArguments());
             }
         } else {
-            executeResumeNode.execute(asyncTarget, JSArguments.createResumeArguments(asyncContext, generator, resumptionValue));
+            executeResumeNode.execute(asyncTarget, JSArguments.createResumeArguments(asyncContext, generator, rejected ? Completion.Type.Throw : Completion.Type.Normal, result));
         }
         // The resumption target settles its own promise. Its result must not become the result of
         // the internal await fulfillment/rejection handler.

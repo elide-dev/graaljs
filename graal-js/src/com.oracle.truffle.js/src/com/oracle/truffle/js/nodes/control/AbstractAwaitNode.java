@@ -185,8 +185,9 @@ public abstract class AbstractAwaitNode extends JavaScriptNode implements Resuma
             if (pendingAwaitProf.profile(job != null && context.canEnqueueFulfilledAwait(realm) && promise.tryAddPendingAwait(state))) {
                 promise.setIsHandled(true);
             } else {
-                JSFunctionObject onFulfilled = createAwaitFulfilledFunction(realm, state);
-                JSFunctionObject onRejected = createAwaitRejectedFunction(realm, state);
+                // Keep the function factory constant even when compiled code serves several realms.
+                JSFunctionObject onFulfilled = createAwaitFulfilledFunction(context, realm, state);
+                JSFunctionObject onRejected = createAwaitRejectedFunction(context, realm, state);
                 performPromiseThenNode.execute(promise, onFulfilled, onRejected, throwawayCapability);
             }
         }
@@ -320,7 +321,8 @@ public abstract class AbstractAwaitNode extends JavaScriptNode implements Resuma
         @TruffleBoundary
         public PromiseReactionRecord materializeReaction(boolean fulfill) {
             JSRealm realm = job.getRealm();
-            JSFunctionObject callback = fulfill ? createAwaitFulfilledFunction(realm, this) : createAwaitRejectedFunction(realm, this);
+            JSContext context = realm.getContext();
+            JSFunctionObject callback = fulfill ? createAwaitFulfilledFunction(context, realm, this) : createAwaitRejectedFunction(context, realm, this);
             return PromiseReactionRecord.create(null, new JobCallback(callback, AsyncContext.empty()), fulfill, AsyncContext.empty(), Undefined.instance);
         }
 
@@ -360,8 +362,8 @@ public abstract class AbstractAwaitNode extends JavaScriptNode implements Resuma
         }
     }
 
-    private static JSFunctionObject createAwaitFulfilledFunction(JSRealm realm, AwaitState state) {
-        JSFunctionData functionData = realm.getContext().getOrCreateBuiltinFunctionData(JSContext.BuiltinFunctionKey.AwaitFulfilled, AbstractAwaitNode::createAwaitFulfilledImpl);
+    private static JSFunctionObject createAwaitFulfilledFunction(JSContext context, JSRealm realm, AwaitState state) {
+        JSFunctionData functionData = context.getOrCreateBuiltinFunctionData(JSContext.BuiltinFunctionKey.AwaitFulfilled, AbstractAwaitNode::createAwaitFulfilledImpl);
         return JSFunction.createLexicalThis(realm, functionData, JSFrameUtil.NULL_MATERIALIZED_FRAME, state);
     }
 
@@ -423,8 +425,8 @@ public abstract class AbstractAwaitNode extends JavaScriptNode implements Resuma
         return JSFunctionData.createCallOnly(context, new AwaitFulfilledRootNode().getCallTarget(), 1, Strings.EMPTY_STRING);
     }
 
-    private static JSFunctionObject createAwaitRejectedFunction(JSRealm realm, AwaitState state) {
-        JSFunctionData functionData = realm.getContext().getOrCreateBuiltinFunctionData(JSContext.BuiltinFunctionKey.AwaitRejected, AbstractAwaitNode::createAwaitRejectedImpl);
+    private static JSFunctionObject createAwaitRejectedFunction(JSContext context, JSRealm realm, AwaitState state) {
+        JSFunctionData functionData = context.getOrCreateBuiltinFunctionData(JSContext.BuiltinFunctionKey.AwaitRejected, AbstractAwaitNode::createAwaitRejectedImpl);
         return JSFunction.createLexicalThis(realm, functionData, JSFrameUtil.NULL_MATERIALIZED_FRAME, state);
     }
 

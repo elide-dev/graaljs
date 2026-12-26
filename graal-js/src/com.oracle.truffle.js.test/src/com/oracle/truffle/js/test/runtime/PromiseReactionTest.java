@@ -48,6 +48,7 @@ import static org.junit.Assert.assertNotSame;
 import static org.junit.Assert.assertNull;
 import static org.junit.Assert.assertSame;
 
+import java.io.ByteArrayOutputStream;
 import java.lang.reflect.Field;
 import java.util.ArrayDeque;
 import java.util.ArrayList;
@@ -796,6 +797,36 @@ public class PromiseReactionTest {
                             sum;
                             """).asInt());
         }
+    }
+
+    @Test
+    public void testCompiledAwaitFallbackInSharedEngine() {
+        ByteArrayOutputStream log = new ByteArrayOutputStream();
+        Engine.Builder builder = JSTest.newEngineBuilder().err(log);
+        if (Engine.supportsCompilation()) {
+            builder.option("engine.TraceCompilation", "true").option("engine.CompileOnly", "compiledAwaitFallback").option("engine.CompileImmediately", "true");
+            builder.option("engine.BackgroundCompilation", "false").option("engine.CompilationFailureAction", "Throw");
+        }
+        Source source = Source.create(ID, """
+                        async function compiledAwaitFallback(p) {
+                            try { return await p; } catch (e) { return -e; }
+                        }
+                        let resolve, log = [];
+                        const pending = new Promise(r => resolve = r);
+                        pending.then(v => log.push(v));
+                        compiledAwaitFallback(pending).then(v => log.push(v + 1));
+                        compiledAwaitFallback(Promise.reject(7)).then(v => log.push(v));
+                        resolve(41);
+                        """);
+        try (Engine engine = builder.build();
+                        Context first = JSTest.newContextBuilder().engine(engine).build();
+                        Context second = JSTest.newContextBuilder().engine(engine).build()) {
+            for (Context context : List.of(first, second)) {
+                context.eval(source);
+                assertEquals("41,-7,42", context.eval(ID, "log.join()").asString());
+            }
+        }
+        assertFalse(log.toString(), log.toString().contains("opt failed"));
     }
 
     @Test

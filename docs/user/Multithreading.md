@@ -50,7 +50,13 @@ Each insertion retains its place in the queue, including an insertion made by th
 GraalJS checks custom routing on every insertion.
 If a custom queue declines the job, the owning agent runs it on its ordinary queue.
 Use the handle only with the original context, realm, and agent.
+Use `job.isOwnedBy(realm)` to check the registration realm and its current agent before reusing a handle.
+Use `job.getCallable()` to recover the original callable without holding a second reference.
 If you replace the agent, prepare a new handle.
+
+A short-lived controller can extend `JSContext.PreparedPromiseJob` and call `super(realm, hostFunction)` in its constructor.
+This stores the prepared state in the controller and allocates only one additional array for all turns.
+The controller and the callable must have the same lifetime.
 For jobs that capture different state on each insertion, use `js.enqueuePromiseJob(realm, function)`.
 
 ### Related Documentation

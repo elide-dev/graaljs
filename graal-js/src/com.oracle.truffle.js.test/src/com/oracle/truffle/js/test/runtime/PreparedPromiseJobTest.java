@@ -248,6 +248,37 @@ public class PreparedPromiseJobTest {
     }
 
     @Test
+    public void controllerWithInlinePreparedJob() {
+        class Controller extends PreparedPromiseJob {
+            Controller(JSRealm realm, JSFunctionObject job) {
+                super(realm, job);
+            }
+        }
+        try (Context context = Context.newBuilder("js").allowExperimentalOptions(true).build()) {
+            JSRealm realm = JavaScriptLanguage.getJSRealm(context);
+            JSContext js = realm.getContext();
+            context.enter();
+            try {
+                StringBuilder turns = new StringBuilder();
+                JSFunctionObject job = hostJob(realm, () -> turns.append('x'));
+                Controller controller = new Controller(realm, job);
+                assertSame(job, controller.getCallable());
+                assertThrows(IllegalArgumentException.class, () -> new Controller(realm.createChildRealm(), job));
+                for (int count : new int[]{1, 3, 32}) {
+                    turns.setLength(0);
+                    for (int i = 0; i < count; i++) {
+                        js.enqueuePreparedPromiseJob(realm, controller);
+                    }
+                    js.processAllPendingPromiseJobs(realm);
+                    assertEquals("x".repeat(count), turns.toString());
+                }
+            } finally {
+                context.leave();
+            }
+        }
+    }
+
+    @Test
     public void rejectWrongOwner() {
         try (Context context = Context.newBuilder("js").allowExperimentalOptions(true).build()) {
             JSRealm realm = JavaScriptLanguage.getJSRealm(context);
@@ -259,9 +290,13 @@ public class PreparedPromiseJobTest {
                     throw new AssertionError();
                 });
                 PreparedPromiseJob prepared = js.preparePromiseJob(realm, job);
+                assertSame(job, prepared.getCallable());
+                assertEquals(true, prepared.isOwnedBy(realm));
+                assertEquals(false, prepared.isOwnedBy(child));
                 assertThrows(IllegalArgumentException.class, () -> js.preparePromiseJob(child, job));
                 assertThrows(IllegalArgumentException.class, () -> js.enqueuePreparedPromiseJob(child, prepared));
                 realm.setAgent(new Agent());
+                assertEquals(false, prepared.isOwnedBy(realm));
                 assertThrows(IllegalArgumentException.class, () -> js.enqueuePreparedPromiseJob(realm, prepared));
             } finally {
                 context.leave();

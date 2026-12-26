@@ -1020,6 +1020,34 @@ public class PromiseReactionTest {
     }
 
     @Test
+    public void testSettledHandlersKeepIndependentJobs() {
+        try (Context context = JSTest.newContextBuilder().build()) {
+            var jsContext = JavaScriptLanguage.getJSContext(context);
+            JSAgent agent = JavaScriptLanguage.getJSRealm(context).getAgent();
+            context.enter();
+            agent.interopBoundaryEnter();
+            try {
+                context.eval(ID, """
+                                const log = [];
+                                const shared = Promise.resolve(1);
+                                shared.then(v => { log.push(v); throw 3; }).catch(v => log.push(v));
+                                shared.then(v => { log.push(v + 1); return {then(resolve) { resolve(4); }}; }).then(v => log.push(v));
+                                """);
+                int[] hooks = new int[4];
+                jsContext.setPromiseHook((type, promise, parent) -> hooks[type]++);
+                agent.processAllPromises(false);
+                assertEquals("1,2,3,4", context.eval(ID, "log.join()").asString());
+                // Four reactions and one job adopting the returned thenable.
+                assertEquals(5, hooks[PromiseHook.TYPE_BEFORE]);
+                assertEquals(5, hooks[PromiseHook.TYPE_AFTER]);
+            } finally {
+                agent.interopBoundaryExit();
+                context.leave();
+            }
+        }
+    }
+
+    @Test
     public void testMixedHostReactionTargets() throws ReflectiveOperationException {
         Context.Builder builder = JSTest.newContextBuilder().option(JSContextOptions.V8_REALM_BUILTIN_NAME, "true");
         if (Engine.supportsCompilation()) {

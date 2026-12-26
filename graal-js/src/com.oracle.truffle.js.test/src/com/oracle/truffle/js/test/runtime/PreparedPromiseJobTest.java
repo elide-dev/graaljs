@@ -45,6 +45,7 @@ import static org.junit.Assert.assertFalse;
 import static org.junit.Assert.assertNull;
 import static org.junit.Assert.assertSame;
 import static org.junit.Assert.assertThrows;
+import static org.junit.Assert.assertTrue;
 
 import java.util.ArrayList;
 import java.util.List;
@@ -272,6 +273,55 @@ public class PreparedPromiseJobTest {
                     js.processAllPendingPromiseJobs(realm);
                     assertEquals("x".repeat(count), turns.toString());
                 }
+            } finally {
+                context.leave();
+            }
+        }
+    }
+
+    @Test
+    public void bindHostFunctionOnce() {
+        try (Context context = Context.newBuilder("js").allowExperimentalOptions(true).build()) {
+            JSRealm realm = JavaScriptLanguage.getJSRealm(context);
+            JSContext js = realm.getContext();
+            Agent agent = new Agent();
+            realm.setAgent(agent);
+            context.enter();
+            try {
+                List<String> calls = new ArrayList<>();
+                JSFunctionObject.PreparedJob[] bound = new JSFunctionObject.PreparedJob[1];
+                JSFunctionObject original = hostJob(realm, () -> {
+                    calls.add("bound");
+                    if (calls.size() == 1) {
+                        bound[0].enqueue(realm);
+                    }
+                });
+                bound[0] = js.bindPromiseJob(realm, original.getFunctionData(), calls);
+                JSFunctionObject.PreparedJob job = bound[0];
+                assertSame(calls, JSFunction.getLexicalThis(job));
+                assertTrue(job.isOwnedBy(realm));
+                assertThrows(IllegalArgumentException.class, () -> js.bindPromiseJob(realm, realm.getObjectConstructor().getFunctionData(), calls));
+                assertThrows(IllegalArgumentException.class, () -> js.enqueueBoundPromiseJob(realm, job, JSArguments.createZeroArg(Undefined.instance, job)));
+                assertThrows(IllegalArgumentException.class, () -> job.enqueue(realm.createChildRealm()));
+                job.enqueue(realm);
+                assertFalse(js.getLanguage().getPromiseJobsQueueEmptyAssumption().isValid());
+                js.enqueuePromiseJob(realm, hostJob(realm, () -> calls.add("ordinary")));
+                job.enqueue(realm);
+                agent.processAllPromises(false);
+                assertEquals(List.of("bound", "ordinary", "bound", "bound"), calls);
+                agent.routing = true;
+                agent.accepted = job;
+                job.enqueue(realm);
+                agent.accepted = null;
+                job.enqueue(realm);
+                assertEquals(List.of(job, job), agent.routed);
+                agent.processAllPromises(false);
+                assertEquals(5, calls.size());
+                JSFunction.call(JSArguments.createZeroArg(Undefined.instance, agent.routed.get(0)));
+                assertEquals(6, calls.size());
+                realm.setAgent(new Agent());
+                assertFalse(job.isOwnedBy(realm));
+                assertThrows(IllegalArgumentException.class, () -> job.enqueue(realm));
             } finally {
                 context.leave();
             }

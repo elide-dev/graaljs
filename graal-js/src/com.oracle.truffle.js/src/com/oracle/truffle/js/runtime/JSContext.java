@@ -1089,11 +1089,32 @@ public class JSContext {
         if (!job.isOwnedBy(realm) || realm.getContext() != this) {
             throw new IllegalArgumentException("Prepared promise job belongs to a different realm, context or agent");
         }
+        enqueuePrivateJob(agent, job.getCallable(), job.arguments);
+    }
+
+    /**
+     * Bind the capture of a private call-only host root and prepare its zero-argument invocation
+     * together. Read the capture with {@link JSFunction#getLexicalThis}. The returned callable
+     * is its own handle. Its root must leave the argument slots unchanged.
+     */
+    public final JSFunctionObject.PreparedJob bindPromiseJob(JSRealm realm, JSFunctionData data, Object state) {
+        return getFunctionFactory(data).createPreparedJob(realm, data, state);
+    }
+
+    /** Internal queue entry point for {@link JSFunctionObject.PreparedJob#enqueue}. */
+    public final void enqueueBoundPromiseJob(JSRealm realm, JSFunctionObject.PreparedJob job, Object[] arguments) {
+        if (realm.getContext() != this || !job.isOwnedBy(realm) || !job.ownsArguments(arguments)) {
+            throw new IllegalArgumentException("Invalid prepared host job");
+        }
+        enqueuePrivateJob(realm.getAgent(), job, arguments);
+    }
+
+    private void enqueuePrivateJob(JSAgent agent, JSFunctionObject callable, Object[] arguments) {
         invalidatePromiseQueueNotUsedAssumption();
         if (agent.hasCustomPromiseJobQueue()) {
-            agent.enqueueRoutedPromiseJob(job.getCallable(), null, null);
+            agent.enqueueRoutedPromiseJob(callable, null, null);
         } else {
-            agent.enqueuePromiseJob(job.arguments);
+            agent.enqueuePromiseJob(arguments);
         }
     }
 

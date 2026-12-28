@@ -102,7 +102,7 @@ public class ArrayPrototypeBuiltinsTest {
     @Test
     public void testComparatorSnapshotAndStableMerges() {
         executeSourceForResult("""
-                        for (const n of [31, 32, 33, 4095, 4096, 4097, 8193, 16385]) {
+                        for (const n of [31, 32, 33, 47, 48, 49, 63, 64, 65, 4095, 4096, 4097, 8193, 16385]) {
                             const a = Array.from({length: n}, (_, i) => ({key: (i * 17) % 31, i}));
                             a.length += 2;
                             a[n] = undefined;
@@ -117,6 +117,10 @@ public class ArrayPrototypeBuiltinsTest {
                                     (copy[i-1].key === copy[i].key && copy[i-1].i >= copy[i].i))) throw Error('unstable');
                             }
                         }
+                        // Insert the last element of each otherwise ordered run after earlier ties.
+                        const runs = Array.from({length: 64}, (_, i) => ({key: i % 16 === 15 ? 5 : i % 16, i}));
+                        const ties = runs.toSorted((x, y) => (x.key - y.key) / 2 || -0).filter(x => x.key === 5);
+                        if (ties.map(x => x.i).join() !== '5,15,21,31,37,47,53,63') throw Error('tie order');
                         const source = Array.from({length: 65}, (_, i) => (i * 7) % 65);
                         let first = true;
                         const result = source.toSorted((x, y) => {

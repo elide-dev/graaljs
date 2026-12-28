@@ -41,3 +41,33 @@ assertSame(10, source.reduce(function(acc, v, i, a) {
     assertSameContent([acc, source[i], i, source], arguments);
     return acc + v;
 }, 0));
+
+const holder = {
+    collect() {
+        assertSame(holder, this);
+        return Array.from(arguments);
+    }
+};
+assertSameContent([source, 2], holder.collect(source, 2));
+assertSameContent([1, 2, 3], holder.collect(1, ...[2, 3]));
+assertSameContent([1, 2], holder.collect(...[], ...[1, 2]));
+assertSameContent([], args(...[], ...[]));
+
+const order = [];
+function first() { order.push(1); return 'a'; }
+function second() { order.push(2); return 'b'; }
+function stop() { throw new TypeError(); }
+assertSameContent(['a', 'b'], args(first(), second()));
+assertThrows(() => holder.collect(stop(), second()), TypeError);
+assertSameContent([1, 2], order);
+
+function* suspend() {
+    return holder.collect(first(), ...(yield 3));
+}
+const it = suspend();
+assertSame(3, it.next().value);
+const original = holder.collect;
+holder.collect = stop;
+assertSameContent(['a', 'b', 'c'], it.next(['b', 'c']).value);
+assertSameContent([1, 2, 1], order);
+holder.collect = original;

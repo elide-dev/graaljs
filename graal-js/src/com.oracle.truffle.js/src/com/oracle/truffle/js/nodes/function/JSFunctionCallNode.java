@@ -486,12 +486,24 @@ public abstract class JSFunctionCallNode extends JavaScriptNode implements JavaS
     }
 
     @ExplodeLoop
-    protected static Object[] executeFillObjectArraySpread(JavaScriptNode[] arguments, VirtualFrame frame, Object[] args, int fixedArgumentsLength) {
-        // assume size that avoids growing
-        SimpleArrayList<Object> argList = SimpleArrayList.create((long) fixedArgumentsLength + arguments.length + JSConfig.SpreadArgumentPlaceholderCount);
-        for (int i = 0; i < fixedArgumentsLength; i++) {
-            argList.addUnchecked(args[i]);
+    private static Object[] createCallArguments(VirtualFrame frame, Object target, Object function, JavaScriptNode[] arguments) {
+        if (arguments.length == 2) {
+            return JSArguments.create(target, function, arguments[0].execute(frame), arguments[1].execute(frame));
         }
+        Object[] args = JSArguments.createInitial(target, function, arguments.length);
+        for (int i = 0; i < arguments.length; i++) {
+            assert !(arguments[i] instanceof SpreadArgumentNode);
+            args[i + JSArguments.RUNTIME_ARGUMENT_COUNT] = arguments[i].execute(frame);
+        }
+        return args;
+    }
+
+    @ExplodeLoop
+    private static Object[] createSpreadCallArguments(VirtualFrame frame, Object target, Object function, JavaScriptNode[] arguments) {
+        // Append the receiver and function directly instead of allocating a temporary call frame.
+        SimpleArrayList<Object> argList = SimpleArrayList.create((long) JSArguments.RUNTIME_ARGUMENT_COUNT + arguments.length + JSConfig.SpreadArgumentPlaceholderCount);
+        argList.addUnchecked(target);
+        argList.addUnchecked(function);
         for (int i = 0; i < arguments.length; i++) {
             if (arguments[i] instanceof SpreadArgumentNode) {
                 ((SpreadArgumentNode) arguments[i]).executeToList(frame, argList);
@@ -646,18 +658,8 @@ public abstract class JSFunctionCallNode extends JavaScriptNode implements JavaS
         }
 
         @Override
-        protected final Object[] createArguments(VirtualFrame frame, Object target, Object function) {
-            Object[] args = JSArguments.createInitial(target, function, arguments.length);
-            return executeFillObjectArray(frame, args, JSArguments.RUNTIME_ARGUMENT_COUNT);
-        }
-
-        @ExplodeLoop
-        protected Object[] executeFillObjectArray(VirtualFrame frame, Object[] args, int delta) {
-            for (int i = 0; i < arguments.length; i++) {
-                assert !(arguments[i] instanceof SpreadArgumentNode);
-                args[i + delta] = arguments[i].execute(frame);
-            }
-            return args;
+        protected Object[] createArguments(VirtualFrame frame, Object target, Object function) {
+            return createCallArguments(frame, target, function, arguments);
         }
 
         @Override
@@ -687,8 +689,8 @@ public abstract class JSFunctionCallNode extends JavaScriptNode implements JavaS
         }
 
         @Override
-        protected Object[] executeFillObjectArray(VirtualFrame frame, Object[] args, int delta) {
-            return executeFillObjectArraySpread(arguments, frame, args, delta);
+        protected Object[] createArguments(VirtualFrame frame, Object target, Object function) {
+            return createSpreadCallArguments(frame, target, function, arguments);
         }
 
         @Override
@@ -957,9 +959,8 @@ public abstract class JSFunctionCallNode extends JavaScriptNode implements JavaS
         }
 
         @Override
-        protected final Object[] createArguments(VirtualFrame frame, Object target, Object function) {
-            Object[] args = JSArguments.createInitial(target, function, arguments.length);
-            return executeFillObjectArray(frame, args, JSArguments.RUNTIME_ARGUMENT_COUNT);
+        protected Object[] createArguments(VirtualFrame frame, Object target, Object function) {
+            return createCallArguments(frame, target, function, arguments);
         }
 
         @Override
@@ -977,15 +978,6 @@ public abstract class JSFunctionCallNode extends JavaScriptNode implements JavaS
                         throw e;
                     }
                 }
-            }
-            return args;
-        }
-
-        @ExplodeLoop
-        protected Object[] executeFillObjectArray(VirtualFrame frame, Object[] args, int delta) {
-            for (int i = 0; i < arguments.length; i++) {
-                assert !(arguments[i] instanceof SpreadArgumentNode);
-                args[i + delta] = arguments[i].execute(frame);
             }
             return args;
         }
@@ -1021,8 +1013,8 @@ public abstract class JSFunctionCallNode extends JavaScriptNode implements JavaS
         }
 
         @Override
-        protected Object[] executeFillObjectArray(VirtualFrame frame, Object[] args, int delta) {
-            return executeFillObjectArraySpread(arguments, frame, args, delta);
+        protected Object[] createArguments(VirtualFrame frame, Object target, Object function) {
+            return createSpreadCallArguments(frame, target, function, arguments);
         }
 
         @Override

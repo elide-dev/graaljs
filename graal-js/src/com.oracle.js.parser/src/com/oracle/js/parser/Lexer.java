@@ -139,6 +139,11 @@ public final class Lexer extends Scanner implements StringPool {
     /** Map to intern strings during parsing (memory footprint). */
     private final Map<String, TruffleString> internedStrings;
 
+    // Avoid creating and hashing a substring for each repeated identifier in this source.
+    private static final int IDENTIFIER_CACHE_SIZE = 32;
+    private final String[] identifierNames;
+    private final TruffleString[] identifierValues;
+
     private static final int JAVASCRIPT_WHITESPACE_HIGH_START = '\u1680'; // Ogham space mark
 
     /**
@@ -189,6 +194,8 @@ public final class Lexer extends Scanner implements StringPool {
 
         this.pauseOnFunctionBody = pauseOnFunctionBody;
         this.internedStrings = new HashMap<>();
+        this.identifierNames = new String[IDENTIFIER_CACHE_SIZE];
+        this.identifierValues = new TruffleString[IDENTIFIER_CACHE_SIZE];
     }
 
     private Lexer(final Lexer lexer, final State state) {
@@ -209,6 +216,8 @@ public final class Lexer extends Scanner implements StringPool {
         last = EOL;
         pauseOnFunctionBody = false;
         internedStrings = lexer.internedStrings;
+        identifierNames = lexer.identifierNames;
+        identifierValues = lexer.identifierValues;
     }
 
     static class State extends Scanner.State {
@@ -917,6 +926,27 @@ public final class Lexer extends Scanner implements StringPool {
      * @return Ident string or null if an error.
      */
     private TruffleString valueOfIdent(final int start, final int length, final boolean convertUnicode) {
+        if (!convertUnicode || length == 0) {
+            return stringIntern(source.getString(start, length));
+        }
+
+        // Use the raw spelling as the key. Always compare the full range on a slot hit.
+        int slot = (length * 7 + 2 * content.charAt(start) + content.charAt(start + length - 1)) & (IDENTIFIER_CACHE_SIZE - 1);
+        String name = identifierNames[slot];
+        if (name != null && name.length() == length && content.regionMatches(start, name, 0, length)) {
+            return identifierValues[slot];
+        }
+
+        name = source.getString(start, length);
+        TruffleString value = name.indexOf('\\') < 0 ? stringIntern(name) : valueOfEscapedIdent(start, length);
+        if (value != null) {
+            identifierNames[slot] = name;
+            identifierValues[slot] = value;
+        }
+        return value;
+    }
+
+    private TruffleString valueOfEscapedIdent(final int start, final int length) {
         // End of scan.
         final int end = start + length;
         // Buffer for recording characters.
@@ -930,7 +960,7 @@ public final class Lexer extends Scanner implements StringPool {
             char curCh0 = content.charAt(pos);
 
             // If escape character.
-            if (convertUnicode && curCh0 == '\\' && charAt(pos + 1) == 'u') {
+            if (curCh0 == '\\' && charAt(pos + 1) == 'u') {
                 // Save the current position.
                 final int savePosition = position;
                 reset(pos + 2);

@@ -121,10 +121,17 @@ public abstract class IterableToListNode extends JavaScriptBaseNode {
         // values before a consumer can invoke a constructor, mapping function or conversion.
         Object elements = JSArray.arrayGetArray(array);
         SimpleArrayList<Object> values = new SimpleArrayList<>(length);
-        for (int i = 0; i < length; i++) {
-            int element = elements instanceof byte[] bytes ? bytes[i] : ((int[]) elements)[i];
-            values.addUnchecked(element);
-            TruffleSafepoint.poll(this);
+        if (elements instanceof byte[] bytes) {
+            for (int i = 0; i < length; i++) {
+                values.addUnchecked((int) bytes[i]);
+                TruffleSafepoint.poll(this);
+            }
+        } else {
+            int[] ints = (int[]) elements;
+            for (int i = 0; i < length; i++) {
+                values.addUnchecked(ints[i]);
+                TruffleSafepoint.poll(this);
+            }
         }
         iterator.setNextIndex(length);
         iterator.setIteratedObject(Undefined.instance);

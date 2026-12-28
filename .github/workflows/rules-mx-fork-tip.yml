@@ -20,6 +20,8 @@ jobs:
           persist-credentials: false
       - name: Check the Bazel launcher
         run: python3 ci/elide/test-bazel-launcher.py
+      - name: Check local performance reports
+        run: python3 -B -m unittest discover -s ci/elide/perf
       - uses: ./.github/actions/setup-bazel
       - name: Build and test GraalJS
         shell: bash

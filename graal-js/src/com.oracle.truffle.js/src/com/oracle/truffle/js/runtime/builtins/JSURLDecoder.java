@@ -71,7 +71,6 @@ import java.nio.charset.Charset;
 import java.nio.charset.CharsetDecoder;
 import java.nio.charset.CoderResult;
 import java.nio.charset.CodingErrorAction;
-import java.nio.charset.StandardCharsets;
 
 import com.oracle.truffle.api.CompilerDirectives.TruffleBoundary;
 import com.oracle.truffle.api.strings.TruffleString;
@@ -93,34 +92,34 @@ public class JSURLDecoder {
     public TruffleString decode(TruffleString string) {
         int strLen = Strings.length(string);
         TruffleStringBuilderUTF16 sb = null;
-        CharsetDecoder decoder = StandardCharsets.UTF_8.newDecoder();
         int k = 0;
 
         while (k < strLen) {
-            char c = Strings.charAt(string, k);
-            if (c != '%') {
+            if (Strings.charAt(string, k) != '%') {
+                int next = Strings.indexOf(string, '%', k + 1);
+                int end = next < 0 ? strLen : next;
                 if (sb != null) {
-                    Strings.builderAppend(sb, c);
+                    Strings.builderAppend(sb, string, k, end);
                 }
+                k = end;
             } else {
                 if (sb == null) {
                     sb = JSURLEncoder.allocStringBuilder(string, k, strLen);
                 }
-                k = decodeConvert(string, strLen, k, sb, decoder);
+                k = decodeConvert(string, strLen, k, sb) + 1;
             }
-            k++;
         }
         return sb != null ? Strings.builderToString(sb) : string;
     }
 
-    private int decodeConvert(TruffleString string, int strLen, int start, TruffleStringBuilderUTF16 buffer, CharsetDecoder decoder) {
+    private int decodeConvert(TruffleString string, int strLen, int start, TruffleStringBuilderUTF16 buffer) {
         int k = start;
         if (k + 2 >= strLen) {
             throw Errors.createURIError("illegal escape sequence");
         }
         int hex1 = getHexValue(Strings.charAt(string, k + 1));
         int hex2 = getHexValue(Strings.charAt(string, k + 2));
-        byte b = (byte) ((hex1 << 4) + hex2);
+        int b = (hex1 << 4) + hex2;
         k += 2;
         if ((b & 0x80) == 0) { // vi. most significant bit is 0
             char c = (char) b;
@@ -130,52 +129,58 @@ public class JSURLDecoder {
                 Strings.builderAppend(buffer, string, start, k + 1);
             }
         } else { // vii. most significant bit is 1
-            k = decodeConvertIntl(string, strLen, k, b, buffer, decoder);
+            k = decodeConvertIntl(string, strLen, k, b, buffer);
         }
         return k;
     }
 
-    private int decodeConvertIntl(TruffleString string, int strLen, int kParam, byte b, TruffleStringBuilderUTF16 buffer, CharsetDecoder decoder) {
+    private static int decodeConvertIntl(TruffleString string, int strLen, int kParam, int b, TruffleStringBuilderUTF16 buffer) {
         int k = kParam;
-        int n = findN(b);
-        if (n == 1 || n > 4) {
+        // Decode one UTF-8 scalar directly from its percent escapes.
+        int remaining;
+        int codePoint;
+        int minimum;
+        if (b < 0xC0 || b >= 0xF8) {
+            throw invalidEncodingError();
+        } else if (b < 0xE0) {
+            remaining = 1;
+            codePoint = b & 0x1F;
+            minimum = 0x80;
+        } else if (b < 0xF0) {
+            remaining = 2;
+            codePoint = b & 0x0F;
+            minimum = 0x800;
+        } else {
+            remaining = 3;
+            codePoint = b & 0x07;
+            minimum = 0x10000;
+        }
+        if (k + 3 * remaining >= strLen) {
             throw invalidEncodingError();
         }
-        byte[] octetsB = new byte[n];
-        octetsB[0] = b;
-        if ((k + (3 * (n - 1))) >= strLen) {
-            throw invalidEncodingError();
-        }
-        int j = 1;
-        while (j < n) {
+        for (int j = 0; j < remaining; j++) {
             k++;
             if (Strings.charAt(string, k) != '%') {
                 throw invalidEncodingError();
             }
             int hex3 = getHexValue(Strings.charAt(string, k + 1));
             int hex4 = getHexValue(Strings.charAt(string, k + 2));
-            byte b2 = (byte) ((hex3 << 4) + hex4);
+            int b2 = (hex3 << 4) + hex4;
             if ((b2 & 0xC0) != 0x80) {
                 throw invalidEncodingError();
             }
             k += 2;
-            octetsB[j] = b2;
-            j++;
+            codePoint = (codePoint << 6) | (b2 & 0x3F);
         }
-        ByteBuffer bb = ByteBuffer.wrap(octetsB);
-        CharBuffer cb = CharBuffer.wrap(new char[2]);
-        decoder.reset();
-        cb.rewind();
-        CoderResult coderResult = decoder.decode(bb, cb, true);
-        if (coderResult.isError()) {
+        // Reject overlong encodings, surrogate code points and values above U+10FFFF.
+        if (codePoint < minimum || (codePoint >= Character.MIN_SURROGATE && codePoint <= Character.MAX_SURROGATE) || codePoint > Character.MAX_CODE_POINT) {
             throw invalidEncodingError();
         }
-        if (cb.position() == 1) {
-            assert !isReserved(cb.get(0));
-            Strings.builderAppend(buffer, cb.get(0));
+        if (Character.isBmpCodePoint(codePoint)) {
+            Strings.builderAppend(buffer, (char) codePoint);
         } else {
-            Strings.builderAppend(buffer, cb.get(0));
-            Strings.builderAppend(buffer, cb.get(1));
+            Strings.builderAppend(buffer, Character.highSurrogate(codePoint));
+            Strings.builderAppend(buffer, Character.lowSurrogate(codePoint));
         }
         return k;
     }
@@ -197,31 +202,6 @@ public class JSURLDecoder {
             return JSURLEncoder.reservedURISet.get(c);
         }
         return false;
-    }
-
-    private static int findN(byte b) {
-        if ((b & 0x40) == 0) {
-            return 1;
-        }
-        if ((b & 0x20) == 0) {
-            return 2;
-        }
-        if ((b & 0x10) == 0) {
-            return 3;
-        }
-        if ((b & 0x08) == 0) {
-            return 4;
-        }
-        if ((b & 0x04) == 0) {
-            return 5;
-        }
-        if ((b & 0x02) == 0) {
-            return 6;
-        }
-        if ((b & 0x01) == 0) {
-            return 7;
-        }
-        return 8;
     }
 
     @TruffleBoundary

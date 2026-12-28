@@ -110,3 +110,15 @@ assertSameContent(observedKeys, JSON.parse(keyText, function (key, value) {
     if (key !== '') assertSame(value, key);
     return value;
 }));
+
+// A hole or an object ends the primitive string prefix. Later values may still change.
+const suffix = ['head', {toJSON() { suffix[2] = 'new'; return 'middle'; }}, 'old'];
+assertSame('["head","middle","new"]', JSON.stringify(suffix));
+const partial = ['first', , 'last'];
+Object.setPrototypeOf(partial, {get 1() { partial[2] = 'changed'; return 'inherited'; }});
+assertSame('["first","inherited","changed"]', JSON.stringify(partial));
+const stringArray = Array.from({length: 10}, (_, i) => String(i));
+stringArray.length = 3;
+stringArray.length = 5;
+assertSame('["0","1","2",null,null]', JSON.stringify(stringArray));
+assertSame('["a","B"]', JSON.stringify(['a','b'], (k, v) => k === '1' ? 'B' : v));

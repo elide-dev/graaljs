@@ -72,8 +72,10 @@ import com.oracle.truffle.js.nodes.cast.JSToNumberNode;
 import com.oracle.truffle.js.nodes.cast.JSToStringNode;
 import com.oracle.truffle.js.nodes.function.JSBuiltin;
 import com.oracle.truffle.js.nodes.function.JSBuiltinNode;
+import com.oracle.truffle.js.nodes.function.JSFunctionCallNode;
 import com.oracle.truffle.js.nodes.unary.IsCallableNode;
 import com.oracle.truffle.js.nodes.unary.JSIsArrayNode;
+import com.oracle.truffle.js.runtime.JSArguments;
 import com.oracle.truffle.js.runtime.JSConfig;
 import com.oracle.truffle.js.runtime.JSContext;
 import com.oracle.truffle.js.runtime.JSRealm;
@@ -198,7 +200,8 @@ public final class JSONBuiltins extends JSBuiltinsContainer.SwitchEnum<JSONBuilt
         protected Object parse(Object value, Object reviver,
                         @Cached @Shared @SuppressWarnings("unused") IsCallableNode isCallable,
                         @Cached @Shared JSToStringNode toStringNode,
-                        @Cached("create(getContext(), EMPTY_STRING)") CreateDataPropertyNode createWrapperPropertyNode) {
+                        @Cached("create(getContext(), EMPTY_STRING)") CreateDataPropertyNode createWrapperPropertyNode,
+                        @Cached("createCall()") JSFunctionCallNode callReviver) {
             TruffleString text = toStringNode.executeString(value);
             boolean withSource = getContext().getEcmaScriptVersion() >= JSConfig.ECMAScript2026;
             JSRealm realm = getRealm();
@@ -211,7 +214,7 @@ public final class JSONBuiltins extends JSBuiltinsContainer.SwitchEnum<JSONBuilt
                 unfiltered = snapshot.value();
             }
             createWrapperPropertyNode.executeVoid(root, unfiltered);
-            return internalizeJSONProperty(root, Strings.EMPTY_STRING, reviver, text, snapshot, withSource);
+            return internalizeJSONProperty(root, Strings.EMPTY_STRING, reviver, callReviver, snapshot, withSource);
         }
 
         @TruffleBoundary(transferToInterpreterOnException = false)
@@ -220,11 +223,11 @@ public final class JSONBuiltins extends JSBuiltinsContainer.SwitchEnum<JSONBuilt
         }
 
         @TruffleBoundary
-        private Object internalizeJSONProperty(JSObject holder, TruffleString property, Object reviverFn, TruffleString input, JSONParseRecord parseRecord, boolean withSource) {
+        private Object internalizeJSONProperty(JSObject holder, TruffleString property, Object reviverFn, JSFunctionCallNode callReviver, JSONParseRecord parseRecord, boolean withSource) {
             Object value = JSObject.get(holder, property);
             assert !(value instanceof JSONParseRecord);
 
-            JSObject contextObject = JSOrdinary.create(getContext(), getRealm());
+            JSObject contextObject = withSource ? JSOrdinary.create(getContext(), getRealm()) : null;
 
             boolean useParseRecord = false;
             if (parseRecord != null && JSRuntime.isSameValue(parseRecord.value(), value)) {
@@ -241,7 +244,7 @@ public final class JSONBuiltins extends JSBuiltinsContainer.SwitchEnum<JSONBuilt
                     for (int i = 0; i < len; i++) {
                         TruffleString stringIndex = Strings.fromInt(i);
                         JSONParseRecord elementRecord = i < elementRecordsLen ? parseRecord.elements().get(i) : null;
-                        Object newElement = internalizeJSONProperty(object, stringIndex, reviverFn, input, elementRecord, withSource);
+                        Object newElement = internalizeJSONProperty(object, stringIndex, reviverFn, callReviver, elementRecord, withSource);
                         if (newElement == Undefined.instance) {
                             JSObject.delete(object, i);
                         } else {
@@ -251,7 +254,7 @@ public final class JSONBuiltins extends JSBuiltinsContainer.SwitchEnum<JSONBuilt
                 } else {
                     for (TruffleString p : JSObject.enumerableOwnNames(object)) {
                         JSONParseRecord entryRecord = useParseRecord ? parseRecord.entries().get(p) : null;
-                        Object newElement = internalizeJSONProperty(object, p, reviverFn, input, entryRecord, withSource);
+                        Object newElement = internalizeJSONProperty(object, p, reviverFn, callReviver, entryRecord, withSource);
                         if (newElement == Undefined.instance) {
                             JSObject.delete(object, p);
                         } else {
@@ -261,9 +264,9 @@ public final class JSONBuiltins extends JSBuiltinsContainer.SwitchEnum<JSONBuilt
                 }
             }
 
-            return JSRuntime.call(reviverFn, holder, withSource
-                            ? new Object[]{property, value, contextObject}
-                            : new Object[]{property, value});
+            return callReviver.executeCall(withSource
+                            ? JSArguments.create(holder, reviverFn, property, value, contextObject)
+                            : JSArguments.create(holder, reviverFn, property, value));
         }
     }
 

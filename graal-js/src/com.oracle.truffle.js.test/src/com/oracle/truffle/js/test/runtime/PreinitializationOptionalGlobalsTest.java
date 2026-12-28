@@ -76,6 +76,36 @@ public class PreinitializationOptionalGlobalsTest {
     }
 
     @Test
+    public void configurableCommonJSAccessors() throws Exception {
+        String code = """
+                        (() => {
+                            const keys = ['__dirname', '__filename', 'module', 'exports'];
+                            const flags = keys.map(key => {
+                                const d = Object.getOwnPropertyDescriptor(globalThis, key);
+                                if (typeof d.get !== 'function' || d.set !== undefined || d.enumerable) throw Error(key);
+                                return d.configurable;
+                            });
+                            for (const key of ['module', 'exports']) {
+                                flags.push(Reflect.defineProperty(globalThis, key, {value: 42}) && globalThis[key] === 42);
+                            }
+                            return flags.join();
+                        })()
+                        """;
+        for (boolean configurable : new boolean[]{false, true}) {
+            Map<String, String> options = options("true", "true", "true", "true");
+            if (configurable) {
+                options.put(JSContextOptions.COMMONJS_CONFIGURABLE_MODULE_EXPORTS_NAME, "true");
+            }
+            String expected = configurable ? "false,false,true,true,true,true" : "false,false,false,false,false,false";
+            try (Context context = newContextBuilder(options).build()) {
+                assertEquals(expected, context.eval("js", code).asString());
+            }
+            assertEquals(expected, preinitializeAndEval(options, options, code, false));
+            assertEquals(expected, preinitializeAndEval(options, options, code, true));
+        }
+    }
+
+    @Test
     public void optionsDisabledAtRuntimeRemoveGlobals() throws Exception {
         assertEquals("false,undefined,undefined,undefined,undefined,function,string,object",
                         preinitializeAndEval(options("true", "true", "true", "true"), options("false", "false", "false", "false"), GLOBALS));

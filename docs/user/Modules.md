@@ -207,6 +207,11 @@ The `"js.commonjs-require-cwd"` option can be used to specify the main folder wh
 As an example, this can be the directory where the `npm install` command was executed, or the directory containing your main _node\_modules/_ directory.
 Any NPM module will be resolved relative to that directory, including any built-in replacement specified using `"js.commonjs-core-modules-replacements"`.
 
+Embedders that wrap or shadow the CommonJS `module` and `exports` globals can set the experimental option `js.commonjs-configurable-module-exports=true`.
+This makes both accessors configurable when the realm creates them, avoiding a later change to the global object layout.
+The default is `false`. The option leaves `__filename` and `__dirname` unchanged and has no effect when CommonJS is disabled.
+Use the same setting during context preinitialization and at run time to allow reuse of the preinitialized context.
+
 ##### Differences with Node.js built-in `require()` function
 
 The `Context` built-in `require()` function can load regular NPM modules implemented in JavaScript, but cannot load native NPM modules.

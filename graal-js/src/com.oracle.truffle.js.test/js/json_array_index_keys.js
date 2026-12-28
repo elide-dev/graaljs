@@ -100,3 +100,13 @@ const bound = function (key, value) {
     return value;
 }.bind(nested);
 assertSame('{"x":3}', JSON.stringify(nested, bound));
+
+const observedKeys = Array.from({length: 513}, (_, i) => String(i));
+const keyText = JSON.stringify(observedKeys, function (key, value) {
+    if (key !== '') assertSame(value, key);
+    return value;
+});
+assertSameContent(observedKeys, JSON.parse(keyText, function (key, value) {
+    if (key !== '') assertSame(value, key);
+    return value;
+}));

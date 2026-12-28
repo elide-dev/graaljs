@@ -275,7 +275,7 @@ public abstract class JSONStringifyStringNode extends JavaScriptBaseNode {
             Object toJSON = getToJSONMethod(value);
             if (JSRuntime.isCallable(toJSON)) {
                 if (key == null) {
-                    key = Strings.fromInt(index);
+                    key = JSONData.indexKey(index);
                 }
                 value = callToJSONMethod(key, value, toJSON);
             }
@@ -283,7 +283,7 @@ public abstract class JSONStringifyStringNode extends JavaScriptBaseNode {
 
         if (data.getReplacerFnObj() != null) {
             if (key == null) {
-                key = Strings.fromInt(index);
+                key = JSONData.indexKey(index);
             }
             if (callReplacerFunction == null) {
                 CompilerDirectives.transferToInterpreterAndInvalidate();
@@ -467,7 +467,7 @@ public abstract class JSONStringifyStringNode extends JavaScriptBaseNode {
                 } else if (isForeign) {
                     strPPrepared = getPreparedJSONPropertyValueFromForeignArray(data, index, value);
                 } else {
-                    strPPrepared = getPreparedJSONPropertyValue(data, Strings.fromInt(index), value);
+                    strPPrepared = getPreparedJSONPropertyValue(data, JSONData.indexKey(index), value);
                 }
                 if (isStringifyable(strPPrepared)) {
                     serializeJSONPropertyValue(sb, data, strPPrepared);

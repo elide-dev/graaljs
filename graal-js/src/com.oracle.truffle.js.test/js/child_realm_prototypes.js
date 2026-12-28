@@ -69,3 +69,13 @@ const other = loadWithNewGlobal({name: 'regex.js', script: '({rx: /a/d, Array})'
 const result = match(other.rx);
 assertSame(other.Array.prototype, Object.getPrototypeOf(result));
 assertSame(other.Array.prototype, Object.getPrototypeOf(result.indices));
+
+// Reuse the same builtin call site across realms and restore its caller after an abrupt return.
+function makeArray(ctor, size) { return ctor(size); }
+for (let i = 0; i < 100; i++) {
+    assertSame(Array.prototype, Object.getPrototypeOf(makeArray(Array, 1)));
+    assertSame(remote.Array.prototype, Object.getPrototypeOf(makeArray(remote.Array, 1)));
+}
+const remoteRangeError = loadWithNewGlobal({name: 'range.js', script: '({Array, RangeError})'});
+assertThrows(() => makeArray(remoteRangeError.Array, -1), remoteRangeError.RangeError);
+assertSame(Array.prototype, Object.getPrototypeOf(makeArray(Array, 1)));

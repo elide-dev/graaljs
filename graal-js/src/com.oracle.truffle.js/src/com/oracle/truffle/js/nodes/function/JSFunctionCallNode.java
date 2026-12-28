@@ -1298,7 +1298,7 @@ public abstract class JSFunctionCallNode extends JavaScriptNode implements JavaS
             assert functionData.getContext() == JSContext.get(this);
             // Consult the live assumption on the cached context before checking the target kind.
             boolean checkRealm = !functionData.getContext().neverCreatedChildRealms() && needsFunctionRealm(functionData, flags);
-            JSRealm previousRealm = checkRealm ? JSFunction.enterFunctionRealm(this, arguments) : null;
+            JSRealm previousRealm = checkRealm ? JSFunction.enterFunctionRealmIfDifferent(this, (JSFunctionObject) JSArguments.getFunctionObject(arguments)) : null;
             try {
                 return executeCallInRealm(arguments);
             } finally {

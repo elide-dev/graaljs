@@ -386,7 +386,7 @@ public final class JSFunction extends JSNonProxy {
     public static JSRealm enterFunctionRealm(Node node, JSFunctionObject functionObject) {
         assert functionObject.getFunctionData().callTargetNeedsRealmTransition();
         if (!JSContext.get(node).neverCreatedChildRealms()) {
-            return enterFunctionRealmImpl(node, functionObject);
+            return enterFunctionRealmIfDifferent(node, functionObject);
         }
         return null;
     }
@@ -399,12 +399,18 @@ public final class JSFunction extends JSNonProxy {
     public static JSRealm enterFunctionRealm(Node node, Object[] arguments) {
         assert ((JSFunctionObject) JSArguments.getFunctionObject(arguments)).getFunctionData().callTargetNeedsRealmTransition();
         if (!JSContext.get(node).neverCreatedChildRealms()) {
-            return enterFunctionRealmImpl(node, (JSFunctionObject) JSArguments.getFunctionObject(arguments));
+            return enterFunctionRealmIfDifferent(node, (JSFunctionObject) JSArguments.getFunctionObject(arguments));
         }
         return null;
     }
 
-    private static JSRealm enterFunctionRealmImpl(Node node, JSFunctionObject functionObject) {
+    /**
+     * Enters the callee's realm when the caller has already checked that child realms exist
+     * and the target requires a realm transition.
+     */
+    public static JSRealm enterFunctionRealmIfDifferent(Node node, JSFunctionObject functionObject) {
+        assert !JSContext.get(node).neverCreatedChildRealms();
+        assert functionObject.getFunctionData().callTargetNeedsRealmTransition();
         JSRealm functionRealm = functionObject.getRealm();
         if (JSRealm.get(node) != functionRealm) {
             return JSRealm.getMain(node).enterRealm(node, functionRealm);
@@ -413,7 +419,7 @@ public final class JSFunction extends JSNonProxy {
     }
 
     /**
-     * Restores the realm returned by either {@code enterFunctionRealm} overload.
+     * Restores the previous realm after a function call.
      */
     public static void leaveFunctionRealm(Node node, JSRealm previousRealm) {
         if (previousRealm != null) {

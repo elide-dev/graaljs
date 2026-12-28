@@ -1,0 +1,20 @@
+#!/usr/bin/env bash
+set -euo pipefail
+cd "$(dirname "$0")"
+: "${MYNA_JAR:?Point MYNA_JAR at the Elide-pinned Myna 0.30.0 jar}"
+: "${MX_ALT_OUTPUT_ROOT:?Use an isolated mx output root}"
+export CARGO_TARGET_DIR="${CARGO_TARGET_DIR:-$MX_ALT_OUTPUT_ROOT/ts-native}"
+out="$MX_ALT_OUTPUT_ROOT/ts"
+mkdir -p "$out"
+cargo build --locked --message-format=json > "$out/build.json"
+gen=$(python3 - "$out/build.json" <<'PY'
+import json, sys
+for line in open(sys.argv[1]):
+    msg = json.loads(line)
+    if msg["reason"] == "build-script-executed" and "graaljs-typescript" in msg["package_id"]:
+        print(msg["out_dir"] + "/myna")
+PY
+)
+cp=$(cd ../.. && mx classpath GRAALJS TRUFFLE_RUNTIME)
+javac -d "$out" -cp "$cp" -processorpath "$MX_ALT_OUTPUT_ROOT/truffle/dists/truffle-dsl-processor.jar" "$gen/TsNativesFFM.java" java/*.java
+java --enable-native-access=ALL-UNNAMED -Djava.library.path="$CARGO_TARGET_DIR/debug" -cp "$out:$cp" com.oracle.truffle.js.typescript.Spike "$@"

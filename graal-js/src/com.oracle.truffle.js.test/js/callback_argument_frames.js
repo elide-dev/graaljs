@@ -121,3 +121,32 @@ for (const packed of [[-128, 0, 127], [-2147483648, 2147483647], Array.from({len
     }, undefined, packed);
     assertSameContent(expected, result);
 }
+
+// GetIterator and the next getter can expose or advance an otherwise ordinary iterator.
+for (const values of [[-128, 127], [-2147483648, 2147483647]]) {
+    const expected = values.slice();
+    const exposed = values.values();
+    const iterable = {[Symbol.iterator]() { return exposed; }};
+    function mutate() {
+        values[0] = 42;
+        values.push(43);
+        assertTrue(exposed.next().done);
+        return 4;
+    }
+    assertSameContent([1, ...expected, 4], holder.collect(1, ...iterable, mutate()));
+}
+const advanced = [1, 2, 3].values();
+const advance = advanced.next;
+let reads = 0;
+Object.defineProperty(advanced, 'next', {get() {
+    reads++;
+    advance.call(this);
+    return advance;
+}});
+assertSameContent([2, 3], args(...advanced));
+assertSame(1, reads);
+const custom = [1, 2].values();
+let calls = 0;
+custom.next = () => ({value: 10, done: ++calls > 1});
+assertSameContent([10], args(...custom));
+assertSame(2, calls);

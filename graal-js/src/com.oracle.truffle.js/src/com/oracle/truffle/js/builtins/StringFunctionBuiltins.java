@@ -148,7 +148,7 @@ public final class StringFunctionBuiltins extends JSBuiltinsContainer.SwitchEnum
     protected Object createNode(JSContext context, JSBuiltin builtin, boolean construct, boolean newTarget, StringFunction builtinEnum) {
         switch (builtinEnum) {
             case fromCharCode:
-                return JSFromCharCodeNodeGen.create(context, builtin, args().varArgs().createArgumentNodes(context));
+                return JSFromCharCodeNodeGen.create(context, builtin, args().createArgumentNodes(context));
             case fromCodePoint:
                 return JSFromCodePointNodeGen.create(context, builtin, args().createArgumentNodes(context));
             case raw:
@@ -165,25 +165,30 @@ public final class StringFunctionBuiltins extends JSBuiltinsContainer.SwitchEnum
             super(context, builtin);
         }
 
-        @Specialization(guards = "args.length == 0")
-        protected Object fromCharCode(@SuppressWarnings("unused") Object[] args) {
-            return Strings.EMPTY_STRING;
-        }
-
-        @Specialization(guards = "args.length == 1")
-        protected Object fromCharCodeOneArg(Object[] args,
-                        @Shared @Cached JSToUInt16Node toUint16,
-                        @Cached TruffleString.FromCodePointNode fromCodePointNode) {
-            return Strings.fromCodePoint(fromCodePointNode, toUint16.executeChar(args[0]));
-        }
-
-        @Specialization(guards = "args.length >= 2")
-        protected Object fromCharCodeTwoOrMore(Object[] args,
-                        @Shared @Cached JSToUInt16Node toUint16,
+        @Specialization
+        protected TruffleString fromCharCode(VirtualFrame frame,
+                        @Cached InlinedConditionProfile surrogatePair,
+                        @Cached JSToUInt16Node toUint16,
+                        @Cached TruffleString.FromCodePointNode fromCodePointNode,
                         @Cached TruffleString.FromCharArrayUTF16Node fromCharArrayNode) {
-            char[] chars = new char[args.length];
-            for (int i = 0; i < args.length; i++) {
-                chars[i] = toUint16.executeChar(args[i]);
+            Object[] args = frame.getArguments();
+            int length = JSArguments.getUserArgumentCount(args);
+            if (length == 0) {
+                return Strings.EMPTY_STRING;
+            } else if (length == 1) {
+                return Strings.fromCodePoint(fromCodePointNode, toUint16.executeChar(JSArguments.getUserArgument(args, 0)));
+            } else if (length == 2) {
+                char first = toUint16.executeChar(JSArguments.getUserArgument(args, 0));
+                char second = toUint16.executeChar(JSArguments.getUserArgument(args, 1));
+                // A complete surrogate pair needs neither a temporary array nor a UTF-16 scan.
+                if (surrogatePair.profile(this, Character.isSurrogatePair(first, second))) {
+                    return Strings.fromCodePoint(fromCodePointNode, Character.toCodePoint(first, second));
+                }
+                return Strings.fromCharArray(fromCharArrayNode, new char[]{first, second});
+            }
+            char[] chars = new char[length];
+            for (int i = 0; i < length; i++) {
+                chars[i] = toUint16.executeChar(JSArguments.getUserArgument(args, i));
             }
             return Strings.fromCharArray(fromCharArrayNode, chars);
         }

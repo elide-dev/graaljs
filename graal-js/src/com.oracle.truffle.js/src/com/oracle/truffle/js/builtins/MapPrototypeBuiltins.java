@@ -502,7 +502,7 @@ public final class MapPrototypeBuiltins extends JSBuiltinsContainer.SwitchEnum<M
             while (cursor.advance()) {
                 Object value = cursor.getValue();
                 Object key = cursor.getKey();
-                callNode.executeCall(JSArguments.create(thisArg, callback, new Object[]{value, key, thisObj}));
+                callNode.executeCall(JSArguments.create(thisArg, callback, value, key, thisObj));
             }
             return Undefined.instance;
         }
@@ -527,7 +527,7 @@ public final class MapPrototypeBuiltins extends JSBuiltinsContainer.SwitchEnum<M
                     }
                     Object key = importValue.executeWithTarget(entryLib.readArrayElement(nextEntry, 0));
                     Object value = importValue.executeWithTarget(entryLib.readArrayElement(nextEntry, 1));
-                    callNode.executeCall(JSArguments.create(thisArg, callback, new Object[]{value, key, thisObj}));
+                    callNode.executeCall(JSArguments.create(thisArg, callback, value, key, thisObj));
                 }
             } catch (UnsupportedMessageException | InvalidArrayIndexException e) {
                 throw Errors.createTypeErrorInteropException(thisObj, e, "forEach", this);

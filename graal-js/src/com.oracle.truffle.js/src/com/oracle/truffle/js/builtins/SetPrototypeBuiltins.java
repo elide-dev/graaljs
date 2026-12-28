@@ -675,7 +675,7 @@ public final class SetPrototypeBuiltins extends JSBuiltinsContainer.SwitchEnum<S
             JSHashMap.Cursor cursor = thisObj.getEntries();
             while (cursor.advance()) {
                 Object key = cursor.getKey();
-                callNode.executeCall(JSArguments.create(thisArg, callback, new Object[]{key, key, thisObj}));
+                callNode.executeCall(JSArguments.create(thisArg, callback, key, key, thisObj));
             }
             return Undefined.instance;
         }

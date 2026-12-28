@@ -106,6 +106,24 @@ public class TemporalBuiltinsTest extends JSTest {
     }
 
     @Test
+    public void testNamedTimeZonesAcrossEnumeration() {
+        for (String zoneRules : new String[]{"false", "true"}) {
+            try (Context context = newContextBuilder(ID).option(TEMPORAL_NAME, "true").option("js.zone-rules-based-time-zones", zoneRules).build()) {
+                assertTrue(context.eval(ID, """
+                                const resolve = timeZone => new Intl.DateTimeFormat("en", {timeZone}).resolvedOptions().timeZone;
+                                const alias = resolve("us/eASTern");
+                                const primary = new Temporal.ZonedDateTime(0n, "amErica/new_york");
+                                const zones = Intl.supportedValuesOf("timeZone");
+                                alias === "US/Eastern" && resolve("US/EASTERN") === alias &&
+                                    primary.timeZoneId === "America/New_York" && primary.offset === "-05:00" &&
+                                    zones.includes(primary.timeZoneId) && !zones.includes(alias) &&
+                                    zones.join() === Intl.supportedValuesOf("timeZone").join();
+                                """).asBoolean());
+            }
+        }
+    }
+
+    @Test
     public void testSystemTimeZoneWithSubMinuteOffset() {
         try (Context context = newContextBuilder(ID).option(TEMPORAL_NAME, "true").timeZone(ZoneId.of("+05:30:45")).build()) {
             assertEquals("+05:31", context.eval(ID, "Temporal.Now.timeZoneId()").asString());

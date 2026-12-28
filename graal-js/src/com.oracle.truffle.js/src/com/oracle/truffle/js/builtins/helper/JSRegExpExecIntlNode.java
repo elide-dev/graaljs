@@ -98,26 +98,34 @@ public abstract class JSRegExpExecIntlNode extends JavaScriptBaseNode {
     static final int LIMIT = 3;
 
     protected final JSContext context;
+    protected final boolean testOnly;
     @Child private PropertyGetNode getExecNode;
     @Child private IsJSObjectNode isJSObjectNode;
     @Child private IsPristineObjectNode isPristineObjectNode;
     @Child private IsCallableNode isCallableNode = IsCallableNode.create();
     @Child private JSFunctionCallNode specialCallNode;
 
-    JSRegExpExecIntlNode(JSContext context) {
+    JSRegExpExecIntlNode(JSContext context, boolean testOnly) {
         this.context = context;
+        this.testOnly = testOnly;
     }
 
     @NeverDefault
     public static JSRegExpExecIntlNode create(JSContext context) {
-        return JSRegExpExecIntlNodeGen.create(context);
+        return JSRegExpExecIntlNodeGen.create(context, false);
+    }
+
+    /** Only the distinction between a match and null is observable to RegExp.prototype.test. */
+    @NeverDefault
+    public static JSRegExpExecIntlNode createForTest(JSContext context) {
+        return JSRegExpExecIntlNodeGen.create(context, true);
     }
 
     public abstract Object execute(Object regExp, TruffleString input);
 
     @Specialization
     protected final Object doRegExp(JSRegExpObject regExp, TruffleString input,
-                    @Cached("create(context)") JSRegExpExecBuiltinNode builtinExec,
+                    @Cached("create(context, testOnly)") JSRegExpExecBuiltinNode builtinExec,
                     @Cached @Shared InlinedConditionProfile isPristineProfile,
                     @Cached @Shared InlinedConditionProfile isCallableProfile,
                     @Cached @Shared InlinedConditionProfile validResultProfile) {
@@ -306,6 +314,7 @@ public abstract class JSRegExpExecIntlNode extends JavaScriptBaseNode {
     public abstract static class JSRegExpExecBuiltinNode extends JavaScriptBaseNode {
 
         private final JSContext context;
+        private final boolean testOnly;
         @Child private PropertySetNode setRegexResultNode;
         @Child private PropertySetNode setRegexOriginalInputNode;
         @Child private DynamicObject.PutNode setInputNode;
@@ -320,24 +329,32 @@ public abstract class JSRegExpExecIntlNode extends JavaScriptBaseNode {
         @Child private PropertySetNode setLastIndexNode;
         @Child private BuildGroupsObjectNode groupsBuilder;
 
-        JSRegExpExecBuiltinNode(JSContext context) {
+        JSRegExpExecBuiltinNode(JSContext context, boolean testOnly) {
             this.context = context;
+            this.testOnly = testOnly;
             this.ecmaScriptVersion = context.getEcmaScriptVersion();
-            this.setRegexResultNode = PropertySetNode.createSetHidden(JSArray.LAZY_REGEX_RESULT_ID, context);
-            this.setRegexOriginalInputNode = PropertySetNode.createSetHidden(JSArray.LAZY_REGEX_ORIGINAL_INPUT_ID, context);
-            this.setInputNode = DynamicObject.PutNode.create();
-            this.setIndexNode = DynamicObject.PutConstantNode.create();
-            this.setGroupsNode = DynamicObject.PutNode.create();
-            this.setIndicesNode = DynamicObject.PutNode.create();
-            this.setIndicesRegexResultNode = DynamicObject.PutNode.create();
-            this.setIndicesGroupsNode = DynamicObject.PutNode.create();
+            if (!testOnly) {
+                this.setRegexResultNode = PropertySetNode.createSetHidden(JSArray.LAZY_REGEX_RESULT_ID, context);
+                this.setRegexOriginalInputNode = PropertySetNode.createSetHidden(JSArray.LAZY_REGEX_ORIGINAL_INPUT_ID, context);
+                this.setInputNode = DynamicObject.PutNode.create();
+                this.setIndexNode = DynamicObject.PutConstantNode.create();
+                this.setGroupsNode = DynamicObject.PutNode.create();
+                this.setIndicesNode = DynamicObject.PutNode.create();
+                this.setIndicesRegexResultNode = DynamicObject.PutNode.create();
+                this.setIndicesGroupsNode = DynamicObject.PutNode.create();
+            }
             this.getLastIndexNode = PropertyGetNode.create(JSRegExp.LAST_INDEX, context);
             this.toLengthNode = JSToLengthNode.create();
         }
 
         @NeverDefault
         public static JSRegExpExecBuiltinNode create(JSContext context) {
-            return JSRegExpExecBuiltinNodeGen.create(context);
+            return create(context, false);
+        }
+
+        @NeverDefault
+        static JSRegExpExecBuiltinNode create(JSContext context, boolean testOnly) {
+            return JSRegExpExecBuiltinNodeGen.create(context, testOnly);
         }
 
         private Object getEmptyResult() {
@@ -402,7 +419,6 @@ public abstract class JSRegExpExecIntlNode extends JavaScriptBaseNode {
             Object flags = TRegexCompiledRegexAccessor.flags(compiledRegex, node, readFlags);
             boolean global = TRegexFlagsAccessor.global(flags, node, readGlobal);
             boolean sticky = ecmaScriptVersion >= 6 && TRegexFlagsAccessor.sticky(flags, node, readSticky);
-            boolean hasIndices = TRegexFlagsAccessor.hasIndices(flags, node, readHasIndices);
             long lastIndex = getLastIndex(regExp);
             if (global || sticky) {
                 if (invalidLastIndex.profile(node, lastIndex < 0 || lastIndex > Strings.length(input))) {
@@ -415,7 +431,8 @@ public abstract class JSRegExpExecIntlNode extends JavaScriptBaseNode {
 
             JSRealm thisRealm = getRealm();
             Object result = executeCompiledRegex(compiledRegex, input, lastIndex, node, invokeExec);
-            if (context.isOptionRegexpStaticResult() && TRegexResultAccessor.isMatch(result, node, readIsMatch)) {
+            boolean matched = TRegexResultAccessor.isMatch(result, node, readIsMatch);
+            if (context.isOptionRegexpStaticResult() && matched) {
                 if (isSameRealm(regExp, thisRealm)) {
                     if (areLegacyFeaturesEnabled.profile(node, JSRegExp.getLegacyFeaturesEnabled(regExp))) {
                         thisRealm.setStaticRegexResult(context, compiledRegex, input, lastIndex, result);
@@ -424,14 +441,17 @@ public abstract class JSRegExpExecIntlNode extends JavaScriptBaseNode {
                     }
                 }
             }
-            if (match.profile(node, TRegexResultAccessor.isMatch(result, node, readIsMatch))) {
+            if (match.profile(node, matched)) {
                 assert !sticky || TRegexResultAccessor.captureGroupStart(result, 0, node, getStart) == lastIndex;
                 if (global || sticky) {
                     setLastIndex(regExp, TRegexResultAccessor.captureGroupEnd(result, 0, node, getEnd));
                 }
-                if (ecmaScriptVersion < 6) {
+                // test only compares the result with null. Keep the raw match after all
+                // observable updates, without allocating a JS array, groups or indices.
+                if (testOnly || ecmaScriptVersion < 6) {
                     return result;
                 }
+                boolean hasIndices = TRegexFlagsAccessor.hasIndices(flags, node, readHasIndices);
                 int groupCount = TRegexCompiledRegexAccessor.groupCount(compiledRegex, node, readGroupCount);
                 return getMatchResult(regExp, result, groupCount, input, hasIndices, thisRealm);
             } else {

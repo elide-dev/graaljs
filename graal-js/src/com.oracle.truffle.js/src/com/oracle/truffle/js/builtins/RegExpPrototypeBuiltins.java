@@ -454,7 +454,7 @@ public final class RegExpPrototypeBuiltins extends JSBuiltinsContainer.SwitchEnu
 
         @Specialization
         protected static Object doRegExpString(JSRegExpObject thisObj, TruffleString inputStr,
-                        @Cached("create(getContext())") @Shared JSRegExpExecIntlNode regExpNode) {
+                        @Cached("createForTest(getContext())") @Shared JSRegExpExecIntlNode regExpNode) {
             Object result = regExpNode.execute(thisObj, inputStr);
             return result != Null.instance;
         }
@@ -463,7 +463,7 @@ public final class RegExpPrototypeBuiltins extends JSBuiltinsContainer.SwitchEnu
         protected static Object doObject(Object thisObj, Object input,
                         @Cached @SuppressWarnings("unused") IsJSObjectNode isObjectNode,
                         @Cached JSToStringNode toStringNode,
-                        @Cached("create(getContext())") @Shared JSRegExpExecIntlNode regExpNode) {
+                        @Cached("createForTest(getContext())") @Shared JSRegExpExecIntlNode regExpNode) {
             TruffleString inputStr = toStringNode.executeString(input);
             Object result = regExpNode.execute(thisObj, inputStr);
             return result != Null.instance;

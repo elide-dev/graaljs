@@ -238,14 +238,14 @@ public abstract class JSONStringifyStringNode extends JavaScriptBaseNode {
     @TruffleBoundary
     private Object getPreparedJSONPropertyValueFromJSArray(JSONData data, int key, JSObject holder) {
         Object value = JSObject.get(holder, key);
-        return prepareJSONPropertyValue(data, Strings.fromInt(key), holder, value);
+        return prepareJSONPropertyValue(data, null, key, holder, value);
     }
 
     @TruffleBoundary
     private Object getPreparedJSONPropertyValueFromForeignArray(JSONData data, int key, Object holder) {
         assert JSGuards.isForeignObject(holder);
         Object value = truffleRead(holder, key);
-        return prepareJSONPropertyValue(data, Strings.fromInt(key), holder, value);
+        return prepareJSONPropertyValue(data, null, key, holder, value);
     }
 
     /**
@@ -254,7 +254,13 @@ public abstract class JSONStringifyStringNode extends JavaScriptBaseNode {
      *
      * @see #serializeJSONPropertyValue
      */
-    private Object prepareJSONPropertyValue(JSONData data, Object key, Object holder, Object valueArg) {
+    private Object prepareJSONPropertyValue(JSONData data, TruffleString key, Object holder, Object value) {
+        return prepareJSONPropertyValue(data, key, -1, holder, value);
+    }
+
+    private Object prepareJSONPropertyValue(JSONData data, TruffleString key, int index, Object holder, Object valueArg) {
+        // Indexed reads need a string key only if a toJSON method or replacer will receive it.
+        assert (key == null) == (index >= 0);
         Object value = valueArg;
         boolean tryToJSON = false;
         if (JSRuntime.isObject(value) || JSRuntime.isBigInt(value)) {
@@ -264,10 +270,19 @@ public abstract class JSONStringifyStringNode extends JavaScriptBaseNode {
             tryToJSON = interop.hasMembers(value) && !interop.isNull(value) && !JSInteropUtil.isBoxedPrimitive(value, interop);
         }
         if (tryToJSON) {
-            value = tryToJSONMethod(key, value);
+            Object toJSON = getToJSONMethod(value);
+            if (JSRuntime.isCallable(toJSON)) {
+                if (key == null) {
+                    key = Strings.fromInt(index);
+                }
+                value = callToJSONMethod(key, value, toJSON);
+            }
         }
 
         if (data.getReplacerFnObj() != null) {
+            if (key == null) {
+                key = Strings.fromInt(index);
+            }
             value = JSRuntime.call(data.getReplacerFnObj(), holder, new Object[]{key, value});
         }
         if (JSObject.isJSObject(value)) {
@@ -297,17 +312,12 @@ public abstract class JSONStringifyStringNode extends JavaScriptBaseNode {
         return valueObj;
     }
 
-    private Object tryToJSONMethod(Object key, Object value) {
-        assert JSRuntime.isPropertyKey(key);
+    private Object getToJSONMethod(Object value) {
         if (getToJSONProperty == null) {
             CompilerDirectives.transferToInterpreterAndInvalidate();
             getToJSONProperty = insert(PropertyGetNode.create(Strings.TO_JSON, getJSContext()));
         }
-        Object toJSON = getToJSONProperty.getValue(value);
-        if (JSRuntime.isCallable(toJSON)) {
-            return callToJSONMethod(key, value, toJSON);
-        }
-        return value;
+        return getToJSONProperty.getValue(value);
     }
 
     private Object callToJSONMethod(Object key, Object value, Object toJSON) {

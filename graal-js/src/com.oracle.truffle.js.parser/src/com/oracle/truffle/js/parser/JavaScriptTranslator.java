@@ -163,9 +163,20 @@ public final class JavaScriptTranslator {
 
     public static JSModuleData translateModule(NodeFactory factory, JSContext context, Source source) {
         FunctionNode parsed = GraalJSParserHelper.parseModule(context, source, context.getParserOptions().withStrict(true));
+        return translateParsedModule(factory, context, source, parsed, null);
+    }
+
+    /**
+     * Translate module IR with the standard linking and evaluation machinery. Frontends supplying
+     * their own IR must also supply its reparser for bytecode updates. Null selects the JS parser.
+     */
+    public static JSModuleData translateParsedModule(NodeFactory factory, JSContext context, Source source, FunctionNode parsed, Supplier<FunctionNode> reparse) {
+        if (!parsed.isModule() || parsed.getModule() == null) {
+            throw new IllegalArgumentException("root function node is not a module");
+        }
         JSModuleData moduleData = new JSModuleData(parsed.getModule(), context, source);
         if (context.getLanguageOptions().bytecodeInterpreter()) {
-            BytecodeSourceUnit.createModule(factory, context, source, moduleData, parsed);
+            BytecodeSourceUnit.createModule(factory, context, source, moduleData, parsed, reparse);
             return moduleData;
         }
         Translator translator = newTranslator(factory, context, source, 0, null, true, moduleData);

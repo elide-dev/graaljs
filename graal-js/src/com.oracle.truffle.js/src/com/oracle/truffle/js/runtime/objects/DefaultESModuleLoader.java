@@ -72,6 +72,19 @@ import com.oracle.truffle.js.runtime.builtins.JSURLDecoder;
 
 public class DefaultESModuleLoader implements JSModuleLoader {
 
+    /**
+     * A referring module may supply a parser for its graph's source-text dependencies. File and
+     * URL access, module type checks, canonicalization and caching remain with this loader.
+     */
+    public interface SourceTextModuleFactory {
+        /** Optionally locate a source file for a path that names a missing build output. */
+        default TruffleFile resolveSourceFile(TruffleFile file, ModuleRequest request) {
+            return file;
+        }
+
+        JSModuleRecord createImportedModule(JSRealm realm, JSModuleLoader loader, Source source, String moduleURL);
+    }
+
     public static final String DOT = ".";
     public static final String SLASH = "/";
     public static final String DOT_SLASH = "./";
@@ -275,7 +288,11 @@ public class DefaultESModuleLoader implements JSModuleLoader {
              * We can only canonicalize the path if I/O is allowed and the file exists; otherwise,
              * the lookup may still succeed if the module was loaded already (as literal source).
              */
-            canonicalFile = getCanonicalFileIfExists(moduleFile, env);
+            TruffleFile file = moduleFile;
+            if (referrer instanceof SourceTextModuleFactory factory && env.isFileIOAllowed() && moduleRequest.attributes().isEmpty()) {
+                file = factory.resolveSourceFile(moduleFile, moduleRequest);
+            }
+            canonicalFile = getCanonicalFileIfExists(file, env);
             canonicalPath = canonicalFile.getPath();
         } else {
             canonicalFile = moduleFile;
@@ -321,6 +338,9 @@ public class DefaultESModuleLoader implements JSModuleLoader {
                     }
                 }
                 default -> {
+                    if (referrer instanceof SourceTextModuleFactory factory) {
+                        yield factory.createImportedModule(realm, this, source, moduleURL);
+                    }
                     JSModuleData parsedModule = realm.getContext().getEvaluator().envParseModule(realm, source);
                     yield new JSModuleRecord(parsedModule, this, null, moduleURL);
                 }

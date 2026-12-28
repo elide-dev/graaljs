@@ -58,6 +58,7 @@ import java.util.List;
 import java.util.Map;
 import java.util.Set;
 import java.util.TreeSet;
+import java.util.function.BiFunction;
 import java.util.function.Supplier;
 
 import com.oracle.js.parser.ir.Expression;
@@ -255,8 +256,13 @@ public final class GraalJSEvaluator implements JSParser {
     }
 
     private ScriptNode fakeScriptForModule(JSContext context, Source source) {
-        JSModuleData parsedModule = parseModule(context, source);
-        RootNode rootNode = new ModuleScriptRoot(context, parsedModule, source);
+        return createModuleScript(parseModule(context, source), JSModuleRecord::new);
+    }
+
+    /** Wrap a translated module as an executable program, creating its record in the executing realm. */
+    public static ScriptNode createModuleScript(JSModuleData parsedModule, BiFunction<JSModuleData, JSModuleLoader, JSModuleRecord> recordFactory) {
+        JSContext context = parsedModule.getContext();
+        RootNode rootNode = new ModuleScriptRoot(context, parsedModule, recordFactory);
         JSFunctionData functionData = JSFunctionData.createCallOnly(context, rootNode.getCallTarget(), 0, Strings.EMPTY_STRING);
         return ScriptNode.fromFunctionData(functionData);
     }
@@ -267,11 +273,14 @@ public final class GraalJSEvaluator implements JSParser {
         private final Source source;
         @Child private PerformPromiseThenNode performPromiseThenNode;
 
-        private ModuleScriptRoot(JSContext context, JSModuleData parsedModule, Source source) {
+        private final BiFunction<JSModuleData, JSModuleLoader, JSModuleRecord> recordFactory;
+
+        private ModuleScriptRoot(JSContext context, JSModuleData parsedModule, BiFunction<JSModuleData, JSModuleLoader, JSModuleRecord> recordFactory) {
             super(context.getLanguage(), JSBuiltin.createSourceSection(), null);
             this.context = context;
             this.parsedModule = parsedModule;
-            this.source = source;
+            this.source = parsedModule.getSource();
+            this.recordFactory = recordFactory;
             this.performPromiseThenNode = PerformPromiseThenNode.create();
         }
 
@@ -283,7 +292,7 @@ public final class GraalJSEvaluator implements JSParser {
 
         @TruffleBoundary
         private Object evalModule(JSRealm realm) {
-            JSModuleRecord moduleRecord = new JSModuleRecord(parsedModule, realm.getModuleLoader());
+            JSModuleRecord moduleRecord = recordFactory.apply(parsedModule, realm.getModuleLoader());
             ModuleRequest moduleRequest = ModuleRequest.create(Strings.fromJavaString(source.getName()));
             if (source.isCached()) {
                 realm.getModuleLoader().addLoadedModule(moduleRequest, moduleRecord);

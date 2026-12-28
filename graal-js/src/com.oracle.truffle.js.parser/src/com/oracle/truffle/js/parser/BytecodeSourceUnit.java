@@ -109,8 +109,8 @@ final class BytecodeSourceUnit implements BytecodeParser<JSBytecodeRootNodeGen.B
         return ScriptNode.fromFunctionData(entryFunctionData);
     }
 
-    static JSFunctionData createModule(NodeFactory factory, JSContext context, Source source, JSModuleData moduleData, FunctionNode initialTree) {
-        ModuleRecipe recipe = new ModuleRecipe(factory, context, source, context.getParserOptions().withStrict(true), moduleData);
+    static JSFunctionData createModule(NodeFactory factory, JSContext context, Source source, JSModuleData moduleData, FunctionNode initialTree, Supplier<FunctionNode> reparse) {
+        ModuleRecipe recipe = new ModuleRecipe(factory, context, source, context.getParserOptions().withStrict(true), moduleData, reparse);
         BytecodeSourceUnit sourceUnit = new BytecodeSourceUnit(recipe, initialTree);
         JSFunctionData entryFunctionData = sourceUnit.create();
         moduleData.setFunctionData(entryFunctionData);
@@ -235,11 +235,12 @@ final class BytecodeSourceUnit implements BytecodeParser<JSBytecodeRootNodeGen.B
         }
     }
 
-    record ModuleRecipe(NodeFactory factory, JSContext context, Source source, JSParserOptions parserOptions, JSModuleData scriptOrModule) implements TranslationRecipe {
+    record ModuleRecipe(NodeFactory factory, JSContext context, Source source, JSParserOptions parserOptions, JSModuleData scriptOrModule,
+                    Supplier<FunctionNode> reparse) implements TranslationRecipe {
 
         @Override
         public FunctionNode parse() {
-            return GraalJSParserHelper.reparseModule(context, source, parserOptions);
+            return reparse == null ? GraalJSParserHelper.reparseModule(context, source, parserOptions) : reparse.get();
         }
 
         @Override

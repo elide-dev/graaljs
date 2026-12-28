@@ -161,6 +161,11 @@ public class NpmCompatibleESModuleLoader extends DefaultESModuleLoader {
         super(realm);
     }
 
+    /** A source frontend can select the CommonJS wrapper for specific files in its own graph. */
+    public interface ModuleFormatResolver extends SourceTextModuleFactory {
+        CommonJSRequireBuiltin.ModuleParser commonJSParser(TruffleFile file);
+    }
+
     /**
      * Node.js-compatible implementation of ES modules loading.
      *
@@ -182,6 +187,20 @@ public class NpmCompatibleESModuleLoader extends DefaultESModuleLoader {
         }
         try {
             TruffleLanguage.Env env = realm.getEnv();
+            if (referencingModule instanceof ModuleFormatResolver resolver && env.isFileIOAllowed() && moduleRequest.attributes().isEmpty() &&
+                            referencingModule.getSource().getPath() != null && (specifier.startsWith("./") || specifier.startsWith("../") || specifier.startsWith("/"))) {
+                TruffleFile literal = getFullPath(referencingModule).resolveSibling(specifier);
+                TruffleFile file = resolver.resolveSourceFile(literal, moduleRequest);
+                if (file.isRegularFile()) {
+                    TruffleFile canonical = file.getCanonicalFile();
+                    String path = canonical.getPath();
+                    var parser = resolver.commonJSParser(canonical);
+                    if (parser != null) {
+                        return tryLoadingAsCommonjsModule(referencingModule, moduleRequest, path, new CanonicalModuleKey(path, moduleRequest.attributes()), parser);
+                    }
+                    return loadModuleFromFile(referencingModule, moduleRequest, canonical, path);
+                }
+            }
             URI parentURL = getFullPath(referencingModule).toUri();
             URI resolution = esmResolve(specifier, parentURL, env);
             if (resolution.isOpaque()) {
@@ -336,6 +355,11 @@ public class NpmCompatibleESModuleLoader extends DefaultESModuleLoader {
     }
 
     private AbstractModuleRecord tryLoadingAsCommonjsModule(ScriptOrModule referencingModule, ModuleRequest moduleRequest, String specifier, CanonicalModuleKey moduleKey) {
+        return tryLoadingAsCommonjsModule(referencingModule, moduleRequest, specifier, moduleKey, null);
+    }
+
+    private AbstractModuleRecord tryLoadingAsCommonjsModule(ScriptOrModule referencingModule, ModuleRequest moduleRequest, String specifier, CanonicalModuleKey moduleKey,
+                    CommonJSRequireBuiltin.ModuleParser parser) {
         AbstractModuleRecord existingModule = lookupLoadedModule(moduleKey);
         if (existingModule != null) {
             log("IMPORT resolve built-in from cache ", specifier);
@@ -344,7 +368,7 @@ public class NpmCompatibleESModuleLoader extends DefaultESModuleLoader {
         TruffleFile entryPath = CommonJSRequireBuiltin.getModuleResolveCurrentWorkingDirectory(realm,
                         referencingModule != null ? referencingModule.getSource().getPath() : null);
         // Any exception thrown during module loading will be propagated
-        Object maybeModule = CommonJSRequireBuiltin.requireImpl(specifier, entryPath, realm, null);
+        Object maybeModule = CommonJSRequireBuiltin.requireImpl(specifier, entryPath, realm, null, parser);
         if (!(maybeModule instanceof JSObject module)) {
             throw fail(FAILED_BUILTIN, specifier);
         }

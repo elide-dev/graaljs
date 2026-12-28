@@ -1,5 +1,5 @@
 /*
- * Copyright (c) 2018, 2023, Oracle and/or its affiliates. All rights reserved.
+ * Copyright (c) 2018, 2026, Oracle and/or its affiliates. All rights reserved.
  * DO NOT ALTER OR REMOVE COPYRIGHT NOTICES OR THIS FILE HEADER.
  *
  * The Universal Permissive License (UPL), Version 1.0
@@ -40,14 +40,24 @@
  */
 package com.oracle.truffle.js.nodes.access;
 
+import com.oracle.truffle.api.TruffleSafepoint;
 import com.oracle.truffle.api.dsl.Cached;
 import com.oracle.truffle.api.dsl.GenerateUncached;
 import com.oracle.truffle.api.dsl.ImportStatic;
 import com.oracle.truffle.api.dsl.Specialization;
 import com.oracle.truffle.api.profiles.InlinedBranchProfile;
 import com.oracle.truffle.js.nodes.JavaScriptBaseNode;
+import com.oracle.truffle.js.runtime.JSConfig;
+import com.oracle.truffle.js.runtime.JSRuntime;
+import com.oracle.truffle.js.runtime.array.ScriptArray;
+import com.oracle.truffle.js.runtime.array.dyn.ConstantIntArray;
+import com.oracle.truffle.js.runtime.array.dyn.ZeroBasedIntArray;
+import com.oracle.truffle.js.runtime.builtins.JSArray;
+import com.oracle.truffle.js.runtime.builtins.JSArrayIteratorObject;
+import com.oracle.truffle.js.runtime.builtins.JSArrayObject;
 import com.oracle.truffle.js.runtime.interop.JSInteropUtil;
 import com.oracle.truffle.js.runtime.objects.IteratorRecord;
+import com.oracle.truffle.js.runtime.objects.Undefined;
 import com.oracle.truffle.js.runtime.util.SimpleArrayList;
 
 /**
@@ -69,6 +79,18 @@ public abstract class IterableToListNode extends JavaScriptBaseNode {
                     @Cached IteratorStepNode iteratorStepNode,
                     @Cached IteratorValueNode getIteratorValueNode,
                     @Cached InlinedBranchProfile growProfile) {
+        // GetIterator already ran the iterator method and looked up next. Check the actual
+        // iterator afterwards since either operation can run user code and expose the iterator.
+        if (isAdoptable() && iterator.getIterator() instanceof JSArrayIteratorObject arrayIterator &&
+                        arrayIterator.getIterationKind() == JSRuntime.ITERATION_KIND_VALUE && arrayIterator.getNextIndex() == 0 && !arrayIterator.isSkipGetLength() &&
+                        iterator.getNextMethod() == getRealm().getArrayIteratorNextMethod() &&
+                        arrayIterator.getIteratedObject() instanceof JSArrayObject array && JSArray.isJSFastArray(array)) {
+            long length = JSArray.arrayGetLength(array);
+            ScriptArray type = JSArray.arrayGetArrayType(array);
+            if (length <= JSConfig.SOFT_MAX_ARRAY_LENGTH && (type instanceof ConstantIntArray || (type instanceof ZeroBasedIntArray && JSArray.arrayGetUsedLength(array) == length))) {
+                return collectPackedInts(arrayIterator, array, (int) length);
+            }
+        }
         SimpleArrayList<Object> values = new SimpleArrayList<>();
         while (true) {
             Object next = iteratorStepNode.execute(iterator);
@@ -78,6 +100,21 @@ public abstract class IterableToListNode extends JavaScriptBaseNode {
             Object nextValue = getIteratorValueNode.execute(next);
             values.add(nextValue, this, growProfile);
         }
+        return values;
+    }
+
+    private SimpleArrayList<Object> collectPackedInts(JSArrayIteratorObject iterator, JSArrayObject array, int length) {
+        // Dense own integers exclude holes, inherited getters and element coercion. Snapshot the
+        // values before a consumer can invoke a constructor, mapping function or conversion.
+        int[] elements = (int[]) JSArray.arrayGetArray(array);
+        SimpleArrayList<Object> values = new SimpleArrayList<>(length);
+        for (int i = 0; i < length; i++) {
+            values.addUnchecked(elements[i]);
+            TruffleSafepoint.poll(this);
+        }
+        iterator.setNextIndex(length);
+        iterator.setIteratedObject(Undefined.instance);
+        reportLoopCount(this, length);
         return values;
     }
 }

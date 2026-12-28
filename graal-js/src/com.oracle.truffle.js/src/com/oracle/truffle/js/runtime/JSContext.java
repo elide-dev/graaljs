@@ -45,6 +45,7 @@ import static com.oracle.truffle.js.runtime.builtins.JSNonProxy.GET_SYMBOL_SPECI
 
 import java.lang.invoke.MethodHandles;
 import java.lang.invoke.VarHandle;
+import java.lang.ref.WeakReference;
 import java.util.HashMap;
 import java.util.Locale;
 import java.util.Map;
@@ -485,6 +486,7 @@ public class JSContext {
     /* May be replaced once when a preinitialized context is patched. */
     @CompilationFinal private JSLanguageOptions languageOptions;
     @CompilationFinal private JSParserOptions parserOptions;
+    private volatile CheckedFunctionBody lastCheckedFunctionBody;
 
     private final StableContextOptionValue<Boolean> optionRegexpStaticResult;
     private final StableContextOptionValue<Boolean> optionV8CompatibilityMode;
@@ -870,6 +872,28 @@ public class JSContext {
 
     public final JSParserOptions getParserOptions() {
         return parserOptions;
+    }
+
+    private record CheckedFunctionBody(JSParserOptions options, boolean validateRegExpLiterals, boolean generator, boolean async, WeakReference<String> body) {
+    }
+
+    /**
+     * Remember only a successful standalone syntax check. The parameter list and the combined
+     * function source must still be parsed, including any early errors that depend on both.
+     */
+    public void checkFunctionBody(JSParserOptions options, boolean generator, boolean async, String body, Runnable check) {
+        if (languageOptions.functionConstructorCacheSize() <= 0) {
+            check.run();
+            return;
+        }
+        boolean validateRegExpLiterals = languageOptions.validateRegExpLiterals();
+        CheckedFunctionBody last = lastCheckedFunctionBody;
+        if (last != null && last.options == options && last.validateRegExpLiterals == validateRegExpLiterals &&
+                        last.generator == generator && last.async == async && body.equals(last.body.get())) {
+            return;
+        }
+        check.run();
+        lastCheckedFunctionBody = new CheckedFunctionBody(options, validateRegExpLiterals, generator, async, new WeakReference<>(body));
     }
 
     public final Object getEmbedderData() {

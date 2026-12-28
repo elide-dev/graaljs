@@ -36,3 +36,9 @@ class Fields {
 assertSame(40, new Fields().total());
 assertSame('10 20 10', `${foo} ${fmo} ${\u0066oo}`);
 assertSame(3, new Function('let foo = 1, fmo = 2; return foo + fmo;')());
+
+// Short function bodies use the same identifier decoding without a spelling cache.
+for (const padding of ['', ' '.repeat(128)]) {
+    assertSame(42, new Function('x', padding + 'return \\u0078;')(42));
+    assertThrows(() => new Function(padding + 'let \\u0069f;'), SyntaxError);
+}

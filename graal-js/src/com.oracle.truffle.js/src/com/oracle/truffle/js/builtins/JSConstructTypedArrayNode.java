@@ -492,21 +492,27 @@ public abstract class JSConstructTypedArrayNode extends JSBuiltinNode {
         JSArrayBufferObject buffer = target.getArrayBuffer();
         Object elements = JSArray.arrayGetArray(source);
         InteropLibrary interop = InteropLibrary.getUncached();
-        if (type instanceof TypedArray.TypedIntArray ints) {
+        if (elements instanceof int[] ints) {
             for (int i = 0; i < len; i++) {
-                int value = elements instanceof int[] data ? data[i] : ((byte[]) elements)[i];
-                ints.setIntImpl(buffer, 0, i, value, interop);
+                setNumericElement(type, buffer, i, ints[i], interop);
                 TruffleSafepoint.poll(node);
             }
         } else {
-            TypedArray.TypedFloatArray floats = (TypedArray.TypedFloatArray) type;
+            byte[] bytes = (byte[]) elements;
             for (int i = 0; i < len; i++) {
-                int value = elements instanceof int[] data ? data[i] : ((byte[]) elements)[i];
-                floats.setDoubleImpl(buffer, 0, i, value, interop);
+                setNumericElement(type, buffer, i, bytes[i], interop);
                 TruffleSafepoint.poll(node);
             }
         }
         reportLoopCount(node, len);
+    }
+
+    private static void setNumericElement(TypedArray type, JSArrayBufferObject buffer, int index, int value, InteropLibrary interop) {
+        if (type instanceof TypedArray.TypedIntArray ints) {
+            ints.setIntImpl(buffer, 0, index, value, interop);
+        } else {
+            ((TypedArray.TypedFloatArray) type).setDoubleImpl(buffer, 0, index, value, interop);
+        }
     }
 
     private JSArrayBufferObject createTypedArrayBuffer(long length, InlinedBranchProfile errorBranch) {

@@ -72,6 +72,12 @@ assertSameContent(['a', 'b', 'c'], it.next(['b', 'c']).value);
 assertSameContent([1, 2, 1], order);
 holder.collect = original;
 
+order.length = 0;
+assertSameContent(['a', 'b', source], args(first(), second(), source));
+assertSameContent([source, 'a', 'b', 4], holder.collect(source, first(), second(), 4));
+assertThrows(() => holder.collect(first(), source, stop(), second()), TypeError);
+assertSameContent([1, 2, 1, 2, 1], order);
+
 function captureBound() {
     return {receiver: this, values: arguments, target: new.target};
 }

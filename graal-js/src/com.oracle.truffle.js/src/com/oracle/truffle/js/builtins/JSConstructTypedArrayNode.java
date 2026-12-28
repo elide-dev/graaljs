@@ -50,6 +50,7 @@ import java.nio.ByteBuffer;
 import com.oracle.truffle.api.CompilerDirectives;
 import com.oracle.truffle.api.CompilerDirectives.TruffleBoundary;
 import com.oracle.truffle.api.HostCompilerDirectives.InliningCutoff;
+import com.oracle.truffle.api.TruffleSafepoint;
 import com.oracle.truffle.api.dsl.Bind;
 import com.oracle.truffle.api.dsl.Cached;
 import com.oracle.truffle.api.dsl.Cached.Shared;
@@ -89,13 +90,16 @@ import com.oracle.truffle.js.runtime.Symbol;
 import com.oracle.truffle.js.runtime.array.TypedArray;
 import com.oracle.truffle.js.runtime.array.TypedArrayFactory;
 import com.oracle.truffle.js.runtime.builtins.JSAbstractBuffer;
+import com.oracle.truffle.js.runtime.builtins.JSArray;
 import com.oracle.truffle.js.runtime.builtins.JSArrayBuffer;
 import com.oracle.truffle.js.runtime.builtins.JSArrayBufferObject;
 import com.oracle.truffle.js.runtime.builtins.JSArrayBufferView;
 import com.oracle.truffle.js.runtime.builtins.JSArrayBufferViewBase;
+import com.oracle.truffle.js.runtime.builtins.JSArrayObject;
 import com.oracle.truffle.js.runtime.builtins.JSObjectFactory;
 import com.oracle.truffle.js.runtime.builtins.JSTypedArrayObject;
 import com.oracle.truffle.js.runtime.interop.JSInteropUtil;
+import com.oracle.truffle.js.runtime.objects.IteratorRecord;
 import com.oracle.truffle.js.runtime.objects.JSDynamicObject;
 import com.oracle.truffle.js.runtime.objects.JSObject;
 import com.oracle.truffle.js.runtime.objects.JSObjectUtil;
@@ -383,11 +387,19 @@ public abstract class JSConstructTypedArrayNode extends JSBuiltinNode {
 
         Object usingIterator = getIteratorMethodNode.executeWithTarget(object);
         if (isIterableProfile.profile(node, usingIterator != Undefined.instance)) {
-            SimpleArrayList<Object> values = iterableToListNode.execute(getIteratorFromMethodNode.execute(node, object, usingIterator));
-            int len = values.size();
+            IteratorRecord iterator = getIteratorFromMethodNode.execute(node, object, usingIterator);
+            // The prototype was already resolved. Neither allocating a fresh numeric buffer nor
+            // storing primitive numbers can call back into guest code and modify the source.
+            JSArrayObject packed = factory.isBigInt() ? null : IterableToListNode.tryConsumePackedInts(iterator, getRealm());
+            SimpleArrayList<Object> values = packed == null ? iterableToListNode.execute(iterator) : null;
+            int len = packed == null ? values.size() : (int) JSArray.arrayGetLength(packed);
             JSArrayBufferObject arrayBuffer = createTypedArrayBuffer(len, errorBranch);
             TypedArray typedArray = factory.createArrayType(getContext().isOptionDirectByteBuffer() ? BUFFER_TYPE_DIRECT : BUFFER_TYPE_ARRAY, false, true);
             JSTypedArrayObject obj = createTypedArray(arrayBuffer, typedArray, 0, len, proto);
+            if (packed != null) {
+                copyPackedInts(this, obj, packed, len);
+                return obj;
+            }
             for (int k = 0; k < len; k++) {
                 Object kValue = values.get(k);
                 writeOwnNode.executeWithTargetAndIndexAndValue(obj, k, kValue);
@@ -472,6 +484,29 @@ public abstract class JSConstructTypedArrayNode extends JSBuiltinNode {
     @Specialization(guards = {"isUndefined(newTarget)"})
     protected JSDynamicObject doUndefinedNewTarget(Object newTarget, Object arg0, Object byteOffset0, Object length0) {
         throw Errors.createTypeError("newTarget is not a function");
+    }
+
+    /** Copy a dense integer prefix into a freshly allocated, zero-offset numeric view. */
+    static void copyPackedInts(Node node, JSTypedArrayObject target, JSArrayObject source, int len) {
+        TypedArray type = target.getArrayType();
+        JSArrayBufferObject buffer = target.getArrayBuffer();
+        Object elements = JSArray.arrayGetArray(source);
+        InteropLibrary interop = InteropLibrary.getUncached();
+        if (type instanceof TypedArray.TypedIntArray ints) {
+            for (int i = 0; i < len; i++) {
+                int value = elements instanceof int[] data ? data[i] : ((byte[]) elements)[i];
+                ints.setIntImpl(buffer, 0, i, value, interop);
+                TruffleSafepoint.poll(node);
+            }
+        } else {
+            TypedArray.TypedFloatArray floats = (TypedArray.TypedFloatArray) type;
+            for (int i = 0; i < len; i++) {
+                int value = elements instanceof int[] data ? data[i] : ((byte[]) elements)[i];
+                floats.setDoubleImpl(buffer, 0, i, value, interop);
+                TruffleSafepoint.poll(node);
+            }
+        }
+        reportLoopCount(node, len);
     }
 
     private JSArrayBufferObject createTypedArrayBuffer(long length, InlinedBranchProfile errorBranch) {

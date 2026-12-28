@@ -98,8 +98,23 @@ public abstract class IterableToListNode extends JavaScriptBaseNode {
         return values;
     }
 
+    /**
+     * Exhaust a packed iterator and return its source. The caller must consume the backing store
+     * before executing any user code. The iterator method or the next getter may have exposed it.
+     */
+    public static JSArrayObject tryConsumePackedInts(IteratorRecord iterator, JSRealm realm) {
+        JSArrayIteratorObject arrayIterator = getPackedIntIterator(iterator, realm);
+        if (arrayIterator == null) {
+            return null;
+        }
+        JSArrayObject array = (JSArrayObject) arrayIterator.getIteratedObject();
+        arrayIterator.setNextIndex(JSArray.arrayGetLength(array));
+        arrayIterator.setIteratedObject(Undefined.instance);
+        return array;
+    }
+
     /** Returns a fresh packed values iterator only when consuming it cannot invoke user code. */
-    public static JSArrayIteratorObject getPackedIntIterator(IteratorRecord iterator, JSRealm realm) {
+    private static JSArrayIteratorObject getPackedIntIterator(IteratorRecord iterator, JSRealm realm) {
         // GetIterator already ran the iterator method and looked up next. Check the actual
         // iterator afterwards since either operation can run user code and expose the iterator.
         if (iterator.getIterator() instanceof JSArrayIteratorObject arrayIterator &&

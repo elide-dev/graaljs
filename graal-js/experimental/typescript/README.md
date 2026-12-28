@@ -1,10 +1,10 @@
 # Experimental TypeScript frontend for GraalJS
 
-This standalone Truffle language accepts explicit `ts` sources. All native bindings,
-parsing, metadata, and tests live here. The only engine change extracts
-`JavaScriptLanguage.createParsedProgram` so translated scripts use the existing
-JS interop boundary. The regular GraalJS
-build has no Rust, Myna or TypeScript dependency.
+This standalone Truffle language accepts explicit `ts` sources. The Oxc and
+Myna dependencies, wire format, IR decoder and TypeScript tests live here.
+The engine exposes generic entry points for wrapping translated scripts
+and rebuilding parser IR on bytecode updates. The ordinary GraalJS build
+has no Rust, Myna or TypeScript dependency.
 
 ## Quick cycle
 
@@ -23,9 +23,11 @@ cd experimental/typescript
 ./run.sh example.ts
 ./run.sh example.ts --inspect
 ./run.sh direct.ts --ir
+./run.sh functions.ts --ir
 ```
 
-All three executions print 42. Inspection prints the preorder type tree and three
+The four executions print 42. The functions example creates two independent
+closures and updates their captured values. Inspection prints the type tree and three
 numeric guard candidates without executing the program. After frontend changes,
 rerun just the last command of interest. Cargo generates Rust ABI checks and
 Java FFM bindings from `typescript.seam`. The runner compiles the adapter against
@@ -54,8 +56,10 @@ Java suite against one build. Test sources are separate from the runner.
 | Only the Rust seam handles raw pointers | Crate lint policy and Clippy require explicit, documented unsafe blocks. |
 | Native and JVM bindings agree | Myna layout assertions, startup fingerprint comparison and a mismatch test. A native fixture fixes the numeric wire tags and operand order. |
 | A parse owns its output independently | Native tests discard input before reading records, check empty results on errors, and free both successful and diagnostic buffers. Four JVM workers compare metadata across 400 independent parses per build. |
-| Record decoding checks structure | BoundaryTest injects unknown tags, partial stacks, truncated results, invalid counts, parent indices and UTF-8 boundaries. |
+| Record decoding checks structure | BoundaryTest injects unknown tags, partial stacks, truncated results, invalid counts, parent indices, broken scope nesting, mismatched arity and UTF-8 boundaries. |
 | JS behavior agrees on the tested subset | FrontendTest compares 320 arithmetic programs with ordinary GraalJS on each interpreter, including NaN, infinity and signed zero. It also checks lexical scope, option guards, invalid syntax and source offsets. |
+| Functions preserve lexical state | FunctionTest compares with a separate JS realm using eager and lazy AST translation and bytecode execution. It covers shadowing, hoisting, mutable captures, argument order, missing arguments, temporal dead zones and writes to constants. |
+| Bytecode updates use the right parser | FunctionTest upgrades three live roots to complete instrumentation and calls the existing closure again. BytecodeSourceUnitTest exercises the generic handoff with a display source that cannot be parsed as JS. |
 | Type information cannot change execution | Hints are descriptive. Tests pass a string to a number-annotated function and check JS concatenation. |
 | No fallback in direct mode | Unsupported direct syntax raises a guest syntax error, including syntax accepted by strip mode. |
 
@@ -74,39 +78,64 @@ finally block. Negative statuses indicate bridge failures. They must not be
 reported as guest syntax errors. Rust catches unwinding parser panics at the
 boundary. This does not protect against stack exhaustion, process aborts,
 out-of-memory failures or a faulty native library returning invalid pointers.
-Use trusted inputs. The 128-level expression limit applies during direct
-lowering, after parsing. It does not bound Oxc parser recursion.
+Use trusted inputs. The combined 128-level scope and expression limit applies
+during direct lowering, after parsing. It does not bound Oxc parser recursion.
 
 ## Single-parse path
 
-Select `application/typescript+ir` or `--ir`. This is an explicit script-only
-experiment for unescaped identifiers, numeric literals, parentheses, binary
-arithmetic (+, -, *, /, %), expression statements and single-binding const
-declarations with an optional number annotation. It rejects unsupported nodes,
-directives, modules, named script arguments, forced strict mode, legacy
-const-as-var and ECMAScript versions before ES2021. There is
-no automatic retry through the strip path. This keeps parse counts observable.
+Select `application/typescript+ir` or `--ir`. Direct mode is script-only.
+It rejects unsupported syntax without retrying through the strip path.
+
+| Area | Direct support |
+| --- | --- |
+| Declarations | Named ordinary functions at script or function-body level, including nested and forward declarations. Single-name `const` and `let` bindings, including uninitialized `let`. |
+| Scopes | Braced blocks, shadowing, captures across multiple functions and mutable captured bindings. |
+| Functions | Simple positional parameters, optional return annotations, bare or valued return statements, fallthrough, passing functions as arguments and returning functions. |
+| Expressions | Numeric literals, unescaped names, grouping, binary arithmetic, plain identifier assignment, ordinary calls and chained calls. |
+| Annotations | `number`, `string`, `boolean` and `void` on parameters, returns and bindings. The annotation does not constrain incoming or returned JS values. |
+
+The subset excludes block-level function declarations, duplicate bindings,
+directives, `this`, `arguments`, `eval`, rest, default or optional parameters,
+async functions, generators, arrows, generics, spread, optional and member
+calls, destructuring, compound assignment and control flow beyond blocks and
+returns. Literal syntax is still numeric. The operator gap currently accepts
+whitespace only. Direct mode rejects modules, named script arguments, forced
+strict mode, legacy const-as-var and ECMAScript versions before ES2021.
+Function source reflection in direct mode preserves the original TypeScript
+text, including annotations.
+
+### Execution and lifetime
 
 * Java validates the original string and passes UTF-8 in confined native memory.
   Oxc parses once. Its semantic pass checks early errors before any records
-  are published. A bounded walk emits a compact postorder stream into an
-  arena vector in the same bump allocator. The AST remains private to Rust.
+  are published. A bounded walk emits nested scope records and postfix
+  expressions into a vector in the same bump allocator. The AST remains
+  private to Rust.
 * Myna generates the Rust record and Java FFM layout, offsets, and downcalls
   from `typescript.seam`. The output is a borrowed slice of 24-byte records.
   Java reads it in place. No serialized tree, intermediate JS text or per-node
   native calls are needed. The input encoding, record creation, Java IR and
   retained type nodes still allocate. Non-ASCII input also needs an offset map.
-* DirectIR builds scopes, a FunctionNode and source-aligned type metadata.
-  A finally block releases the arena before translation, including on duplicate
-  declarations. Failed lowering drops the arena on the Rust side. The resulting
-  tree contains no borrowed native memory.
-* JavaScriptTranslator.translateFunction selects the AST or bytecode translator.
-  The ordinary JS parser and its early-error checks are bypassed. This path
-  needs more validation before accepting untrusted programs. In particular the
-  bytecode translator here uses the function entry point instead of the standard
-  source-wide script entry point.
+* `IRDecoder` matches headers, parameters, bodies and closing braces. Each
+  statement consumes its operands. Closing a child scope propagates captures
+  before its parent closes. The decoder moves function declarations to the
+  front of the enclosing script or function while retaining lexical declaration
+  order. The resulting tree contains no borrowed native memory.
+* `DirectIR` releases the arena in a finally block before translation.
+  `JavaScriptTranslator.translateParsedScript` consumes the initial tree once.
+  In bytecode mode all functions in one source share a root collection. If
+  instrumentation later requests fresh IR, the retained callback runs Oxc on
+  the original TS source. It never passes TypeScript text to the JS parser.
+  The callback retains the source, without retaining the initial parser tree.
 
-### Local parse benchmark
+To exercise the generic engine hook, run these from the graal-js suite.
+
+```sh
+mx build --dependencies TRUFFLE_JS_TESTS,TRUFFLE_RUNTIME
+mx unittest BytecodeSourceUnitTest
+```
+
+### Local parse benchmarks
 
 ```sh
 TS_RELEASE=1 ./run.sh --bench false 2 600
@@ -121,7 +150,36 @@ current-thread Java allocation. It excludes execution, source creation, native
 allocation and other threads. The direct path is specialized for this small
 grammar. The timings include differences in translation and language dispatch.
 
-Local medians after enabling Oxc semantic checks, three fresh JVMs per row, GraalVM 25.7.0-elide.17,
+#### Function declarations and calls
+
+```sh
+TS_RELEASE=1 ./run.sh --bench-functions false 1 1000
+TS_RELEASE=1 ./run.sh --bench-functions true 16 200
+```
+
+The function workload repeats a typed declaration with one parameter, one
+local binding and a return expression, then ends with a call to the first
+function. Each row shows the median of three fresh JVMs with a fixed 512 MiB
+heap, optimized Rust and GraalVM 25.7.0-elide.17. Batches contain 1,000 parses
+for one function and 200 for 16. Times are µs per parse and allocations are
+bytes per parse on the Java caller thread. Compare modes within a row.
+
+| Interpreter | Functions | Strip µs | Typed µs | Direct µs | Typed bytes | Direct bytes |
+| --- | ---: | ---: | ---: | ---: | ---: | ---: |
+| AST | 1 | 4.66 | 5.34 | 3.50 | 15,056 | 9,928 |
+| AST | 16 | 40.41 | 46.38 | 27.52 | 120,528 | 87,696 |
+| Bytecode | 1 | 5.98 | 6.69 | 4.67 | 17,208 | 12,072 |
+| Bytecode | 16 | 58.32 | 64.77 | 43.53 | 132,592 | 99,608 |
+
+The initial one-function bytecode experiment allocated about 19.8 KB per
+direct parse using the standalone function translator. Sharing a source unit
+between the script and its functions removed that regression. The update test
+checks that instrumentation can still rebuild the original root collection.
+
+#### Previous arithmetic measurements
+
+Earlier arithmetic baseline at `78c1c79e612`, before the function work.
+Medians across three fresh JVMs per row, GraalVM 25.7.0-elide.17,
 512 MiB fixed heap, optimized Rust, 600 parses per batch for two declarations
 and 120 for 64. Times are microseconds per parse. Allocation is bytes per
 parse on the Java caller thread.

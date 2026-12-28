@@ -18,8 +18,8 @@ public final class Spike {
     }
 
     public static void main(String[] args) throws IOException {
-        if (args[0].equals("--bench")) {
-            ParseBench.run(Boolean.parseBoolean(args[1]), Integer.parseInt(args[2]), Integer.parseInt(args[3]));
+        if (args[0].equals("--bench") || args[0].equals("--bench-functions")) {
+            ParseBench.run(Boolean.parseBoolean(args[1]), Integer.parseInt(args[2]), Integer.parseInt(args[3]), args[0].equals("--bench-functions"));
             return;
         }
         Path file = Path.of(args[0]);

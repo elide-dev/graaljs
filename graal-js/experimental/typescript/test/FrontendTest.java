@@ -97,8 +97,8 @@ public final class FrontendTest {
             double actual = context.eval(direct(expr, "expr.ts")).asDouble();
             check(Double.compare(expected, actual) == 0, expr);
         }
-        for (String bad : List.of("const let = 1; let", "const a = 1; const a = 2;", "const a: = 1;", "let a = 1;", "function f() {}",
-                        "export const x = 2;", "const x: string = 1;", "'use strict'; 2", "42 as number")) {
+        for (String bad : List.of("const let = 1; let", "const a = 1; const a = 2;", "const a: = 1;", "var a;", "function f(...x) {}",
+                        "export const x = 2;", "const x: number | string = 1;", "'use strict'; 2", "42 as number")) {
             expectSyntaxError(context, direct(bad, "unsupported.ts"));
         }
         try {
@@ -192,6 +192,7 @@ public final class FrontendTest {
         verifyFrontend();
         for (boolean bci : List.of(false, true)) {
             verifyEngine(bci);
+            FunctionTest.run(bci);
             options(bci);
         }
         System.out.println("PASS frontend suite");

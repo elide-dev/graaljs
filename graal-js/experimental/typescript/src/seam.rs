@@ -135,7 +135,7 @@ mod tests {
         for (code, expected) in [
             (&b"\xff"[..], INVALID),
             (&b"const x: = 1"[..], 1),
-            (&b"const x = 1; f()"[..], 2),
+            (&b"const x = 1; f(...xs)"[..], 2),
         ] {
             let mut arena = ptr::dangling_mut();
             let mut records = ptr::dangling_mut();

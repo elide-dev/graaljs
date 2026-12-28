@@ -38,12 +38,47 @@ final class BoundaryTest {
             var offsets = new TypeScript.Offsets("1", 1);
             op.set(ValueLayout.JAVA_INT, TsNativesFFM.IrOp_finish_OFFSET, 1);
             // A lone record cannot form a complete script. Also check unknown tags.
-            for (int tag = 1; tag <= 8; tag++) {
+            for (int tag = 1; tag <= 19; tag++) {
                 op.set(ValueLayout.JAVA_INT, TsNativesFFM.IrOp_tag_OFFSET, tag);
                 rejects(IllegalStateException.class, () -> DirectIR.decode(source, "1", offsets, op));
             }
             rejects(IllegalStateException.class, () -> DirectIR.decode(source, "1", offsets, op.asSlice(0, 1)));
         }
+    }
+
+    private record Op(int tag, int start, int end, int aux, long bits) {}
+
+    private static void malformedStream(String text, Op... records) {
+        var source = Source.newBuilder("ts", text, "broken.ts").build();
+        var offsets = new TypeScript.Offsets(text, text.length());
+        try (var scope = Arena.ofConfined()) {
+            var ops = scope.allocate(TsNativesFFM.IrOp_LAYOUT, records.length);
+            for (int i = 0; i < records.length; ++i) {
+                long base = i * TsNativesFFM.IrOp_LAYOUT.byteSize();
+                var op = records[i];
+                ops.set(ValueLayout.JAVA_INT, base + TsNativesFFM.IrOp_tag_OFFSET, op.tag);
+                ops.set(ValueLayout.JAVA_INT, base + TsNativesFFM.IrOp_start_OFFSET, op.start);
+                ops.set(ValueLayout.JAVA_INT, base + TsNativesFFM.IrOp_finish_OFFSET, op.end);
+                ops.set(ValueLayout.JAVA_INT, base + TsNativesFFM.IrOp_aux_OFFSET, op.aux);
+                ops.set(ValueLayout.JAVA_LONG, base + TsNativesFFM.IrOp_bits_OFFSET, op.bits);
+            }
+            rejects(IllegalStateException.class, () -> DirectIR.decode(source, text, offsets, ops));
+        }
+    }
+
+    private static void malformedScopes() {
+        String function = "function f(){}";
+        var header = new Op(8, 0, 14, 9, 10);
+        var body = new Op(12, 12, 14, 0, 0);
+        var close = new Op(13, 13, 14, 0, 0);
+        malformedStream(function, header, body); // Missing scope close.
+        malformedStream(function, header, new Op(12, 12, 14, 1, 0), close); // Arity mismatch.
+        malformedStream(function, header, body, close, close);
+        malformedStream(function, header, body, new Op(13, 12, 13, 0, 0));
+        malformedStream(function, new Op(8, 0, 14, 9, Long.MAX_VALUE), body, close);
+        malformedStream("f()", new Op(2, 0, 1, 0, 0), new Op(15, 0, 3, 1000, 0), new Op(5, 0, 3, 0, 0));
+        malformedStream("1{}", new Op(1, 0, 1, 0, 0), new Op(14, 1, 3, 0, 0), new Op(13, 2, 3, 0, 0));
+        malformedStream("1", new Op(257, 0, 1, 0, 0), new Op(5, 0, 1, 0, 0));
     }
 
     private static void independentArenas() throws Exception {
@@ -53,7 +88,7 @@ final class BoundaryTest {
                 int worker = i;
                 work.add(pool.submit(() -> {
                     for (int round = 0; round < 100; ++round) {
-                        String text = "const π" + worker + ": number = " + round + ";";
+                        String text = "function f" + worker + "(π: number): number { let x: number = π + " + round + "; return x; }";
                         var input = Source.newBuilder("ts", text, "worker.ts").build();
                         var ir = DirectIR.parse(input);
                         var typed = TypeScript.parse(text, TypeScript.Mode.TYPED, false);
@@ -83,6 +118,7 @@ final class BoundaryTest {
         malformed(0, 0, 1, 0, 2, 0, 2, 0, 1, 1); // Self-parent.
         malformed(0, 0, 1, 0, 2, 0, 2, -1, Integer.MAX_VALUE, 1);
         records();
+        malformedScopes();
         independentArenas();
         System.out.println("PASS ABI, malformed results and 400 concurrent arena comparisons");
     }

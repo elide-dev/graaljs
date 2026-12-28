@@ -11,12 +11,16 @@ final class ParseBench {
     private static final int ROUNDS = 9;
     private static final String[] MODES = {"application/typescript", "application/typescript+typed", "application/typescript+ir"};
 
-    static void run(boolean bci, int declarations, int batch) {
+    static void run(boolean bci, int declarations, int batch, boolean functions) {
         var code = new StringBuilder();
         for (int i = 0; i < declarations; ++i) {
-            code.append("const x").append(i).append(": number = (20 + 1) * 2;\n");
+            if (functions) {
+                code.append("function f").append(i).append("(x: number): number { let y: number = x + 1; return y * 2; }\n");
+            } else {
+                code.append("const x").append(i).append(": number = (20 + 1) * 2;\n");
+            }
         }
-        code.append("x0");
+        code.append(functions ? "f0(20)" : "x0");
         var inputs = Arrays.stream(MODES).map(mime -> Source.newBuilder("ts", code.toString(), "bench.ts")
                         .mimeType(mime).cached(false).buildLiteral()).toArray(Source[]::new);
         var bean = (com.sun.management.ThreadMXBean) ManagementFactory.getThreadMXBean();
@@ -42,8 +46,8 @@ final class ParseBench {
         for (int i = 0; i < inputs.length; ++i) {
             Arrays.sort(ns[i]);
             Arrays.sort(bytes[i]);
-            System.out.printf("bci=%s declarations=%d %s %d ns/parse %d Java bytes/parse%n",
-                            bci, declarations, MODES[i], ns[i][ROUNDS / 2], bytes[i][ROUNDS / 2]);
+            System.out.printf("bci=%s %s=%d %s %d ns/parse %d Java bytes/parse%n",
+                            bci, functions ? "functions" : "declarations", declarations, MODES[i], ns[i][ROUNDS / 2], bytes[i][ROUNDS / 2]);
         }
     }
 }

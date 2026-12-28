@@ -53,8 +53,13 @@ import com.oracle.truffle.js.nodes.access.IterableToListNodeGen;
 import com.oracle.truffle.js.nodes.function.JSBuiltin;
 import com.oracle.truffle.js.runtime.Errors;
 import com.oracle.truffle.js.runtime.JSContext;
+import com.oracle.truffle.js.runtime.JSRealm;
+import com.oracle.truffle.js.runtime.array.TypedArray;
+import com.oracle.truffle.js.runtime.array.TypedArrayFactory;
 import com.oracle.truffle.js.runtime.builtins.BuiltinEnum;
+import com.oracle.truffle.js.runtime.builtins.JSArray;
 import com.oracle.truffle.js.runtime.builtins.JSArrayBufferView;
+import com.oracle.truffle.js.runtime.builtins.JSArrayObject;
 import com.oracle.truffle.js.runtime.builtins.JSTypedArrayObject;
 import com.oracle.truffle.js.runtime.objects.IteratorRecord;
 import com.oracle.truffle.js.runtime.objects.JSDynamicObject;
@@ -143,10 +148,31 @@ public final class TypedArrayFunctionBuiltins extends JSBuiltinsContainer.Switch
             throw Errors.createTypeErrorNotAConstructor(thisObj, getContext());
         }
 
+        private boolean isIntrinsicNumericConstructor(Object constructor) {
+            JSRealm realm = getRealm();
+            for (TypedArrayFactory factory : TypedArray.factories()) {
+                if (!factory.isBigInt() && constructor == realm.getArrayBufferViewConstructor(factory)) {
+                    return true;
+                }
+            }
+            return false;
+        }
+
         @Override
         protected JSDynamicObject arrayFromIterable(Object thisObj, Object items, Object usingIterator, Object mapFn, Object thisArg, boolean mapping,
                         GetIteratorFromMethodNode getIteratorFromMethod) {
             IteratorRecord iteratorRecord = getIteratorFromMethod.execute(this, items, usingIterator);
+            // A user constructor or mapping callback can modify the source before the last read.
+            // Only an intrinsic numeric constructor can use the iterator storage without a snapshot.
+            if (!mapping && isIntrinsicNumericConstructor(thisObj)) {
+                JSArrayObject packed = IterableToListNode.tryConsumePackedInts(iteratorRecord, getRealm());
+                if (packed != null) {
+                    int length = (int) JSArray.arrayGetLength(packed);
+                    JSTypedArrayObject result = getArraySpeciesConstructorNode().typedArrayCreateInWriteMode(thisObj, length);
+                    JSConstructTypedArrayNode.copyPackedInts(this, result, packed, length);
+                    return result;
+                }
+            }
             SimpleArrayList<Object> values = iterableToListNode.execute(iteratorRecord);
             int len = values.size();
             JSTypedArrayObject obj = getArraySpeciesConstructorNode().typedArrayCreateInWriteMode(thisObj, len);

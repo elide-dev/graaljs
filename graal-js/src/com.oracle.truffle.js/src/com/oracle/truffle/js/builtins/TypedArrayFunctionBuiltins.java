@@ -43,6 +43,7 @@ package com.oracle.truffle.js.builtins;
 import com.oracle.truffle.api.dsl.Cached;
 import com.oracle.truffle.api.dsl.Fallback;
 import com.oracle.truffle.api.dsl.Specialization;
+import com.oracle.truffle.api.nodes.ExplodeLoop;
 import com.oracle.truffle.api.profiles.ValueProfile;
 import com.oracle.truffle.js.builtins.ArrayFunctionBuiltins.JSArrayFromNode;
 import com.oracle.truffle.js.builtins.ArrayFunctionBuiltins.JSArrayFunctionOperation;
@@ -150,6 +151,7 @@ public final class TypedArrayFunctionBuiltins extends JSBuiltinsContainer.Switch
             throw Errors.createTypeErrorNotAConstructor(thisObj, getContext());
         }
 
+        @ExplodeLoop
         private boolean isIntrinsicNumericConstructor(Object constructor) {
             JSRealm realm = getRealm();
             for (TypedArrayFactory factory : TypedArray.factories()) {

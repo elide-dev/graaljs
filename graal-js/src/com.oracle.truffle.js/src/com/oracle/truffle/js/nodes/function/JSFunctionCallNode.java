@@ -489,6 +489,10 @@ public abstract class JSFunctionCallNode extends JavaScriptNode implements JavaS
     private static Object[] createCallArguments(VirtualFrame frame, Object target, Object function, JavaScriptNode[] arguments) {
         if (arguments.length == 2) {
             return JSArguments.create(target, function, arguments[0].execute(frame), arguments[1].execute(frame));
+        } else if (arguments.length == 3) {
+            return JSArguments.create(target, function, arguments[0].execute(frame), arguments[1].execute(frame), arguments[2].execute(frame));
+        } else if (arguments.length == 4) {
+            return JSArguments.create(target, function, arguments[0].execute(frame), arguments[1].execute(frame), arguments[2].execute(frame), arguments[3].execute(frame));
         }
         Object[] args = JSArguments.createInitial(target, function, arguments.length);
         for (int i = 0; i < arguments.length; i++) {

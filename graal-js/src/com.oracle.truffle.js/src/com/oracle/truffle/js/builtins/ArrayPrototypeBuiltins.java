@@ -631,6 +631,12 @@ public final class ArrayPrototypeBuiltins extends JSBuiltinsContainer.SwitchEnum
         @Child private ArrayCreateNode arrayCreateNode;
 
         protected void setLength(Object thisObject, int length) {
+            // Let the first write specialize the node. Compiled code can eliminate the redundant
+            // write after indexed stores, while the interpreter would still box the length.
+            if (CompilerDirectives.inInterpreter() && setLengthNode != null && thisObject instanceof JSArrayObject array &&
+                            JSArray.isJSFastArray(array) && arrayGetLength(array) == length && !arrayGetArrayType(array).isLengthNotWritable()) {
+                return;
+            }
             setLengthIntl(thisObject, length);
         }
 

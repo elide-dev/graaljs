@@ -1,5 +1,5 @@
 /*
- * Copyright (c) 2020, 2020, Oracle and/or its affiliates. All rights reserved.
+ * Copyright (c) 2020, 2026, Oracle and/or its affiliates. All rights reserved.
  * DO NOT ALTER OR REMOVE COPYRIGHT NOTICES OR THIS FILE HEADER.
  *
  * The Universal Permissive License (UPL), Version 1.0
@@ -91,6 +91,19 @@ public class PropertyStackTraceTest {
     @After
     public void dispose() {
         context.close();
+    }
+
+    @Test
+    public void testStructuredStackCallback() {
+        Assert.assertTrue(context.eval("js", "typeof new Error().stack === 'string'").asBoolean());
+        var realm = JavaScriptLanguage.getJSRealm(context);
+        realm.getContext().setPrepareStackTraceCallback((current, error, frames) -> frames);
+        Assert.assertTrue(context.eval("js", """
+                        const site = new Error().stack[0];
+                        const proto = Object.getPrototypeOf(site);
+                        proto.constructor.name === "CallSite" && proto.constructor.prototype === proto &&
+                            site.getLineNumber() === 1 && Object.getPrototypeOf(new Error().stack[0]) === proto;
+                        """).asBoolean());
     }
 
     @Test

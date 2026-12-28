@@ -57,3 +57,28 @@ for (let thiz of [undefined, null, globalThis]) {
     check.call(thiz);
     checkStrict.call(thiz, thiz);
 }
+
+// Ordinary stacks can be read before the realm needs its first structured stack.
+function freshSites() {
+    return loadWithNewGlobal({
+        name: "structured.js",
+        script: `
+            if (typeof new Error().stack !== "string") throw Error("stack");
+            Error.prepareStackTrace = (_, frames) => frames;
+            [new Error().stack[0], new Error().stack[0]];
+        `
+    });
+}
+const [first, second] = freshSites();
+const proto = Object.getPrototypeOf(first);
+assertTrue(first !== second);
+assertSame(proto, Object.getPrototypeOf(second));
+assertSame(proto, proto.constructor.prototype);
+assertSame("CallSite", proto.constructor.name);
+assertSame("structured.js", first.getFileName());
+proto.marker = 42;
+const [other] = freshSites();
+assertTrue(proto !== Object.getPrototypeOf(other));
+assertTrue(first.constructor !== other.constructor);
+assertSame(undefined, other.marker);
+assertSame(42, second.marker);

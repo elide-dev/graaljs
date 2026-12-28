@@ -27,19 +27,26 @@ cd experimental/typescript
 ./run.sh flow.ts --ir
 ./run.sh modules/entry.mts --entry
 ./run.sh modules/async.mts --entry
+./run.sh modules/generics.mts --entry
+./run.sh modules/await.cts --entry
 ```
 
-All seven executions print 42. The functions example updates two independent
+All nine executions print 42. The functions example updates two independent
 closures. The flow example sums positive values from an array of objects
 using a typed arrow and a loop. The module example uses an extensionless
 ES import and a CommonJS dependency. The async example checks that
 `require("./math.mts")` and `await import("./math")` see one namespace,
-then reads a CommonJS default export. `--entry` enables host file access for
-dependency loading. Use it only on trusted programs. Inspection prints the type tree and three
-numeric guard candidates without executing the program. After frontend changes,
-rerun just the last command of interest. Cargo generates Rust ABI checks and
-Java FFM bindings from `typescript.seam`. The runner compiles the adapter against
-the local engine and enables native access for this JVM.
+then reads a CommonJS default export. The generics example passes a typed
+result between a generic async function and an async arrow. The `.cts` example
+uses `await(42)` to select ES module execution even with CommonJS enabled.
+
+`--entry` enables host file access for dependency loading. Use it only on
+trusted programs. `--inspect` prints the type tree and three numeric guard
+candidates for `example.ts` without executing it. After frontend changes,
+rerun just the command of interest. Cargo generates Rust ABI checks and Java
+FFM bindings from [typescript.seam](typescript.seam) (ABI 7). The runner
+compiles the adapter against the local engine and enables native access for
+this JVM.
 
 ```sh
 ./run.sh
@@ -47,9 +54,11 @@ the local engine and enables native access for this JVM.
 NODE_TS_FIXTURES="$HOME/workspace/testsuite/suites/node/test/fixtures/typescript" ./check.sh
 ```
 
-The no-argument runner tests direct IR, strip and typed modes on the AST and bytecode
-interpreters. The optional fixture path adds parse-only checks on nine supported
-and five unsupported or invalid Node inputs in strip and typed modes.
+The no-argument runner tests direct IR, strip and typed modes on the AST and
+bytecode interpreters. The optional fixture path adds parse-only checks on
+14 Node inputs. Strip and typed modes accept nine and reject five. Direct
+mode accepts eight, including the union and type import fixtures. It rejects
+the same five plus `ts/test-whitespacing.ts`, which uses a `new` expression.
 
 The version pinned by the comparison suite is Bun 1.5.0. `./check.sh` uses
 the local mise installation when available. Set `TS_BUN` to an absolute path
@@ -67,8 +76,8 @@ TS_ELIDE="$HOME/workspace/labs/WHIPLASH-main/.dev/artifacts/native/elide/elide" 
 
 `./check.sh` checks Rust formatting, Clippy with warnings as errors, native
 tests and the Java integration suite against both debug and optimized native
-libraries. It also runs [Trufflecheck](TRUFFLECHECK.md) on the frontend and
-ten engine integration files. Changes to the reviewed engine diagnostics
+libraries. It also runs [Trufflecheck](TRUFFLECHECK.md) on 11 frontend and
+13 engine integration files. Changes to the 51 reviewed engine diagnostics
 or any new findings fail the check. The script runs locally after the mx
 build. It is independent of the default JS build and CI. For rapid iteration,
 `./run.sh` runs just the Java suite against one build. Test sources are separate from the runner.
@@ -83,11 +92,13 @@ build. It is independent of the default JS build and CI. For rapid iteration,
 | Functions preserve lexical state | FunctionTest compares with a separate JS realm using eager and lazy AST translation and bytecode execution. It covers shadowing, hoisting, mutable captures, argument order, missing arguments, temporal dead zones and writes to constants. |
 | Control flow and property operations preserve JS behavior | FlowTest compares 125 programs per eager AST, lazy AST and bytecode configuration. Cases include per-iteration captures, lexical `this`, short-circuit evaluation, receiver binding, evaluation order, Unicode strings and arrow name inference. It also checks thrown values, error classes and retained type spans. |
 | Bytecode updates use the right parser | FunctionTest upgrades three live roots to complete instrumentation and calls the existing closure again. BytecodeSourceUnitTest exercises the generic handoff with a display source that cannot be parsed as JS. |
-| Type information cannot change execution | Hints are descriptive. Tests pass a string to a number-annotated function and check JS concatenation. |
+| Type information cannot change execution | GenericsTest compares direct metadata against Oxc typed mode and checks that erasure preserves values, arity, receivers and evaluation order. FunctionTest passes a string to a number-annotated function and checks JS concatenation. |
+| Type codes agree across the seam | A Rust test compares the 62 stable names and ordinals with `IRTypeTree.Kind`. BoundaryTest injects invalid counts, parents and kinds into a generic call. |
 | Module graphs preserve identity and ordering | ModuleTest compares paired JS and TS graphs, cycles, live exports, strictness, import.meta, errors, and denied I/O. ResolutionTest checks actual file paths, URI-only entries, source fallbacks, mixed JS graphs and unused imports. |
+| Static attributes travel with their requests | AttributeTest checks JSON identity through imports and re-exports, duplicate keys, disabled options, invalid data, mismatched module types and erased requests. |
 | CommonJS uses the realm cache | CommonJSTest checks wrapper bindings, delayed and detached resolution, top-level returns, partial exports in cycles, retries after throws and shared identity across import and require. |
 | Async modules honor dependency order | AsyncModuleTest checks promise jobs, import options, syntax errors, rejected evaluations, mixed-language graphs, shared sources in independent contexts and bytecode updates. |
-| Synchronous loads never start a static graph with top-level await | RequireModuleTest checks early CommonJS and ES side effects, retries after successful async import, cycles, cached errors and live namespace identity. |
+| Synchronous loads never start a static graph with top-level await | RequireModuleTest checks early CommonJS and ES side effects, retries after successful async import, cycles, cached errors, live namespace identity and the `__esModule` marker. |
 | No fallback in direct mode | Unsupported direct syntax raises a guest syntax error, including syntax accepted by strip mode. |
 
 For each new syntax form, add a positive execution comparison, an invalid
@@ -105,8 +116,10 @@ finally block. Negative statuses indicate bridge failures. They must not be
 reported as guest syntax errors. Rust catches unwinding parser panics at the
 boundary. This does not protect against stack exhaustion, process aborts,
 out-of-memory failures or a faulty native library returning invalid pointers.
-Use trusted inputs. The combined 128-level scope and expression limit applies
-during direct lowering, after parsing. It does not bound Oxc parser recursion.
+Use trusted inputs. Direct lowering limits combined scope and expression
+nesting to 128 levels. Each retained type tree has a separate depth limit
+of 128 below its root. These limits apply after Oxc parsing and cannot bound
+parser recursion.
 
 ## Direct parser path
 
@@ -122,21 +135,45 @@ enabled. Unsupported syntax is a guest syntax error without a strip retry.
 | Control flow | `if` and `else`, `while`, `do…while`, classic `for` with per-iteration bindings, unlabeled `break` and `continue`, `throw` and empty statements. |
 | Expressions | Numbers, booleans, `null`, unescaped names and strings, `this`, grouping, arithmetic, relational and equality comparisons, ternaries, short-circuit logic, nullish coalescing, unary `+ - ! ~` and prefix or postfix updates on names. |
 | Objects and calls | Dense arrays, object literals with static identifier keys and shorthand, dot and computed property reads, plain assignment to names and properties, ordinary and chained calls, and method calls preserving the receiver. |
-| ES modules | Static named, default, namespace and side-effect imports. Exported bindings, aliases, re-exports, star and namespace exports, default expressions, named default functions, quoted external names and `import.meta`. |
+| ES modules | Static named, default, namespace and side-effect imports. Exported bindings, aliases, re-exports, star and namespace exports, default expressions, named default functions, quoted external names and `import.meta`. Imports and re-exports can use `with` attributes. |
 | Async execution | `await` in async functions, async arrows and at module top level. Dynamic `import(specifier)` and `import(specifier, options)`, including JSON import attributes. |
 | CommonJS | Lexical wrapper parameters, top-level `this` and `return`, `module.exports`, `require` (including synchronous ES modules) and `require.resolve`. Hashbangs preserve the original source offsets. |
-| Annotations | `number`, `string`, `boolean` and `void` on parameters, returns and bindings. Return annotations also support `Promise<T>` for those four types. The annotation does not constrain incoming or returned JS values. |
+| Generics | Type parameters on ordinary and async functions and arrows, including constraints and defaults. Explicit call type arguments, nested type applications and qualified names. Top-level type aliases and interfaces, including `export type Name = …` and `export interface Name …`. |
+| Annotations | Primitive and literal types, references, arrays, tuples, unions, intersections, object and function types. Indexed access, mapped and conditional types, `infer`, type predicates and queries. Annotations never constrain incoming or returned JS values. |
 
 The subset excludes block-level function declarations, duplicate bindings,
-directives, `arguments`, `eval`, rest, default or optional parameters,
-generators, general generics, spread, optional chaining, destructuring,
+directives, `arguments`, `eval`, rest, default or optional value parameters,
+generators, spread, optional chaining, destructuring,
 compound assignment, `for…in`, `for…of`, `switch` and `try`. Object literal
-methods, accessors and `__proto__` keys are unsupported. String literals
-cannot contain escapes. Binary operator gaps allow whitespace only.
-Direct mode rejects named script arguments, forced strict mode on scripts,
+methods, accessors and `__proto__` keys are unsupported. Runtime string
+literals cannot contain escapes. Binary operator gaps allow whitespace only.
+Unsupported type syntax includes standalone instantiation expressions
+such as `const specialized = identity<number>`, assertions, `satisfies`,
+namespaces, import types such as `import('./types').T`, and local type
+declarations. Direct mode rejects named script arguments, forced strict mode on scripts,
 legacy const-as-var and ECMAScript versions before ES2021.
 Function source reflection in direct mode preserves the original TypeScript
 text, including annotations.
+
+### Erasure and retained type information
+
+In [modules/generics.mts](modules/generics.mts), `read<number>(load<number>(42))`
+calls each function with one value argument. Type arguments disappear before
+execution. The interface and type alias add no JS bindings or module exports.
+
+`DirectIR.parse(source).types()` retains the erased syntax as a preorder list
+of `TypeScript.TypeNode` records. Each node carries the Oxc kind, original span,
+owner kind and span, and parent index in that list. Spans are half-open UTF-16
+offsets into the original source. A root's parent is `-1`. This preserves the
+difference between a direct `: number` annotation and a nested type argument
+such as `Promise<number>`. Aliases remain unresolved. The compiler does
+not specialize code based on these records.
+
+Direct mode erases whole type-only imports and export lists, including
+`export type * from './types'`, without retaining their type trees. Typed
+mode records those declarations. Direct mode also accepts mixed lists such
+as `import { type T, make } from './factory'` and removes the type specifiers.
+Strip and typed modes require separate type-only declarations.
 
 ### Selecting and loading modules
 
@@ -145,7 +182,7 @@ text, including annotations.
 | `.mts` or `application/typescript+module` | Strict ES module. A `.cts` source must contain top-level `await` to use the module MIME type. |
 | `.ts` with static import, export or `import.meta` | Strict ES module, including when all imports are erased. |
 | `.ts` or `.cts` with top-level `await` | Strict ES module, including when CommonJS is enabled. |
-| `.ts` without module syntax, or `.cts` without top-level `await` | GraalJS CommonJS when the host enables `js.commonjs-require`. Otherwise script evaluation. A `.cts` source here rejects static ES imports and exports. |
+| `.ts` without module syntax, or `.cts` without top-level `await` | GraalJS CommonJS when the host enables `js.commonjs-require`. Otherwise script evaluation. A `.cts` source here permits erased type-only declarations and rejects runtime static ES imports and exports. |
 
 The actual file path takes precedence over the display name. A source with
 only a file URI and content can use the URI as its base for imports. Host
@@ -162,6 +199,13 @@ enable `js.esm-eval-returns-exports`. CommonJS evaluation returns
   An entirely erased import skips initialization of the dependency. Use
   `import './setup.ts'` to request side effects explicitly. Empty import and
   re-export lists also request evaluation. Plain JS preserves JS semantics.
+* Use `import data from './data.json' with { type: 'json' }` or
+  `export { default as data } from './data.json' with { type: 'json' }`
+  with `js.import-attributes` and `js.json-modules` enabled. Keys may be
+  identifiers or quoted strings. Values must be strings. Duplicate keys,
+  escapes and the older `assert` form are rejected. An unused value import
+  still checks the attributes option even when it issues no load. Explicit
+  type-only requests disappear before that check.
 * For local paths, prefer an exact file. Try suffixes `.mts`, `.ts`, `.mjs`,
   `.js` in order, then map a missing `.js` to `.ts` or `.mts`, or a missing
   `.mjs` to `.mts`. Try directory indexes last. A trailing slash selects the
@@ -184,8 +228,14 @@ enable `js.esm-eval-returns-exports`. CommonJS evaluation returns
   synchronously evaluate `.mts`, module `.ts` and `.mjs` files. It shares
   the live namespace with static and dynamic imports. An explicit
   `export { value as "module.exports" }` selects and caches the value
-  returned by `require()`. The namespace exposes only declared exports.
-  No synthetic `__esModule` marker is added.
+  returned by `require()`.
+* After a successful `require()` of an ES module, `ns.__esModule` reads as
+  `true` and `'__esModule' in ns` succeeds on the shared namespace, even
+  for references obtained by an earlier import. The synthetic marker has
+  no own property descriptor and is absent from `Reflect.ownKeys(ns)` and
+  `Object.keys(ns)`. An explicit `__esModule` export keeps its value and
+  ordinary export behavior. An import alone or a failed synchronous load
+  leaves the namespace unmarked.
 * The loader checks static dependencies before executing any module body.
   It delays the CommonJS bridge's export discovery until this check passes.
   A graph containing top-level `await` throws `ERR_REQUIRE_ASYNC_MODULE`,
@@ -194,27 +244,35 @@ enable `js.esm-eval-returns-exports`. CommonJS evaluation returns
   `ERR_REQUIRE_CYCLE_MODULE`. Pure ES and CommonJS cycles retain their
   respective GraalJS semantics. Computed calls to `require()` are checked
   when reached. Preflight cannot predict those calls.
-* Direct mode still rejects static import attributes, escaped specifiers,
+* Direct mode still rejects escaped specifiers,
   anonymous default function declarations, `import.source` and `import.defer`.
   The optional frontend does not register a general TS handler for arbitrary
   JS entry points or implement Bun's full package or tsconfig resolution.
 
 ### Execution and lifetime
 
-* Java validates the original string and passes UTF-8 in confined native memory.
-  Oxc normally parses once. For ambiguous top-level `await` such as
-  `await(42)`, semantic analysis distinguishes a reference to a local
-  binding from an unbound name. Unbound top-level uses and failed script
-  parses containing `await` can trigger one strict module retry. The
-  retry must contain a real top-level await expression. Explicit module
-  grammar needs no retry. Oxc checks early errors before publishing records. A bounded walk emits nested scope records and postfix
-  expressions into a vector in the same bump allocator. The AST remains
-  private to Rust.
+* Java validates the original string and passes UTF-8 in confined native
+  memory. Oxc normally parses once. For an input containing `await`, direct
+  mode tries module grammar first so an unbound top-level `await(42)` parses
+  as an await expression. A nested await, property name or comment alone
+  cannot promote a script. When there is no module syntax, the frontend can
+  discard the provisional module header and check the same tree as a script.
+  A script binding named `await` or a CommonJS top-level return can require
+  one retry under the original grammar. Forced modules need no retry.
+* A bounded walk emits nested scope records and postfix expressions into a
+  vector in the same bump allocator. Oxc checks early errors before the
+  frontend publishes records. The AST remains private to Rust.
 * Myna generates the Rust record and Java FFM layout, offsets, and downcalls
   from `typescript.seam`. The output is a borrowed slice of 24-byte records.
   Java reads it in place. No serialized tree, intermediate JS text or per-node
   native calls are needed. The input encoding, record creation, Java IR and
   retained type nodes still allocate. Non-ASCII input also needs an offset map.
+* Annotations for `number`, `string`, `boolean`, `void` and returns of
+  `Promise` applied to one of those types retain compact encodings.
+  For richer types, the Oxc visitor walks only the erased subtree. ABI 7
+  encodes its descendants with stable type codes and local parent indices.
+  `IRTypeTree` validates depth, parent order, spans and child structure in
+  one pass and converts the indices to positions in the program-wide list.
 * `IRDecoder` matches headers, parameters, bodies and closing braces. Each
   statement consumes its operands. Each function has a separate expression
   stack so a nested arrow cannot consume an enclosing expression's operands.
@@ -237,6 +295,8 @@ mx unittest BytecodeSourceUnitTest ESModuleTest ImportWithCustomFsTest ImportAtt
 ```
 
 ### Local parse benchmarks
+
+See the [benchmark guide](bench/README.md) for the profiling workflow.
 
 ```sh
 TS_RELEASE=1 ./run.sh --bench false 2 600
@@ -376,9 +436,11 @@ mode. Strip and typed modes still delegate the erased text to the JS parser.
 TSX, type checking and native-image integration remain unsupported.
 
 Strip and typed modes exclude enums, namespaces, decorators, parameter
-properties and mixed type specifiers. Direct mode handles explicit inline
-type specifiers but does not retain type trees for erased import and export declarations. The frontend also conservatively rejects assertions
-that could turn strings into directives or an arrow expression into a block.
+properties and mixed type specifiers. See [erasure and retained type
+information](#erasure-and-retained-type-information) for differences in
+type-only module declarations. Strip and typed modes also conservatively
+reject assertions that could turn strings into directives or an arrow
+expression into a block.
 Some valid TypeScript will fail parsing. Erasure
 around line breaks, directives and ambiguous expressions still needs broader
 differential testing before relying on semantic equivalence.

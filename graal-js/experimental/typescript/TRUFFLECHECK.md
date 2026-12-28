@@ -40,9 +40,9 @@ unmodified sources at `4f62a908c5e`.
 
 | Rule | PropertyGetNode | HasPropertyCacheNode | Total |
 | --- | ---: | ---: | ---: |
-| [TruffleDeprecatedApi](https://github.com/elide-dev/graaljs/issues/168) | 30 | 3 | 33 |
+| TruffleDeprecatedApi | 30 | 3 | 33 |
 | TruffleLegacyProfile | 2 | 0 | 2 |
-| [TruffleChildWriteWithoutInsert](https://github.com/elide-dev/graaljs/issues/167) | 2 | 2 | 4 |
+| TruffleChildWriteWithoutInsert | 2 | 2 | 4 |
 | TruffleMutableNodeField | 1 | 1 | 2 |
 | TruffleUncachedOnFastPath | 3 | 0 | 3 |
 | TruffleMissingBoundary | 1 | 0 | 1 |

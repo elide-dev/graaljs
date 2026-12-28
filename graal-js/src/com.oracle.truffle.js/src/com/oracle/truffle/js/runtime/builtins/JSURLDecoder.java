@@ -103,40 +103,42 @@ public class JSURLDecoder {
                 }
                 k = end;
             } else {
+                int codePoint = decodeCodePoint(string, strLen, k);
+                // Overlong encodings are rejected, so the scalar determines how many %XX escapes we read.
+                int bytes = codePoint < 0x80 ? 1 : codePoint < 0x800 ? 2 : codePoint < 0x10000 ? 3 : 4;
+                int end = k + 3 * bytes;
+                boolean reserved = bytes == 1 && isReserved((char) codePoint);
+                if (k == 0 && end == strLen) {
+                    return reserved ? string : Strings.fromCodePoint(TruffleString.FromCodePointNode.getUncached(), codePoint);
+                }
                 if (sb == null) {
                     sb = JSURLEncoder.allocStringBuilder(string, k, strLen);
                 }
-                k = decodeConvert(string, strLen, k, sb) + 1;
+                if (reserved) {
+                    Strings.builderAppend(sb, string, k, end);
+                } else if (Character.isBmpCodePoint(codePoint)) {
+                    Strings.builderAppend(sb, (char) codePoint);
+                } else {
+                    // Append the validated pair together to retain the builder's UTF-16 validity.
+                    sb.appendCodePointUncached(codePoint);
+                }
+                k = end;
             }
         }
         return sb != null ? Strings.builderToString(sb) : string;
     }
 
-    private int decodeConvert(TruffleString string, int strLen, int start, TruffleStringBuilderUTF16 buffer) {
-        int k = start;
-        if (k + 2 >= strLen) {
+    private static int decodeCodePoint(TruffleString string, int strLen, int start) {
+        if (strLen - start < 3) {
             throw Errors.createURIError("illegal escape sequence");
         }
-        int hex1 = getHexValue(Strings.charAt(string, k + 1));
-        int hex2 = getHexValue(Strings.charAt(string, k + 2));
+        int hex1 = getHexValue(Strings.charAt(string, start + 1));
+        int hex2 = getHexValue(Strings.charAt(string, start + 2));
         int b = (hex1 << 4) + hex2;
-        k += 2;
-        if ((b & 0x80) == 0) { // vi. most significant bit is 0
-            char c = (char) b;
-            if (!isReserved(c)) {
-                Strings.builderAppend(buffer, c);
-            } else {
-                Strings.builderAppend(buffer, string, start, k + 1);
-            }
-        } else { // vii. most significant bit is 1
-            k = decodeConvertIntl(string, strLen, k, b, buffer);
+        if (b < 0x80) {
+            return b;
         }
-        return k;
-    }
-
-    private static int decodeConvertIntl(TruffleString string, int strLen, int kParam, int b, TruffleStringBuilderUTF16 buffer) {
-        int k = kParam;
-        // Decode one UTF-8 scalar directly from its percent escapes.
+        int k = start + 2;
         int remaining;
         int codePoint;
         int minimum;
@@ -155,7 +157,7 @@ public class JSURLDecoder {
             codePoint = b & 0x07;
             minimum = 0x10000;
         }
-        if (k + 3 * remaining >= strLen) {
+        if (3 * remaining >= strLen - k) {
             throw invalidEncodingError();
         }
         for (int j = 0; j < remaining; j++) {
@@ -176,13 +178,7 @@ public class JSURLDecoder {
         if (codePoint < minimum || (codePoint >= Character.MIN_SURROGATE && codePoint <= Character.MAX_SURROGATE) || codePoint > Character.MAX_CODE_POINT) {
             throw invalidEncodingError();
         }
-        if (Character.isBmpCodePoint(codePoint)) {
-            Strings.builderAppend(buffer, (char) codePoint);
-        } else {
-            Strings.builderAppend(buffer, Character.highSurrogate(codePoint));
-            Strings.builderAppend(buffer, Character.lowSurrogate(codePoint));
-        }
-        return k;
+        return codePoint;
     }
 
     private static JSException invalidEncodingError() {

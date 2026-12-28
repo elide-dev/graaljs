@@ -332,7 +332,9 @@ public final class JSRegExp extends JSNonProxy implements JSConstructorFactory.D
             JSObjectUtil.setOrVerifyPrototype(ctx, prototype, realm.getObjectPrototype());
             JSObjectUtil.putDataProperty(prototype, LAST_INDEX, 0, JSAttributes.notConfigurableNotEnumerableWritable());
         } else {
-            prototype = JSObjectUtil.createOrdinaryPrototypeObject(realm);
+            // IsPristineObjectNode uses the initial prototype shape to recognize the realm's
+            // built-in exec. Keep child RegExp prototypes on their realm-specific shapes.
+            prototype = JSOrdinary.createInit(realm);
         }
 
         putRegExpPropertyAccessor(realm, prototype, SOURCE);

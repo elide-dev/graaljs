@@ -104,7 +104,9 @@ public final class JSObjectUtil {
 
         JSContext context = realm.getContext();
         JSObject obj;
-        if (context.isMultiContext()) {
+        // Child realms have distinct prototype objects. Keep those references on the instances
+        // so that adding the same builtins can reuse the context's shape transitions.
+        if (context.isMultiContext() || !realm.isMainRealm()) {
             obj = JSOrdinary.createInitWithInstancePrototype(prototype, context);
         } else {
             Shape initialShape = prototype == Null.instance ? context.getEmptyShapeNullPrototype() : JSObjectUtil.getProtoChildShape(prototype, JSOrdinary.INSTANCE, context);

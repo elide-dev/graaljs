@@ -2819,7 +2819,7 @@ public final class ArrayPrototypeBuiltins extends JSBuiltinsContainer.SwitchEnum
 
     public abstract static class JSArrayComparisonSortNode extends AbstractArraySortNode {
         protected static final int MIN_MERGE_SORT_LENGTH = 32;
-        private static final int INITIAL_RUN_LENGTH = 8;
+        private static final int INITIAL_RUN_LENGTH = 16;
 
         @Child private JSFunctionCallNode compareCall;
         @Child private JSToNumberNode compareNumber;
@@ -2855,17 +2855,31 @@ public final class ArrayPrototypeBuiltins extends JSBuiltinsContainer.SwitchEnum
                 }
                 return;
             }
-            // Seed short runs with stable insertion sort instead of copying tiny runs.
+            // Keep the sorted prefix of each short run. Binary insertion bounds the number
+            // of guest calls on disordered inputs without penalizing already ordered runs.
             for (int end = n; end > 0; end -= INITIAL_RUN_LENGTH) {
                 int first = Math.max(0, end - INITIAL_RUN_LENGTH);
-                for (int i = first + 1; i < end; i++) {
+                int prefix = first + 1;
+                while (prefix < end && !greaterThan(compare, values[prefix - 1], values[prefix])) {
+                    prefix++;
+                }
+                for (int i = prefix; i < end; i++) {
                     Object value = values[i];
-                    int j = i;
-                    while (j > first && greaterThan(compare, values[j - 1], value)) {
-                        values[j] = values[j - 1];
-                        j--;
+                    int lo = first;
+                    // The first inversion already established that the last element is greater.
+                    int hi = i == prefix ? i - 1 : i;
+                    while (lo < hi) {
+                        int mid = (lo + hi) >>> 1;
+                        if (greaterThan(compare, values[mid], value)) {
+                            hi = mid;
+                        } else {
+                            lo = mid + 1; // Insert after ties to preserve stability.
+                        }
                     }
-                    values[j] = value;
+                    if (lo < i) {
+                        System.arraycopy(values, lo, values, lo + 1, i - lo);
+                        values[lo] = value;
+                    }
                 }
                 TruffleSafepoint.poll(this);
             }
@@ -2903,7 +2917,13 @@ public final class ArrayPrototypeBuiltins extends JSBuiltinsContainer.SwitchEnum
                 return true;
             }
             Object result = compareCall.executeCall(JSArguments.create(Undefined.instance, compare, left, right));
+            if (result instanceof Integer i) {
+                return i > 0;
+            }
             // +/-0 and NaN preserve the original order.
+            if (result instanceof Double d) {
+                return d > 0;
+            }
             return JSRuntime.doubleValue((Number) compareNumber.execute(result)) > 0;
         }
     }

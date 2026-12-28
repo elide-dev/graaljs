@@ -2819,7 +2819,6 @@ public final class ArrayPrototypeBuiltins extends JSBuiltinsContainer.SwitchEnum
 
     public abstract static class JSArrayComparisonSortNode extends AbstractArraySortNode {
         protected static final int MIN_MERGE_SORT_LENGTH = 32;
-        private static final int INITIAL_RUN_LENGTH = 16;
 
         @Child private JSFunctionCallNode compareCall;
         @Child private JSToNumberNode compareNumber;
@@ -2855,10 +2854,65 @@ public final class ArrayPrototypeBuiltins extends JSBuiltinsContainer.SwitchEnum
                 }
                 return;
             }
+            // Select once so a deoptimization during a comparison cannot change run boundaries.
+            int runLength;
+            if (CompilerDirectives.inInterpreter()) {
+                // Guest calls dominate interpreted sorts.
+                runLength = 16;
+                binaryInsertionSort(values, compare, runLength);
+            } else {
+                // With an inlined comparator, short linear shifts are cheaper than binary searches.
+                runLength = 8;
+                insertionSort(values, compare, runLength);
+            }
+            // Merge from the end so a partial run is always on the left. Copying only that
+            // side needs at most n / 2 slots, and an untouched right suffix is already in place.
+            Object[] left = new Object[n / 2];
+            for (int width = runLength; width < n; width += Math.min(width, n - width)) {
+                for (int end = n; end > width;) {
+                    int middle = end - width;
+                    int first = Math.max(0, middle - width);
+                    if (greaterThan(compare, values[middle - 1], values[middle])) {
+                        int length = middle - first;
+                        System.arraycopy(values, first, left, 0, length);
+                        int right = middle;
+                        int out = first;
+                        for (int i = 0; i < length;) {
+                            if (right < end && greaterThan(compare, left[i], values[right])) {
+                                values[out++] = values[right++];
+                            } else {
+                                values[out++] = left[i++];
+                            }
+                            TruffleSafepoint.poll(this);
+                        }
+                    }
+                    end = first;
+                    TruffleSafepoint.poll(this);
+                }
+            }
+        }
+
+        private void insertionSort(Object[] values, JSFunctionObject compare, int runLength) {
+            for (int end = values.length; end > 0; end -= runLength) {
+                int first = Math.max(0, end - runLength);
+                for (int i = first + 1; i < end; i++) {
+                    Object value = values[i];
+                    int j = i;
+                    while (j > first && greaterThan(compare, values[j - 1], value)) {
+                        values[j] = values[j - 1];
+                        j--;
+                    }
+                    values[j] = value;
+                }
+                TruffleSafepoint.poll(this);
+            }
+        }
+
+        private void binaryInsertionSort(Object[] values, JSFunctionObject compare, int runLength) {
             // Keep the sorted prefix of each short run. Binary insertion bounds the number
             // of guest calls on disordered inputs without penalizing already ordered runs.
-            for (int end = n; end > 0; end -= INITIAL_RUN_LENGTH) {
-                int first = Math.max(0, end - INITIAL_RUN_LENGTH);
+            for (int end = values.length; end > 0; end -= runLength) {
+                int first = Math.max(0, end - runLength);
                 int prefix = first + 1;
                 while (prefix < end && !greaterThan(compare, values[prefix - 1], values[prefix])) {
                     prefix++;
@@ -2882,31 +2936,6 @@ public final class ArrayPrototypeBuiltins extends JSBuiltinsContainer.SwitchEnum
                     }
                 }
                 TruffleSafepoint.poll(this);
-            }
-            // Merge from the end so a partial run is always on the left. Copying only that
-            // side needs at most n / 2 slots, and an untouched right suffix is already in place.
-            Object[] left = new Object[n / 2];
-            for (int width = INITIAL_RUN_LENGTH; width < n; width += Math.min(width, n - width)) {
-                for (int end = n; end > width;) {
-                    int middle = end - width;
-                    int first = Math.max(0, middle - width);
-                    if (greaterThan(compare, values[middle - 1], values[middle])) {
-                        int length = middle - first;
-                        System.arraycopy(values, first, left, 0, length);
-                        int right = middle;
-                        int out = first;
-                        for (int i = 0; i < length;) {
-                            if (right < end && greaterThan(compare, left[i], values[right])) {
-                                values[out++] = values[right++];
-                            } else {
-                                values[out++] = left[i++];
-                            }
-                            TruffleSafepoint.poll(this);
-                        }
-                    }
-                    end = first;
-                    TruffleSafepoint.poll(this);
-                }
             }
         }
 

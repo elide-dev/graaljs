@@ -65,3 +65,19 @@ const custom = Custom.from({[Symbol.iterator]() {
 assertTrue(custom instanceof Custom);
 assertSameContent(['construct', 'iterator'], order);
 assertSame(source.length, custom.length);
+
+// Both small signed bytes and larger integer literals have copy-on-write storage.
+for (const literal of [[-128, 0, 127], [-4096, 0, 4096]]) {
+    const original = literal.slice();
+    const cloned = Array.from(literal);
+    assertSameContent(original, cloned);
+    assertSameContent(original, Array.from(Int32Array.from(literal)));
+    cloned[1] = 3;
+    assertSame(0, literal[1]);
+    literal[0] = 2;
+    assertSame(original[0], cloned[0]);
+    delete cloned[2];
+    assertSame(original[2], literal[2]);
+    literal.length = 1;
+    assertSame(3, cloned.length);
+}

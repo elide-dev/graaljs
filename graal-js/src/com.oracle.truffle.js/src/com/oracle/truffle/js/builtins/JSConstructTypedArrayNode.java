@@ -492,27 +492,37 @@ public abstract class JSConstructTypedArrayNode extends JSBuiltinNode {
         JSArrayBufferObject buffer = target.getArrayBuffer();
         Object elements = JSArray.arrayGetArray(source);
         InteropLibrary interop = InteropLibrary.getUncached();
-        if (elements instanceof int[] ints) {
-            for (int i = 0; i < len; i++) {
-                setNumericElement(type, buffer, i, ints[i], interop);
-                TruffleSafepoint.poll(node);
+        // Select both storage representations once. The write methods handle clamping,
+        // truncation and rounding for the concrete destination type.
+        if (type instanceof TypedArray.TypedIntArray intType) {
+            if (elements instanceof int[] ints) {
+                for (int i = 0; i < len; i++) {
+                    intType.setIntImpl(buffer, 0, i, ints[i], interop);
+                    TruffleSafepoint.poll(node);
+                }
+            } else {
+                byte[] bytes = (byte[]) elements;
+                for (int i = 0; i < len; i++) {
+                    intType.setIntImpl(buffer, 0, i, bytes[i], interop);
+                    TruffleSafepoint.poll(node);
+                }
             }
         } else {
-            byte[] bytes = (byte[]) elements;
-            for (int i = 0; i < len; i++) {
-                setNumericElement(type, buffer, i, bytes[i], interop);
-                TruffleSafepoint.poll(node);
+            TypedArray.TypedFloatArray floatType = (TypedArray.TypedFloatArray) type;
+            if (elements instanceof int[] ints) {
+                for (int i = 0; i < len; i++) {
+                    floatType.setDoubleImpl(buffer, 0, i, ints[i], interop);
+                    TruffleSafepoint.poll(node);
+                }
+            } else {
+                byte[] bytes = (byte[]) elements;
+                for (int i = 0; i < len; i++) {
+                    floatType.setDoubleImpl(buffer, 0, i, bytes[i], interop);
+                    TruffleSafepoint.poll(node);
+                }
             }
         }
         reportLoopCount(node, len);
-    }
-
-    private static void setNumericElement(TypedArray type, JSArrayBufferObject buffer, int index, int value, InteropLibrary interop) {
-        if (type instanceof TypedArray.TypedIntArray ints) {
-            ints.setIntImpl(buffer, 0, index, value, interop);
-        } else {
-            ((TypedArray.TypedFloatArray) type).setDoubleImpl(buffer, 0, index, value, interop);
-        }
     }
 
     private JSArrayBufferObject createTypedArrayBuffer(long length, InlinedBranchProfile errorBranch) {

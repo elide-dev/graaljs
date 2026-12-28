@@ -73,34 +73,19 @@ public abstract class ForEachIndexCallNode extends JavaScriptBaseNode {
     }
 
     @ValueType
-    public static final class MaybeResult<T> {
-        private final T result;
-        private final boolean resultPresent;
-
-        public MaybeResult(T result, boolean resultPresent) {
-            this.result = result;
-            this.resultPresent = resultPresent;
-        }
-
-        public static <T> MaybeResult<T> returnResult(T result) {
-            return new MaybeResult<>(result, true);
-        }
-
-        public static <T> MaybeResult<T> continueResult(T result) {
-            return new MaybeResult<>(result, false);
-        }
-
-        public boolean isPresent() {
-            return resultPresent;
-        }
-
-        public T get() {
-            return result;
-        }
+    private record EarlyReturn(Object value) {
     }
 
     public abstract static class MaybeResultNode extends JavaScriptBaseNode {
-        public abstract MaybeResult<Object> apply(long index, Object value, Object callbackResult, Object currentResult);
+        /**
+         * Return the next accumulator directly. Only methods that finish iteration early need
+         * to distinguish their return value from a normal accumulator (including null or undefined).
+         */
+        public abstract Object apply(long index, Object value, Object callbackResult, Object currentResult);
+
+        protected static Object returnResult(Object value) {
+            return new EarlyReturn(value);
+        }
     }
 
     @Child private IsArrayNode isArrayNode = IsArrayNode.createIsAnyArray();
@@ -242,9 +227,9 @@ public abstract class ForEachIndexCallNode extends JavaScriptBaseNode {
                 }
                 Object value = readElementInBounds(target, index);
                 Object callbackResult = callback(index, value, target, callback, callbackThisArg, currentResult);
-                MaybeResult<Object> maybeResult = maybeResultNode.apply(index, value, callbackResult, currentResult);
-                currentResult = maybeResult.get();
-                if (maybeResult.isPresent()) {
+                currentResult = maybeResultNode.apply(index, value, callbackResult, currentResult);
+                if (currentResult instanceof EarlyReturn result) {
+                    currentResult = result.value();
                     break;
                 }
                 count++;
@@ -263,9 +248,9 @@ public abstract class ForEachIndexCallNode extends JavaScriptBaseNode {
                 if (!checkHasProperty || hasProperty(target, index)) {
                     Object value = getElement(target, index, isForeign, isForeignArray);
                     Object callbackResult = callback(index, value, target, callback, callbackThisArg, currentResult);
-                    MaybeResult<Object> maybeResult = maybeResultNode.apply(index, value, callbackResult, currentResult);
-                    currentResult = maybeResult.get();
-                    if (maybeResult.isPresent()) {
+                    currentResult = maybeResultNode.apply(index, value, callbackResult, currentResult);
+                    if (currentResult instanceof EarlyReturn result) {
+                        currentResult = result.value();
                         break;
                     }
                 }
@@ -305,9 +290,9 @@ public abstract class ForEachIndexCallNode extends JavaScriptBaseNode {
                 }
                 Object value = readElementInBounds(target, index);
                 Object callbackResult = callback(index, value, target, callback, callbackThisArg, currentResult);
-                MaybeResult<Object> maybeResult = maybeResultNode.apply(index, value, callbackResult, currentResult);
-                currentResult = maybeResult.get();
-                if (maybeResult.isPresent()) {
+                currentResult = maybeResultNode.apply(index, value, callbackResult, currentResult);
+                if (currentResult instanceof EarlyReturn result) {
+                    currentResult = result.value();
                     break;
                 }
                 count++;
@@ -326,9 +311,9 @@ public abstract class ForEachIndexCallNode extends JavaScriptBaseNode {
                 if (!checkHasProperty || hasProperty(target, index)) {
                     Object value = getElement(target, index, isForeign, isForeignArray);
                     Object callbackResult = callback(index, value, target, callback, callbackThisArg, currentResult);
-                    MaybeResult<Object> maybeResult = maybeResultNode.apply(index, value, callbackResult, currentResult);
-                    currentResult = maybeResult.get();
-                    if (maybeResult.isPresent()) {
+                    currentResult = maybeResultNode.apply(index, value, callbackResult, currentResult);
+                    if (currentResult instanceof EarlyReturn result) {
+                        currentResult = result.value();
                         break;
                     }
                 }

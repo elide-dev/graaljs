@@ -119,7 +119,6 @@ import com.oracle.truffle.js.nodes.JSNodeUtil;
 import com.oracle.truffle.js.nodes.JavaScriptBaseNode;
 import com.oracle.truffle.js.nodes.access.ForEachIndexCallNode;
 import com.oracle.truffle.js.nodes.access.ForEachIndexCallNode.CallbackNode;
-import com.oracle.truffle.js.nodes.access.ForEachIndexCallNode.MaybeResult;
 import com.oracle.truffle.js.nodes.access.ForEachIndexCallNode.MaybeResultNode;
 import com.oracle.truffle.js.nodes.access.GetPrototypeNode;
 import com.oracle.truffle.js.nodes.access.IsArrayNode;
@@ -1007,10 +1006,10 @@ public final class ArrayPrototypeBuiltins extends JSBuiltinsContainer.SwitchEnum
                 @Child private WriteElementNode writeOwnNode = WriteElementNode.create(getContext(), true, true);
 
                 @Override
-                public MaybeResult<Object> apply(long index, Object value, Object callbackResult, Object currentResult) {
+                public Object apply(long index, Object value, Object callbackResult, Object currentResult) {
                     long startIndex = (long) callbackResult;
                     writeOwnNode.executeWithTargetAndIndexAndValue(currentResult, index - startIndex, value);
-                    return MaybeResult.continueResult(currentResult);
+                    return currentResult;
                 }
             };
         }
@@ -1612,10 +1611,10 @@ public final class ArrayPrototypeBuiltins extends JSBuiltinsContainer.SwitchEnum
                 @Child protected LongToIntOrDoubleNode indexToNumber = LongToIntOrDoubleNode.create();
 
                 @Override
-                public MaybeResult<Object> apply(long index, Object value, Object callbackResult, Object currentResult) {
+                public Object apply(long index, Object value, Object callbackResult, Object currentResult) {
                     return doIdenticalNode.executeBoolean(value, callbackResult)
-                                    ? MaybeResult.returnResult(boxIndex(index))
-                                    : MaybeResult.continueResult(currentResult);
+                                    ? returnResult(boxIndex(index))
+                                    : currentResult;
                 }
 
                 private Number boxIndex(long index) {
@@ -2256,8 +2255,8 @@ public final class ArrayPrototypeBuiltins extends JSBuiltinsContainer.SwitchEnum
                 @Child private JSToBooleanNode toBooleanNode = JSToBooleanNode.create();
 
                 @Override
-                public MaybeResult<Object> apply(long index, Object value, Object callbackResult, Object currentResult) {
-                    return toBooleanNode.executeBoolean(callbackResult) ? MaybeResult.continueResult(currentResult) : MaybeResult.returnResult(false);
+                public Object apply(long index, Object value, Object callbackResult, Object currentResult) {
+                    return toBooleanNode.executeBoolean(callbackResult) ? currentResult : returnResult(false);
                 }
             };
         }
@@ -2386,12 +2385,12 @@ public final class ArrayPrototypeBuiltins extends JSBuiltinsContainer.SwitchEnum
                 @Child private WriteElementNode writeOwnNode = WriteElementNode.create(getContext(), true, true);
 
                 @Override
-                public MaybeResult<Object> apply(long index, Object value, Object callbackResult, Object currentResult) {
+                public Object apply(long index, Object value, Object callbackResult, Object currentResult) {
                     if (toBooleanNode.executeBoolean(callbackResult)) {
                         FilterState filterState = (FilterState) currentResult;
                         writeOwnNode.executeWithTargetAndIndexAndValue(filterState.resultArray, filterState.toIndex++, value);
                     }
-                    return MaybeResult.continueResult(currentResult);
+                    return currentResult;
                 }
             };
         }
@@ -2414,8 +2413,8 @@ public final class ArrayPrototypeBuiltins extends JSBuiltinsContainer.SwitchEnum
         protected MaybeResultNode makeMaybeResultNode() {
             return new ForEachIndexCallNode.MaybeResultNode() {
                 @Override
-                public MaybeResult<Object> apply(long index, Object value, Object callbackResult, Object currentResult) {
-                    return MaybeResult.continueResult(currentResult);
+                public Object apply(long index, Object value, Object callbackResult, Object currentResult) {
+                    return currentResult;
                 }
             };
         }
@@ -2440,8 +2439,8 @@ public final class ArrayPrototypeBuiltins extends JSBuiltinsContainer.SwitchEnum
                 @Child private JSToBooleanNode toBooleanNode = JSToBooleanNode.create();
 
                 @Override
-                public MaybeResult<Object> apply(long index, Object value, Object callbackResult, Object currentResult) {
-                    return toBooleanNode.executeBoolean(callbackResult) ? MaybeResult.returnResult(true) : MaybeResult.continueResult(currentResult);
+                public Object apply(long index, Object value, Object callbackResult, Object currentResult) {
+                    return toBooleanNode.executeBoolean(callbackResult) ? returnResult(true) : currentResult;
                 }
             };
         }
@@ -2526,9 +2525,9 @@ public final class ArrayPrototypeBuiltins extends JSBuiltinsContainer.SwitchEnum
                 @Child private WriteElementNode writeOwnNode = WriteElementNode.create(getContext(), true, !isTypedArrayImplementation);
 
                 @Override
-                public MaybeResult<Object> apply(long index, Object value, Object callbackResult, Object currentResult) {
+                public Object apply(long index, Object value, Object callbackResult, Object currentResult) {
                     writeOwnNode.executeWithTargetAndIndexAndValue(currentResult, index, callbackResult);
-                    return MaybeResult.continueResult(currentResult);
+                    return currentResult;
                 }
             };
         }
@@ -2612,7 +2611,7 @@ public final class ArrayPrototypeBuiltins extends JSBuiltinsContainer.SwitchEnum
                 @Child private JSGetLengthNode getLengthNode;
 
                 @Override
-                public MaybeResult<Object> apply(long index, Object originalValue, Object callbackResult, Object resultState) {
+                public Object apply(long index, Object originalValue, Object callbackResult, Object resultState) {
                     boolean shouldFlatten = false;
                     FlattenState state = (FlattenState) resultState;
                     Object value = state.callbackUndefined ? originalValue : callbackResult;
@@ -2629,7 +2628,7 @@ public final class ArrayPrototypeBuiltins extends JSBuiltinsContainer.SwitchEnum
                         }
                         writeOwnNode.executeWithTargetAndIndexAndValue(state.resultArray, state.targetIndex++, value);
                     }
-                    return MaybeResult.continueResult(resultState);
+                    return resultState;
                 }
 
                 private long makeFlattenCall(Object targetArray, Object element, long elementLength, long targetIndex, long depth) {
@@ -3164,8 +3163,8 @@ public final class ArrayPrototypeBuiltins extends JSBuiltinsContainer.SwitchEnum
                 CompilerDirectives.transferToInterpreterAndInvalidate();
                 forEachIndexFindInitialNode = insert(ForEachIndexCallNode.create(getContext(), null, new ForEachIndexCallNode.MaybeResultNode() {
                     @Override
-                    public MaybeResult<Object> apply(long index, Object value, Object callbackResult, Object currentResult) {
-                        return MaybeResult.returnResult(new Pair<>(index, value));
+                    public Object apply(long index, Object value, Object callbackResult, Object currentResult) {
+                        return returnResult(new Pair<>(index, value));
                     }
                 }, isForward(), shouldCheckHasProperty()));
             }
@@ -3186,8 +3185,8 @@ public final class ArrayPrototypeBuiltins extends JSBuiltinsContainer.SwitchEnum
         protected MaybeResultNode makeMaybeResultNode() {
             return new ForEachIndexCallNode.MaybeResultNode() {
                 @Override
-                public MaybeResult<Object> apply(long index, Object value, Object callbackResult, Object currentResult) {
-                    return MaybeResult.continueResult(callbackResult);
+                public Object apply(long index, Object value, Object callbackResult, Object currentResult) {
+                    return callbackResult;
                 }
             };
         }

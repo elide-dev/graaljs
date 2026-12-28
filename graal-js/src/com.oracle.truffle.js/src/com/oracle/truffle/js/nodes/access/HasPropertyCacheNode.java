@@ -55,6 +55,7 @@ import com.oracle.truffle.js.runtime.JSContext;
 import com.oracle.truffle.js.runtime.JSRuntime;
 import com.oracle.truffle.js.runtime.Strings;
 import com.oracle.truffle.js.runtime.builtins.JSAdapter;
+import com.oracle.truffle.js.runtime.builtins.JSModuleNamespace;
 import com.oracle.truffle.js.runtime.builtins.JSModuleNamespaceObject;
 import com.oracle.truffle.js.runtime.builtins.JSProxy;
 import com.oracle.truffle.js.runtime.java.JavaImporter;
@@ -412,6 +413,8 @@ public class HasPropertyCacheNode extends PropertyCacheNode<HasPropertyCacheNode
                     // Since the prototype of module namespace objects is always null,
                     // we can stop the property lookup here and return false.
                     return new DeferredModuleNamespaceHasOwnPropertyNode(shapeCheckNode, null);
+                } else if (store instanceof JSModuleNamespaceObject ns && !isOwnProperty() && JSModuleNamespace.hasCommonJSMarker(ns, key)) {
+                    return new PresentHasPropertyCacheNode(shapeCheckNode);
                 } else {
                     return new AbsentHasPropertyCacheNode(shapeCheckNode);
                 }

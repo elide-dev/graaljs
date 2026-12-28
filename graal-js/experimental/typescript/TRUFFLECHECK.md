@@ -5,8 +5,8 @@ between the debug and optimized integration tests. To repeat just the static che
 after an edit, run `./trufflecheck.py` with the same environment. Run `./run.sh`
 first when the Myna seam changes so the generated FFM classes are current.
 
-The check recompiles the implementation under `java/` and the ten GraalJS
-integration files with Error Prone 2.51.0. It enables all 38 Truffle rules in
+The check recompiles 11 TypeScript implementation files under `java/` and
+13 GraalJS integration files with Error Prone 2.51.0. It enables all 38 Truffle rules in
 0.2.0, including the two opt-in rules, with `com.oracle.truffle.js` as the
 language scope. The host CLI, benchmark, tests, generated bindings and unrelated
 engine files are outside this scope. The preceding build runs the Truffle DSL
@@ -22,8 +22,9 @@ that cache first. Full diagnostics go to
 `$MX_ALT_OUTPUT_ROOT/ts-trufflecheck/javac.log`.
 
 A new finding, compiler failure or stale baseline fails the check. There are no
-TypeScript exceptions. The baseline tracks six existing engine diagnostics at
+TypeScript exceptions. The baseline tracks 51 existing engine diagnostics at
 `4f62a908c5e` by file, rule, exact trimmed source line and occurrence count.
+Six findings cover the language, bytecode and parser integration points.
 
 | File | Finding | Existing uses |
 | --- | --- | --- |
@@ -31,6 +32,25 @@ TypeScript exceptions. The baseline tracks six existing engine diagnostics at
 | JavaScriptLanguage.java | [TruffleHostInterop](https://github.com/elide-dev/graaljs/issues/162) | Two embedding helper signatures accepting Context |
 | BytecodeSourceUnit.java | [TruffleRestrictedApi](https://github.com/elide-dev/graaljs/issues/163) | One System.out call in the optional bytecode dump |
 | GraalJSEvaluator.java | [TruffleNodeChildren](https://github.com/elide-dev/graaljs/issues/164) | Captured instrumented location for debugger scope lookup |
+
+The CommonJS namespace marker extends coverage to `JSModuleNamespace.java`,
+`PropertyGetNode.java` and `HasPropertyCacheNode.java`. The two property
+caches account for the other 45 diagnostics, verified against their
+unmodified sources at `4f62a908c5e`.
+
+| Rule | PropertyGetNode | HasPropertyCacheNode | Total |
+| --- | ---: | ---: | ---: |
+| [TruffleDeprecatedApi](https://github.com/elide-dev/graaljs/issues/168) | 30 | 3 | 33 |
+| TruffleLegacyProfile | 2 | 0 | 2 |
+| [TruffleChildWriteWithoutInsert](https://github.com/elide-dev/graaljs/issues/167) | 2 | 2 | 4 |
+| TruffleMutableNodeField | 1 | 1 | 2 |
+| TruffleUncachedOnFastPath | 3 | 0 | 3 |
+| TruffleMissingBoundary | 1 | 0 | 1 |
+| **Total** | **39** | **6** | **45** |
+
+[Issue #167](https://github.com/elide-dev/graaljs/issues/167) tracks child
+writes and parent links. [Issue #168](https://github.com/elide-dev/graaljs/issues/168)
+tracks the deprecated property access APIs.
 
 The CommonJS loader is checked without exceptions. The branch addresses
 [loading boundaries](https://github.com/elide-dev/graaljs/issues/165) and

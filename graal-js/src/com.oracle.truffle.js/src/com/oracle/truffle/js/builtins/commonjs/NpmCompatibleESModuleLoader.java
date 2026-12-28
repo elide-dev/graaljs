@@ -88,6 +88,7 @@ import com.oracle.truffle.js.runtime.JSRuntime;
 import com.oracle.truffle.js.runtime.Strings;
 import com.oracle.truffle.js.runtime.builtins.JSArray;
 import com.oracle.truffle.js.runtime.builtins.JSArrayObject;
+import com.oracle.truffle.js.runtime.builtins.JSModuleNamespace;
 import com.oracle.truffle.js.runtime.objects.AbstractModuleRecord;
 import com.oracle.truffle.js.runtime.objects.CyclicModuleRecord;
 import com.oracle.truffle.js.runtime.objects.DefaultESModuleLoader;
@@ -216,7 +217,8 @@ public class NpmCompatibleESModuleLoader extends DefaultESModuleLoader {
         }
         record.link(realm);
         record.evaluateSync(realm);
-        JSObject namespace = record.getModuleNamespace(false);
+        var namespace = record.getModuleNamespace(false);
+        JSModuleNamespace.markRequired(namespace);
         return JSObject.hasOwnProperty(namespace, MODULE_EXPORTS) ? JSObject.get(namespace, MODULE_EXPORTS) : namespace;
     }
 

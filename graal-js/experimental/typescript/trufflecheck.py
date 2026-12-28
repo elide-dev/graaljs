@@ -33,6 +33,43 @@ BASELINE = Counter([
     (EVALUATOR, "TruffleNodeChildren", "Object scope = nodeLibrary.getScope(locationNode, frame, true);"),
 ])
 
+# Verified separately against the unmodified property caches at 4f62a908c5e.
+# Compare exact source lines as well as counts, including repeated expressions.
+ACCESS = ENGINE.parents[1] / "nodes/access"
+GET = ACCESS / "PropertyGetNode.java"
+HAS = ACCESS / "HasPropertyCacheNode.java"
+BASELINE.update({
+    (HAS, "TruffleChildWriteWithoutInsert", 'this.cacheNode = cache;'): 1,
+    (HAS, "TruffleChildWriteWithoutInsert", 'this.next = next;'): 1,
+    (HAS, "TruffleDeprecatedApi", 'ExportResolution.Resolved exportResolution = (ExportResolution.Resolved) property.getLocation().get(store, receiverCheck.getShape());'): 2,
+    (HAS, "TruffleDeprecatedApi", 'guard = shape.check(jsobj);'): 1,
+    (HAS, "TruffleMutableNodeField", 'private boolean propertyAssumptionCheckEnabled = true;'): 1,
+    (GET, "TruffleChildWriteWithoutInsert", 'this.cacheNode = cache;'): 1,
+    (GET, "TruffleChildWriteWithoutInsert", 'this.next = next;'): 1,
+    (GET, "TruffleDeprecatedApi", 'Accessor accessor = (Accessor) property.getLocation().get(store, guard);'): 1,
+    (GET, "TruffleDeprecatedApi", 'Accessor accessor = (Accessor) property.getLocation().get(store, null);'): 1,
+    (GET, "TruffleDeprecatedApi", 'ExportResolution.Resolved exportResolution = (ExportResolution.Resolved) property.getLocation().get(store, guard);'): 2,
+    (GET, "TruffleDeprecatedApi", 'Object value = location.get(store, guard);'): 1,
+    (GET, "TruffleDeprecatedApi", 'guard = shape.check(jsobj);'): 4,
+    (GET, "TruffleDeprecatedApi", 'if (property.getLocation() instanceof com.oracle.truffle.api.object.IntLocation) {'): 3,
+    (GET, "TruffleDeprecatedApi", 'private final com.oracle.truffle.api.object.DoubleLocation location;'): 2,
+    (GET, "TruffleDeprecatedApi", 'private final com.oracle.truffle.api.object.IntLocation location;'): 2,
+    (GET, "TruffleDeprecatedApi", 'return (Accessor) location.get(store, guard);'): 1,
+    (GET, "TruffleDeprecatedApi", 'return location.get(store, guard);'): 2,
+    (GET, "TruffleDeprecatedApi", 'return location.getDouble(receiverCheck.getStore(thisObj), guard);'): 2,
+    (GET, "TruffleDeprecatedApi", 'return location.getInt(receiverCheck.getStore(thisObj), guard);'): 2,
+    (GET, "TruffleDeprecatedApi", 'this.location = (com.oracle.truffle.api.object.DoubleLocation) property.getLocation();'): 2,
+    (GET, "TruffleDeprecatedApi", 'this.location = (com.oracle.truffle.api.object.IntLocation) property.getLocation();'): 2,
+    (GET, "TruffleDeprecatedApi", '} else if (property.getLocation() instanceof com.oracle.truffle.api.object.DoubleLocation) {'): 3,
+    (GET, "TruffleLegacyProfile", 'private final BranchProfile fallbackBranch = BranchProfile.create();'): 1,
+    (GET, "TruffleLegacyProfile", 'private final BranchProfile nullOrUndefinedBranch = BranchProfile.create();'): 1,
+    (GET, "TruffleMissingBoundary", 'return super.debugString() + "(expectedObj=" + getExpectedObject() + ")";'): 1,
+    (GET, "TruffleMutableNodeField", 'private boolean propertyAssumptionCheckEnabled = true;'): 1,
+    (GET, "TruffleUncachedOnFastPath", 'Object value = Objects.requireNonNull(DynamicObject.GetNode.getUncached().execute(store, key, null));'): 1,
+    (GET, "TruffleUncachedOnFastPath", 'double doubleValue = DynamicObject.GetNode.getUncached().executeDouble(store, key, null);'): 1,
+    (GET, "TruffleUncachedOnFastPath", 'int intValue = DynamicObject.GetNode.getUncached().executeInt(store, key, null);'): 1,
+})
+
 # Same releases and SHA-256 pins as Myna's tools/trufflecheck.json.
 CHECKER = (
     "https://maven.elide.dev/dev/elide/trufflecheck-errorprone/0.2.0/trufflecheck-errorprone-0.2.0.jar",
@@ -116,5 +153,7 @@ if __name__ == "__main__":
     if Path("java/TypeScriptLanguage.java") not in sources:
         sys.exit("Missing TypeScript language sources")
     analyze(root, cache, [*sources, ENGINE, BYTECODE, PARSER / "JavaScriptTranslator.java", EVALUATOR, LOADER, LOADER.with_name("JSModuleData.java"),
+                          ENGINE.parents[1] / "runtime/builtins/JSModuleNamespace.java",
+                          GET, HAS,
                           COMMON_JS / "CommonJSRequireBuiltin.java", COMMON_JS / "NpmCompatibleESModuleLoader.java",
                           COMMON_JS / "CommonJSResolveBuiltin.java", COMMON_JS / "GlobalCommonJSRequireBuiltins.java"])

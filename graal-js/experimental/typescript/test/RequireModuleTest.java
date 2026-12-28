@@ -44,13 +44,26 @@ final class RequireModuleTest {
                         """);
         Files.writeString(dir.resolve("named.ts"), "export const answer: number = 42;");
         Files.writeString(dir.resolve("plain.mjs"), "export default function read() { return 42; }");
+        Files.writeString(dir.resolve("explicit.mts"), "export const __esModule = false; export default 42;");
         Files.writeString(dir.resolve("observe.mts"), """
                         export const counter = await import('./counter.mts');
                         export const named = await import('./named.ts');
                         export const plain = await import('./plain.mjs');
                         """);
         Files.createSymbolicLink(dir.resolve("alias.mts"), Path.of("counter.mts"));
+        Value verifyMarker = context.eval("js", """
+                        (ns, marked) => {
+                            const key = '__esModule';
+                            const expected = marked ? true : undefined;
+                            return ns.__esModule === expected && Reflect.get(ns, key) === expected &&
+                                ('__esModule' in ns) === marked && Reflect.has(ns, key) === marked &&
+                                !Object.hasOwn(ns, key) && Object.getOwnPropertyDescriptor(ns, key) === undefined &&
+                                !Reflect.ownKeys(ns).includes(key) && !Object.keys(ns).includes(key) &&
+                                Object.getPrototypeOf(ns) === null && !Object.isExtensible(ns) && !Reflect.set(ns, key, false);
+                        }
+                        """);
         Value counter = load.execute("./counter.mjs");
+        check(verifyMarker.execute(counter, true).asBoolean(), "required namespace marker");
         check(counter.equals(load.execute("./alias.mts")), "symlink did not reuse canonical record");
         check(counter.equals(load.execute("./counter")) && counter.equals(load.execute("././counter.mts")), "require aliases");
         check(counter.getMember("default").asInt() == 40 && counter.invokeMember("next").asInt() == 41, "initial exports");
@@ -58,15 +71,28 @@ final class RequireModuleTest {
         Value observed = context.eval(file(dir, "observe.mts"));
         Value imported = observed.getMember("counter");
         check(counter.equals(imported), "require then import namespace identity");
+        check(verifyMarker.execute(imported, true).asBoolean(), "import lost required namespace marker");
         check(imported.getMember("default").asInt() == 41 && imported.invokeMember("next").asInt() == 42, "live imported binding");
         check(counter.getMember("value").asInt() == 42 && counter.getMember("default").asInt() == 42, "live required binding");
         check(context.eval("js", "globalThis.runs").asInt() == 1, "duplicate module evaluation");
         check(plain.equals(observed.getMember("plain")) && plain.invokeMember("default").asInt() == 42, "JavaScript module");
+        check(verifyMarker.execute(plain, true).asBoolean(), "required JavaScript namespace marker");
+        Value importedNamed = observed.getMember("named");
+        check(verifyMarker.execute(importedNamed, false).asBoolean(), "import must not synthesize a marker");
         Value named = load.execute("./named.js");
-        check(named.equals(observed.getMember("named")) && named.getMember("answer").asInt() == 42, "import then require namespace identity");
+        check(named.equals(importedNamed) && named.getMember("answer").asInt() == 42, "import then require namespace identity");
+        check(verifyMarker.execute(importedNamed, true).asBoolean(), "cached miss after require");
+        Value explicit = load.execute("./explicit.mts");
+        check(context.eval("js", "ns => ns.__esModule === false && Object.keys(ns).includes('__esModule')").execute(explicit).asBoolean(), "explicit marker export");
     }
 
     private static void interop(Context context, Path dir, Value load) throws IOException {
+        Files.writeString(dir.resolve("generic.cts"), """
+                        type Box<T> = { value: T };
+                        function unbox<T>(box: Box<T>): T { return box.value; }
+                        module.exports = unbox<number>({value: 42});
+                        """);
+        check(load.execute("./generic.cts").asInt() == 42, "generics in a CommonJS wrapper");
         Files.writeString(dir.resolve("override.mts"), """
                         let answer: number = 41;
                         export { answer as 'module.exports' };
@@ -118,6 +144,7 @@ final class RequireModuleTest {
         // An already settled graph still contains top-level await.
         expectError(() -> load.execute("./parent.mts"), code);
         expectError(() -> load.execute("./leaf.ts"), code);
+        check(context.eval("js", "ns => ns.__esModule === undefined && !('__esModule' in ns)").execute(namespace).asBoolean(), "rejected require marked namespace");
         check(context.eval("js", "globalThis.leafRuns === 1 && globalThis.sideRan && globalThis.earlyRuns === 1").asBoolean(), "async graph reran");
     }
 

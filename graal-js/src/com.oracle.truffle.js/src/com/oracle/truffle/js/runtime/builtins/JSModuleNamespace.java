@@ -80,11 +80,29 @@ public final class JSModuleNamespace extends JSNonProxy {
 
     public static final JSModuleNamespace INSTANCE = new JSModuleNamespace();
     public static final JSModuleNamespace DEFERRED_INSTANCE = new JSModuleNamespace();
+    private static final JSModuleNamespace REQUIRED_INSTANCE = new JSModuleNamespace();
+    private static final TruffleString ES_MODULE = Strings.constant("__esModule");
 
     public static final TruffleString TO_STRING_TAG = Strings.UC_MODULE;
     public static final TruffleString DEFERRED_TO_STRING_TAG = Strings.constant("Deferred Module");
 
     private JSModuleNamespace() {
+    }
+
+    /**
+     * Expose the CommonJS interop marker on the existing namespace after require(esm). Changing
+     * the dynamic type guards cached misses without adding an own property or an export binding.
+     */
+    @TruffleBoundary
+    public static void markRequired(JSModuleNamespaceObject namespace) {
+        assert !namespace.isDeferred();
+        if (namespace.getJSClass() == INSTANCE && !namespace.getModuleExportsList().containsKey(ES_MODULE)) {
+            JSDynamicObject.setJSClass(namespace, REQUIRED_INSTANCE);
+        }
+    }
+
+    public static boolean hasCommonJSMarker(JSModuleNamespaceObject namespace, Object key) {
+        return namespace.getJSClass() == REQUIRED_INSTANCE && ES_MODULE.equals(key);
     }
 
     public static JSModuleNamespaceObject create(JSContext context, JSRealm realm, AbstractModuleRecord module, List<Map.Entry<TruffleString, ExportResolution>> sortedExports, boolean deferred) {
@@ -114,6 +132,15 @@ public final class JSModuleNamespace extends JSNonProxy {
                         addConstantProperty(Symbol.SYMBOL_TO_STRING_TAG, toStringTag, JSAttributes.notConfigurableNotEnumerableNotWritable()).build();
         assert !JSShape.isExtensible(initialShape);
         return initialShape;
+    }
+
+    @Override
+    @TruffleBoundary
+    public Object getHelper(JSDynamicObject store, Object thisObj, Object key, Node encapsulatingNode) {
+        if (hasCommonJSMarker((JSModuleNamespaceObject) store, key)) {
+            return true;
+        }
+        return super.getHelper(store, thisObj, key, encapsulatingNode);
     }
 
     @Override
@@ -165,7 +192,7 @@ public final class JSModuleNamespace extends JSNonProxy {
             return super.hasProperty(thisObj, key);
         }
         TruffleString name = (TruffleString) key;
-        return ns.getModuleExportsList().containsKey(name);
+        return ns.getModuleExportsList().containsKey(name) || hasCommonJSMarker(ns, key);
     }
 
     @TruffleBoundary

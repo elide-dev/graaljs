@@ -873,6 +873,8 @@ public class CommonJSRequireTest {
             Files.writeString(root.resolve("leaf.mjs"), "globalThis.leaf = true; export const n = await 1;");
             Files.writeString(root.resolve("async.mjs"), "import './side.cjs'; export { n } from './leaf.mjs';");
             Files.writeString(root.resolve("sync.mjs"), "export let x = 41; export function next() { return ++x; }");
+            Files.writeString(root.resolve("explicit.mjs"), "export const __esModule = false;");
+            Path importer = Files.writeString(root.resolve("importer.mjs"), "import * as ns from './sync.mjs'; globalThis.importedSync = ns;");
             String body = """
                             (function(exports, require, module) {
                                 function blocked() {
@@ -883,12 +885,19 @@ public class CommonJSRequireTest {
                                     }
                                 }
                                 const ns = require('./sync.mjs');
-                                module.exports = ns === require('././sync.mjs') && ns.next() === 42 && ns.x === 42 &&
+                                const explicit = require('./explicit.mjs');
+                                module.exports = ns === globalThis.importedSync && ns === require('././sync.mjs') && ns.next() === 42 && ns.x === 42 &&
+                                    ns.__esModule === true && '__esModule' in ns && !Object.hasOwn(ns, '__esModule') &&
+                                    !Reflect.ownKeys(ns).includes('__esModule') && Object.getPrototypeOf(ns) === null &&
+                                    !Object.isExtensible(ns) && !Reflect.set(ns, '__esModule', false) &&
+                                    explicit.__esModule === false && Object.keys(explicit).includes('__esModule') &&
                                     blocked() && !globalThis.side && !globalThis.leaf;
                             })
                             """;
             var builder = JSTest.newContextBuilder().allowIO(IOAccess.ALL).option(COMMONJS_REQUIRE_NAME, "true").option(COMMONJS_REQUIRE_CWD_NAME, root.toString());
             try (var helper = new TestHelper(builder)) {
+                helper.getPolyglotContext().eval(getSourceFor(importer));
+                Assert.assertTrue(helper.runValue("importedSync.__esModule === undefined && !('__esModule' in importedSync)").asBoolean());
                 helper.enterContext();
                 try {
                     var context = helper.getJSContext();

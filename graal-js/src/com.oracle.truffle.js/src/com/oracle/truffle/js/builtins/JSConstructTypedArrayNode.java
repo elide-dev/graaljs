@@ -397,7 +397,7 @@ public abstract class JSConstructTypedArrayNode extends JSBuiltinNode {
             TypedArray typedArray = factory.createArrayType(getContext().isOptionDirectByteBuffer() ? BUFFER_TYPE_DIRECT : BUFFER_TYPE_ARRAY, false, true);
             JSTypedArrayObject obj = createTypedArray(arrayBuffer, typedArray, 0, len, proto);
             if (packed != null) {
-                copyPackedInts(this, obj, packed, len);
+                copyPackedInts(this, obj, typedArray, packed, len);
                 return obj;
             }
             for (int k = 0; k < len; k++) {
@@ -487,8 +487,8 @@ public abstract class JSConstructTypedArrayNode extends JSBuiltinNode {
     }
 
     /** Copy a dense integer prefix into a freshly allocated, zero-offset numeric view. */
-    static void copyPackedInts(Node node, JSTypedArrayObject target, JSArrayObject source, int len) {
-        TypedArray type = target.getArrayType();
+    static void copyPackedInts(Node node, JSTypedArrayObject target, TypedArray type, JSArrayObject source, int len) {
+        assert type == target.getArrayType();
         JSArrayBufferObject buffer = target.getArrayBuffer();
         Object elements = JSArray.arrayGetArray(source);
         InteropLibrary interop = InteropLibrary.getUncached();

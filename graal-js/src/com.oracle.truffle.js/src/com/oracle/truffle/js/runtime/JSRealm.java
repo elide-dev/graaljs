@@ -321,8 +321,7 @@ public class JSRealm {
     private final JSDynamicObject datePrototype;
     @CompilationFinal(dimensions = 1) private final JSFunctionObject[] errorConstructors;
     @CompilationFinal(dimensions = 1) private final JSDynamicObject[] errorPrototypes;
-    private final JSFunctionObject callSiteConstructor;
-    private final JSDynamicObject callSitePrototype;
+    @CompilationFinal private JSConstructor callSiteClass;
 
     private final JSDynamicObject foreignArrayPrototype;
     private final JSDynamicObject foreignDatePrototype;
@@ -831,9 +830,10 @@ public class JSRealm {
         this.errorPrototypes = new JSDynamicObject[JSErrorType.errorTypes().length];
         initializeErrorConstructors();
         this.errorToStringFunctionObject = JSDynamicObject.getOrNull(getErrorPrototype(JSErrorType.Error), Strings.TO_STRING);
-        ctor = JSError.createCallSiteConstructor(this);
-        this.callSiteConstructor = ctor.getFunctionObject();
-        this.callSitePrototype = ctor.getPrototype();
+        if (env.isPreInitialization()) {
+            // Keep the structured stack helpers in the image for preinitialized realms.
+            this.callSiteClass = JSError.createCallSiteConstructor(this);
+        }
 
         ctor = JSArrayBuffer.createConstructor(this);
         this.arrayBufferConstructor = ctor.getFunctionObject();
@@ -3022,11 +3022,26 @@ public class JSRealm {
     }
 
     public final JSFunctionObject getCallSiteConstructor() {
-        return callSiteConstructor;
+        return getCallSiteClass().getFunctionObject();
     }
 
     public final JSDynamicObject getCallSitePrototype() {
-        return callSitePrototype;
+        return getCallSiteClass().getPrototype();
+    }
+
+    // Ordinary stack strings do not need CallSite objects or their prototype methods.
+    private JSConstructor getCallSiteClass() {
+        JSConstructor ctor = callSiteClass;
+        if (CompilerDirectives.injectBranchProbability(SLOWPATH_PROBABILITY, ctor == null)) {
+            enterOncePerContextBranch();
+            ctor = initializeCallSiteClass();
+        }
+        return ctor;
+    }
+
+    @TruffleBoundary
+    private JSConstructor initializeCallSiteClass() {
+        return callSiteClass = JSError.createCallSiteConstructor(this);
     }
 
     public final JSDynamicObject getGlobalScope() {

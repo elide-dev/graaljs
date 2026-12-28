@@ -17,6 +17,9 @@ SUITE = ROOT.parent.parent
 ENGINE = Path("../../src/com.oracle.truffle.js/src/com/oracle/truffle/js/lang/JavaScriptLanguage.java")
 PARSER = Path("../../src/com.oracle.truffle.js.parser/src/com/oracle/truffle/js/parser")
 BYTECODE = PARSER / "BytecodeSourceUnit.java"
+EVALUATOR = PARSER / "GraalJSEvaluator.java"
+COMMON_JS = ENGINE.parents[1] / "builtins/commonjs"
+LOADER = ENGINE.parents[1] / "runtime/objects/DefaultESModuleLoader.java"
 HOST_DRIVERS = {Path("java/Spike.java"), Path("java/ParseBench.java")}
 
 # Existing engine diagnostics at 4f62a908c5e. Match one occurrence per reviewed
@@ -27,6 +30,7 @@ BASELINE = Counter([
     (ENGINE, "TruffleHostInterop", "public static JSContext getJSContext(Context context) {"),
     (ENGINE, "TruffleHostInterop", "public static JSRealm getJSRealm(Context context) {"),
     (BYTECODE, "TruffleRestrictedApi", "System.out.println(root.dump());"),
+    (EVALUATOR, "TruffleNodeChildren", "Object scope = nodeLibrary.getScope(locationNode, frame, true);"),
 ])
 
 # Same releases and SHA-256 pins as Myna's tools/trufflecheck.json.
@@ -111,4 +115,6 @@ if __name__ == "__main__":
     sources = [p for p in implementation if p not in HOST_DRIVERS]
     if Path("java/TypeScriptLanguage.java") not in sources:
         sys.exit("Missing TypeScript language sources")
-    analyze(root, cache, [*sources, ENGINE, BYTECODE, PARSER / "JavaScriptTranslator.java"])
+    analyze(root, cache, [*sources, ENGINE, BYTECODE, PARSER / "JavaScriptTranslator.java", EVALUATOR, LOADER,
+                          COMMON_JS / "CommonJSRequireBuiltin.java", COMMON_JS / "NpmCompatibleESModuleLoader.java",
+                          COMMON_JS / "CommonJSResolveBuiltin.java", COMMON_JS / "GlobalCommonJSRequireBuiltins.java"])

@@ -1,6 +1,7 @@
-//! Narrow, fail-closed script lowering. The only native data that Java sees is
+//! Narrow, fail-closed script and module lowering. The only native data that Java sees is
 //! a contiguous record stream allocated alongside the Oxc AST.
 mod flow;
+mod module;
 use super::seam::bindings::IrOp;
 use oxc_allocator::{Allocator, ArenaVec};
 use oxc_ast::ast::{
@@ -8,7 +9,7 @@ use oxc_ast::ast::{
     FormalParameters, Function, ObjectPropertyKind, PropertyKey, SimpleAssignmentTarget, Statement,
     TSType, TSTypeAnnotation, VariableDeclaration, VariableDeclarationKind,
 };
-use oxc_parser::Parser;
+use oxc_parser::{ParseOptions, Parser};
 use oxc_span::{GetSpan, SourceType, Span};
 
 // Wire tags shared with IRDecoder.java. See typescript.seam.
@@ -51,10 +52,19 @@ const KEY: u32 = 36;
 const OBJECT: u32 = 37;
 const MAX_DEPTH: usize = 128;
 
+#[derive(Clone, Copy, PartialEq, Eq)]
+pub(super) enum Goal {
+    Auto,
+    Module,
+    Script,
+    AutoCommonJs,
+    CommonJs,
+}
+
 #[derive(Clone, Copy)]
 struct Context {
     depth: usize,
-    in_function: bool,
+    allow_return: bool,
     in_block: bool,
 }
 
@@ -113,6 +123,7 @@ impl Lower<'_> {
             Expression::StringLiteral(s) if !s.span.source_text(self.text).contains('\\') => {
                 self.emit(LITERAL, s.span, 3, 0)
             }
+            Expression::ImportMeta(m) => self.emit(module::IMPORT_META, m.span, 0, 0),
             Expression::ThisExpression(t) => self.emit(LITERAL, t.span, 4, 0),
             Expression::ArrowFunctionExpression(f) => self.arrow(f, depth)?,
             Expression::StaticMemberExpression(m) if !m.optional => {
@@ -374,7 +385,7 @@ impl Lower<'_> {
             &body.statements,
             Context {
                 depth: depth + 1,
-                in_function: true,
+                allow_return: true,
                 in_block: false,
             },
         )?;
@@ -412,7 +423,7 @@ impl Lower<'_> {
                 )?;
                 self.emit(CLOSE, Span::new(b.span.end - 1, b.span.end), 0, 0);
             }
-            Statement::ReturnStatement(s) if context.in_function => {
+            Statement::ReturnStatement(s) if context.allow_return => {
                 if let Some(value) = &s.argument {
                     self.expression(value, context.depth)?;
                 }
@@ -467,43 +478,69 @@ impl Lower<'_> {
     }
 }
 
-pub fn lower<'a>(arena: &'a Allocator, text: &'a str) -> Result<&'a mut [IrOp], i32> {
-    let parsed = Parser::new(arena, text, SourceType::ts().with_module(false)).parse();
+pub(super) fn lower<'a>(
+    arena: &'a Allocator,
+    text: &'a str,
+    goal: Goal,
+) -> Result<&'a mut [IrOp], i32> {
+    // TypeScript permits import/export declarations under the script grammar.
+    // A forced script must stay sloppy for parsing and semantic checks even if
+    // it contains erasable declarations. Auto inputs keep Oxc's resolved goal.
+    let grammar = match goal {
+        Goal::Auto | Goal::AutoCommonJs => SourceType::ts(),
+        Goal::Module => SourceType::ts().with_module(true),
+        Goal::Script | Goal::CommonJs => SourceType::ts().with_script(true),
+    };
+    let commonjs = matches!(goal, Goal::AutoCommonJs | Goal::CommonJs);
+    let parsed = Parser::new(arena, text, grammar)
+        .with_options(ParseOptions {
+            allow_return_outside_function: commonjs,
+            ..ParseOptions::default()
+        })
+        .parse();
     if !parsed.diagnostics.is_empty() {
         return Err(1);
     }
     let program = parsed.program;
-    if !program.directives.is_empty() || program.hashbang.is_some() {
+    // Oxc records a leading hashbang separately. Leave the source and spans intact.
+    if !program.directives.is_empty() {
         return Err(2);
     }
     let mut lower = Lower {
         text,
         ops: ArenaVec::with_capacity_in(program.body.len() * 8, &arena),
     };
-    lower
-        .statements(
-            &program.body,
-            Context {
-                depth: 0,
-                in_function: false,
-                in_block: false,
-            },
-        )
-        .ok_or(2)?;
+    let module = program.source_type.is_module();
+    let top = Context {
+        depth: 0,
+        allow_return: commonjs && !module,
+        in_block: false,
+    };
+    let header_len = if module || parsed.module_record.has_module_syntax {
+        lower.module(&program.body, module, top)?
+    } else {
+        lower.statements(&program.body, top).ok_or(2)?;
+        0
+    };
     // Oxc defers early errors to its semantic pass. Never translate unchecked IR.
-    if !oxc_semantic::SemanticBuilder::new_compiler()
-        .build(&program)
-        .diagnostics
-        .is_empty()
-    {
+    let checked = oxc_semantic::SemanticBuilder::new_compiler().build(&program);
+    if !checked.diagnostics.is_empty() {
         return Err(1);
     }
-    Ok(lower.ops.into_arena_slice_mut())
+    let ops = lower.ops.into_arena_slice_mut();
+    if header_len == 0 || parsed.module_record.import_entries.is_empty() {
+        return Ok(ops);
+    }
+    module::prune_imports(ops, header_len, text, checked.semantic.scoping())
 }
 
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    fn lower<'a>(arena: &'a Allocator, text: &'a str) -> Result<&'a mut [IrOp], i32> {
+        super::lower(arena, text, Goal::Auto)
+    }
 
     #[test]
     fn typed_const_postorder() {

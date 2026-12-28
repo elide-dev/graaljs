@@ -6,6 +6,7 @@ import java.nio.file.Path;
 
 import org.graalvm.polyglot.Context;
 import org.graalvm.polyglot.Source;
+import org.graalvm.polyglot.io.IOAccess;
 
 public final class Spike {
     private static Source direct(String text, String name) {
@@ -28,6 +29,17 @@ public final class Spike {
             return;
         }
         Path file = Path.of(args[0]);
+        if (args.length == 2 && args[1].equals("--entry")) {
+            var entry = file.toRealPath();
+            try (var context = Context.newBuilder("js", "ts").allowExperimentalOptions(true)
+                            .allowIO(IOAccess.newBuilder().allowHostFileAccess(true).build())
+                            .option("js.commonjs-require", "true").option("js.commonjs-require-cwd", entry.getParent().toString())
+                            .option("js.esm-eval-returns-exports", "true").build()) {
+                var source = Source.newBuilder("ts", entry.toFile()).mimeType("application/typescript+ir").build();
+                context.eval(source);
+            }
+            return;
+        }
         TypeScript.Mode mode = args.length == 2 && args[1].equals("--strip") ? TypeScript.Mode.STRIP : TypeScript.Mode.TYPED;
         if (args.length == 2 && args[1].equals("--inspect")) {
             String text = Files.readString(file);

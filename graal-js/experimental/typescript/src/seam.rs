@@ -77,6 +77,7 @@ unsafe extern "C" fn graaljs_ts_parse_free(data: *mut u8, len: usize) {
 unsafe extern "C" fn graaljs_ts_lower(
     code: *const u8,
     len: usize,
+    flags: u32,
     arena: *mut *mut u8,
     records: *mut *mut bindings::IrOp,
     count: *mut usize,
@@ -90,6 +91,14 @@ unsafe extern "C" fn graaljs_ts_lower(
         *records = ptr::null_mut();
         *count = 0;
     }
+    let goal = match flags {
+        0 => super::direct::Goal::Auto,
+        1 => super::direct::Goal::Module,
+        2 => super::direct::Goal::Script,
+        4 => super::direct::Goal::AutoCommonJs,
+        6 => super::direct::Goal::CommonJs,
+        _ => return INVALID,
+    };
     if code.is_null() || len > i32::MAX as usize {
         return INVALID;
     }
@@ -99,7 +108,7 @@ unsafe extern "C" fn graaljs_ts_lower(
     };
     let result = std::panic::catch_unwind(|| {
         let owner = Box::new(oxc_allocator::Allocator::default());
-        let ops = super::direct::lower(&owner, text)?;
+        let ops = super::direct::lower(&owner, text, goal)?;
         let data = ops.as_mut_ptr();
         let len = ops.len();
         Ok((owner, data, len))
@@ -132,10 +141,15 @@ mod tests {
 
     #[test]
     fn failed_lowering_publishes_no_lease() {
-        for (code, expected) in [
-            (&b"\xff"[..], INVALID),
-            (&b"const x: = 1"[..], 1),
-            (&b"const x = 1; f(...xs)"[..], 2),
+        for (code, flags, expected) in [
+            (&b"\xff"[..], 0, INVALID),
+            (&b"42"[..], 3, INVALID),
+            (&b"42"[..], 5, INVALID),
+            (&b"42"[..], 7, INVALID),
+            (&b"export {}"[..], 2, 1),
+            (&b"import 'ok'; export default new Foo()"[..], 1, 2),
+            (&b"const x: = 1"[..], 0, 1),
+            (&b"const x = 1; f(...xs)"[..], 0, 2),
         ] {
             let mut arena = ptr::dangling_mut();
             let mut records = ptr::dangling_mut();
@@ -145,6 +159,7 @@ mod tests {
                 graaljs_ts_lower(
                     code.as_ptr(),
                     code.len(),
+                    flags,
                     &mut arena,
                     &mut records,
                     &mut count,
@@ -152,6 +167,36 @@ mod tests {
             };
             assert_eq!(status, expected);
             assert!(arena.is_null() && records.is_null() && count == 0);
+        }
+    }
+
+    #[test]
+    fn commonjs_flags_enable_wrapped_returns() {
+        for (flags, code) in [
+            (4, "return 42;"),
+            (6, "import type { X } from 'absent'; return 42;"),
+        ] {
+            let mut arena = ptr::null_mut();
+            let mut records = ptr::null_mut();
+            let mut count = 0;
+            // SAFETY: the input and three exclusive outputs live through the call.
+            let status = unsafe {
+                graaljs_ts_lower(
+                    code.as_ptr(),
+                    code.len(),
+                    flags,
+                    &mut arena,
+                    &mut records,
+                    &mut count,
+                )
+            };
+            assert_eq!(status, 0);
+            assert_eq!(count, 2);
+            // SAFETY: the lease owns the literal and return until its release.
+            let ops = unsafe { slice::from_raw_parts(records, count) };
+            assert_eq!((ops[0].tag, ops[1].tag), (1, 16));
+            // SAFETY: no references survive the lease.
+            unsafe { graaljs_ts_release(arena) };
         }
     }
 
@@ -167,6 +212,7 @@ mod tests {
                 graaljs_ts_lower(
                     code.as_ptr(),
                     code.len(),
+                    0,
                     &mut arena,
                     &mut records,
                     &mut count,

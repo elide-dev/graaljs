@@ -12,28 +12,82 @@ import com.oracle.js.parser.Token;
 import com.oracle.js.parser.ir.FunctionNode;
 import com.oracle.truffle.api.CallTarget;
 import com.oracle.truffle.api.source.Source;
+import com.oracle.truffle.js.builtins.commonjs.CommonJSRequireBuiltin;
 import com.oracle.truffle.js.lang.JavaScriptLanguage;
 import com.oracle.truffle.js.nodes.NodeFactory;
+import com.oracle.truffle.js.nodes.ScriptNode;
+import com.oracle.truffle.js.parser.GraalJSEvaluator;
 import com.oracle.truffle.js.parser.JavaScriptTranslator;
 import com.oracle.truffle.js.runtime.JSConfig;
+import com.oracle.truffle.js.runtime.JSContext;
+import com.oracle.truffle.js.runtime.objects.JSModuleData;
 import com.oracle.truffle.js.typescript.TypeScript.TypeNode;
 
 /** Direct Oxc to GraalJS parser IR. No native references escape parse(). */
-record DirectIR(FunctionNode script, List<TypeNode> types) {
+record DirectIR(FunctionNode root, List<TypeNode> types, boolean commonJS) {
+    private static final int AUTO = 0;
+    private static final int MODULE = 1;
+    private static final int SCRIPT = 2;
+    private static final int COMMON_JS = 4;
+
     CallTarget translate(Source input) {
         var language = JavaScriptLanguage.getCurrentLanguage();
         var context = language.getJSContext();
-        if (context.getParserOptions().strict()) {
+        if (root.isScript() && context.getParserOptions().strict()) {
             throw new TypeScriptSyntaxError("Direct IR does not support forced strict mode");
         }
         if (context.getEcmaScriptVersion() < JSConfig.ECMAScript2021 || context.getParserOptions().constAsVar()) {
             throw new TypeScriptSyntaxError("Direct IR requires ES2021 or later with lexical const");
         }
-        var program = JavaScriptTranslator.translateParsedScript(NodeFactory.getInstance(context), context, input, script, () -> parse(input).script());
+        // The root may outlive translation. Capture only retained metadata, never this IR tree.
+        var retained = types;
+        var program = root.isModule()
+                        ? GraalJSEvaluator.createModuleScript(translateModule(context, input), (data, loader) -> new TypeScriptModuleRecord(data, loader, null, retained))
+                        : translateScript(context, input);
+        if (commonJS) {
+            program = CommonJSRequireBuiltin.createModuleScript(context, input, program, TypeScriptCommonJS.INSTANCE);
+        }
         return language.createParsedProgram(context, program);
     }
 
+    ScriptNode translateScript(JSContext context, Source input) {
+        boolean wrap = commonJS;
+        return JavaScriptTranslator.translateParsedScript(NodeFactory.getInstance(context), context, input, root, () -> parse(input, wrap).root());
+    }
+
+    JSModuleData translateModule(JSContext context, Source input) {
+        return JavaScriptTranslator.translateParsedModule(NodeFactory.getInstance(context), context, input, root, () -> parseDependency(input).root());
+    }
+
     static DirectIR parse(Source input) {
+        return parse(input, false);
+    }
+
+    static String fileName(Source input) {
+        if (input.getPath() != null) {
+            return input.getPath();
+        }
+        var uri = input.getURI();
+        return "file".equalsIgnoreCase(uri.getScheme()) && uri.getPath() != null ? uri.getPath() : input.getName();
+    }
+
+    static DirectIR parse(Source input, boolean commonJS) {
+        String name = fileName(input);
+        if ("application/typescript+module".equals(input.getMimeType())) {
+            if (name.endsWith(".cts")) {
+                throw new TypeScriptSyntaxError("ES module syntax in " + name);
+            }
+            return parseDependency(input);
+        }
+        int goal = name.endsWith(".mts") ? MODULE : name.endsWith(".cts") ? SCRIPT : AUTO;
+        return parse(input, commonJS && goal != MODULE ? goal | COMMON_JS : goal);
+    }
+
+    static DirectIR parseDependency(Source input) {
+        return parse(input, MODULE);
+    }
+
+    private static DirectIR parse(Source input, int goal) {
         String text = input.getCharacters().toString();
         if (text.length() > Token.LENGTH_MASK) {
             throw new TypeScriptSyntaxError("Source exceeds parser token range");
@@ -46,7 +100,7 @@ record DirectIR(FunctionNode script, List<TypeNode> types) {
             var owner = scope.allocate(ADDRESS);
             var data = scope.allocate(ADDRESS);
             var length = scope.allocate(JAVA_LONG);
-            int status = lower(code, bytes, owner, data, length);
+            int status = lower(code, bytes, goal, owner, data, length);
             if (status != 0 && status != 1 && status != 2) {
                 throw new IllegalStateException("Native TypeScript failure " + status);
             }
@@ -57,11 +111,13 @@ record DirectIR(FunctionNode script, List<TypeNode> types) {
             require(!handle.equals(MemorySegment.NULL));
             try {
                 long count = length.get(JAVA_LONG, 0);
-                // This grammar emits at most one operand and one terminator per byte.
-                require(count >= 0 && count <= 2L * bytes && !data.get(ADDRESS, 0).equals(MemorySegment.NULL));
+                // One module header (even in an empty file), plus at most two records per byte.
+                require(count >= 0 && count <= 1 + 2L * bytes && !data.get(ADDRESS, 0).equals(MemorySegment.NULL));
                 long size = Math.multiplyExact(count, IrOp_LAYOUT.byteSize());
                 var ops = data.get(ADDRESS, 0).reinterpret(size, scope, null);
-                return decode(input, text, new TypeScript.Offsets(text, bytes), ops);
+                var result = new IRDecoder(input, text, new TypeScript.Offsets(text, bytes), ops).program((goal & COMMON_JS) != 0);
+                require((goal & ~COMMON_JS) == AUTO || result.root().isModule() == (goal == MODULE));
+                return result;
             } finally {
                 release(handle);
             }
@@ -75,6 +131,6 @@ record DirectIR(FunctionNode script, List<TypeNode> types) {
     }
 
     static DirectIR decode(Source input, String text, TypeScript.Offsets offsets, MemorySegment ops) {
-        return new IRDecoder(input, text, offsets, ops).script();
+        return new IRDecoder(input, text, offsets, ops).program(false);
     }
 }

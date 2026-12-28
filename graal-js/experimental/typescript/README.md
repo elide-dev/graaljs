@@ -2,8 +2,8 @@
 
 This standalone Truffle language accepts explicit `ts` sources. The Oxc and
 Myna dependencies, wire format, IR decoder and TypeScript tests live here.
-The engine exposes generic entry points for wrapping translated scripts
-and rebuilding parser IR on bytecode updates. The ordinary GraalJS build
+The engine exposes generic hooks for translated scripts, ES module records,
+CommonJS wrappers and rebuilding parser IR on bytecode updates. The ordinary GraalJS build
 has no Rust, Myna or TypeScript dependency.
 
 ## Quick cycle
@@ -25,11 +25,14 @@ cd experimental/typescript
 ./run.sh direct.ts --ir
 ./run.sh functions.ts --ir
 ./run.sh flow.ts --ir
+./run.sh modules/entry.mts --entry
 ```
 
-All five executions print 42. The functions example updates two independent
+All six executions print 42. The functions example updates two independent
 closures. The flow example sums positive values from an array of objects
-using a typed arrow and a loop. Inspection prints the type tree and three
+using a typed arrow and a loop. The module example uses an extensionless
+ES import and a CommonJS dependency. `--entry` enables host file access for
+dependency loading. Use it only on trusted programs. Inspection prints the type tree and three
 numeric guard candidates without executing the program. After frontend changes,
 rerun just the last command of interest. Cargo generates Rust ABI checks and
 Java FFM bindings from `typescript.seam`. The runner compiles the adapter against
@@ -45,12 +48,24 @@ The no-argument runner tests direct IR, strip and typed modes on the AST and byt
 interpreters. The optional fixture path adds parse-only checks on nine supported
 and five unsupported or invalid Node inputs in strip and typed modes.
 
+The version pinned by the comparison suite is Bun 1.5.0. `./check.sh` uses
+the local mise installation when available. Set `TS_BUN` to an absolute path
+to select another copy of the same version, or to an empty value to skip
+the subprocess checks. `TS_ELIDE` optionally points to an Elide executable
+for the shared explicit-suffix cases. Ordinary integration tests always
+exercise both interpreters against fixed expectations.
+
+```sh
+TS_BUN="$HOME/.local/share/mise/installs/bun/1.5.0/bin/bun" \
+TS_ELIDE="$HOME/workspace/labs/WHIPLASH-main/.dev/artifacts/native/elide/elide" ./check.sh
+```
+
 ## Checks before extending the grammar
 
 `./check.sh` checks Rust formatting, Clippy with warnings as errors, native
 tests and the Java integration suite against both debug and optimized native
 libraries. It also runs [Trufflecheck](TRUFFLECHECK.md) on the frontend and
-three engine integration files. Changes to the reviewed engine diagnostics
+nine engine integration files. Changes to the reviewed engine diagnostics
 or any new findings fail the check. The script runs locally after the mx
 build. It is independent of the default JS build and CI. For rapid iteration,
 `./run.sh` runs just the Java suite against one build. Test sources are separate from the runner.
@@ -66,6 +81,8 @@ build. It is independent of the default JS build and CI. For rapid iteration,
 | Control flow and property operations preserve JS behavior | FlowTest compares 123 programs per eager AST, lazy AST and bytecode configuration. Cases include per-iteration captures, lexical `this`, short-circuit evaluation, receiver binding, evaluation order, Unicode strings and arrow name inference. It also checks thrown values, error classes and retained type spans. |
 | Bytecode updates use the right parser | FunctionTest upgrades three live roots to complete instrumentation and calls the existing closure again. BytecodeSourceUnitTest exercises the generic handoff with a display source that cannot be parsed as JS. |
 | Type information cannot change execution | Hints are descriptive. Tests pass a string to a number-annotated function and check JS concatenation. |
+| Module graphs preserve identity and ordering | ModuleTest compares paired JS and TS graphs, cycles, live exports, strictness, import.meta, errors, and denied I/O. ResolutionTest checks actual file paths, URI-only entries, source fallbacks, mixed JS graphs and unused imports. |
+| CommonJS uses the realm cache | CommonJSTest checks wrapper bindings, delayed and detached resolution, top-level returns, partial exports in cycles, retries after throws and shared identity across import and require. |
 | No fallback in direct mode | Unsupported direct syntax raises a guest syntax error, including syntax accepted by strip mode. |
 
 For each new syntax form, add a positive execution comparison, an invalid
@@ -88,8 +105,9 @@ during direct lowering, after parsing. It does not bound Oxc parser recursion.
 
 ## Single-parse path
 
-Select `application/typescript+ir` or `--ir`. Direct mode is script-only.
-It rejects unsupported syntax without retrying through the strip path.
+Select `application/typescript+ir` for direct parsing. The CLI uses `--ir` for
+isolated evaluation and `--entry` for file execution with GraalJS CommonJS
+enabled. Unsupported syntax is a guest syntax error without a strip retry.
 
 | Area | Direct support |
 | --- | --- |
@@ -99,6 +117,8 @@ It rejects unsupported syntax without retrying through the strip path.
 | Control flow | `if` and `else`, `while`, `do…while`, classic `for` with per-iteration bindings, unlabeled `break` and `continue`, `throw` and empty statements. |
 | Expressions | Numbers, booleans, `null`, unescaped names and strings, `this`, grouping, arithmetic, relational and equality comparisons, ternaries, short-circuit logic, nullish coalescing, unary `+ - ! ~` and prefix or postfix updates on names. |
 | Objects and calls | Dense arrays, object literals with static identifier keys and shorthand, dot and computed property reads, plain assignment to names and properties, ordinary and chained calls, and method calls preserving the receiver. |
+| ES modules | Static named, default, namespace and side-effect imports. Exported bindings, aliases, re-exports, star and namespace exports, default expressions, named default functions and `import.meta`. |
+| CommonJS | Lexical wrapper parameters, top-level `this` and `return`, `module.exports`, `require` and `require.resolve`. Hashbangs preserve the original source offsets. |
 | Annotations | `number`, `string`, `boolean` and `void` on parameters, returns and bindings. The annotation does not constrain incoming or returned JS values. |
 
 The subset excludes block-level function declarations, duplicate bindings,
@@ -107,10 +127,52 @@ functions, generators, generics, spread, optional chaining, destructuring,
 compound assignment, `for…in`, `for…of`, `switch` and `try`. Object literal
 methods, accessors and `__proto__` keys are unsupported. String literals
 cannot contain escapes. Binary operator gaps allow whitespace only.
-Direct mode rejects modules, named script arguments, forced
-strict mode, legacy const-as-var and ECMAScript versions before ES2021.
+Direct mode rejects named script arguments, forced strict mode on scripts,
+legacy const-as-var and ECMAScript versions before ES2021.
 Function source reflection in direct mode preserves the original TypeScript
 text, including annotations.
+
+### Selecting and loading modules
+
+| Input | Execution |
+| --- | --- |
+| `.mts` or `application/typescript+module` | Strict ES module. An explicit module MIME type conflicts with `.cts`. |
+| `.ts` with static import, export or `import.meta` | Strict ES module, including when all imports are erased. |
+| `.ts` without module syntax, or `.cts` | GraalJS CommonJS when the host enables `js.commonjs-require`. Otherwise script evaluation. A `.cts` source rejects runtime ES module syntax. |
+
+The actual file path takes precedence over the display name. A source with
+only a file URI and content can use the URI as its base for imports. Host
+file access remains subject to Truffle I/O permissions. Entry points do
+not install a process-wide loader. To get the namespace from `Context.eval`,
+enable `js.esm-eval-returns-exports`. CommonJS evaluation returns
+`module.exports`.
+
+* GraalJS handles linking, evaluation, live bindings and cyclic module
+  records. Oxc supplies requests and binding spans. On TypeScript input,
+  unused imported values are removed using Oxc's existing semantic pass.
+  A binding used only in a type or shadowed by a parameter can disappear.
+  A reference captured by a function or used by a re-export keeps it alive.
+  An entirely erased import skips initialization of the dependency. Use
+  `import './setup.ts'` to request side effects explicitly. Empty import and
+  re-export lists also request evaluation. Plain JS preserves JS semantics.
+* For local paths, prefer an exact file. Try suffixes `.mts`, `.ts`, `.mjs`,
+  `.js` in order, then map a missing `.js` to `.ts` or `.mts`, or a missing
+  `.mjs` to `.mts`. Try directory indexes last. A trailing slash selects the
+  directory. With CommonJS enabled, `.cts` and `.cjs` follow the other
+  suffixes, and a missing `.cjs` can select `.cts`. Bare packages and host
+  hooks stay with the GraalJS resolver. The Bun 1.5.0 comparisons cover
+  local files, including precedence when multiple candidates exist.
+* The frontend builds a CommonJS function in IR with the parameter order from
+  `CommonJSRequireBuiltin`. GraalJS creates the module and bound require
+  objects, executes the wrapper, and caches by file in the current realm.
+  A failed initialization removes its partial entry from that cache. Imported
+  `.cts` files use GraalJS's existing CommonJS-to-ES module bridge.
+* Imported `.ts` and `.mts` files in an ES graph use module grammar.
+  Direct mode currently rejects dynamic imports, top-level await, import
+  attributes, escaped specifiers, anonymous default function declarations
+  and synchronous `require` of ES modules. The optional frontend does not
+  register a general TS handler for arbitrary JS entry points. The loader
+  does not implement Bun's full package or tsconfig resolution.
 
 ### Execution and lifetime
 
@@ -127,12 +189,12 @@ text, including annotations.
 * `IRDecoder` matches headers, parameters, bodies and closing braces. Each
   statement consumes its operands. Each function has a separate expression
   stack so a nested arrow cannot consume an enclosing expression's operands.
-  Closing a child scope propagates captures
-  before its parent closes. The decoder moves function declarations to the
+  Closing a child scope propagates captures before its parent closes. The decoder moves function declarations to the
   front of the enclosing script or function while retaining lexical declaration
   order. The resulting tree contains no borrowed native memory.
 * `DirectIR` releases the arena in a finally block before translation.
-  `JavaScriptTranslator.translateParsedScript` consumes the initial tree once.
+  `JavaScriptTranslator.translateParsedScript` and `translateParsedModule`
+  consume the initial tree once.
   In bytecode mode all functions in one source share a root collection. If
   instrumentation later requests fresh IR, the retained callback runs Oxc on
   the original TS source. It never passes TypeScript text to the JS parser.
@@ -142,7 +204,7 @@ To exercise the generic engine hook, run these from the graal-js suite.
 
 ```sh
 mx build --dependencies TRUFFLE_JS_TESTS,TRUFFLE_RUNTIME
-mx unittest BytecodeSourceUnitTest
+mx unittest BytecodeSourceUnitTest ESModuleTest ImportWithCustomFsTest ImportAttributesWithCustomFsTest ESModuleDataURLTest ModuleNotFoundErrorTest CommonJSWithCustomFsTest CommonJSRequireTest
 ```
 
 ### Local parse benchmarks
@@ -160,7 +222,28 @@ current-thread Java allocation. It excludes execution, source creation, native
 allocation and other threads. The direct path is specialized for this small
 grammar. The timings include differences in translation and language dispatch.
 
-#### Typed arrows, loops and property access
+#### Exported arrow in an ES module
+
+```sh
+TS_RELEASE=1 ./run.sh --bench-file false modules/math.mts 500
+TS_RELEASE=1 ./run.sh --bench-file true modules/math.mts 500
+```
+
+Medians of three fresh JVMs per interpreter, GraalVM 25.7.0-elide.17,
+fixed 512 MiB heap, optimized Rust and 500 parses per batch. The workload
+parses one exported arrow and excludes graph loading, linking and execution.
+
+| Interpreter | Strip µs | Typed µs | Direct µs | Strip bytes | Typed bytes | Direct bytes |
+| --- | ---: | ---: | ---: | ---: | ---: | ---: |
+| AST | 8.67 | 9.41 | 9.13 | 12,936 | 14,088 | 9,984 |
+| Bytecode | 6.76 | 6.66 | 7.30 | 16,592 | 17,768 | 13,784 |
+
+Against typed mode, direct parsing saved 29% of caller-thread Java allocation
+on AST and 22% on bytecode. AST took 3% less time. Bytecode took 10% more
+time, with per-JVM differences ranging from 1% faster to 16% slower. No RSS,
+native allocation or instruction-count claim follows from these measurements.
+
+#### Typed arrows, loops and property access at `d2a9b8f3a85`
 
 ```sh
 TS_RELEASE=1 ./run.sh --bench-file false flow.ts 500
@@ -259,11 +342,13 @@ Use small trusted inputs. The two-parser strip and typed path supports
 examples with interfaces, aliases, annotations, generics, assertions and
 whole type-only imports and exports. Runtime imports or exports select
 module mode, as does an .mts name. A .cts name rejects runtime ESM syntax.
-There is no TypeScript dependency loader, CommonJS host, TSX, type checker,
-native-image integration or complete module detection.
+The file loader and CommonJS integration described above apply to direct
+mode. Strip and typed modes still delegate the erased text to the JS parser.
+TSX, type checking and native-image integration remain unsupported.
 
-Enums, namespaces, decorators, parameter properties and mixed type specifiers
-are outside this subset. The frontend also conservatively rejects assertions
+Strip and typed modes exclude enums, namespaces, decorators, parameter
+properties and mixed type specifiers. Direct mode handles explicit inline
+type specifiers but does not retain type trees for erased import and export declarations. The frontend also conservatively rejects assertions
 that could turn strings into directives or an arrow expression into a block.
 Some valid TypeScript will fail parsing. Erasure
 around line breaks, directives and ambiguous expressions still needs broader

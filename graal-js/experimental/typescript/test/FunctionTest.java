@@ -194,9 +194,9 @@ final class FunctionTest {
                 var realm = JSRealm.get(null);
                 var js = realm.getContext();
                 var updates = new AtomicInteger();
-                var script = JavaScriptTranslator.translateParsedScript(NodeFactory.getInstance(js), js, input, DirectIR.parse(input).script(), () -> {
+                var script = JavaScriptTranslator.translateParsedScript(NodeFactory.getInstance(js), js, input, DirectIR.parse(input).root(), () -> {
                     updates.incrementAndGet();
-                    return DirectIR.parse(input).script();
+                    return DirectIR.parse(input).root();
                 });
                 var roots = ((JSBytecodeRootNode) script.getRootNode()).getRootNodes();
                 check(roots.count() == 3 && updates.get() == 0, "initial translation must share one parse");

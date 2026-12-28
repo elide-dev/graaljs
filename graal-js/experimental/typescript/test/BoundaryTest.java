@@ -38,7 +38,11 @@ final class BoundaryTest {
             var offsets = new TypeScript.Offsets("1", 1);
             op.set(ValueLayout.JAVA_INT, TsNativesFFM.IrOp_finish_OFFSET, 1);
             // A lone record cannot form a complete script. Also check unknown tags.
-            for (int tag = 1; tag <= 38; tag++) {
+            for (int tag = 1; tag <= 44; tag++) {
+                if (tag == 38) {
+                    // A module containing just erased declarations can consist of its header.
+                    continue;
+                }
                 op.set(ValueLayout.JAVA_INT, TsNativesFFM.IrOp_tag_OFFSET, tag);
                 rejects(IllegalStateException.class, () -> DirectIR.decode(source, "1", offsets, op));
             }
@@ -84,6 +88,14 @@ final class BoundaryTest {
         malformedStream("x.y", new Op(2, 0, 1, 0, 0), new Op(21, 0, 3, 1, 0));
         malformedStream("if(x){}", new Op(2, 3, 4, 0, 0), new Op(27, 0, 7, 1, 0), new Op(14, 5, 7, 0, 0), new Op(13, 6, 7, 0, 0));
         malformedStream("for(;;){}", new Op(29, 0, 9, 4, 0), new Op(14, 7, 9, 0, 0), new Op(13, 8, 9, 0, 0));
+        var module = new Op(38, 0, 1, 0, 0);
+        malformedStream("xy", module);
+        malformedStream("x", module, module);
+        malformedStream("x", module, new Op(39, 0, 1, 0, 0));
+        malformedStream("x", module, new Op(40, 0, 1, 1, 0)); // No request.
+        malformedStream("x", module, new Op(41, 0, 1, 0, 0)); // Empty alias.
+        malformedStream("x", module, new Op(41, 0, 1, 2, 0)); // No request.
+        malformedStream("x", module, new Op(42, 0, 1, 0, 0)); // No operand.
         malformedStream("1", new Op(257, 0, 1, 0, 0), new Op(5, 0, 1, 0, 0));
     }
 
@@ -98,7 +110,7 @@ final class BoundaryTest {
                         var input = Source.newBuilder("ts", text, "worker.ts").build();
                         var ir = DirectIR.parse(input);
                         var typed = TypeScript.parse(text, TypeScript.Mode.TYPED, false);
-                        if (!ir.types().equals(typed.types()) || !ir.script().getSource().getContent().equals(text)) {
+                        if (!ir.types().equals(typed.types()) || !ir.root().getSource().getContent().equals(text)) {
                             throw new AssertionError(text);
                         }
                     }

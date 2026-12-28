@@ -98,7 +98,7 @@ public final class FrontendTest {
             check(Double.compare(expected, actual) == 0, expr);
         }
         for (String bad : List.of("const let = 1; let", "const a = 1; const a = 2;", "const a: = 1;", "var a;", "function f(...x) {}",
-                        "export const x = 2;", "const x: number | string = 1;", "'use strict'; 2", "42 as number")) {
+                        "const x: number | string = 1;", "'use strict'; 2", "42 as number")) {
             expectSyntaxError(context, direct(bad, "unsupported.ts"));
         }
         try {
@@ -194,6 +194,9 @@ public final class FrontendTest {
             verifyEngine(bci);
             FunctionTest.run(bci);
             FlowTest.run(bci);
+            ModuleTest.run(bci);
+            ResolutionTest.run(bci);
+            CommonJSTest.run(bci);
             options(bci);
         }
         System.out.println("PASS frontend suite");

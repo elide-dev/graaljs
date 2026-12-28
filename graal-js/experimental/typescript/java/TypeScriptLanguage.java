@@ -8,10 +8,11 @@ import com.oracle.truffle.api.frame.VirtualFrame;
 import com.oracle.truffle.api.nodes.DirectCallNode;
 import com.oracle.truffle.api.nodes.RootNode;
 import com.oracle.truffle.api.source.Source;
+import com.oracle.truffle.js.lang.JavaScriptLanguage;
 
 /** Optional adapter. Only explicit "ts" inputs cross the native seam. */
 @TruffleLanguage.Registration(id = "ts", name = "TypeScript", dependentLanguages = "js",
-                characterMimeTypes = {"application/typescript", "application/typescript+typed", "application/typescript+ir"},
+                characterMimeTypes = {"application/typescript", "application/typescript+typed", "application/typescript+ir", "application/typescript+module"},
                 defaultMimeType = "application/typescript")
 public final class TypeScriptLanguage extends TruffleLanguage<TruffleLanguage.Env> {
     private static final ContextReference<Env> ENV = ContextReference.create(TypeScriptLanguage.class);
@@ -24,13 +25,21 @@ public final class TypeScriptLanguage extends TruffleLanguage<TruffleLanguage.En
     @Override
     protected CallTarget parse(ParsingRequest request) throws Exception {
         Source input = request.getSource();
-        if ("application/typescript+ir".equals(input.getMimeType())) {
-            if (!request.getArgumentNames().isEmpty() || input.getName().endsWith(".mts")) {
-                throw new TypeScriptSyntaxError("Direct IR supports scripts without arguments");
+        if ("application/typescript+ir".equals(input.getMimeType()) || "application/typescript+module".equals(input.getMimeType())) {
+            if (!request.getArgumentNames().isEmpty()) {
+                throw new TypeScriptSyntaxError("Direct IR does not support named arguments");
             }
             Env env = ENV.get(null);
             env.initializeLanguage(env.getInternalLanguages().get("js"));
-            var result = DirectIR.parse(input);
+            // Hosts may supply content and only a file URI. Keep that file as the base for
+            // relative imports and the canonical entry key, without reading it a second time.
+            var uri = input.getURI();
+            if (input.getPath() == null && "file".equalsIgnoreCase(uri.getScheme()) && !uri.isOpaque() && env.isFileIOAllowed()) {
+                input = Source.newBuilder("ts", env.getPublicTruffleFile(uri)).content(input.getCharacters())
+                                .name(input.getName()).uri(uri).mimeType(input.getMimeType()).cached(input.isCached()).internal(input.isInternal()).build();
+            }
+            boolean commonJS = JavaScriptLanguage.getCurrentLanguage().getJSContext().getLanguageOptions().commonJSRequire();
+            var result = DirectIR.parse(input, commonJS);
             return new ScriptRoot(this, result.translate(input), input, result.types()).getCallTarget();
         }
         boolean module = input.getName().endsWith(".mts");

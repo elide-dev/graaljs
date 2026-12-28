@@ -7,6 +7,23 @@
 
 load('assert.js');
 
+// Reuse the same call site after the first child realm invalidates the single-realm assumption.
+function invoke(fn) { return fn(); }
+function local() { return []; }
+for (let i = 0; i < 1000; i++) {
+    assertSame(Array.prototype, Object.getPrototypeOf(invoke(local)));
+}
+const remote = loadWithNewGlobal({name: 'call.js', script: '({Array, make() { return []; }, fail() { throw new Error(); }, Error})'});
+assertSame(remote.Array.prototype, Object.getPrototypeOf(invoke(remote.make)));
+assertSame(remote.Array.prototype, Object.getPrototypeOf(invoke(remote.make.bind(null))));
+try {
+    invoke(remote.fail);
+    throw new Error('missing exception');
+} catch (e) {
+    assertSame(remote.Error.prototype, Object.getPrototypeOf(e));
+}
+assertSame(Array.prototype, Object.getPrototypeOf(invoke(local)));
+
 function child() {
     return loadWithNewGlobal({name: 'child.js', script: '({Map, Object, RegExp, map: new Map()})'});
 }

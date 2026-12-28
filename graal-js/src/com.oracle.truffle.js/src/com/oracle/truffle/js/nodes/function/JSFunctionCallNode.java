@@ -1294,7 +1294,11 @@ public abstract class JSFunctionCallNode extends JavaScriptNode implements JavaS
 
         @Override
         public final Object executeCall(Object[] arguments) {
-            JSRealm previousRealm = needsFunctionRealm(getFunctionData(), flags) ? JSFunction.enterFunctionRealm(this, arguments) : null;
+            JSFunctionData functionData = getFunctionData();
+            assert functionData.getContext() == JSContext.get(this);
+            // Consult the live assumption on the cached context before checking the target kind.
+            boolean checkRealm = !functionData.getContext().neverCreatedChildRealms() && needsFunctionRealm(functionData, flags);
+            JSRealm previousRealm = checkRealm ? JSFunction.enterFunctionRealm(this, arguments) : null;
             try {
                 return executeCallInRealm(arguments);
             } finally {

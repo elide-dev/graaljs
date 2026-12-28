@@ -158,6 +158,11 @@ public final class JSObjectPrototype extends JSNonProxy {
     @Override
     public PropertyDescriptor getOwnProperty(JSDynamicObject thisObj, Object key) {
         assert JSRuntime.isPropertyKey(key);
+        // Most Object.prototype lookups only need the shape. Avoid parsing a property
+        // key as an array index when there cannot be any backing array elements.
+        if (hasOnlyShapeProperties(thisObj)) {
+            return ordinaryGetOwnProperty(thisObj, key);
+        }
         return JSAbstractArray.ordinaryGetOwnPropertyArray(thisObj, key);
     }
 

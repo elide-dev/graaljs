@@ -66,6 +66,7 @@ import com.oracle.truffle.api.strings.TruffleString;
 import com.oracle.truffle.js.lang.JavaScriptLanguage;
 import com.oracle.truffle.js.runtime.Errors;
 import com.oracle.truffle.js.runtime.JSException;
+import com.oracle.truffle.js.runtime.JSContext;
 import com.oracle.truffle.js.runtime.JSRealm;
 import com.oracle.truffle.js.runtime.Strings;
 import com.oracle.truffle.js.runtime.builtins.JSURLDecoder;
@@ -727,6 +728,21 @@ public class DefaultESModuleLoader implements JSModuleLoader {
             return URI.create(refURI.getScheme() + ":" + schemeSpecificPart.substring(0, pathStart) + newPath);
         }
         return refURI.resolve(uri);
+    }
+
+    public static ModuleRequest filterSupportedImportAttributes(JSContext context, ModuleRequest moduleRequest) {
+        if (moduleRequest.attributes().isEmpty() || context.getSupportedImportAttributes().containsAll(moduleRequest.attributes().keySet())) {
+            return moduleRequest;
+        }
+        Map<TruffleString, TruffleString> supportedAttributes = new HashMap<>();
+        for (Map.Entry<TruffleString, TruffleString> attributes : moduleRequest.attributes().entrySet()) {
+            TruffleString key = attributes.getKey();
+            TruffleString value = attributes.getValue();
+            if (context.getSupportedImportAttributes().contains(key)) {
+                supportedAttributes.put(key, value);
+            }
+        }
+        return moduleRequest.withAttributes(supportedAttributes);
     }
 
     protected final AbstractModuleRecord lookupLoadedModule(CanonicalModuleKey moduleKey) {

@@ -71,7 +71,12 @@ import org.junit.Assume;
 import org.junit.Test;
 import org.junit.rules.TemporaryFolder;
 
+import com.oracle.truffle.js.builtins.commonjs.CommonJSRequireBuiltin;
+import com.oracle.truffle.js.nodes.NodeFactory;
+import com.oracle.truffle.js.parser.JavaScriptTranslator;
+import com.oracle.truffle.js.runtime.objects.JSModuleRecord;
 import com.oracle.truffle.js.test.JSTest;
+import com.oracle.truffle.js.test.TestHelper;
 
 public class CommonJSRequireTest {
 
@@ -855,6 +860,56 @@ public class CommonJSRequireTest {
                 assertEquals("ERR_PACKAGE_PATH_NOT_EXPORTED", e.getGuestObject().getMember("code").asString());
                 assertEquals("Error: Package subpath './" + subpath + "' is not defined by \"exports\" in " + config + " imported from " + root, e.getMessage());
             });
+        }
+    }
+
+    @Test
+    public void frontendRequireChecksStaticGraphBeforeEvaluation() throws IOException {
+        TemporaryFolder temp = new TemporaryFolder();
+        temp.create();
+        try {
+            Path root = temp.getRoot().toPath().toRealPath();
+            Files.writeString(root.resolve("side.cjs"), "globalThis.side = true;");
+            Files.writeString(root.resolve("leaf.mjs"), "globalThis.leaf = true; export const n = await 1;");
+            Files.writeString(root.resolve("async.mjs"), "import './side.cjs'; export { n } from './leaf.mjs';");
+            Files.writeString(root.resolve("sync.mjs"), "export let x = 41; export function next() { return ++x; }");
+            String body = """
+                            (function(exports, require, module) {
+                                function blocked() {
+                                    try {
+                                        require('./async.mjs');
+                                    } catch (e) {
+                                        return e.code === 'ERR_REQUIRE_ASYNC_MODULE';
+                                    }
+                                }
+                                const ns = require('./sync.mjs');
+                                module.exports = ns === require('././sync.mjs') && ns.next() === 42 && ns.x === 42 &&
+                                    blocked() && !globalThis.side && !globalThis.leaf;
+                            })
+                            """;
+            var builder = JSTest.newContextBuilder().allowIO(IOAccess.ALL).option(COMMONJS_REQUIRE_NAME, "true").option(COMMONJS_REQUIRE_CWD_NAME, root.toString());
+            try (var helper = new TestHelper(builder)) {
+                helper.enterContext();
+                try {
+                    var context = helper.getJSContext();
+                    var source = com.oracle.truffle.api.source.Source.newBuilder(ID, body, "wrapper.cjs").build();
+                    var wrapper = JavaScriptTranslator.translateScript(NodeFactory.getInstance(context), context, source, false, "", "");
+                    var entry = CommonJSRequireBuiltin.createModuleScript(context, source, wrapper, (realm, file) -> {
+                        if (!file.getName().endsWith(".mjs")) {
+                            return null;
+                        }
+                        var data = context.getEvaluator().parseModule(context, file);
+                        return CommonJSRequireBuiltin.ParsedModule.esm(new JSModuleRecord(data, realm.getModuleLoader()));
+                    });
+                    assertEquals(true, entry.run(helper.getRealm()));
+                } finally {
+                    helper.leaveContext();
+                }
+                // The parser is bound only to that wrapper's require.
+                Assert.assertThrows(PolyglotException.class, () -> helper.runValue("require('./sync.mjs')"));
+            }
+        } finally {
+            temp.delete();
         }
     }
 

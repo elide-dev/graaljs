@@ -65,11 +65,14 @@ import java.net.URI;
 import java.net.URISyntaxException;
 import java.util.ArrayList;
 import java.util.HashMap;
+import java.util.HashSet;
 import java.util.List;
 import java.util.Locale;
 import java.util.Map;
+import java.util.Set;
 import java.util.stream.Stream;
 
+import com.oracle.js.parser.ir.Module.ImportPhase;
 import com.oracle.js.parser.ir.Module.ModuleRequest;
 import com.oracle.truffle.api.CompilerDirectives.TruffleBoundary;
 import com.oracle.truffle.api.TruffleFile;
@@ -86,6 +89,7 @@ import com.oracle.truffle.js.runtime.Strings;
 import com.oracle.truffle.js.runtime.builtins.JSArray;
 import com.oracle.truffle.js.runtime.builtins.JSArrayObject;
 import com.oracle.truffle.js.runtime.objects.AbstractModuleRecord;
+import com.oracle.truffle.js.runtime.objects.CyclicModuleRecord;
 import com.oracle.truffle.js.runtime.objects.DefaultESModuleLoader;
 import com.oracle.truffle.js.runtime.objects.JSModuleData;
 import com.oracle.truffle.js.runtime.objects.JSModuleRecord;
@@ -96,6 +100,8 @@ import com.oracle.truffle.js.runtime.objects.ScriptOrModule;
 import com.oracle.truffle.js.runtime.objects.Undefined;
 
 public class NpmCompatibleESModuleLoader extends DefaultESModuleLoader {
+
+    private static final TruffleString MODULE_EXPORTS = Strings.constant("module.exports");
 
     private static final URI TryCommonJS = URI.create("custom:///try-common-js-token");
     private static final URI TryCustomESM = URI.create("custom:///try-custom-esm-token");
@@ -164,6 +170,81 @@ public class NpmCompatibleESModuleLoader extends DefaultESModuleLoader {
     /** A source frontend can select the CommonJS wrapper for specific files in its own graph. */
     public interface ModuleFormatResolver extends SourceTextModuleFactory {
         CommonJSRequireBuiltin.ModuleParser commonJSParser(TruffleFile file);
+
+        /** Optional source parser for the global require function when called from this source. */
+        default CommonJSRequireBuiltin.ModuleParser requireParser() {
+            return null;
+        }
+    }
+
+    private record PreparedCommonJS(TruffleFile file, Source source, CommonJSRequireBuiltin.ParsedModule parsed) {
+    }
+
+    // A CommonJS import normally executes immediately to discover its named exports. Hold the
+    // prepared wrappers until we know that the entire static graph can run synchronously.
+    private static final class RequiredGraph {
+        final Set<CyclicModuleRecord> seen = new HashSet<>();
+        final Map<CanonicalModuleKey, PreparedCommonJS> wrappers = new HashMap<>();
+    }
+
+    private Map<CanonicalModuleKey, PreparedCommonJS> preparedWrappers;
+    private Set<CyclicModuleRecord> importingCommonJS;
+
+    JSModuleRecord lookupRequiredModule(TruffleFile file) {
+        var cached = lookupLoadedModule(new CanonicalModuleKey(file.getPath(), Map.of()));
+        // A generated CommonJS bridge has the same key but no file of its own.
+        return cached instanceof JSModuleRecord esm && esm.getSource().getPath() != null ? esm : null;
+    }
+
+    @TruffleBoundary
+    Object requireModule(TruffleFile file, JSModuleRecord record) {
+        String path = file.getPath();
+        var existing = moduleMap.putIfAbsent(new CanonicalModuleKey(path, Map.of()), record);
+        if (existing != null && existing != record) {
+            throw Errors.createTypeError("Incompatible module format for " + path);
+        }
+        var graph = new RequiredGraph();
+        checkSynchronous(graph, record, path);
+        // Only the prepared wrappers are needed during ordinary graph loading. A wrapper may
+        // itself call require(esm), so always restore the enclosing load, including on failure.
+        var enclosing = preparedWrappers;
+        preparedWrappers = graph.wrappers;
+        try {
+            record.loadRequestedModulesSync(realm, Undefined.instance);
+        } finally {
+            preparedWrappers = enclosing;
+        }
+        record.link(realm);
+        record.evaluateSync(realm);
+        JSObject namespace = record.getModuleNamespace(false);
+        return JSObject.hasOwnProperty(namespace, MODULE_EXPORTS) ? JSObject.get(namespace, MODULE_EXPORTS) : namespace;
+    }
+
+    private void checkSynchronous(RequiredGraph graph, AbstractModuleRecord record, String path) {
+        if (!(record instanceof CyclicModuleRecord cyclic) || !graph.seen.add(cyclic)) {
+            return;
+        }
+        if (cyclic.getStatus() == CyclicModuleRecord.Status.Evaluating || (importingCommonJS != null && importingCommonJS.contains(cyclic))) {
+            throw packageError(JSErrorType.Error, "ERR_REQUIRE_CYCLE_MODULE", "Cannot require() ES module " + path + " in a cycle.");
+        }
+        // isReadyForSyncExecution() also accepts already evaluated async graphs. A synchronous
+        // require must reject those even after a successful import().
+        if (cyclic.hasTLA()) {
+            throw packageError(JSErrorType.TypeError, "ERR_REQUIRE_ASYNC_MODULE", "Cannot require() " + path + " with top-level await. Use import() instead.");
+        }
+        for (ModuleRequest request : cyclic.getRequestedModules()) {
+            var dependency = cyclic.getLoadedModule(request);
+            if (dependency == null) {
+                dependency = resolveImportedModule(cyclic, filterSupportedImportAttributes(realm.getContext(), request), graph);
+                if (dependency == null) {
+                    continue; // Deferred CommonJS. The ordinary loading pass completes this edge.
+                }
+                cyclic.addLoadedModule(realm, request, dependency);
+            }
+            if (request.phase() != ImportPhase.Source) {
+                checkSynchronous(graph, dependency, path);
+            }
+        }
     }
 
     /**
@@ -179,11 +260,16 @@ public class NpmCompatibleESModuleLoader extends DefaultESModuleLoader {
     @TruffleBoundary
     @Override
     public AbstractModuleRecord resolveImportedModule(ScriptOrModule referencingModule, ModuleRequest moduleRequest) {
+        return resolveImportedModule(referencingModule, moduleRequest, null);
+    }
+
+    // Only a preflight can return null, for an edge whose CommonJS exports require execution.
+    private AbstractModuleRecord resolveImportedModule(ScriptOrModule referencingModule, ModuleRequest moduleRequest, RequiredGraph preflight) {
         String specifier = moduleRequest.specifier().toJavaStringUncached();
         log("IMPORT resolve ", specifier);
         String moduleReplacementName = getCoreModuleReplacement(realm, specifier);
         if (moduleReplacementName != null) {
-            return loadCoreModuleReplacement(referencingModule, moduleRequest, moduleReplacementName);
+            return loadCoreModuleReplacement(referencingModule, moduleRequest, moduleReplacementName, preflight);
         }
         try {
             TruffleLanguage.Env env = realm.getEnv();
@@ -196,7 +282,7 @@ public class NpmCompatibleESModuleLoader extends DefaultESModuleLoader {
                     String path = canonical.getPath();
                     var parser = resolver.commonJSParser(canonical);
                     if (parser != null) {
-                        return tryLoadingAsCommonjsModule(referencingModule, moduleRequest, path, new CanonicalModuleKey(path, moduleRequest.attributes()), parser);
+                        return tryLoadingAsCommonjsModule(referencingModule, moduleRequest, path, new CanonicalModuleKey(path, moduleRequest.attributes()), parser, preflight);
                     }
                     return loadModuleFromFile(referencingModule, moduleRequest, canonical, path);
                 }
@@ -204,7 +290,7 @@ public class NpmCompatibleESModuleLoader extends DefaultESModuleLoader {
             URI parentURL = getFullPath(referencingModule).toUri();
             URI resolution = esmResolve(specifier, parentURL, env);
             if (resolution.isOpaque()) {
-                return loadModuleFromOpaqueURI(referencingModule, moduleRequest, resolution);
+                return loadModuleFromOpaqueURI(referencingModule, moduleRequest, resolution, preflight);
             }
             Format format;
 
@@ -233,10 +319,10 @@ public class NpmCompatibleESModuleLoader extends DefaultESModuleLoader {
                     // on Windows, remove first "/" from /c:/dir/ style paths
                     path = path.substring(1);
                 }
-                return tryLoadingAsCommonjsModule(referencingModule, moduleRequest, path);
+                return tryLoadingAsCommonjsModule(referencingModule, moduleRequest, path, preflight);
             } else if (resolution == TryCommonJS || format == Format.CommonJS) {
                 // Compatibility mode: try loading as a CommonJS module.
-                return tryLoadingAsCommonjsModule(referencingModule, moduleRequest, specifier);
+                return tryLoadingAsCommonjsModule(referencingModule, moduleRequest, specifier, preflight);
             } else if (resolution != null) {
                 TruffleFile file = env.getPublicTruffleFile(resolution);
                 return loadModuleFromFile(referencingModule, moduleRequest, file, file.getPath());
@@ -249,7 +335,7 @@ public class NpmCompatibleESModuleLoader extends DefaultESModuleLoader {
         }
     }
 
-    private AbstractModuleRecord loadModuleFromOpaqueURI(ScriptOrModule referrer, ModuleRequest moduleRequest, URI moduleURI) throws IOException {
+    private AbstractModuleRecord loadModuleFromOpaqueURI(ScriptOrModule referrer, ModuleRequest moduleRequest, URI moduleURI, RequiredGraph preflight) throws IOException {
         CanonicalModuleKey moduleKey = getOpaqueModuleKey(moduleURI, moduleRequest);
         ModuleRequest filteredRequest = moduleRequest.withAttributes(moduleKey.importAttributes());
         AbstractModuleRecord existingModule = lookupLoadedModule(moduleKey);
@@ -276,20 +362,14 @@ public class NpmCompatibleESModuleLoader extends DefaultESModuleLoader {
         validateModuleFile(moduleFile, moduleURI.toString());
         moduleFile = moduleFile.normalize();
         if (esmFileFormat(moduleFile, env) == Format.CommonJS) {
-            return tryLoadingAsCommonjsModule(referrer, filteredRequest, moduleFile.getPath(), moduleKey);
+            return tryLoadingAsCommonjsModule(referrer, filteredRequest, moduleFile.getPath(), moduleKey, null, preflight);
         }
         // Preserve URI-based identity, as in DefaultESModuleLoader's custom file system loading.
         return loadModuleFromFile(referrer, filteredRequest, moduleFile, moduleKey.canonicalPath());
     }
 
     private CanonicalModuleKey getOpaqueModuleKey(URI uri, ModuleRequest moduleRequest) {
-        Map<TruffleString, TruffleString> attributes = moduleRequest.attributes();
-        var supportedAttributes = realm.getContext().getSupportedImportAttributes();
-        if (!supportedAttributes.containsAll(attributes.keySet())) {
-            attributes = new HashMap<>(attributes);
-            attributes.keySet().retainAll(supportedAttributes);
-        }
-        return new CanonicalModuleKey(uri.toString(), attributes);
+        return new CanonicalModuleKey(uri.toString(), filterSupportedImportAttributes(realm.getContext(), moduleRequest).attributes());
     }
 
     @Override
@@ -305,7 +385,7 @@ public class NpmCompatibleESModuleLoader extends DefaultESModuleLoader {
         return super.addLoadedModule(moduleRequest, moduleRecord);
     }
 
-    private AbstractModuleRecord loadCoreModuleReplacement(ScriptOrModule referencingModule, ModuleRequest moduleRequest, String moduleReplacementName) {
+    private AbstractModuleRecord loadCoreModuleReplacement(ScriptOrModule referencingModule, ModuleRequest moduleRequest, String moduleReplacementName, RequiredGraph preflight) {
         String specifier = moduleRequest.specifier().toJavaStringUncached();
         log("IMPORT resolve built-in ", specifier);
         CanonicalModuleKey moduleKey = new CanonicalModuleKey(specifier, moduleRequest.attributes());
@@ -342,7 +422,7 @@ public class NpmCompatibleESModuleLoader extends DefaultESModuleLoader {
             }
         } else {
             // Else, try loading as commonjs built-in module replacement
-            return tryLoadingAsCommonjsModule(referencingModule, moduleRequest, specifier);
+            return tryLoadingAsCommonjsModule(referencingModule, moduleRequest, specifier, preflight);
         }
         JSModuleData parsedModule = realm.getContext().getEvaluator().envParseModule(realm, src);
         JSModuleRecord record = new JSModuleRecord(parsedModule, this);
@@ -350,28 +430,49 @@ public class NpmCompatibleESModuleLoader extends DefaultESModuleLoader {
         return record;
     }
 
-    private AbstractModuleRecord tryLoadingAsCommonjsModule(ScriptOrModule referencingModule, ModuleRequest moduleRequest, String specifier) {
-        return tryLoadingAsCommonjsModule(referencingModule, moduleRequest, specifier, new CanonicalModuleKey(specifier, Map.of()));
+    private AbstractModuleRecord tryLoadingAsCommonjsModule(ScriptOrModule referencingModule, ModuleRequest moduleRequest, String specifier, RequiredGraph preflight) {
+        return tryLoadingAsCommonjsModule(referencingModule, moduleRequest, specifier, new CanonicalModuleKey(specifier, Map.of()), null, preflight);
     }
 
-    private AbstractModuleRecord tryLoadingAsCommonjsModule(ScriptOrModule referencingModule, ModuleRequest moduleRequest, String specifier, CanonicalModuleKey moduleKey) {
-        return tryLoadingAsCommonjsModule(referencingModule, moduleRequest, specifier, moduleKey, null);
+    private PreparedCommonJS prepareCommonJS(String specifier, CanonicalModuleKey key, CommonJSRequireBuiltin.ModuleParser parser, RequiredGraph preflight) {
+        if (parser == null || realm.getContextOptions().getModuleLoaderFactoryMode() != ModuleLoaderFactoryMode.DEFAULT || getCoreModuleReplacement(realm, specifier) != null) {
+            return null;
+        }
+        var wrappers = preflight == null ? preparedWrappers : preflight.wrappers;
+        var prepared = wrappers == null ? null : wrappers.get(key);
+        if (prepared != null) {
+            return prepared;
+        }
+        TruffleFile file = realm.getEnv().getPublicTruffleFile(specifier);
+        if (realm.getCommonJSRequireCache().containsKey(file)) {
+            return null;
+        }
+        Source source = CommonJSRequireBuiltin.moduleSource(file);
+        prepared = new PreparedCommonJS(file, source, parser.parse(realm, source));
+        if (preflight != null) {
+            wrappers.put(key, prepared);
+        }
+        return prepared;
     }
 
     private AbstractModuleRecord tryLoadingAsCommonjsModule(ScriptOrModule referencingModule, ModuleRequest moduleRequest, String specifier, CanonicalModuleKey moduleKey,
-                    CommonJSRequireBuiltin.ModuleParser parser) {
+                    CommonJSRequireBuiltin.ModuleParser parser, RequiredGraph preflight) {
         AbstractModuleRecord existingModule = lookupLoadedModule(moduleKey);
         if (existingModule != null) {
             log("IMPORT resolve built-in from cache ", specifier);
             return existingModule;
         }
-        TruffleFile entryPath = CommonJSRequireBuiltin.getModuleResolveCurrentWorkingDirectory(realm,
-                        referencingModule != null ? referencingModule.getSource().getPath() : null);
-        // Any exception thrown during module loading will be propagated
-        Object maybeModule = CommonJSRequireBuiltin.requireImpl(specifier, entryPath, realm, null, parser);
-        if (!(maybeModule instanceof JSObject module)) {
-            throw fail(FAILED_BUILTIN, specifier);
+        var prepared = prepareCommonJS(specifier, moduleKey, parser, preflight);
+        // A frontend can promote an apparent CommonJS input to a module during parsing.
+        if (prepared != null && prepared.parsed() != null && prepared.parsed().module() != null) {
+            var esm = prepared.parsed().module();
+            insertLoadedModule(referencingModule, moduleRequest, prepared.source(), moduleKey, esm);
+            return esm;
         }
+        if (preflight != null) {
+            return null;
+        }
+        JSObject module = executeCommonJS(referencingModule, specifier, parser, prepared);
         // Wrap the CJS module's exports in a synthetic ES module.
         Object exportsValue = JSObject.get(module, Strings.EXPORTS_PROPERTY_NAME);
         List<TruffleString> exportedNames = getExportedNamesFromCJSModuleExports(exportsValue);
@@ -383,6 +484,28 @@ public class NpmCompatibleESModuleLoader extends DefaultESModuleLoader {
         }
         insertLoadedModule(referencingModule, moduleRequest, wrapperSource, moduleKey, record);
         return record;
+    }
+
+    private JSObject executeCommonJS(ScriptOrModule referencingModule, String specifier, CommonJSRequireBuiltin.ModuleParser parser, PreparedCommonJS prepared) {
+        boolean track = parser != null && referencingModule instanceof CyclicModuleRecord;
+        if (track && importingCommonJS == null) {
+            importingCommonJS = new HashSet<>();
+        }
+        boolean added = track && importingCommonJS.add((CyclicModuleRecord) referencingModule);
+        try {
+            if (prepared != null) {
+                return CommonJSRequireBuiltin.evalJavaScriptFile(prepared.file(), specifier, realm, null, parser, prepared.source(),
+                                prepared.parsed() == null ? null : prepared.parsed().wrapper());
+            } else {
+                TruffleFile entryPath = CommonJSRequireBuiltin.getModuleResolveCurrentWorkingDirectory(realm,
+                                referencingModule != null ? referencingModule.getSource().getPath() : null);
+                return CommonJSRequireBuiltin.requireImpl(specifier, entryPath, realm, null, parser);
+            }
+        } finally {
+            if (added) {
+                importingCommonJS.remove(referencingModule);
+            }
+        }
     }
 
     private static List<TruffleString> getExportedNamesFromCJSModuleExports(Object exportsValue) {

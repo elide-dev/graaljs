@@ -51,11 +51,9 @@ import java.util.ArrayDeque;
 import java.util.Collection;
 import java.util.Comparator;
 import java.util.Deque;
-import java.util.HashMap;
 import java.util.HashSet;
 import java.util.LinkedHashSet;
 import java.util.List;
-import java.util.Map;
 import java.util.Set;
 import java.util.TreeSet;
 import java.util.function.BiFunction;
@@ -125,6 +123,7 @@ import com.oracle.truffle.js.runtime.objects.AbstractModuleRecord;
 import com.oracle.truffle.js.runtime.objects.Completion;
 import com.oracle.truffle.js.runtime.objects.CyclicModuleRecord;
 import com.oracle.truffle.js.runtime.objects.CyclicModuleRecord.Status;
+import com.oracle.truffle.js.runtime.objects.DefaultESModuleLoader;
 import com.oracle.truffle.js.runtime.objects.JSDynamicObject;
 import com.oracle.truffle.js.runtime.objects.JSModuleData;
 import com.oracle.truffle.js.runtime.objects.JSModuleLoader;
@@ -471,22 +470,7 @@ public final class GraalJSEvaluator implements JSParser {
     @TruffleBoundary
     private static AbstractModuleRecord hostResolveImportedModule(JSRealm realm, ScriptOrModule referrer, ModuleRequest moduleRequest) {
         JSModuleLoader moduleLoader = referrer instanceof JSModuleRecord ? ((JSModuleRecord) referrer).getModuleLoader() : realm.getModuleLoader();
-        return moduleLoader.resolveImportedModule(referrer, filterSupportedImportAttributes(realm.getContext(), moduleRequest));
-    }
-
-    private static ModuleRequest filterSupportedImportAttributes(JSContext context, ModuleRequest moduleRequest) {
-        if (moduleRequest.attributes().isEmpty() || context.getSupportedImportAttributes().containsAll(moduleRequest.attributes().keySet())) {
-            return moduleRequest;
-        }
-        Map<TruffleString, TruffleString> supportedAttributes = new HashMap<>();
-        for (Map.Entry<TruffleString, TruffleString> attributes : moduleRequest.attributes().entrySet()) {
-            TruffleString key = attributes.getKey();
-            TruffleString value = attributes.getValue();
-            if (context.getSupportedImportAttributes().contains(key)) {
-                supportedAttributes.put(key, value);
-            }
-        }
-        return moduleRequest.withAttributes(supportedAttributes);
+        return moduleLoader.resolveImportedModule(referrer, DefaultESModuleLoader.filterSupportedImportAttributes(realm.getContext(), moduleRequest));
     }
 
     private static class GraphLoadingState {

@@ -50,10 +50,6 @@ import com.oracle.truffle.js.nodes.JavaScriptBaseNode;
 import com.oracle.truffle.js.runtime.JSConfig;
 import com.oracle.truffle.js.runtime.JSRealm;
 import com.oracle.truffle.js.runtime.JSRuntime;
-import com.oracle.truffle.js.runtime.array.ScriptArray;
-import com.oracle.truffle.js.runtime.array.dyn.ConstantByteArray;
-import com.oracle.truffle.js.runtime.array.dyn.ConstantIntArray;
-import com.oracle.truffle.js.runtime.array.dyn.ZeroBasedIntArray;
 import com.oracle.truffle.js.runtime.builtins.JSArray;
 import com.oracle.truffle.js.runtime.builtins.JSArrayIteratorObject;
 import com.oracle.truffle.js.runtime.builtins.JSArrayObject;
@@ -120,13 +116,9 @@ public abstract class IterableToListNode extends JavaScriptBaseNode {
         if (iterator.getIterator() instanceof JSArrayIteratorObject arrayIterator &&
                         arrayIterator.getIterationKind() == JSRuntime.ITERATION_KIND_VALUE && arrayIterator.getNextIndex() == 0 && !arrayIterator.isSkipGetLength() &&
                         iterator.getNextMethod() == realm.getArrayIteratorNextMethod() &&
-                        arrayIterator.getIteratedObject() instanceof JSArrayObject array && JSArray.isJSFastArray(array)) {
-            long length = JSArray.arrayGetLength(array);
-            ScriptArray type = JSArray.arrayGetArrayType(array);
-            if (length <= JSConfig.SOFT_MAX_ARRAY_LENGTH && (type instanceof ConstantByteArray || type instanceof ConstantIntArray ||
-                            (type instanceof ZeroBasedIntArray && JSArray.arrayGetUsedLength(array) == length))) {
-                return arrayIterator;
-            }
+                        arrayIterator.getIteratedObject() instanceof JSArrayObject array &&
+                        JSArray.arrayGetLength(array) <= JSConfig.SOFT_MAX_ARRAY_LENGTH && JSArray.hasPackedIntElements(array)) {
+            return arrayIterator;
         }
         return null;
     }

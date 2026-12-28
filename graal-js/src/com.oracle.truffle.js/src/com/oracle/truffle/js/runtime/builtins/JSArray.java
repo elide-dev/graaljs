@@ -205,6 +205,19 @@ public final class JSArray extends JSAbstractArray implements JSConstructorFacto
         return isInstance(obj, INSTANCE);
     }
 
+    /**
+     * Every index is an own integer in the backing byte[] or int[] starting at offset zero.
+     * Callers must finish reading the storage before running any guest code.
+     */
+    public static boolean hasPackedIntElements(JSArrayObject array) {
+        if (!isJSFastArray(array)) {
+            return false;
+        }
+        ScriptArray type = arrayGetArrayType(array);
+        return type instanceof ConstantByteArray || type instanceof ConstantIntArray ||
+                        (type instanceof ZeroBasedIntArray && arrayGetUsedLength(array) == arrayGetLength(array));
+    }
+
     @Override
     public TruffleString getClassName() {
         return CLASS_NAME;

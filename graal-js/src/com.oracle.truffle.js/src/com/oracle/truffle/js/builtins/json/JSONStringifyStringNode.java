@@ -65,6 +65,7 @@ import com.oracle.truffle.js.runtime.SafeInteger;
 import com.oracle.truffle.js.runtime.Strings;
 import com.oracle.truffle.js.runtime.Symbol;
 import com.oracle.truffle.js.runtime.builtins.JSArray;
+import com.oracle.truffle.js.runtime.builtins.JSArrayObject;
 import com.oracle.truffle.js.runtime.builtins.JSBigInt;
 import com.oracle.truffle.js.runtime.builtins.JSBigIntObject;
 import com.oracle.truffle.js.runtime.builtins.JSBoolean;
@@ -446,24 +447,28 @@ public abstract class JSONStringifyStringNode extends JavaScriptBaseNode {
         }
         int len = (int) length;
         concatStart(sb, '[');
-        for (int index = 0; index < len; index++) {
-            if (index == 0) {
-                concatFirstStep(sb, data);
-            } else {
-                appendSeparator(sb, data, indent);
-            }
-            Object strPPrepared;
-            if (isArray) {
-                strPPrepared = getPreparedJSONPropertyValueFromJSArray(data, index, (JSObject) value);
-            } else if (isForeign) {
-                strPPrepared = getPreparedJSONPropertyValueFromForeignArray(data, index, value);
-            } else {
-                strPPrepared = getPreparedJSONPropertyValue(data, Strings.fromInt(index), value);
-            }
-            if (isStringifyable(strPPrepared)) {
-                serializeJSONPropertyValue(sb, data, strPPrepared);
-            } else {
-                append(sb, Null.NAME);
+        if (data.getReplacerFnObj() == null && Strings.length(data.getGap()) == 0 && value instanceof JSArrayObject array && JSArray.hasPackedIntElements(array)) {
+            appendPackedInts(sb, array, len);
+        } else {
+            for (int index = 0; index < len; index++) {
+                if (index == 0) {
+                    concatFirstStep(sb, data);
+                } else {
+                    appendSeparator(sb, data, indent);
+                }
+                Object strPPrepared;
+                if (isArray) {
+                    strPPrepared = getPreparedJSONPropertyValueFromJSArray(data, index, (JSObject) value);
+                } else if (isForeign) {
+                    strPPrepared = getPreparedJSONPropertyValueFromForeignArray(data, index, value);
+                } else {
+                    strPPrepared = getPreparedJSONPropertyValue(data, Strings.fromInt(index), value);
+                }
+                if (isStringifyable(strPPrepared)) {
+                    serializeJSONPropertyValue(sb, data, strPPrepared);
+                } else {
+                    append(sb, Null.NAME);
+                }
             }
         }
 
@@ -472,6 +477,18 @@ public abstract class JSONStringifyStringNode extends JavaScriptBaseNode {
         data.popStack();
         data.setIndent(stepback);
         return sb;
+    }
+
+    private void appendPackedInts(TruffleStringBuilderUTF16 sb, JSArrayObject array, int len) {
+        // The array's toJSON has already run. Own integer values cannot invoke toJSON, and
+        // without a replacer there is no callback that can change the remaining elements.
+        Object elements = JSArray.arrayGetArray(array);
+        for (int i = 0; i < len; i++) {
+            if (i != 0) {
+                append(sb, ',');
+            }
+            append(sb, elements instanceof byte[] bytes ? (int) bytes[i] : ((int[]) elements)[i]);
+        }
     }
 
     private static void checkStackDepth(JSONData data) {

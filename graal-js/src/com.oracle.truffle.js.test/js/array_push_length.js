@@ -67,3 +67,26 @@ assertSame(3, full[2 ** 32]);
 const arrayLike = {length: Number.MAX_SAFE_INTEGER};
 assertThrows(() => push.call(arrayLike, 1), TypeError);
 assertFalse(Object.hasOwn(arrayLike, Number.MAX_SAFE_INTEGER));
+
+// Exercise varying arities at one call site, including an explicit undefined element.
+function appendAll(target, args) {
+    return push.apply(target, args);
+}
+const items = [];
+assertSame(0, appendAll(items, []));
+assertSame(1, appendAll(items, [undefined]));
+assertTrue(Object.hasOwn(items, 0));
+assertSame(4, appendAll(items, [2, 3, 4]));
+assertSameContent([undefined, 2, 3, 4], items);
+assertSame(4, appendAll(items, []));
+assertSame(5, appendAll(items, [5]));
+
+// Check capacity before any write, and preserve earlier writes if a later one fails.
+const nearlyFull = {length: Number.MAX_SAFE_INTEGER - 1};
+assertThrows(() => appendAll(nearlyFull, [6, 7]), TypeError);
+assertFalse(Object.hasOwn(nearlyFull, nearlyFull.length));
+const partial = Object.defineProperty({length: 0}, 1, {writable: false});
+assertThrows(() => appendAll(partial, [6, 7, 8]), TypeError);
+assertSame(6, partial[0]);
+assertSame(0, partial.length);
+assertFalse(Object.hasOwn(partial, 2));

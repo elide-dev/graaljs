@@ -48,6 +48,7 @@ import com.oracle.truffle.api.dsl.Specialization;
 import com.oracle.truffle.api.profiles.InlinedBranchProfile;
 import com.oracle.truffle.js.nodes.JavaScriptBaseNode;
 import com.oracle.truffle.js.runtime.JSConfig;
+import com.oracle.truffle.js.runtime.JSRealm;
 import com.oracle.truffle.js.runtime.JSRuntime;
 import com.oracle.truffle.js.runtime.array.ScriptArray;
 import com.oracle.truffle.js.runtime.array.dyn.ConstantIntArray;
@@ -79,17 +80,10 @@ public abstract class IterableToListNode extends JavaScriptBaseNode {
                     @Cached IteratorStepNode iteratorStepNode,
                     @Cached IteratorValueNode getIteratorValueNode,
                     @Cached InlinedBranchProfile growProfile) {
-        // GetIterator already ran the iterator method and looked up next. Check the actual
-        // iterator afterwards since either operation can run user code and expose the iterator.
-        if (isAdoptable() && iterator.getIterator() instanceof JSArrayIteratorObject arrayIterator &&
-                        arrayIterator.getIterationKind() == JSRuntime.ITERATION_KIND_VALUE && arrayIterator.getNextIndex() == 0 && !arrayIterator.isSkipGetLength() &&
-                        iterator.getNextMethod() == getRealm().getArrayIteratorNextMethod() &&
-                        arrayIterator.getIteratedObject() instanceof JSArrayObject array && JSArray.isJSFastArray(array)) {
-            long length = JSArray.arrayGetLength(array);
-            ScriptArray type = JSArray.arrayGetArrayType(array);
-            if (length <= JSConfig.SOFT_MAX_ARRAY_LENGTH && (type instanceof ConstantIntArray || (type instanceof ZeroBasedIntArray && JSArray.arrayGetUsedLength(array) == length))) {
-                return collectPackedInts(arrayIterator, array, (int) length);
-            }
+        JSArrayIteratorObject arrayIterator = isAdoptable() ? getPackedIntIterator(iterator, getRealm()) : null;
+        if (arrayIterator != null) {
+            JSArrayObject array = (JSArrayObject) arrayIterator.getIteratedObject();
+            return collectPackedInts(arrayIterator, array, (int) JSArray.arrayGetLength(array));
         }
         SimpleArrayList<Object> values = new SimpleArrayList<>();
         while (true) {
@@ -101,6 +95,23 @@ public abstract class IterableToListNode extends JavaScriptBaseNode {
             values.add(nextValue, this, growProfile);
         }
         return values;
+    }
+
+    /** Returns a fresh packed values iterator only when consuming it cannot invoke user code. */
+    public static JSArrayIteratorObject getPackedIntIterator(IteratorRecord iterator, JSRealm realm) {
+        // GetIterator already ran the iterator method and looked up next. Check the actual
+        // iterator afterwards since either operation can run user code and expose the iterator.
+        if (iterator.getIterator() instanceof JSArrayIteratorObject arrayIterator &&
+                        arrayIterator.getIterationKind() == JSRuntime.ITERATION_KIND_VALUE && arrayIterator.getNextIndex() == 0 && !arrayIterator.isSkipGetLength() &&
+                        iterator.getNextMethod() == realm.getArrayIteratorNextMethod() &&
+                        arrayIterator.getIteratedObject() instanceof JSArrayObject array && JSArray.isJSFastArray(array)) {
+            long length = JSArray.arrayGetLength(array);
+            ScriptArray type = JSArray.arrayGetArrayType(array);
+            if (length <= JSConfig.SOFT_MAX_ARRAY_LENGTH && (type instanceof ConstantIntArray || (type instanceof ZeroBasedIntArray && JSArray.arrayGetUsedLength(array) == length))) {
+                return arrayIterator;
+            }
+        }
+        return null;
     }
 
     private SimpleArrayList<Object> collectPackedInts(JSArrayIteratorObject iterator, JSArrayObject array, int length) {

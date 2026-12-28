@@ -43,6 +43,7 @@ package com.oracle.truffle.js.builtins;
 import com.oracle.truffle.api.dsl.Cached;
 import com.oracle.truffle.api.dsl.Fallback;
 import com.oracle.truffle.api.dsl.Specialization;
+import com.oracle.truffle.api.profiles.ValueProfile;
 import com.oracle.truffle.js.builtins.ArrayFunctionBuiltins.JSArrayFromNode;
 import com.oracle.truffle.js.builtins.ArrayFunctionBuiltins.JSArrayFunctionOperation;
 import com.oracle.truffle.js.builtins.TypedArrayFunctionBuiltinsFactory.TypedArrayFromNodeGen;
@@ -129,6 +130,7 @@ public final class TypedArrayFunctionBuiltins extends JSBuiltinsContainer.Switch
 
     public abstract static class TypedArrayFromNode extends JSArrayFromNode {
 
+        private final ValueProfile resultTypeProfile = ValueProfile.createIdentityProfile();
         @Child private IterableToListNode iterableToListNode = IterableToListNodeGen.create();
 
         public TypedArrayFromNode(JSContext context, JSBuiltin builtin) {
@@ -169,7 +171,9 @@ public final class TypedArrayFunctionBuiltins extends JSBuiltinsContainer.Switch
                 if (packed != null) {
                     int length = (int) JSArray.arrayGetLength(packed);
                     JSTypedArrayObject result = getArraySpeciesConstructorNode().typedArrayCreateInWriteMode(thisObj, length);
-                    JSConstructTypedArrayNode.copyPackedInts(this, result, packed, length);
+                    // Specialize the element store when this call site always creates the same view.
+                    TypedArray type = resultTypeProfile.profile(result.getArrayType());
+                    JSConstructTypedArrayNode.copyPackedInts(this, result, type, packed, length);
                     return result;
                 }
             }

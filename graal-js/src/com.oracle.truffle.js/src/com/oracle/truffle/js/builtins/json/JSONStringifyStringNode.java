@@ -84,6 +84,7 @@ public abstract class JSONStringifyStringNode extends JavaScriptBaseNode {
 
     @Child private PropertyGetNode getToJSONProperty;
     @Child private JSFunctionCallNode callToJSONFunction;
+    @Child private JSFunctionCallNode callReplacerFunction;
 
     @Child private TruffleStringBuilder.ToStringNode builderToStringNode = TruffleStringBuilder.ToStringNode.create();
 
@@ -284,7 +285,11 @@ public abstract class JSONStringifyStringNode extends JavaScriptBaseNode {
             if (key == null) {
                 key = Strings.fromInt(index);
             }
-            value = JSRuntime.call(data.getReplacerFnObj(), holder, new Object[]{key, value});
+            if (callReplacerFunction == null) {
+                CompilerDirectives.transferToInterpreterAndInvalidate();
+                callReplacerFunction = insert(JSFunctionCallNode.createCall());
+            }
+            value = callReplacerFunction.executeCall(JSArguments.create(holder, data.getReplacerFnObj(), key, value));
         }
         if (JSObject.isJSObject(value)) {
             return prepareJSObject((JSObject) value);

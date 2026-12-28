@@ -47,6 +47,7 @@ import static org.junit.Assert.assertNotNull;
 import static org.junit.Assert.assertNotSame;
 import static org.junit.Assert.assertNull;
 import static org.junit.Assert.assertSame;
+import static org.junit.Assert.assertTrue;
 
 import java.io.ByteArrayOutputStream;
 import java.lang.reflect.Field;
@@ -1253,6 +1254,11 @@ public class PromiseReactionTest {
                     context.eval(ID, "Promise.resolve().then(() => record('added'))");
                     log.add("end");
                 }
+
+                @Override
+                protected void afterPromiseJobs(boolean drained) {
+                    log.add("done:" + drained);
+                }
             };
             JavaScriptLanguage.getJSRealm(context).setAgent(agent);
             context.getBindings(ID).putMember("record", (ProxyExecutable) args -> {
@@ -1267,13 +1273,46 @@ public class PromiseReactionTest {
             context.eval(ID, "Promise.resolve().then(() => record('a')).then(() => record('b'))");
             context.eval(ID, "record('sync')");
             context.eval(ID, "Promise.resolve().then(() => record('c'))");
-            assertEquals(List.of("nested", "start", "end", "a", "added", "b", "sync", "start", "end", "c", "added"), log);
+            assertEquals(List.of("nested", "start", "end", "a", "added", "b", "done:true", "sync", "start", "end", "c", "added", "done:true"), log);
+        }
+    }
+
+    @Test
+    public void testBeforeCallbackDrainsEntireBatch() {
+        try (Context context = JSTest.newContextBuilder().build()) {
+            List<String> log = new ArrayList<>();
+            JSAgent agent = new JSAgent(false) {
+                @Override
+                public void wake() {
+                    throw new AssertionError();
+                }
+
+                @Override
+                protected void beforePromiseJobs() {
+                    log.add("before");
+                    processAllPromises(false);
+                    log.add("returned");
+                }
+
+                @Override
+                protected void afterPromiseJobs(boolean drained) {
+                    log.add("after:" + drained);
+                }
+            };
+            JavaScriptLanguage.getJSRealm(context).setAgent(agent);
+            context.getBindings(ID).putMember("record", (ProxyExecutable) args -> {
+                log.add("job");
+                return null;
+            });
+            context.eval(ID, "Promise.resolve().then(record).then(record)");
+            assertEquals(List.of("before", "job", "job", "returned", "after:true"), log);
         }
     }
 
     @Test
     public void testBeforePromiseJobsFromWaitAsync() {
         try (Context context = JSTest.newContextBuilder().option(JSContextOptions.ECMASCRIPT_VERSION_NAME, JSContextOptions.ECMASCRIPT_VERSION_STAGING).build()) {
+            List<Boolean> completions = new ArrayList<>();
             JSAgent agent = new JSAgent(false) {
                 @Override
                 public void wake() {
@@ -1284,6 +1323,11 @@ public class PromiseReactionTest {
                 protected void beforePromiseJobs() {
                     context.eval(ID, "events.push('start')");
                 }
+
+                @Override
+                protected void afterPromiseJobs(boolean drained) {
+                    completions.add(drained);
+                }
             };
             JavaScriptLanguage.getJSRealm(context).setAgent(agent);
             context.eval(ID, """
@@ -1291,10 +1335,13 @@ public class PromiseReactionTest {
                             const a = new Int32Array(new SharedArrayBuffer(4));
                             Atomics.waitAsync(a, 0, 0).value.then(value => events.push(value));
                             """);
+            assertTrue(completions.isEmpty());
             context.eval(ID, "events.push(Atomics.notify(a, 0))");
+            assertEquals(List.of(true), completions);
             // Resolving a waiter without a reaction must not trigger another checkpoint.
             context.eval(ID, "Atomics.waitAsync(a, 0, 0); events.push(Atomics.notify(a, 0))");
             assertEquals("1,start,ok,1", context.eval(ID, "events.join()").asString());
+            assertEquals(List.of(true), completions);
         }
     }
 
@@ -1387,6 +1434,7 @@ public class PromiseReactionTest {
     @Test
     public void testRegistrationContext() {
         try (Context context = JSTest.newContextBuilder().option(JSContextOptions.ASYNC_CONTEXT_NAME, "true").build()) {
+            List<Object> completions = new ArrayList<>();
             JSAgent agent = new JSAgent(false) {
                 private Object data = Undefined.instance;
 
@@ -1403,6 +1451,11 @@ public class PromiseReactionTest {
                 @Override
                 public void setContinuationPreservedEmbedderData(Object value) {
                     data = value;
+                }
+
+                @Override
+                protected void afterPromiseJobs(boolean drained) {
+                    completions.add(getContinuationPreservedEmbedderData());
                 }
             };
             JavaScriptLanguage.getJSRealm(context).setAgent(agent);
@@ -1428,6 +1481,7 @@ public class PromiseReactionTest {
             context.eval(ID, "settle('C'); p.then(record); fail('E'); resume();");
             assertEquals(List.of("A/first", "B/second", "C/current", "D/first", "E/first"), results);
             assertEquals("current", agent.getContinuationPreservedEmbedderData());
+            assertEquals(List.of("current"), completions);
         }
     }
 }

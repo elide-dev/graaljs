@@ -51,16 +51,20 @@ import java.util.ArrayList;
 import java.util.List;
 
 import org.graalvm.polyglot.Context;
+import org.graalvm.polyglot.PolyglotException;
+import org.graalvm.polyglot.proxy.ProxyExecutable;
 import org.junit.Test;
 
 import com.oracle.truffle.api.CompilerDirectives.TruffleBoundary;
 import com.oracle.truffle.api.frame.VirtualFrame;
 import com.oracle.truffle.js.lang.JavaScriptLanguage;
+import com.oracle.truffle.js.nodes.promise.BuiltinPromiseRejectionTracker;
 import com.oracle.truffle.js.runtime.Errors;
 import com.oracle.truffle.js.runtime.JSAgent;
 import com.oracle.truffle.js.runtime.JSArguments;
 import com.oracle.truffle.js.runtime.JSContext;
 import com.oracle.truffle.js.runtime.JSContext.PreparedPromiseJob;
+import com.oracle.truffle.js.runtime.JSContextOptions.UnhandledRejectionsTrackingMode;
 import com.oracle.truffle.js.runtime.JSException;
 import com.oracle.truffle.js.runtime.JSRealm;
 import com.oracle.truffle.js.runtime.JavaScriptRootNode;
@@ -76,6 +80,7 @@ import com.oracle.truffle.js.runtime.objects.Undefined;
 public class PreparedPromiseJobTest {
     private static final class Agent extends JSAgent {
         int checkpoints;
+        final List<Boolean> completions = new ArrayList<>();
         boolean routing;
         JSFunctionObject accepted;
         final List<JSFunctionObject> routed = new ArrayList<>();
@@ -92,6 +97,11 @@ public class PreparedPromiseJobTest {
         @Override
         protected void beforePromiseJobs() {
             checkpoints++;
+        }
+
+        @Override
+        protected void afterPromiseJobs(boolean drained) {
+            completions.add(drained);
         }
 
         @Override
@@ -151,6 +161,7 @@ public class PreparedPromiseJobTest {
                 assertEquals("aaba".repeat(2048), calls.toString());
                 js.processAllPendingPromiseJobs(realm);
                 assertEquals(1, agent.checkpoints);
+                assertEquals(List.of(true), agent.completions);
             } finally {
                 context.leave();
             }
@@ -182,14 +193,72 @@ public class PreparedPromiseJobTest {
                 assertThrows(JSException.class, () -> agent.processAllPromises(false));
                 assertEquals(List.of("start", "ordinary", "start", "throw"), calls);
                 assertEquals(1, agent.checkpoints);
+                assertTrue(agent.completions.isEmpty());
                 js.enqueuePreparedPromiseJob(realm, job[0]);
                 agent.processAllPromises(false);
                 assertEquals(5, calls.size());
                 assertEquals(2, agent.checkpoints);
+                assertEquals(List.of(true), agent.completions);
             } finally {
                 context.leave();
             }
         }
+    }
+
+    @Test
+    public void completionAfterRejectionProcessing() {
+        try (Context context = Context.newBuilder("js").allowExperimentalOptions(true).build()) {
+            JSRealm realm = JavaScriptLanguage.getJSRealm(context);
+            JSContext js = realm.getContext();
+            Agent agent = new Agent();
+            realm.setAgent(agent);
+            context.enter();
+            try {
+                List<String> calls = new ArrayList<>();
+                JSFunctionObject job = hostJob(realm, () -> calls.add("job"));
+                RuntimeException failure = new IllegalStateException();
+                js.setPromiseRejectionTracker(agent, new BuiltinPromiseRejectionTracker(js, UnhandledRejectionsTrackingMode.THROW) {
+                    int processed;
+
+                    @Override
+                    public void promiseReactionJobsProcessed() {
+                        calls.add("tracker");
+                        if (++processed == 1) {
+                            agent.enqueuePromiseJob(job);
+                        } else if (processed == 3) {
+                            throw failure;
+                        }
+                    }
+                });
+                agent.enqueuePromiseJob(job);
+                agent.processAllPromises(true);
+                assertEquals(List.of(false), agent.completions);
+                agent.processAllPromises(true);
+                assertEquals(List.of(false, true), agent.completions);
+                agent.enqueuePromiseJob(job);
+                assertSame(failure, assertThrows(IllegalStateException.class, () -> agent.processAllPromises(true)));
+                assertEquals(List.of(false, true), agent.completions);
+                assertEquals(List.of("job", "tracker", "job", "tracker", "job", "tracker"), calls);
+            } finally {
+                js.setPromiseRejectionTracker(agent, null);
+                context.leave();
+            }
+        }
+    }
+
+    @Test
+    public void cancelledBatchDoesNotComplete() {
+        Context context = Context.newBuilder("js").allowExperimentalOptions(true).build();
+        Agent agent = new Agent();
+        JavaScriptLanguage.getJSRealm(context).setAgent(agent);
+        context.getBindings("js").putMember("cancel", (ProxyExecutable) args -> {
+            context.close(true);
+            return null;
+        });
+        PolyglotException error = assertThrows(PolyglotException.class, () -> context.eval("js", "Promise.resolve().then(cancel)"));
+        assertTrue(error.isCancelled());
+        assertEquals(1, agent.checkpoints);
+        assertTrue(agent.completions.isEmpty());
     }
 
     @Test
@@ -218,6 +287,11 @@ public class PreparedPromiseJobTest {
                 assertEquals(List.of("a", "b", "a"), calls);
                 JSFunction.call(JSArguments.createZeroArg(Undefined.instance, agent.routed.get(0)));
                 assertEquals(List.of("a", "b", "a", "a"), calls);
+                agent.routing = true;
+                js.enqueuePreparedPromiseJob(realm, first);
+                agent.processAllPromises(false);
+                assertEquals(List.of(a, b, a), agent.routed);
+                assertEquals(List.of(true), agent.completions);
             } finally {
                 context.leave();
             }

@@ -198,9 +198,21 @@ public abstract class JSAgent {
     protected void beforePromiseJobs() {
     }
 
+    /**
+     * Called after a nonempty outermost drain and its cleanup complete normally. A failed drain
+     * has no completion callback. Runs synchronously on the agent owner. Implementations must
+     * not throw, block, reenter JavaScript or retain guest objects.
+     *
+     * @param drained whether the local promise queue is empty after cleanup. This says nothing
+     *            about other agents, custom queues or future work.
+     */
+    protected void afterPromiseJobs(boolean drained) {
+    }
+
     @TruffleBoundary
     public final void processAllPromises(boolean processWeakRefs) {
         AbstractTruffleException topLevelRejection = null;
+        boolean checkpointStarted = false;
         Object previousEmbedderData = swapContinuationPreservedEmbedderData(Undefined.instance);
         try {
             interopBoundaryEnter();
@@ -213,6 +225,7 @@ public abstract class JSAgent {
                 // A ready Atomics.waitAsync waiter can enqueue the first reaction of the batch.
                 if (pendingCheckpoint && !promiseJobsQueue.isEmpty()) {
                     pendingCheckpoint = false;
+                    checkpointStarted = true;
                     beforePromiseJobs();
                     // The callback may have drained jobs or registered a waiter through nested JS.
                     checkWaiterRecords = !waitAsyncJobsQueue.isEmpty();
@@ -247,6 +260,9 @@ public abstract class JSAgent {
         }
         if (topLevelRejection != null) {
             throw topLevelRejection;
+        }
+        if (checkpointStarted) {
+            afterPromiseJobs(promiseJobsQueue.isEmpty());
         }
     }
 

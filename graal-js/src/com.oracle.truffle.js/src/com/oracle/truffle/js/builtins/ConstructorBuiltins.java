@@ -41,6 +41,7 @@
 package com.oracle.truffle.js.builtins;
 
 import java.io.IOException;
+import java.lang.ref.WeakReference;
 import java.nio.charset.StandardCharsets;
 import java.util.EnumSet;
 import java.util.concurrent.atomic.AtomicReference;
@@ -2275,7 +2276,7 @@ public final class ConstructorBuiltins extends JSBuiltinsContainer.SwitchEnum<Co
         }
 
         @NeverDefault
-        protected LRUCache<CachedSourceKey, ScriptNode> createCache() {
+        protected LRUCache<CachedSourceKey, CachedScript> createCache() {
             return new LRUCache<>(context.getLanguageOptions().functionConstructorCacheSize());
         }
 
@@ -2297,20 +2298,22 @@ public final class ConstructorBuiltins extends JSBuiltinsContainer.SwitchEnum<Co
 
         @Specialization(replaces = "doCached")
         protected final JSFunctionObject doUncached(String paramList, String body, String sourceName, ScriptOrModule activeScriptOrModule,
-                        @Cached("createCache()") LRUCache<CachedSourceKey, ScriptNode> cache) {
-            ScriptNode cached = cacheLookup(cache, new CachedSourceKey(paramList, body, sourceName, activeScriptOrModule));
+                        @Cached("createCache()") LRUCache<CachedSourceKey, CachedScript> cache) {
+            CachedSourceKey key = new CachedSourceKey(paramList, body, sourceName, activeScriptOrModule);
+            ScriptNode cached = cacheLookup(cache, key);
             JSRealm realm = getRealm();
             if (cached == null) {
-                return parseAndEvalFunction(cache, realm, paramList, body, sourceName, activeScriptOrModule);
+                return parseAndEvalFunction(cache, realm, key);
             } else {
                 return evalParsedFunction(realm, cached);
             }
         }
 
         @TruffleBoundary
-        protected ScriptNode cacheLookup(LRUCache<CachedSourceKey, ScriptNode> cache, CachedSourceKey sourceKey) {
+        protected ScriptNode cacheLookup(LRUCache<CachedSourceKey, CachedScript> cache, CachedSourceKey sourceKey) {
             synchronized (cache) {
-                return cache.get(sourceKey);
+                CachedScript entry = cache.get(sourceKey);
+                return entry == null ? null : entry.reuse();
             }
         }
 
@@ -2326,13 +2329,35 @@ public final class ConstructorBuiltins extends JSBuiltinsContainer.SwitchEnum<Co
         }
 
         @TruffleBoundary(transferToInterpreterOnException = false)
-        private JSFunctionObject parseAndEvalFunction(LRUCache<CachedSourceKey, ScriptNode> cache, JSRealm realm, String paramList, String body, String sourceName,
-                        ScriptOrModule activeScriptOrModule) {
-            ScriptNode parsedBody = parseFunction(paramList, body, sourceName, activeScriptOrModule);
+        private JSFunctionObject parseAndEvalFunction(LRUCache<CachedSourceKey, CachedScript> cache, JSRealm realm, CachedSourceKey key) {
+            ScriptNode parsedBody = parseFunction(key.paramList(), key.body(), key.sourceName(), key.activeScriptOrModule());
             synchronized (cache) {
-                cache.put(new CachedSourceKey(paramList, body, sourceName, activeScriptOrModule), parsedBody);
+                // A second lookup still counts as reuse if the first tree was collected.
+                cache.put(key, new CachedScript(parsedBody, cache.containsKey(key)));
             }
             return evalParsedFunction(realm, parsedBody);
+        }
+
+        /**
+         * Generated sources may fill the LRU without a single cache hit. Retain the tree strongly
+         * only after reuse. Both lookup and promotion are protected by the cache lock.
+         */
+        protected static final class CachedScript extends WeakReference<ScriptNode> {
+            private ScriptNode retained;
+
+            CachedScript(ScriptNode script, boolean reused) {
+                super(script);
+                if (reused) {
+                    retained = script;
+                }
+            }
+
+            ScriptNode reuse() {
+                if (retained == null) {
+                    retained = get();
+                }
+                return retained;
+            }
         }
 
         AssumedValue<ScriptNode> createAssumedValue() {

@@ -33,3 +33,25 @@ assertThrows(() => Generator('x', 'yield await 1;'), SyntaxError);
 AsyncFunction('x', 'await 1;');
 assertThrows(() => Function('x', 'await 1;'), SyntaxError);
 assertSame('function anonymous(a,b\n) {\nreturn a + b; // source\n}', Function('a', 'b', 'return a + b; // source').toString());
+
+// A one-use parse may be collected between calls. Reusing the script must still
+// create fresh functions, with the correct source, prototype and captured state.
+function make(i) {
+    return Function('x', 'return () => x + ' + i + ';');
+}
+const retained = make(1);
+const closure = retained(41);
+for (let i = 2; i < 20; i++) {
+    assertSame(42 + i, make(i)(42)());
+}
+java.lang.System.gc();
+for (let i = 1; i < 20; i++) {
+    const a = make(i);
+    const b = make(i);
+    assertTrue(a !== b && a.prototype !== b.prototype);
+    assertSame(a.toString(), b.toString());
+    assertSame(i + 7, a(7)());
+    assertSame(i + 8, b(8)());
+}
+assertSame(42, closure());
+assertSame(42, retained(41)());

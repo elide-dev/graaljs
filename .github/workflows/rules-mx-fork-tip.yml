@@ -26,7 +26,7 @@ jobs:
       - name: Build and test GraalJS
         shell: bash
         env:
-          GRAAL_BUILDBUDDY_API_KEY: ${{ secrets.GRAAL_BUILDBUDDY_API_KEY }}
+          BUILDBUDDY_API_KEY: ${{ secrets.BUILDBUDDY_API_KEY }}
         run: |
           bazelisk build "--build_metadata=COMMIT_STATUS_LABEL=GraalJS" //graal/graaljs:build
           bazelisk test "--build_metadata=COMMIT_STATUS_LABEL=GraalJS smoke tests" //graal/graaljs:test

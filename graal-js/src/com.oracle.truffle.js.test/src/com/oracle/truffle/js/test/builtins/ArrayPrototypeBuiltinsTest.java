@@ -121,6 +121,16 @@ public class ArrayPrototypeBuiltinsTest {
                         const runs = Array.from({length: 64}, (_, i) => ({key: i % 16 === 15 ? 5 : i % 16, i}));
                         const ties = runs.toSorted((x, y) => (x.key - y.key) / 2 || -0).filter(x => x.key === 5);
                         if (ties.map(x => x.i).join() !== '5,15,21,31,37,47,53,63') throw Error('tie order');
+                        for (const input of [[-1, -128, 127, 0], [2147483647, -2147483648, 0], Array.from({length: 65}, (_, i) => i - 32)]) {
+                            const expected = input.slice().reverse().sort((a, b) => a - b);
+                            const values = input.toSorted((a, b) => {
+                                input.length = 0;
+                                return a - b;
+                            });
+                            if (values.join() !== expected.join()) throw Error('integer snapshot');
+                            values.push('more');
+                            if (values.pop() !== 'more') throw Error('result growth');
+                        }
                         const source = Array.from({length: 65}, (_, i) => (i * 7) % 65);
                         let first = true;
                         const result = source.toSorted((x, y) => {

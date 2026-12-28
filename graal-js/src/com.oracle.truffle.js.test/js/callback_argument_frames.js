@@ -105,3 +105,13 @@ for (const prefix of [[], [0], [-1, 0]]) {
     assertSameContent([...prefix, 1, 2, 3, 4, 5], invokeFive(fn).values);
     assertSameContent([...prefix, 1, 2, 3, 4], Reflect.construct(fn, [1, 2, 3, 4], AlternateTarget).values);
 }
+
+// Packed arguments must be fully copied before invoking the callee.
+for (const packed of [[-128, 0, 127], [-2147483648, 2147483647], Array.from({length: 64}, (_, i) => i)]) {
+    const expected = packed.slice();
+    const result = Reflect.apply(function() {
+        packed.length = 0;
+        return arguments;
+    }, undefined, packed);
+    assertSameContent(expected, result);
+}

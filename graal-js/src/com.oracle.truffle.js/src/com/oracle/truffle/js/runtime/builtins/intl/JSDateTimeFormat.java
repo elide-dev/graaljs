@@ -124,10 +124,10 @@ public final class JSDateTimeFormat extends JSNonProxy implements JSConstructorF
     private static final Pair<String, String> ETC_GMT = new Pair<>("Etc/GMT", "UTC");
 
     /**
-     * Maps the upper-case version of a supported time zone to its case-regularized ID and its
-     * primary ID.
+     * Index supported spellings once. Resolving the primary ID touches ICU resources for each
+     * zone, so defer that work until the zone is used or all primary IDs are requested.
      */
-    private static final LazyValue<UnmodifiableEconomicMap<String, Pair<String, String>>> canonicalTimeZoneIDMap = new LazyValue<>(JSDateTimeFormat::initCanonicalTimeZoneIDMap);
+    private static final LazyValue<UnmodifiableEconomicMap<String, LazyValue<Pair<String, String>>>> canonicalTimeZoneIDMap = new LazyValue<>(JSDateTimeFormat::initCanonicalTimeZoneIDMap);
 
     // non-IANA time zones names provided by ICU4J,
     // https://github.com/unicode-org/icu/blob/main/icu4c/source/tools/tzcode/icuzones
@@ -898,20 +898,24 @@ public final class JSDateTimeFormat extends JSNonProxy implements JSConstructorF
                         timeZoneNameOptToSkeleton(timeZoneNameOpt);
     }
 
-    private static UnmodifiableEconomicMap<String, Pair<String, String>> initCanonicalTimeZoneIDMap() {
+    private static UnmodifiableEconomicMap<String, LazyValue<Pair<String, String>>> initCanonicalTimeZoneIDMap() {
         CompilerAsserts.neverPartOfCompilation();
-        EconomicMap<String, Pair<String, String>> map = EconomicMap.create();
+        EconomicMap<String, LazyValue<Pair<String, String>>> map = EconomicMap.create();
         for (String available : TimeZone.getAvailableIDs()) {
             if (nonIANATimeZones.contains(available)) {
                 continue;
             }
-            String primary = TimeZone.getIanaID(available);
-            if ("Etc/UTC".equals(primary) || "Etc/GMT".equals(primary)) {
-                primary = "UTC";
-            }
-            map.put(IntlUtil.toUpperCase(available), new Pair<>(available, primary));
+            map.put(IntlUtil.toUpperCase(available), new LazyValue<>(() -> resolveTimeZoneIdentifier(available)));
         }
         return map;
+    }
+
+    private static Pair<String, String> resolveTimeZoneIdentifier(String available) {
+        String primary = TimeZone.getIanaID(available);
+        if ("Etc/UTC".equals(primary) || "Etc/GMT".equals(primary)) {
+            primary = "UTC";
+        }
+        return new Pair<>(available, primary);
     }
 
     @TruffleBoundary
@@ -924,7 +928,10 @@ public final class JSDateTimeFormat extends JSNonProxy implements JSConstructorF
             case "ETC/UTC" -> ETC_UTC;
             case "GMT" -> GMT;
             case "ETC/GMT" -> ETC_GMT;
-            default -> canonicalTimeZoneIDMap.get().get(ucTzId);
+            default -> {
+                var entry = canonicalTimeZoneIDMap.get().get(ucTzId);
+                yield entry == null ? null : entry.get();
+            }
         };
     }
 
@@ -982,7 +989,8 @@ public final class JSDateTimeFormat extends JSNonProxy implements JSConstructorF
                 }
             }
         } else {
-            for (Pair<String, String> entry : canonicalTimeZoneIDMap.get().getValues()) {
+            for (var zone : canonicalTimeZoneIDMap.get().getValues()) {
+                Pair<String, String> entry = zone.get();
                 if (entry.getFirst().equals(entry.getSecond())) {
                     primaryIdentifiers.put(entry.getFirst(), entry.getFirst());
                 }

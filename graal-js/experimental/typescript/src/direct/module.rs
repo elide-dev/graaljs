@@ -3,7 +3,8 @@
 use super::*;
 use oxc_ast::ast::{
     Declaration, ExportDefaultDeclarationKind, ExportSpecifier, ImportDeclaration,
-    ImportDeclarationSpecifier, ModuleDeclaration, ModuleExportName, StringLiteral,
+    ImportDeclarationSpecifier, ModuleDeclaration, ModuleExportName, StringLiteral, WithClause,
+    WithClauseKeyword,
 };
 use oxc_semantic::{Reference, Scoping};
 
@@ -13,6 +14,7 @@ const IMPORT: u32 = 40;
 const EXPORT: u32 = 41;
 const DEFAULT: u32 = 42;
 pub(super) const IMPORT_META: u32 = 43;
+const ATTRIBUTE: u32 = 49;
 
 // Match Bun's erasure of nonempty lists consisting solely of explicit
 // type specifiers. Empty braces still request module evaluation.
@@ -53,7 +55,7 @@ pub(super) fn prune_imports<'a>(
     let mut write = header_len;
     let mut group_used = None;
     for read in (0..header_len).rev() {
-        let op = ops[read];
+        let mut op = ops[read];
         if op.tag == IMPORT {
             let name = Span::new(op.start, op.finish).source_text(text);
             let symbol = scope.get_root_binding(name.into()).ok_or(1)?;
@@ -75,8 +77,15 @@ pub(super) fn prune_imports<'a>(
             if !used {
                 continue;
             }
-        } else if op.tag == REQUEST && group_used.take() == Some(false) {
+        } else if op.tag == ATTRIBUTE && group_used == Some(false) {
             continue;
+        } else if op.tag == REQUEST && group_used.take() == Some(false) {
+            if op.bits == 0 {
+                continue;
+            }
+            // Keep the syntax guard even when no binding survives. The JVM
+            // must honor js.import-attributes without loading this module.
+            op.aux = u32::MAX;
         }
         write -= 1;
         if write != read {
@@ -122,7 +131,7 @@ impl Lower<'_> {
                     Declaration::VariableDeclaration(v) => self.binding(v, 0).ok_or(2)?,
                     Declaration::FunctionDeclaration(f) => self.function(f, 0).ok_or(2)?,
                     Declaration::TSTypeAliasDeclaration(_)
-                    | Declaration::TSInterfaceDeclaration(_) => {}
+                    | Declaration::TSInterfaceDeclaration(_) => self.type_export(d).ok_or(2)?,
                     _ => return Err(2),
                 },
                 Statement::ExportDefaultDeclaration(d) => {
@@ -169,12 +178,12 @@ impl Lower<'_> {
                 }
             }
             ModuleDeclaration::ExportNamedDeclaration(d) => self.exports(&d.specifiers, false)?,
-            ModuleDeclaration::ExportFromDeclaration(d) if d.with_clause.is_none() => {
-                self.request(&d.source)?;
+            ModuleDeclaration::ExportFromDeclaration(d) => {
+                self.request(&d.source, d.with_clause.as_deref())?;
                 self.exports(&d.specifiers, true)?;
             }
-            ModuleDeclaration::ExportAllDeclaration(d) if d.with_clause.is_none() => {
-                self.request(&d.source)?;
+            ModuleDeclaration::ExportAllDeclaration(d) => {
+                self.request(&d.source, d.with_clause.as_deref())?;
                 if let Some(name) = &d.exported {
                     self.emit(EXPORT, self.module_name(name)?, 4, 0);
                 } else {
@@ -186,13 +195,41 @@ impl Lower<'_> {
         Some(())
     }
 
-    fn request(&mut self, source: &StringLiteral<'_>) -> Option<()> {
+    fn request(
+        &mut self,
+        source: &StringLiteral<'_>,
+        clause: Option<&WithClause<'_>>,
+    ) -> Option<()> {
         // No cooked strings cross the seam. Reject escapes rather than
         // resolving a path that differs from the parsed module specifier.
         if source.span.source_text(self.text).contains('\\') {
             return None;
         }
-        self.emit(REQUEST, source.span, 0, 0);
+        let Some(clause) = clause else {
+            self.emit(REQUEST, source.span, 0, 0);
+            return Some(());
+        };
+        if clause.keyword != WithClauseKeyword::With {
+            return None;
+        }
+        // Oxc checks duplicate keys (including quoted and identifier forms)
+        // and string-only values. Preserve its order and original token spans.
+        self.emit(
+            REQUEST,
+            source.span,
+            clause.with_entries.len() as u32,
+            packed(clause.span),
+        );
+        for entry in &clause.with_entries {
+            let key = entry.key.span();
+            let value = entry.value.span;
+            if key.source_text(self.text).contains('\\')
+                || value.source_text(self.text).contains('\\')
+            {
+                return None;
+            }
+            self.emit(ATTRIBUTE, key, 0, packed(value));
+        }
         Some(())
     }
 
@@ -213,10 +250,10 @@ impl Lower<'_> {
     }
 
     fn imports(&mut self, decl: &ImportDeclaration<'_>) -> Option<()> {
-        if decl.phase.is_some() || decl.with_clause.is_some() {
+        if decl.phase.is_some() {
             return None;
         }
-        self.request(&decl.source)?;
+        self.request(&decl.source, decl.with_clause.as_deref())?;
         let Some(specifiers) = &decl.specifiers else {
             return Some(());
         };
@@ -342,7 +379,6 @@ mod tests {
         for text in [
             "import type { Ghost } from './absent.ts'; export type { Ghost };",
             "export type { Item } from 'missing'; export type * from 'missing';",
-            "export type T = number; export interface Box { value: number; }",
         ] {
             for goal in [Goal::Script, Goal::CommonJs] {
                 assert!(lower(&arena, text, goal).unwrap().is_empty(), "{text}");
@@ -351,6 +387,24 @@ mod tests {
                 let module = lower(&arena, text, goal).unwrap();
                 assert!(matches!(module, [op] if op.tag == 38), "{text}");
             }
+        }
+        let aliases = "export type T = number; export interface Box { value: number; }";
+        for goal in [
+            Goal::Auto,
+            Goal::AutoCommonJs,
+            Goal::Module,
+            Goal::Script,
+            Goal::CommonJs,
+        ] {
+            let ops = lower(&arena, aliases, goal).unwrap();
+            let types = if matches!(goal, Goal::Script | Goal::CommonJs) {
+                &ops[..]
+            } else {
+                assert_eq!(ops[0].tag, 38);
+                &ops[1..]
+            };
+            assert_eq!(types.iter().filter(|op| op.tag == 55).count(), 2);
+            assert!(types.iter().all(|op| matches!(op.tag & 0xff, 52 | 55)));
         }
         let ops = lower(
             &arena,
@@ -385,7 +439,8 @@ mod tests {
             }
             for goal in [Goal::Script, Goal::CommonJs] {
                 let ops = lower(&arena, text, goal).unwrap();
-                assert_eq!(ops.iter().map(|op| op.tag).collect::<Vec<_>>(), [1, 7]);
+                let runtime = ops.iter().filter(|op| !matches!(op.tag & 0xff, 52 | 55));
+                assert_eq!(runtime.map(|op| op.tag).collect::<Vec<_>>(), [1, 7]);
             }
         }
     }
@@ -698,11 +753,98 @@ mod tests {
     }
 
     #[test]
+    fn static_attributes_have_ordered_key_and_value_spans() {
+        let arena = Allocator::default();
+        let text = r#"import data from 'a' with /* gap */ {type: 'json', "π": "🚀",};
+            export {data};
+            export {default as alias} from 'b' with { 'type': 'json' };
+            export * as ns from 'c' with {type: 'json'};
+            import 'd' with {};
+            export * from 'e' with {type:'json'};"#;
+        let ops = lower(&arena, text, Goal::Auto).unwrap();
+        let records = ops
+            .iter()
+            .filter(|op| matches!(op.tag, REQUEST | ATTRIBUTE))
+            .map(|op| {
+                let token = Span::new(op.start, op.finish).source_text(text);
+                let payload = Span::new((op.bits >> 32) as u32, op.bits as u32).source_text(text);
+                (op.tag, op.aux, token, payload)
+            })
+            .collect::<Vec<_>>();
+        assert_eq!(
+            records,
+            [
+                (39, 2, "'a'", r#"{type: 'json', "π": "🚀",}"#),
+                (49, 0, "type", "'json'"),
+                (49, 0, r#""π""#, r#""🚀""#),
+                (39, 1, "'b'", "{ 'type': 'json' }"),
+                (49, 0, "'type'", "'json'"),
+                (39, 1, "'c'", "{type: 'json'}"),
+                (49, 0, "type", "'json'"),
+                (39, 0, "'d'", "{}"),
+                (39, 1, "'e'", "{type:'json'}"),
+                (49, 0, "type", "'json'"),
+            ]
+        );
+    }
+
+    #[test]
+    fn erased_imports_never_retarget_attributes() {
+        let arena = Allocator::default();
+        let text = "import type { T } from 'a' with { type: 'json' };
+            import { type T2 } from 'b' with { type: 'json' };
+            export type { T3 } from 'c' with { type: 'json' };
+            import unused from 'd' with { type: 'json' };
+            import {} from 'e' with { type: 'json' };
+            import { x, y } from 'f' with { type: 'json' };
+            import ignored from 'g' with {};
+            export {x};";
+        let ops = lower(&arena, text, Goal::Auto).unwrap();
+        assert_eq!(
+            ops.iter().map(|op| op.tag).collect::<Vec<_>>(),
+            [38, 39, 39, 49, 39, 49, 40, 39, 41]
+        );
+        for (i, count, name) in [
+            (1, u32::MAX, "'d'"),
+            (2, 1, "'e'"),
+            (4, 1, "'f'"),
+            (7, u32::MAX, "'g'"),
+        ] {
+            assert_eq!(ops[i].aux, count);
+            assert_ne!(ops[i].bits, 0);
+            assert_eq!(
+                Span::new(ops[i].start, ops[i].finish).source_text(text),
+                name
+            );
+        }
+    }
+
+    #[test]
+    fn invalid_import_attributes_fail_before_pruning() {
+        let arena = Allocator::default();
+        for text in [
+            "import unused from 'a' with { type: 'json', 'type': 'json' }",
+            "export {default} from 'a' with { type: 1 }",
+            "import 'a' with { ...options }",
+            "export * from 'a' with { type: 'json', type: 'json' }",
+        ] {
+            assert_eq!(lower(&arena, text, Goal::Auto).err(), Some(1), "{text}");
+        }
+        for text in [
+            r"import 'a' with { t\u0079pe: 'json' }",
+            r"import 'a' with { 't\u0079pe': 'json' }",
+            r"export * from 'a' with { type: 'j\u0073on' }",
+        ] {
+            assert_eq!(lower(&arena, text, Goal::Auto).err(), Some(2), "{text}");
+        }
+    }
+
+    #[test]
     fn reject_unsupported_module_forms() {
         let arena = Allocator::default();
         for text in [
-            "import data from 'a' with { type: 'json' }",
-            "export * from 'a' with { type: 'json' }",
+            "import data from 'a' assert { type: 'json' }",
+            "export * from 'a' assert { type: 'json' }",
             r"import { 'v\u0061lue' as x } from 'a'",
             r"const x = 1; export {x as 'module\u002eexports'}",
             r"export { 'x\n' as x } from 'a'",

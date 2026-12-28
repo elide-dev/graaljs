@@ -75,11 +75,24 @@ public final class FrontendTest {
         for (String path : List.of("ts/test-typescript.ts", "ts/test-union-types.ts", "ts/test-import-types.ts",
                         "ts/test-empty-file.ts", "ts/test-export-foo.ts", "mts/test-mts-export-foo.mts",
                         "cts/test-cts-export-foo.cts", "ts/test-commonjs-parsing.ts", "ts/test-whitespacing.ts")) {
-            context.parse(source(path, Files.readString(Path.of(root, path)), mode));
+            String text = Files.readString(Path.of(root, path));
+            context.parse(source(path, text, mode));
+            if (mode == TypeScript.Mode.TYPED) {
+                // The whitespacing fixture uses a new expression outside the direct grammar.
+                if (path.equals("ts/test-whitespacing.ts")) {
+                    expectSyntaxError(context, direct(text, path));
+                } else {
+                    context.parse(direct(text, path));
+                }
+            }
         }
         for (String path : List.of("ts/test-enums.ts", "ts/test-namespaces.ts", "ts/test-parameter-properties.ts",
                         "ts/test-experimental-decorators.ts", "ts/test-invalid-syntax.ts")) {
-            expectSyntaxError(context, source(path, Files.readString(Path.of(root, path)), mode));
+            String text = Files.readString(Path.of(root, path));
+            expectSyntaxError(context, source(path, text, mode));
+            if (mode == TypeScript.Mode.TYPED) {
+                expectSyntaxError(context, direct(text, path));
+            }
         }
         System.out.println("PASS Node fixture parsing " + mode);
     }
@@ -98,7 +111,7 @@ public final class FrontendTest {
             check(Double.compare(expected, actual) == 0, expr);
         }
         for (String bad : List.of("const let = 1; let", "const a = 1; const a = 2;", "const a: = 1;", "var a;", "function f(...x) {}",
-                        "const x: number | string = 1;", "'use strict'; 2", "42 as number")) {
+                        "const x: number | = 1;", "'use strict'; 2", "42 as number")) {
             expectSyntaxError(context, direct(bad, "unsupported.ts"));
         }
         try {
@@ -195,6 +208,8 @@ public final class FrontendTest {
             FunctionTest.run(bci);
             FlowTest.run(bci);
             ModuleTest.run(bci);
+            AttributeTest.run(bci);
+            GenericsTest.run(bci);
             ResolutionTest.run(bci);
             CommonJSTest.run(bci);
             AsyncModuleTest.run(bci);

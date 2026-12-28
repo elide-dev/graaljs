@@ -9,6 +9,7 @@ import java.lang.foreign.MemorySegment;
 import java.util.ArrayDeque;
 import java.util.ArrayList;
 import java.util.Arrays;
+import java.util.LinkedHashMap;
 import java.util.List;
 
 import com.oracle.js.parser.IdentUtils;
@@ -44,6 +45,7 @@ import com.oracle.truffle.api.strings.TruffleString;
 import com.oracle.truffle.js.builtins.commonjs.CommonJSRequireBuiltin;
 import com.oracle.truffle.js.parser.GraalJSParserHelper;
 import com.oracle.truffle.js.runtime.Strings;
+import com.oracle.truffle.js.typescript.IRTypeTree.Kind;
 import com.oracle.truffle.js.typescript.TypeScript.Range;
 import com.oracle.truffle.js.typescript.TypeScript.TypeNode;
 
@@ -99,6 +101,13 @@ final class IRDecoder {
     private static final int ASYNC_FUNCTION = 46;
     private static final int ASYNC_ARROW = 47;
     private static final int PROMISE_ARGUMENT = 48;
+    private static final int ATTRIBUTE = 49;
+    private static final int TYPE_PARAMETERS = 50;
+    private static final int TYPE_ARGUMENTS = 51;
+    private static final int TYPE_NODE = 52;
+    private static final int TYPE_ALIAS = 53;
+    private static final int INTERFACE = 54;
+    private static final int TYPE_EXPORT = 55;
     private static final int EOF = 0;
 
     private final Source input;
@@ -107,6 +116,7 @@ final class IRDecoder {
     private final TypeScript.Offsets offsets;
     private final MemorySegment ops;
     private final ArrayList<TypeNode> types = new ArrayList<>();
+    private IRTypeTree typeTree;
     // Arrows can appear in the middle of an expression. Each function needs
     // its own operand stack and loop context, including concise arrows.
     private static final class Frame {
@@ -149,7 +159,7 @@ final class IRDecoder {
         int opcode = ops.get(JAVA_INT, cursor + IrOp_tag_OFFSET);
         tag = opcode & 0xff;
         keywordKind = opcode >>> 8;
-        require(keywordKind == 0 || tag == ANNOTATION || tag == PARAMETER_TYPE || tag == RETURN_TYPE || tag == PROMISE_ARGUMENT);
+        require(keywordKind == 0 || tag == ANNOTATION || tag == PARAMETER_TYPE || tag == RETURN_TYPE || tag == PROMISE_ARGUMENT || tag == TYPE_NODE);
         start = offsets.index(ops.get(JAVA_INT, cursor + IrOp_start_OFFSET));
         end = offsets.index(ops.get(JAVA_INT, cursor + IrOp_finish_OFFSET));
         aux = ops.get(JAVA_INT, cursor + IrOp_aux_OFFSET);
@@ -207,8 +217,7 @@ final class IRDecoder {
         advance();
         while (tag == REQUEST || tag == IMPORT || tag == EXPORT) {
             if (tag == REQUEST) {
-                require(aux == 0 && bits == 0);
-                module.request(moduleString(start, end));
+                moduleRequest();
             } else if (tag == IMPORT) {
                 require(aux == 0 || bits == 0);
                 var imported = switch (aux) {
@@ -231,6 +240,47 @@ final class IRDecoder {
             }
             advance();
         }
+    }
+
+    // Consume the request and its attributes together. The latest request
+    // remains active for all following import bindings or indirect exports.
+    private void moduleRequest() {
+        String specifier = moduleString(start, end);
+        if (bits == 0) {
+            require(aux == 0);
+            module.request(specifier);
+            return;
+        }
+        int open = offsets.index((int) (bits >>> 32));
+        int close = offsets.index((int) bits) - 1;
+        require(open >= end + 4 && close > open && text.charAt(open) == '{' && text.charAt(close) == '}');
+        require(text.indexOf("with", end, open) >= 0);
+        needsImportAttributes = true;
+        if (aux == -1) {
+            module.erasedRequest();
+            return;
+        }
+        int count = aux;
+        require(count >= 0 && count <= (close - open - 1) / 4);
+        if (count == 0) {
+            module.request(specifier);
+            return;
+        }
+        var attributes = new LinkedHashMap<TruffleString, TruffleString>();
+        int previous = open;
+        for (int i = 0; i < count; i++) {
+            advance();
+            require(tag == ATTRIBUTE && aux == 0 && start > previous && end < close);
+            require(i == 0 || text.indexOf(',', previous, start) >= 0);
+            int valueStart = offsets.index((int) (bits >>> 32));
+            int valueEnd = offsets.index((int) bits);
+            require(valueStart > end && valueEnd <= close && text.indexOf(':', end, valueStart) >= 0);
+            var key = externalName(start, end);
+            var value = Strings.fromJavaString(moduleString(valueStart, valueEnd));
+            require(attributes.putIfAbsent(key, value) == null);
+            previous = valueEnd;
+        }
+        module.request(specifier, attributes);
     }
 
     // An exported or imported name can be a string literal. Bindings in the
@@ -311,6 +361,12 @@ final class IRDecoder {
             bindingAnnotation(scope, depth, lower, upper);
             int finish = end;
             switch (tag) {
+                case TYPE_ALIAS, INTERFACE, TYPE_EXPORT -> {
+                    require(depth == 0 && stack.isEmpty());
+                    Kind kind = tag == TYPE_ALIAS ? Kind.TSTypeAliasDeclaration : tag == INTERFACE ? Kind.TSInterfaceDeclaration : Kind.ExportDeclaration;
+                    var owner = structured(kind, "Program");
+                    require(owner.start() == 0 && owner.end() == text.length());
+                }
                 case FUNCTION, ASYNC_FUNCTION -> {
                     require(stack.isEmpty() && !scope.isBlockScope());
                     body.declare(function(scope, depth));
@@ -552,7 +608,31 @@ final class IRDecoder {
         return new VarNode(input.getLineNumber(start), Token.recast(token, TokenType.LET), end, name, value, VarNode.IS_LET | VarNode.IS_EXPORT);
     }
 
+    // Leaves the decoder on the last descendant. An ordinal is local to this
+    // subtree, while published TypeNode.parent indices are program-wide.
+    private Range structured(Kind root, String ownerKind) {
+        int count = aux;
+        require(count > 0 && count <= (ops.byteSize() - cursor) / IrOp_LAYOUT.byteSize());
+        var owner = new Range(offsets.index((int) (bits >>> 32)), offsets.index((int) bits));
+        require(owner.start() <= start && end <= owner.end());
+        if (typeTree == null) {
+            typeTree = new IRTypeTree(types, text);
+        }
+        typeTree.begin(root, new Range(start, end), ownerKind, owner, count);
+        for (int i = 0; i < count; i++) {
+            advance();
+            require(tag == TYPE_NODE && bits == 0);
+            typeTree.add(keywordKind, aux, new Range(start, end));
+        }
+        typeTree.finish();
+        return owner;
+    }
+
     private Range annotation(String kind) {
+        if (keywordKind == 5) {
+            require(text.charAt(start) == ':');
+            return structured(Kind.TSTypeAnnotation, kind);
+        }
         var owner = new Range(offsets.index((int) (bits >>> 32)), offsets.index((int) bits));
         int keyword = offsets.index(aux);
         require(owner.start() <= start && owner.end() >= end && start < keyword && keyword < end);
@@ -632,6 +712,13 @@ final class IRDecoder {
             previous = begin + TokenType.ASYNC.getLength() - 1;
         }
         advance();
+        if (tag == TYPE_PARAMETERS) {
+            require((arrow ? start > previous : start >= previous) && end < finish);
+            previous = end;
+            var owner = structured(Kind.TSTypeParameterDeclaration, arrow ? "ArrowFunctionExpression" : "Function");
+            require(owner.start() == begin && owner.end() == finish);
+            advance();
+        }
         while (tag == PARAMETER) {
             int paramStart = start;
             int paramEnd = end;
@@ -641,8 +728,9 @@ final class IRDecoder {
             parameters.add(id);
             advance();
             if (tag == PARAMETER_TYPE) {
+                require(id.getFinish() <= start && paramEnd == end);
                 var owner = annotation("FormalParameter");
-                require(owner.start() == paramStart && owner.end() == paramEnd && id.getFinish() <= start && paramEnd == end);
+                require(owner.start() == paramStart && owner.end() == paramEnd);
                 advance();
             } else {
                 require(id.getFinish() == paramEnd);
@@ -651,9 +739,9 @@ final class IRDecoder {
         }
         if (tag == RETURN_TYPE) {
             require(start > previous);
+            previous = end;
             var owner = annotation(arrow ? "ArrowFunctionExpression" : "Function");
             require(owner.start() == begin && owner.end() == finish);
-            previous = end;
             advance();
         }
         require(start >= previous && end == finish && aux == parameters.size());
@@ -765,12 +853,32 @@ final class IRDecoder {
                 long first = tag == ASYNC_ARROW ? Token.recast(keyword(TokenType.ASYNC), TokenType.ARROW) : Token.toDesc(TokenType.ARROW, start, 1);
                 stack.push(functionBody(scope, depth, null, first, false));
             }
+            case TYPE_ARGUMENTS -> genericCall(scope, depth);
             case CALL, DYNAMIC_IMPORT -> call();
             default -> {
                 return false;
             }
         }
         return true;
+    }
+
+    // The type arguments occur after the callee and before the value arguments.
+    // Consume through their owning CALL so a malformed record cannot associate
+    // the types with a different invocation or leave a standalone instantiation.
+    private void genericCall(Scope scope, int depth) {
+        var stack = frame.stack;
+        int size = stack.size();
+        require(depth < 128 && size > 0 && stack.element().getFinish() <= start);
+        int argumentsEnd = end;
+        var owner = structured(Kind.TSTypeParameterInstantiation, "CallExpression");
+        require(owner.start() == stack.element().getStart() && argumentsEnd < owner.end());
+        advance();
+        while (tag != CALL || start != owner.start() || end != owner.end()) {
+            require(start >= argumentsEnd && end < owner.end() && operand(scope, depth + 1));
+            advance();
+        }
+        require(aux == stack.size() - size);
+        call();
     }
 
     private void call() {

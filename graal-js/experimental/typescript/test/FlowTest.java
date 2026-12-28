@@ -155,6 +155,8 @@ final class FlowTest {
         checkMetadata(TYPED_ARROW);
         checkMetadata("/* 🚀 */ const label = async (π: string): Promise /* π */ < string > => await π;");
         checkMetadata("const flag = async (): Promise<boolean> => { return await true; };");
+        checkMetadata("const copy = async <T,>(π: T): Promise<T> => await π; copy<string>('ok');");
+        checkMetadata("const keep = <T extends {id: number}>(x: T): T => x; keep<{id: number}>({id: 42});");
         checkMetadata("const fn: number = (x: number): number => x; fn(42)");
         checkMetadata("let a: number = 0; for (let i: number = 0; i < 2; i++) a = a + i;");
     }

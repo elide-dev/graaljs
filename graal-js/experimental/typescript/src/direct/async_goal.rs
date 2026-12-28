@@ -1,6 +1,6 @@
 //! Bun interprets an unbound top-level await as module syntax, including
-//! ambiguous calls such as await(42). Let Oxc resolve names and shadowing
-//! before deciding whether the script needs a strict module parse.
+//! ambiguous calls such as await(42). Only Oxc can tell whether an
+//! identifier named await is bound in a script-only fallback.
 use super::*;
 use oxc_semantic::Scoping;
 
@@ -54,10 +54,14 @@ mod tests {
             "await !false",
             "const f = () => 1; { await(f()); }",
             "await (async () => await 1)",
+            "const x: number = await(42);",
+            "await /* trivia */ [1, 2]",
+            "const result = await (async () => await 42)();",
             "import './effect'; await 42",
         ] {
             for goal in [Goal::Auto, Goal::AutoCommonJs, Goal::Script, Goal::CommonJs] {
-                let ops = lower(&arena, source, goal).unwrap();
+                // The preferred grammar must succeed without a second Oxc parse.
+                let ops = lower_once(&arena, source, goal, true).unwrap();
                 assert_eq!(ops[0].tag, 38, "{source}");
                 assert!(contains_top_level_await(ops), "{source}");
             }
@@ -88,6 +92,8 @@ mod tests {
             "import './await.ts'",
             "export const x = 1; /* await */",
             "return 42; await 1",
+            "return 42; await(42)",
+            "import.meta.url; /* await */",
             "const static = 3; await(42)",
         ] {
             for goal in [Goal::Script, Goal::CommonJs] {

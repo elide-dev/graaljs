@@ -38,7 +38,7 @@ final class BoundaryTest {
             var offsets = new TypeScript.Offsets("1", 1);
             op.set(ValueLayout.JAVA_INT, TsNativesFFM.IrOp_finish_OFFSET, 1);
             // A lone record cannot form a complete script. Also check unknown tags.
-            for (int tag = 1; tag <= 49; tag++) {
+            for (int tag = 1; tag <= 56; tag++) {
                 if (tag == 38) {
                     // A module containing just erased declarations can consist of its header.
                     continue;
@@ -53,6 +53,10 @@ final class BoundaryTest {
     private record Op(int tag, int start, int end, int aux, long bits) {}
 
     private static void malformedStream(String text, Op... records) {
+        rejects(IllegalStateException.class, () -> decode(text, records));
+    }
+
+    private static DirectIR decode(String text, Op... records) {
         var source = Source.newBuilder("ts", text, "broken.ts").build();
         var offsets = new TypeScript.Offsets(text, text.length());
         try (var scope = Arena.ofConfined()) {
@@ -66,7 +70,7 @@ final class BoundaryTest {
                 ops.set(ValueLayout.JAVA_INT, base + TsNativesFFM.IrOp_aux_OFFSET, op.aux);
                 ops.set(ValueLayout.JAVA_LONG, base + TsNativesFFM.IrOp_bits_OFFSET, op.bits);
             }
-            rejects(IllegalStateException.class, () -> DirectIR.decode(source, text, offsets, ops));
+            return DirectIR.decode(source, text, offsets, ops);
         }
     }
 
@@ -129,6 +133,55 @@ final class BoundaryTest {
         malformedStream(text, function, returns, new Op(48 | (4 << 8), 21, 29, 21, packed(22, 28)), body, close);
     }
 
+    private static void attributes() {
+        String text = "import 'a' with {type:'json'}";
+        var header = new Op(38, 0, text.length(), 0, 0);
+        long clause = packed(16, 29);
+        var request = new Op(39, 7, 10, 1, clause);
+        var attribute = new Op(49, 17, 21, 0, packed(22, 28));
+        if (!decode(text, header, request, attribute).needsImportAttributes()) {
+            throw new AssertionError("lost attribute option guard");
+        }
+        malformedStream(text, header, attribute);
+        malformedStream(text, header, request);
+        malformedStream(text, header, request, attribute, attribute);
+        malformedStream(text, header, new Op(39, 7, 10, Integer.MAX_VALUE, clause), attribute);
+        malformedStream(text, header, new Op(39, 7, 10, 1, packed(10, 29)), attribute);
+        malformedStream(text, header, new Op(39, 7, 10, -1, clause), attribute);
+        malformedStream(text, header, request, new Op(49, 17, 21, 0, packed(21, 28)));
+        malformedStream(text, header, request, new Op(49, 17, 21, 0, packed(22, 29)));
+        malformedStream(text, header, request, new Op(49, 17, 21, 1, packed(22, 28)));
+        String duplicate = "import 'a' with {type:'json',type:'json'}";
+        malformedStream(duplicate, new Op(38, 0, duplicate.length(), 0, 0), new Op(39, 7, 10, 2, packed(16, duplicate.length())),
+                        attribute, new Op(49, 29, 33, 0, packed(34, 40)));
+    }
+
+    private static void generics() {
+        String text = "f<T>()";
+        var callee = new Op(2, 0, 1, 0, 0);
+        var arguments = new Op(51, 1, 4, 2, packed(0, 6));
+        var reference = new Op(52, 2, 3, 0, 0);
+        var name = new Op(52 | (1 << 8), 2, 3, 1, 0);
+        var call = new Op(15, 0, 6, 0, 0);
+        var expression = new Op(5, 0, 6, 0, 0);
+        if (decode(text, callee, arguments, reference, name, call, expression).types().size() != 3) {
+            throw new AssertionError("lost generic metadata");
+        }
+        malformedStream(text, callee, arguments, reference, name, expression);
+        malformedStream(text, callee, arguments, reference, name, new Op(15, 0, 6, 1, 0), expression);
+        malformedStream(text, callee, arguments, reference, new Op(52 | (62 << 8), 2, 3, 1, 0), call, expression);
+        malformedStream(text, callee, arguments, reference, new Op(name.tag(), 2, 3, 2, 0), call, expression);
+        malformedStream(text, callee, arguments, reference, new Op(name.tag(), 2, 3, 0, 0), call, expression);
+        malformedStream(text, callee, arguments, reference, new Op(name.tag(), 1, 3, 1, 0), call, expression);
+        malformedStream(text, callee, arguments, name, reference, call, expression);
+        for (int count : new int[]{-1, 0, 1, 3, Integer.MAX_VALUE}) {
+            malformedStream(text, callee, new Op(51, 1, 4, count, packed(0, 6)), reference, name, call, expression);
+        }
+        for (int tag : new int[]{50, 53, 54, 55}) {
+            malformedStream(text, new Op(tag, 1, 4, 2, packed(0, 6)), reference, name);
+        }
+    }
+
     private static void independentArenas() throws Exception {
         try (var pool = Executors.newFixedThreadPool(4)) {
             var work = new ArrayList<Future<?>>();
@@ -136,7 +189,11 @@ final class BoundaryTest {
                 int worker = i;
                 work.add(pool.submit(() -> {
                     for (int round = 0; round < 100; ++round) {
-                        String text = "function f" + worker + "(π: number): number { let x: number = π + " + round + "; return x; }";
+                        String text = switch (round % 3) {
+                            case 0 -> "function f" + worker + "(π: number): number { let x: number = π + " + round + "; return x; }";
+                            case 1 -> "type Box<T> = {π:T}; const box: Box<number> = {π:" + round + "};";
+                            default -> "async function f<T>(π: T): Promise<T> { return await π; } f<number>(" + round + ");";
+                        };
                         var input = Source.newBuilder("ts", text, "worker.ts").build();
                         var ir = DirectIR.parse(input);
                         var typed = TypeScript.parse(text, TypeScript.Mode.TYPED, false);
@@ -168,6 +225,8 @@ final class BoundaryTest {
         records();
         malformedScopes();
         malformedAsync();
+        attributes();
+        generics();
         independentArenas();
         System.out.println("PASS ABI, malformed results and 400 concurrent arena comparisons");
     }

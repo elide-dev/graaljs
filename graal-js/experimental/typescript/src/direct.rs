@@ -203,8 +203,11 @@ impl Lower<'_> {
             Expression::Identifier(id) if plain_name(self.text, id.span, id.name.as_str()) => {
                 self.emit(REFERENCE, id.span, 0, 0)
             }
-            Expression::CallExpression(call) if !call.optional && call.type_arguments.is_none() => {
+            Expression::CallExpression(call) if !call.optional => {
                 self.expression(&call.callee, depth + 1)?;
+                if let Some(types) = &call.type_arguments {
+                    self.call_types(types, call.span)?;
+                }
                 for arg in &call.arguments {
                     // Spread has no expression view.
                     self.expression(arg.as_expression()?, depth + 1)?;
@@ -314,23 +317,25 @@ impl Lower<'_> {
         if !plain_name(self.text, id.span, id.name.as_str())
             || f.declare
             || f.generator
-            || f.type_parameters.is_some()
             || f.this_param.is_some()
         {
             return None;
         }
         let tag = if f.r#async { ASYNC_FUNCTION } else { FUNCTION };
         self.emit(tag, f.span, id.span.start, u64::from(id.span.end));
+        if let Some(types) = &f.type_parameters {
+            self.type_parameters(types, f.span)?;
+        }
         self.parameters(&f.params, f.return_type.as_deref(), f.span)?;
         self.function_body(body, f.params.items.len(), depth)
     }
 
     fn arrow(&mut self, f: &ArrowFunctionExpression<'_>, depth: usize) -> Option<()> {
-        if f.type_parameters.is_some() {
-            return None;
-        }
         let tag = if f.r#async { ASYNC_ARROW } else { ARROW };
         self.emit(tag, f.span, 0, 0);
+        if let Some(types) = &f.type_parameters {
+            self.type_parameters(types, f.span)?;
+        }
         self.parameters(&f.params, f.return_type.as_deref(), f.span)?;
         let arity = f.params.items.len();
         if let ArrowFunctionBody::FunctionBody(body) = &f.body {
@@ -415,6 +420,11 @@ impl Lower<'_> {
             return None;
         }
         match stmt {
+            Statement::TSTypeAliasDeclaration(_) | Statement::TSInterfaceDeclaration(_)
+                if context.depth == 0 =>
+            {
+                self.type_declaration(stmt)?
+            }
             Statement::FunctionDeclaration(f) if !context.in_block => {
                 self.function(f, context.depth)?
             }
@@ -490,37 +500,32 @@ pub(super) fn lower<'a>(
     text: &'a str,
     goal: Goal,
 ) -> Result<&'a mut [IrOp], i32> {
-    let original_status = match lower_once(arena, text, goal) {
-        Ok(Some(ops)) => return Ok(ops),
-        Ok(None) => 1, // Unresolved top-level await parsed as an identifier.
-        // A forced script rejects top-level await. An ambiguous auto input
-        // such as await [1, 2] can also fail as a computed index before
-        // semantic analysis. Only retry a potentially different parse goal.
-        Err(status) if goal != Goal::Module && text.contains("await") => status,
-        Err(status) => return Err(status),
-    };
-    match lower_once(arena, text, Goal::Module) {
-        Ok(Some(ops)) if async_goal::contains_top_level_await(ops) => Ok(ops),
-        _ => Err(original_status),
+    // Oxc's auto goal parses await(42) as a call unless a later static import
+    // commits to a module. Start with module grammar where it could matter.
+    // A script-only binding named await or a top-level CommonJS return can
+    // invalidate that grammar, in which case Oxc decides the ordinary goal.
+    if goal != Goal::Module
+        && text.contains("await")
+        && let Ok(ops) = lower_once(arena, text, goal, true)
+    {
+        return Ok(ops);
     }
+    lower_once(arena, text, goal, false)
 }
 
-// None asks the caller to resolve an ambiguous top-level await as a module.
-// The explicit Module goal never returns None and there is at most one retry.
 fn lower_once<'a>(
     arena: &'a Allocator,
     text: &'a str,
     goal: Goal,
-) -> Result<Option<&'a mut [IrOp]>, i32> {
-    // TypeScript permits import/export declarations under the script grammar.
-    // A forced script must stay sloppy for parsing and semantic checks even if
-    // it contains erasable declarations. Auto inputs keep Oxc's resolved goal.
+    probe_await: bool,
+) -> Result<&'a mut [IrOp], i32> {
     let grammar = match goal {
+        _ if probe_await => SourceType::ts().with_module(true),
         Goal::Auto | Goal::AutoCommonJs => SourceType::ts(),
         Goal::Module => SourceType::ts().with_module(true),
         Goal::Script | Goal::CommonJs => SourceType::ts().with_script(true),
     };
-    let commonjs = matches!(goal, Goal::AutoCommonJs | Goal::CommonJs);
+    let commonjs = !probe_await && matches!(goal, Goal::AutoCommonJs | Goal::CommonJs);
     let parsed = Parser::new(arena, text, grammar)
         .with_options(ParseOptions {
             allow_return_outside_function: commonjs,
@@ -530,7 +535,7 @@ fn lower_once<'a>(
     if !parsed.diagnostics.is_empty() {
         return Err(1);
     }
-    let program = parsed.program;
+    let mut program = parsed.program;
     // Oxc records a leading hashbang separately. Leave the source and spans intact.
     if !program.directives.is_empty() {
         return Err(2);
@@ -551,20 +556,33 @@ fn lower_once<'a>(
         lower.statements(&program.body, top).ok_or(2)?;
         0
     };
+    let mut ops = lower.ops.into_arena_slice_mut();
+    if probe_await && !async_goal::contains_top_level_await(ops) {
+        if !parsed.module_record.has_module_syntax {
+            // Only nested awaits, a property name, or trivia. There are no
+            // requests. Drop the provisional header and perform early-error
+            // checks under script semantics, without re-parsing the source.
+            debug_assert_eq!(header_len, 1);
+            program.source_type = program.source_type.with_script(true);
+            ops = &mut ops[1..];
+        } else if matches!(goal, Goal::Script | Goal::CommonJs) {
+            // Type-only declarations in .cts still need script grammar.
+            return Err(1);
+        }
+    }
     // Oxc defers early errors to its semantic pass. Never translate unchecked IR.
     let checked = oxc_semantic::SemanticBuilder::new_compiler().build(&program);
     if !checked.diagnostics.is_empty() {
         return Err(1);
     }
     let scope = checked.semantic.scoping();
-    if !module && async_goal::unresolved_await(scope) {
-        return Ok(None);
+    if !program.source_type.is_module() && async_goal::unresolved_await(scope) {
+        return Err(1);
     }
-    let ops = lower.ops.into_arena_slice_mut();
     if header_len == 0 || parsed.module_record.import_entries.is_empty() {
-        return Ok(Some(ops));
+        return Ok(ops);
     }
-    module::prune_imports(ops, header_len, text, scope).map(Some)
+    module::prune_imports(ops, header_len, text, scope)
 }
 
 #[cfg(test)]
@@ -763,25 +781,25 @@ mod tests {
         let arena = Allocator::default();
         for text in [
             "const x = 1; x(...xs)",
-            "const a: never = 42",
+            "const a: import('./other').A = 42",
             "1; function f(x = 1) {}",
             "function f(a?: number) { return a; }",
             "function f({x}) {}",
             "function f(...xs) {}",
             "function f(this: number) {}",
-            "function f<T>(x: T) {}",
+            "function f<T>(x: T = 1) {}",
             "function f() { 'use strict'; }",
             "function f() { return arguments; }",
             "function* gen() {}",
             "async function* f() {}",
             "function f() { eval(1); }",
             "{ function f() {} }",
-            "f<number>(1)",
+            "f<number>(...xs)",
             "f?.(1)",
             "42 as number",
             "x?.v",
             "x?.[0]",
-            "async <T>(x: T) => x",
+            "async <T>(x?: T) => x",
             "(...xs) => xs[0]",
             "({ get x() { return 1; } })",
             "for (let k in o) {}",

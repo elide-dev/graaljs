@@ -7,6 +7,7 @@ import java.util.HashSet;
 import java.util.LinkedHashMap;
 import java.util.LinkedHashSet;
 import java.util.List;
+import java.util.Map;
 
 import com.oracle.js.parser.ir.Module;
 import com.oracle.js.parser.ir.Module.ExportEntry;
@@ -27,8 +28,17 @@ final class ModuleEntries {
     private int defaultFunction = -1;
 
     void request(String specifier) {
-        request = ModuleRequest.create(Strings.fromJavaString(specifier));
+        request(specifier, Map.of());
+    }
+
+    void request(String specifier, Map<TruffleString, TruffleString> attributes) {
+        request = ModuleRequest.create(Strings.fromJavaString(specifier), attributes);
         requests.add(request);
+    }
+
+    void erasedRequest() {
+        // A malformed import after a pruned group cannot reuse the previous request.
+        request = null;
     }
 
     void addImport(Scope scope, TruffleString local, TruffleString imported) {

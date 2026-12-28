@@ -125,6 +125,9 @@ final class FunctionTest {
                         }
                         async function discard(): Promise<void> { await 0; }
                         function plain(): Promise<string> { return Promise.resolve('ok'); }
+                        async function nested(): Promise<Promise<number>> { return 42; }
+                        async function identity<T>(value: T): Promise<T> { return await value; }
+                        async function unknownValue(value: unknown): Promise<unknown> { return value; }
                         """;
         var ir = parseModule(text);
         var reference = TypeScript.parse(text, TypeScript.Mode.TYPED, true);
@@ -273,11 +276,10 @@ final class FunctionTest {
             for (String text : List.of("return 1;", "let x = 0; x += 42", "obj.x += 1", "function dup(x, x) {}",
                             "function f(x) { let x = 2; }", "function f() { const y = 1; let y = 2; }",
                             "function f(x = 1) { return x; }", "function f(x?: number) { return x; }",
-                            "function f(...xs: number[]) { return xs; }", "function f<T>(x: T): T { return x; }",
+                            "function f(...xs: number[]) { return xs; }", "function f<T>({x}: T): T { return x; }",
                             "async function* f() { yield 1; }", "function* f() { yield 1; }",
-                            "async function f(): Promise<unknown> {}", "async function f(): Promise<Promise<number>> {}",
-                            "function f(x: unknown) { return x; }", "function f() { return arguments; }",
-                            "f(...args)", "f?.(1)", "f<number>(1)", "obj?.f(1)", "eval(1)")) {
+                            "async function f(): Promise<import('./types').Value> {}", "function f() { return arguments; }",
+                            "f(...args)", "f?.(1)", "f<number>(...args)", "obj?.f(1)", "eval(1)")) {
                 reject(ts, text);
             }
         }

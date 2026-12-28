@@ -88,3 +88,31 @@ assertSame("42", JSON.rawJSON("42").rawJSON);
 const desc = Object.getOwnPropertyDescriptor(JSON.rawJSON("42"), "rawJSON");
 assertSame("42", desc.value);
 assertSame(true, desc.enumerable);
+
+// Reenter from a callable proxy and retain each context across later calls.
+{
+    const contexts = [];
+    const order = [];
+    const revive = new Proxy(function () {}, {
+        apply(target, holder, args) {
+            const [key, value, context] = args;
+            assertSame(3, args.length);
+            assertSame(value, holder[key]);
+            order.push(key);
+            contexts.push(context);
+            if (key === "n") {
+                return JSON.parse("41", (k, v) => v + 1);
+            }
+            if (key === "omit") return undefined;
+            return value;
+        }
+    });
+    const record = JSON.parse('{"n":1e3,"omit":false}', revive);
+    assertSameContent(["n", "omit", ""], order);
+    assertSame(42, record.n);
+    assertFalse("omit" in record);
+    assertSame(3, new Set(contexts).size);
+    assertSame("1e3", contexts[0].source);
+    assertSame("false", contexts[1].source);
+    assertFalse("source" in contexts[2]);
+}

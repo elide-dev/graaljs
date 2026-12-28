@@ -63,6 +63,7 @@ import com.oracle.truffle.js.nodes.access.CreateAsyncFromSyncIteratorNode;
 import com.oracle.truffle.js.nodes.access.GetIteratorFromMethodNode;
 import com.oracle.truffle.js.nodes.access.GetMethodNode;
 import com.oracle.truffle.js.nodes.access.IsObjectNode;
+import com.oracle.truffle.js.nodes.access.IterableToListNode;
 import com.oracle.truffle.js.nodes.access.IteratorCloseNode;
 import com.oracle.truffle.js.nodes.access.IteratorCompleteNode;
 import com.oracle.truffle.js.nodes.access.IteratorStepNode;
@@ -93,6 +94,8 @@ import com.oracle.truffle.js.runtime.Strings;
 import com.oracle.truffle.js.runtime.Symbol;
 import com.oracle.truffle.js.runtime.builtins.BuiltinEnum;
 import com.oracle.truffle.js.runtime.builtins.JSArray;
+import com.oracle.truffle.js.runtime.builtins.JSArrayIteratorObject;
+import com.oracle.truffle.js.runtime.builtins.JSArrayObject;
 import com.oracle.truffle.js.runtime.builtins.JSFunction;
 import com.oracle.truffle.js.runtime.builtins.JSFunctionData;
 import com.oracle.truffle.js.runtime.builtins.JSFunctionObject;
@@ -296,9 +299,25 @@ public final class ArrayFunctionBuiltins extends JSBuiltinsContainer.SwitchEnum<
 
         protected Object arrayFromIterable(Object thisObj, Object items, Object usingIterator, Object mapFn, Object thisArg, boolean mapping,
                         GetIteratorFromMethodNode getIteratorFromMethod) {
-            Object obj = constructOrArray(thisObj, 0, false);
-
+            // Only the intrinsic Array has an unobservable construction with a fixed prototype.
+            // Custom constructors must run before the iterator method.
+            boolean intrinsic = !mapping && thisObj == getRealm().getArrayConstructor();
+            Object obj = intrinsic ? null : constructOrArray(thisObj, 0, false);
             IteratorRecord iteratorRecord = getIteratorFromMethod.execute(this, items, usingIterator);
+            if (intrinsic) {
+                JSArrayIteratorObject iterator = IterableToListNode.getPackedIntIterator(iteratorRecord, getRealm());
+                if (iterator != null) {
+                    JSArrayObject array = (JSArrayObject) iterator.getIteratedObject();
+                    int length = (int) JSArray.arrayGetLength(array);
+                    int[] elements = new int[length];
+                    System.arraycopy(JSArray.arrayGetArray(array), 0, elements, 0, length);
+                    // The iterator can escape through the iterator method or the next getter.
+                    iterator.setNextIndex(length);
+                    iterator.setIteratedObject(Undefined.instance);
+                    return JSArray.createZeroBasedIntArray(getContext(), getRealm(), elements);
+                }
+                obj = arrayCreate(0);
+            }
             return arrayFromIteratorRecord(obj, iteratorRecord, mapFn, thisArg, mapping);
         }
 

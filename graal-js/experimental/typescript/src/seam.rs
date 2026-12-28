@@ -180,10 +180,10 @@ mod tests {
         let ops = unsafe { slice::from_raw_parts(records, count) };
         assert_eq!(
             ops.iter().map(|op| op.tag).collect::<Vec<_>>(),
-            [1, 1, 4, 3, 6, 7, 2, 5]
+            [6, 1, 1, 4, 3, 7, 2, 5]
         );
-        assert_eq!(ops[2].aux, u32::from(b'+'));
-        assert_eq!(f64::from_bits(ops[1].bits), 2.);
+        assert_eq!(ops[3].aux, u32::from(b'+'));
+        assert_eq!(f64::from_bits(ops[2].bits), 2.);
         // SAFETY: no borrowers remain and the lease is released exactly once.
         unsafe { graaljs_ts_release(arena) };
     }

@@ -1,6 +1,6 @@
 # Bit 0 retains the type tree. Bit 1 selects module grammar. Inputs are UTF-8.
 # Owned output holds a binary edit plan (0) or UTF-8 diagnostic (1). Free once.
-module graaljs_ts abi=3 target=x86_64-unknown-linux-gnu java_package=com.oracle.truffle.js.typescript java_class=TsNatives
+module graaljs_ts abi=4 target=x86_64-unknown-linux-gnu java_package=com.oracle.truffle.js.typescript java_class=TsNatives
 
 # Stable bootstrap. Compare Myna fingerprints before calling any data-bearing API.
 # Bump the module ABI for changes to record semantics, even with unchanged widths.
@@ -23,16 +23,28 @@ end
 
 # Scoped statement stream with postorder expressions, borrowed from the parse arena until release.
 # UTF-8 byte spans. Tags 1 number (bits=f64), 2 identifier, 3 parentheses,
-# 4 binary or plain assignment (aux=operator byte), 5 expression statement, 6 binding annotation
+# 4 binary or plain assignment (aux=first operator byte), 5 expression statement, 6 binding annotation
 # (aux=keyword start, bits=owner start << 32 | end), 7 const (aux/bits=name span).
 # 8 function declaration (aux/bits=name span), 9 formal parameter (aux=name end),
 # 10 parameter type, 11 return type (both packed as tag 6), 12 function body
 # (aux=arity), 13 close brace, 14 lexical block, 15 call (aux=argument count),
 # 16 return (aux=has value), 17 initialized let, 18 uninitialized let (both packed as tag 7).
+# 19 literal (aux=null/false/true/string/this as 0..4), 20 unary (aux=first
+# operator byte, bits=0 or 1/2 for prefix/postfix update), 21 property (aux=key
+# start), 22 index, 23 conditional (span of ?), 24 arrow, 25 concise body
+# (aux=arity), 26 expression end, 27 if (aux=has else), 28 while, 29 for
+# (aux=initializer 0 none/1 binding/2 expression, +4 test, +8 update),
+# 30 break, 31 continue, 32 do-while, 33 empty, 34 throw, 35 array (aux=count),
+# 36 static key, 37 object (aux=number of key/value pairs).
 # Low eight bits hold the tag. Only annotations (6, 10, 11) use upper bits:
 # tag >> 8 = 0 number, 1 string, 2 boolean, 3 void.
 # A function opens with 8, followed by (9 10?)* 11? 12 statements 13.
-# A lexical block opens with 14 and ends with 13. No expressions cross scopes.
+# An arrow uses 24 instead of 8, with either a block body or 25 expression 26.
+# Binding annotations precede the initializer to retain preorder metadata.
+# A block opens with 14 and ends with 13. Single statements in control bodies
+# use the same pair with aux=1 and the full statement span on both records.
+# Tests precede 27/28, followed by one or two blocks. The for header follows
+# 29 in source order before the body. Tag 32 precedes a block then test and 26.
 struct IrOp size=24 align=8
   field tag type=u32 offset=0
   field start type=u32 offset=4

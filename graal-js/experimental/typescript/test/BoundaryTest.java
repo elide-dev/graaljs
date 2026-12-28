@@ -38,7 +38,7 @@ final class BoundaryTest {
             var offsets = new TypeScript.Offsets("1", 1);
             op.set(ValueLayout.JAVA_INT, TsNativesFFM.IrOp_finish_OFFSET, 1);
             // A lone record cannot form a complete script. Also check unknown tags.
-            for (int tag = 1; tag <= 19; tag++) {
+            for (int tag = 1; tag <= 38; tag++) {
                 op.set(ValueLayout.JAVA_INT, TsNativesFFM.IrOp_tag_OFFSET, tag);
                 rejects(IllegalStateException.class, () -> DirectIR.decode(source, "1", offsets, op));
             }
@@ -78,6 +78,12 @@ final class BoundaryTest {
         malformedStream(function, new Op(8, 0, 14, 9, Long.MAX_VALUE), body, close);
         malformedStream("f()", new Op(2, 0, 1, 0, 0), new Op(15, 0, 3, 1000, 0), new Op(5, 0, 3, 0, 0));
         malformedStream("1{}", new Op(1, 0, 1, 0, 0), new Op(14, 1, 3, 0, 0), new Op(13, 2, 3, 0, 0));
+        malformedStream("x=>x", new Op(24, 0, 4, 0, 0), new Op(9, 0, 1, 1, 0), new Op(25, 3, 4, 1, 0), new Op(2, 3, 4, 0, 0));
+        malformedStream("[]", new Op(35, 0, 2, Integer.MAX_VALUE, 0));
+        malformedStream("{}", new Op(37, 0, 2, Integer.MAX_VALUE, 0));
+        malformedStream("x.y", new Op(2, 0, 1, 0, 0), new Op(21, 0, 3, 1, 0));
+        malformedStream("if(x){}", new Op(2, 3, 4, 0, 0), new Op(27, 0, 7, 1, 0), new Op(14, 5, 7, 0, 0), new Op(13, 6, 7, 0, 0));
+        malformedStream("for(;;){}", new Op(29, 0, 9, 4, 0), new Op(14, 7, 9, 0, 0), new Op(13, 8, 9, 0, 0));
         malformedStream("1", new Op(257, 0, 1, 0, 0), new Op(5, 0, 1, 0, 0));
     }
 

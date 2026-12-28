@@ -21,7 +21,14 @@ final class ParseBench {
             }
         }
         code.append(functions ? "f0(20)" : "x0");
-        var inputs = Arrays.stream(MODES).map(mime -> Source.newBuilder("ts", code.toString(), "bench.ts")
+        measure(bci, code.toString(), batch, (functions ? "functions=" : "declarations=") + declarations);
+    }
+
+    static void measure(boolean bci, String text, int batch, String workload) {
+        if (batch <= 0) {
+            throw new IllegalArgumentException("Expected a positive batch size");
+        }
+        var inputs = Arrays.stream(MODES).map(mime -> Source.newBuilder("ts", text, "bench.ts")
                         .mimeType(mime).cached(false).buildLiteral()).toArray(Source[]::new);
         var bean = (com.sun.management.ThreadMXBean) ManagementFactory.getThreadMXBean();
         long[][] ns = new long[MODES.length][ROUNDS];
@@ -46,8 +53,8 @@ final class ParseBench {
         for (int i = 0; i < inputs.length; ++i) {
             Arrays.sort(ns[i]);
             Arrays.sort(bytes[i]);
-            System.out.printf("bci=%s %s=%d %s %d ns/parse %d Java bytes/parse%n",
-                            bci, functions ? "functions" : "declarations", declarations, MODES[i], ns[i][ROUNDS / 2], bytes[i][ROUNDS / 2]);
+            System.out.printf("bci=%s %s %s %d ns/parse %d Java bytes/parse%n",
+                            bci, workload, MODES[i], ns[i][ROUNDS / 2], bytes[i][ROUNDS / 2]);
         }
     }
 }

@@ -1,15 +1,17 @@
 //! Narrow, fail-closed script lowering. The only native data that Java sees is
 //! a contiguous record stream allocated alongside the Oxc AST.
+mod flow;
 use super::seam::bindings::IrOp;
 use oxc_allocator::{Allocator, ArenaVec};
 use oxc_ast::ast::{
-    AssignmentTarget, BindingPattern, Expression, Function, Statement, TSType, TSTypeAnnotation,
-    VariableDeclarationKind,
+    ArrowFunctionBody, ArrowFunctionExpression, AssignmentTarget, BindingPattern, Expression,
+    FormalParameters, Function, ObjectPropertyKind, PropertyKey, SimpleAssignmentTarget, Statement,
+    TSType, TSTypeAnnotation, VariableDeclaration, VariableDeclarationKind,
 };
 use oxc_parser::Parser;
 use oxc_span::{GetSpan, SourceType, Span};
 
-// Wire tags shared with DirectIR.java. See typescript.seam.
+// Wire tags shared with IRDecoder.java. See typescript.seam.
 const NUMBER: u32 = 1;
 const REFERENCE: u32 = 2;
 const PARENS: u32 = 3;
@@ -28,6 +30,25 @@ const CALL: u32 = 15;
 const RETURN: u32 = 16;
 const LET: u32 = 17;
 const EMPTY_LET: u32 = 18;
+const LITERAL: u32 = 19;
+const UNARY: u32 = 20;
+const PROPERTY: u32 = 21;
+const INDEX: u32 = 22;
+const CHOICE: u32 = 23;
+const ARROW: u32 = 24;
+const CONCISE: u32 = 25;
+const EXPR_END: u32 = 26;
+const IF: u32 = 27;
+const WHILE: u32 = 28;
+const FOR: u32 = 29;
+const BREAK: u32 = 30;
+const CONTINUE: u32 = 31;
+const DO: u32 = 32;
+const EMPTY: u32 = 33;
+const THROW: u32 = 34;
+const ARRAY: u32 = 35;
+const KEY: u32 = 36;
+const OBJECT: u32 = 37;
 const MAX_DEPTH: usize = 128;
 
 #[derive(Clone, Copy)]
@@ -63,6 +84,81 @@ impl Lower<'_> {
             return None;
         }
         match expr {
+            Expression::ArrayExpression(a) => {
+                for item in &a.elements {
+                    self.expression(item.as_expression()?, depth + 1)?;
+                }
+                self.emit(ARRAY, a.span, a.elements.len() as u32, 0);
+            }
+            Expression::ObjectExpression(o) => {
+                for member in &o.properties {
+                    let ObjectPropertyKind::ObjectProperty(prop) = member else {
+                        return None;
+                    };
+                    let PropertyKey::StaticIdentifier(key) = &prop.key else {
+                        return None;
+                    };
+                    if key.name.as_str() == "__proto__"
+                        || key.span.source_text(self.text) != key.name.as_str()
+                    {
+                        return None;
+                    }
+                    self.emit(KEY, key.span, 0, 0);
+                    self.expression(&prop.value, depth + 1)?;
+                }
+                self.emit(OBJECT, o.span, o.properties.len() as u32, 0);
+            }
+            Expression::BooleanLiteral(b) => self.emit(LITERAL, b.span, 1 + u32::from(b.value), 0),
+            Expression::NullLiteral(n) => self.emit(LITERAL, n.span, 0, 0),
+            Expression::StringLiteral(s) if !s.span.source_text(self.text).contains('\\') => {
+                self.emit(LITERAL, s.span, 3, 0)
+            }
+            Expression::ThisExpression(t) => self.emit(LITERAL, t.span, 4, 0),
+            Expression::ArrowFunctionExpression(f) => self.arrow(f, depth)?,
+            Expression::StaticMemberExpression(m) if !m.optional => {
+                self.property(&m.object, m.span, m.property.span, depth)?
+            }
+            Expression::ComputedMemberExpression(m) if !m.optional => {
+                self.index(&m.object, m.span, &m.expression, depth)?
+            }
+            Expression::ConditionalExpression(c) => {
+                self.expression(&c.test, depth + 1)?;
+                self.expression(&c.consequent, depth + 1)?;
+                self.expression(&c.alternate, depth + 1)?;
+                let span = self.operator_span(c.test.span(), c.consequent.span(), "?")?;
+                self.emit(CHOICE, span, 0, 0);
+            }
+            Expression::UnaryExpression(u)
+                if matches!(u.operator.as_str(), "!" | "-" | "+" | "~") =>
+            {
+                self.expression(&u.argument, depth + 1)?;
+                self.emit(
+                    UNARY,
+                    u.span,
+                    u32::from(u.operator.as_str().as_bytes()[0]),
+                    0,
+                );
+            }
+            Expression::UpdateExpression(u) => {
+                let SimpleAssignmentTarget::AssignmentTargetIdentifier(id) = &u.argument else {
+                    return None;
+                };
+                if !plain_name(self.text, id.span, id.name.as_str()) {
+                    return None;
+                }
+                self.emit(REFERENCE, id.span, 0, 0);
+                self.emit(
+                    UNARY,
+                    u.span,
+                    u32::from(u.operator.as_str().as_bytes()[0]),
+                    if u.prefix { 1 } else { 2 },
+                );
+            }
+            Expression::LogicalExpression(b) => {
+                self.expression(&b.left, depth + 1)?;
+                self.expression(&b.right, depth + 1)?;
+                self.operator(b.left.span(), b.right.span(), b.operator.as_str())?;
+            }
             Expression::NumericLiteral(n) => self.emit(NUMBER, n.span, 0, n.value.to_bits()),
             Expression::Identifier(id) if plain_name(self.text, id.span, id.name.as_str()) => {
                 self.emit(REFERENCE, id.span, 0, 0)
@@ -81,7 +177,21 @@ impl Lower<'_> {
             }
             Expression::BinaryExpression(b) => {
                 let op = b.operator.as_str();
-                if !matches!(op, "+" | "-" | "*" | "/" | "%") {
+                if !matches!(
+                    op,
+                    "+" | "-"
+                        | "*"
+                        | "/"
+                        | "%"
+                        | "<"
+                        | ">"
+                        | "<="
+                        | ">="
+                        | "=="
+                        | "!="
+                        | "==="
+                        | "!=="
+                ) {
                     return None;
                 }
                 self.expression(&b.left, depth + 1)?;
@@ -89,30 +199,69 @@ impl Lower<'_> {
                 self.operator(b.left.span(), b.right.span(), op)?;
             }
             Expression::AssignmentExpression(a) if a.operator.is_assign() => {
-                let AssignmentTarget::AssignmentTargetIdentifier(id) = &a.left else {
-                    return None;
-                };
-                if !plain_name(self.text, id.span, id.name.as_str()) {
-                    return None;
+                match &a.left {
+                    AssignmentTarget::AssignmentTargetIdentifier(id)
+                        if plain_name(self.text, id.span, id.name.as_str()) =>
+                    {
+                        self.emit(REFERENCE, id.span, 0, 0)
+                    }
+                    AssignmentTarget::StaticMemberExpression(m) if !m.optional => {
+                        self.property(&m.object, m.span, m.property.span, depth)?
+                    }
+                    AssignmentTarget::ComputedMemberExpression(m) if !m.optional => {
+                        self.index(&m.object, m.span, &m.expression, depth)?
+                    }
+                    _ => return None,
                 }
-                self.emit(REFERENCE, id.span, 0, 0);
                 self.expression(&a.right, depth + 1)?;
-                self.operator(id.span, a.right.span(), "=")?;
+                self.operator(a.left.span(), a.right.span(), "=")?;
             }
             _ => return None,
         }
         Some(())
     }
 
-    fn operator(&mut self, left: Span, right: Span, op: &str) -> Option<()> {
+    fn property(
+        &mut self,
+        object: &Expression<'_>,
+        span: Span,
+        key: Span,
+        depth: usize,
+    ) -> Option<()> {
+        if key.source_text(self.text).contains('\\') {
+            return None;
+        }
+        self.expression(object, depth + 1)?;
+        self.emit(PROPERTY, span, key.start, 0);
+        Some(())
+    }
+
+    fn index(
+        &mut self,
+        object: &Expression<'_>,
+        span: Span,
+        key: &Expression<'_>,
+        depth: usize,
+    ) -> Option<()> {
+        self.expression(object, depth + 1)?;
+        self.expression(key, depth + 1)?;
+        self.emit(INDEX, span, 0, 0);
+        Some(())
+    }
+
+    fn operator_span(&self, left: Span, right: Span, op: &str) -> Option<Span> {
         let gap = Span::new(left.end, right.start).source_text(self.text);
         if gap.trim() != op {
             return None;
         }
         let pos = right.start - gap.trim_start().len() as u32;
+        Some(Span::new(pos, pos + op.len() as u32))
+    }
+
+    fn operator(&mut self, left: Span, right: Span, op: &str) -> Option<()> {
         self.emit(
             BINARY,
-            Span::new(pos, pos + 1),
+            self.operator_span(left, right, op)?,
             u32::from(op.as_bytes()[0]),
             0,
         );
@@ -151,13 +300,42 @@ impl Lower<'_> {
             || f.generator
             || f.type_parameters.is_some()
             || f.this_param.is_some()
-            || f.params.rest.is_some()
-            || !body.directives.is_empty()
         {
             return None;
         }
         self.emit(FUNCTION, f.span, id.span.start, u64::from(id.span.end));
-        for p in &f.params.items {
+        self.parameters(&f.params, f.return_type.as_deref(), f.span)?;
+        self.function_body(body, f.params.items.len(), depth)
+    }
+
+    fn arrow(&mut self, f: &ArrowFunctionExpression<'_>, depth: usize) -> Option<()> {
+        if f.r#async || f.type_parameters.is_some() {
+            return None;
+        }
+        self.emit(ARROW, f.span, 0, 0);
+        self.parameters(&f.params, f.return_type.as_deref(), f.span)?;
+        let arity = f.params.items.len();
+        if let ArrowFunctionBody::FunctionBody(body) = &f.body {
+            self.function_body(body, arity, depth)
+        } else {
+            let expr = f.get_expression()?;
+            self.emit(CONCISE, expr.span(), arity as u32, 0);
+            self.expression(expr, depth + 1)?;
+            self.emit(EXPR_END, expr.span(), 0, 0);
+            Some(())
+        }
+    }
+
+    fn parameters(
+        &mut self,
+        params: &FormalParameters<'_>,
+        ret: Option<&TSTypeAnnotation<'_>>,
+        owner: Span,
+    ) -> Option<()> {
+        if params.rest.is_some() {
+            return None;
+        }
+        for p in &params.items {
             let BindingPattern::BindingIdentifier(name) = &p.pattern else {
                 return None;
             };
@@ -176,10 +354,22 @@ impl Lower<'_> {
                 self.annotation(PARAMETER_TYPE, annotation, p.span)?;
             }
         }
-        if let Some(annotation) = &f.return_type {
-            self.annotation(RETURN_TYPE, annotation, f.span)?;
+        if let Some(annotation) = ret {
+            self.annotation(RETURN_TYPE, annotation, owner)?;
         }
-        self.emit(BODY, body.span, f.params.items.len() as u32, 0);
+        Some(())
+    }
+
+    fn function_body(
+        &mut self,
+        body: &oxc_ast::ast::FunctionBody<'_>,
+        arity: usize,
+        depth: usize,
+    ) -> Option<()> {
+        if !body.directives.is_empty() {
+            return None;
+        }
+        self.emit(BODY, body.span, arity as u32, 0);
         self.statements(
             &body.statements,
             Context {
@@ -203,6 +393,9 @@ impl Lower<'_> {
     }
 
     fn statement(&mut self, stmt: &Statement<'_>, context: Context) -> Option<()> {
+        if context.depth > MAX_DEPTH {
+            return None;
+        }
         match stmt {
             Statement::FunctionDeclaration(f) if !context.in_block => {
                 self.function(f, context.depth)?
@@ -229,41 +422,47 @@ impl Lower<'_> {
                 self.expression(&s.expression, context.depth)?;
                 self.emit(EXPRESSION, s.span, 0, 0);
             }
-            Statement::VariableDeclaration(d)
-                if !d.declare
-                    && matches!(
-                        d.kind,
-                        VariableDeclarationKind::Const | VariableDeclarationKind::Let
-                    ) =>
-            {
-                let [v] = d.declarations.as_slice() else {
-                    return None;
-                };
-                let BindingPattern::BindingIdentifier(id) = &v.id else {
-                    return None;
-                };
-                if v.definite || !plain_name(self.text, id.span, id.name.as_str()) {
-                    return None;
-                }
-                if let Some(init) = &v.init {
-                    self.expression(init, context.depth)?;
-                } else if d.kind != VariableDeclarationKind::Let {
-                    return None;
-                }
-                if let Some(annotation) = &v.type_annotation {
-                    self.annotation(ANNOTATION, annotation, v.span)?;
-                }
-                let tag = if d.kind == VariableDeclarationKind::Const {
-                    CONST
-                } else if v.init.is_none() {
-                    EMPTY_LET
-                } else {
-                    LET
-                };
-                self.emit(tag, d.span, id.span.start, u64::from(id.span.end));
-            }
-            _ => return None,
+            Statement::VariableDeclaration(d) => self.binding(d, context.depth)?,
+            _ => self.control(stmt, context)?,
         }
+        Some(())
+    }
+
+    fn binding(&mut self, d: &VariableDeclaration<'_>, depth: usize) -> Option<()> {
+        if d.declare
+            || !matches!(
+                d.kind,
+                VariableDeclarationKind::Const | VariableDeclarationKind::Let
+            )
+        {
+            return None;
+        }
+        let [v] = d.declarations.as_slice() else {
+            return None;
+        };
+        let BindingPattern::BindingIdentifier(id) = &v.id else {
+            return None;
+        };
+        if v.definite || !plain_name(self.text, id.span, id.name.as_str()) {
+            return None;
+        }
+        // Type nodes must stay in source preorder even for arrow initializers.
+        if let Some(annotation) = &v.type_annotation {
+            self.annotation(ANNOTATION, annotation, v.span)?;
+        }
+        if let Some(init) = &v.init {
+            self.expression(init, depth)?;
+        } else if d.kind != VariableDeclarationKind::Let {
+            return None;
+        }
+        let tag = if d.kind == VariableDeclarationKind::Const {
+            CONST
+        } else if v.init.is_none() {
+            EMPTY_LET
+        } else {
+            LET
+        };
+        self.emit(tag, d.span, id.span.start, u64::from(id.span.end));
         Some(())
     }
 }
@@ -314,12 +513,12 @@ mod tests {
         assert_eq!(
             ops.iter().map(|op| op.tag).collect::<Vec<_>>(),
             [
-                NUMBER, NUMBER, BINARY, ANNOTATION, CONST, REFERENCE, EXPRESSION
+                ANNOTATION, NUMBER, NUMBER, BINARY, CONST, REFERENCE, EXPRESSION
             ]
         );
-        assert_eq!(f64::from_bits(ops[0].bits), 40.);
+        assert_eq!(f64::from_bits(ops[1].bits), 40.);
         assert_eq!(&text[ops[4].aux as usize..ops[4].bits as usize], "π");
-        assert_eq!(ops[2].aux, u32::from(b'+'));
+        assert_eq!(ops[3].aux, u32::from(b'+'));
     }
 
     #[test]
@@ -362,6 +561,38 @@ mod tests {
     }
 
     #[test]
+    fn arrow_and_property_wire_order() {
+        let arena = Allocator::default();
+        let text = "const f = (x: number) => x >= 0 ? {v: [x]}.v[0] : null";
+        let ops = lower(&arena, text).unwrap();
+        assert_eq!(
+            ops.iter().map(|op| op.tag).collect::<Vec<_>>(),
+            [
+                24, 9, 10, 25, 2, 1, 4, 36, 2, 35, 37, 21, 1, 22, 19, 23, 26, 7
+            ]
+        );
+        assert_eq!(&text[ops[6].start as usize..ops[6].finish as usize], ">=");
+        assert_eq!(&text[ops[11].aux as usize..ops[11].finish as usize], "v");
+    }
+
+    #[test]
+    fn branch_and_loop_wire_order() {
+        let arena = Allocator::default();
+        let text = "for (let i=0; i<3; i++) { if (i) break; else continue; }";
+        let ops = lower(&arena, text).unwrap();
+        assert_eq!(
+            ops.iter().map(|op| op.tag).collect::<Vec<_>>(),
+            [
+                29, 1, 17, 2, 1, 4, 2, 20, 14, 2, 27, 14, 30, 13, 14, 31, 13, 13
+            ]
+        );
+        assert_eq!(ops[0].aux, 13);
+        assert_eq!(ops[7].bits, 2);
+        assert_eq!(ops[11].aux, 1);
+        assert_eq!(ops[17].aux, 0);
+    }
+
+    #[test]
     fn lowering_depth_is_bounded() {
         let arena = Allocator::default();
         let expression = |depth| format!("{}1{}", "(".repeat(depth), ")".repeat(depth));
@@ -390,6 +621,13 @@ mod tests {
             "f<number>(1)",
             "f?.(1)",
             "42 as number",
+            "x?.v",
+            "x?.[0]",
+            "async x => x",
+            "(...xs) => xs[0]",
+            "({ get x() { return 1; } })",
+            "for (let k in o) {}",
+            "switch(x) { default: break; }",
         ] {
             assert_eq!(lower(&arena, text).err(), Some(2));
         }

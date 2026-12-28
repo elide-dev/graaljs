@@ -18,6 +18,11 @@ public final class Spike {
     }
 
     public static void main(String[] args) throws IOException {
+        if (args[0].equals("--bench-file")) {
+            var file = Path.of(args[2]);
+            ParseBench.measure(Boolean.parseBoolean(args[1]), Files.readString(file), Integer.parseInt(args[3]), file.getFileName().toString());
+            return;
+        }
         if (args[0].equals("--bench") || args[0].equals("--bench-functions")) {
             ParseBench.run(Boolean.parseBoolean(args[1]), Integer.parseInt(args[2]), Integer.parseInt(args[3]), args[0].equals("--bench-functions"));
             return;

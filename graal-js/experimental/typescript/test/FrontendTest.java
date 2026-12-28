@@ -193,6 +193,7 @@ public final class FrontendTest {
         for (boolean bci : List.of(false, true)) {
             verifyEngine(bci);
             FunctionTest.run(bci);
+            FlowTest.run(bci);
             options(bci);
         }
         System.out.println("PASS frontend suite");

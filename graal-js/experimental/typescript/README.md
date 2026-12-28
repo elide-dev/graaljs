@@ -24,10 +24,12 @@ cd experimental/typescript
 ./run.sh example.ts --inspect
 ./run.sh direct.ts --ir
 ./run.sh functions.ts --ir
+./run.sh flow.ts --ir
 ```
 
-The four executions print 42. The functions example creates two independent
-closures and updates their captured values. Inspection prints the type tree and three
+All five executions print 42. The functions example updates two independent
+closures. The flow example sums positive values from an array of objects
+using a typed arrow and a loop. Inspection prints the type tree and three
 numeric guard candidates without executing the program. After frontend changes,
 rerun just the last command of interest. Cargo generates Rust ABI checks and
 Java FFM bindings from `typescript.seam`. The runner compiles the adapter against
@@ -47,9 +49,11 @@ and five unsupported or invalid Node inputs in strip and typed modes.
 
 `./check.sh` checks Rust formatting, Clippy with warnings as errors, native
 tests and the Java integration suite against both debug and optimized native
-libraries. The script runs locally after the mx build. It is independent of
-the default JS build and CI. For rapid iteration, `./run.sh` runs just the
-Java suite against one build. Test sources are separate from the runner.
+libraries. It also runs [Trufflecheck](TRUFFLECHECK.md) on the frontend and
+three engine integration files. Changes to the reviewed engine diagnostics
+or any new findings fail the check. The script runs locally after the mx
+build. It is independent of the default JS build and CI. For rapid iteration,
+`./run.sh` runs just the Java suite against one build. Test sources are separate from the runner.
 
 | Contract | Evidence |
 | --- | --- |
@@ -59,6 +63,7 @@ Java suite against one build. Test sources are separate from the runner.
 | Record decoding checks structure | BoundaryTest injects unknown tags, partial stacks, truncated results, invalid counts, parent indices, broken scope nesting, mismatched arity and UTF-8 boundaries. |
 | JS behavior agrees on the tested subset | FrontendTest compares 320 arithmetic programs with ordinary GraalJS on each interpreter, including NaN, infinity and signed zero. It also checks lexical scope, option guards, invalid syntax and source offsets. |
 | Functions preserve lexical state | FunctionTest compares with a separate JS realm using eager and lazy AST translation and bytecode execution. It covers shadowing, hoisting, mutable captures, argument order, missing arguments, temporal dead zones and writes to constants. |
+| Control flow and property operations preserve JS behavior | FlowTest compares 123 programs per eager AST, lazy AST and bytecode configuration. Cases include per-iteration captures, lexical `this`, short-circuit evaluation, receiver binding, evaluation order, Unicode strings and arrow name inference. It also checks thrown values, error classes and retained type spans. |
 | Bytecode updates use the right parser | FunctionTest upgrades three live roots to complete instrumentation and calls the existing closure again. BytecodeSourceUnitTest exercises the generic handoff with a display source that cannot be parsed as JS. |
 | Type information cannot change execution | Hints are descriptive. Tests pass a string to a number-annotated function and check JS concatenation. |
 | No fallback in direct mode | Unsupported direct syntax raises a guest syntax error, including syntax accepted by strip mode. |
@@ -90,16 +95,19 @@ It rejects unsupported syntax without retrying through the strip path.
 | --- | --- |
 | Declarations | Named ordinary functions at script or function-body level, including nested and forward declarations. Single-name `const` and `let` bindings, including uninitialized `let`. |
 | Scopes | Braced blocks, shadowing, captures across multiple functions and mutable captured bindings. |
-| Functions | Simple positional parameters, optional return annotations, bare or valued return statements, fallthrough, passing functions as arguments and returning functions. |
-| Expressions | Numeric literals, unescaped names, grouping, binary arithmetic, plain identifier assignment, ordinary calls and chained calls. |
+| Functions | Simple positional parameters, optional return annotations, bare or valued returns, fallthrough and higher-order calls. Expression and block arrows capture lexical `this`. |
+| Control flow | `if` and `else`, `while`, `do…while`, classic `for` with per-iteration bindings, unlabeled `break` and `continue`, `throw` and empty statements. |
+| Expressions | Numbers, booleans, `null`, unescaped names and strings, `this`, grouping, arithmetic, relational and equality comparisons, ternaries, short-circuit logic, nullish coalescing, unary `+ - ! ~` and prefix or postfix updates on names. |
+| Objects and calls | Dense arrays, object literals with static identifier keys and shorthand, dot and computed property reads, plain assignment to names and properties, ordinary and chained calls, and method calls preserving the receiver. |
 | Annotations | `number`, `string`, `boolean` and `void` on parameters, returns and bindings. The annotation does not constrain incoming or returned JS values. |
 
 The subset excludes block-level function declarations, duplicate bindings,
-directives, `this`, `arguments`, `eval`, rest, default or optional parameters,
-async functions, generators, arrows, generics, spread, optional and member
-calls, destructuring, compound assignment and control flow beyond blocks and
-returns. Literal syntax is still numeric. The operator gap currently accepts
-whitespace only. Direct mode rejects modules, named script arguments, forced
+directives, `arguments`, `eval`, rest, default or optional parameters, async
+functions, generators, generics, spread, optional chaining, destructuring,
+compound assignment, `for…in`, `for…of`, `switch` and `try`. Object literal
+methods, accessors and `__proto__` keys are unsupported. String literals
+cannot contain escapes. Binary operator gaps allow whitespace only.
+Direct mode rejects modules, named script arguments, forced
 strict mode, legacy const-as-var and ECMAScript versions before ES2021.
 Function source reflection in direct mode preserves the original TypeScript
 text, including annotations.
@@ -117,7 +125,9 @@ text, including annotations.
   native calls are needed. The input encoding, record creation, Java IR and
   retained type nodes still allocate. Non-ASCII input also needs an offset map.
 * `IRDecoder` matches headers, parameters, bodies and closing braces. Each
-  statement consumes its operands. Closing a child scope propagates captures
+  statement consumes its operands. Each function has a separate expression
+  stack so a nested arrow cannot consume an enclosing expression's operands.
+  Closing a child scope propagates captures
   before its parent closes. The decoder moves function declarations to the
   front of the enclosing script or function while retaining lexical declaration
   order. The resulting tree contains no borrowed native memory.
@@ -150,7 +160,29 @@ current-thread Java allocation. It excludes execution, source creation, native
 allocation and other threads. The direct path is specialized for this small
 grammar. The timings include differences in translation and language dispatch.
 
-#### Function declarations and calls
+#### Typed arrows, loops and property access
+
+```sh
+TS_RELEASE=1 ./run.sh --bench-file false flow.ts 500
+TS_RELEASE=1 ./run.sh --bench-file true flow.ts 500
+```
+
+The file workload accepts a script supported by all three modes. The table
+uses `flow.ts`, 500 parses per batch and medians across three fresh JVMs per
+interpreter on GraalVM 25.7.0-elide.17 with a fixed 512 MiB heap and optimized
+Rust. Time and Java allocation are per parse. These measurements exclude
+RSS, native allocation and instruction counts.
+
+| Interpreter | Strip µs | Typed µs | Direct µs | Strip bytes | Typed bytes | Direct bytes |
+| --- | ---: | ---: | ---: | ---: | ---: | ---: |
+| AST | 11.15 | 11.96 | 10.75 | 26,432 | 28,176 | 22,736 |
+| Bytecode | 16.60 | 17.45 | 14.44 | 30,240 | 31,984 | 26,504 |
+
+Direct parsing took 10% less time on AST and 17% less on bytecode compared
+with typed mode. Across the three JVMs the reductions ranged from 8% to 17%
+on AST and 15% to 18% on bytecode. Use these as local observations.
+
+#### Function declarations and calls at `e22ff9563f8`
 
 ```sh
 TS_RELEASE=1 ./run.sh --bench-functions false 1 1000

@@ -244,13 +244,13 @@ final class FunctionTest {
             compareFailure(js, ts, "function early() { return read(); let v = 2; function read() { return v; } } early()", "ReferenceError");
             compareFailure(js, ts, "function hidden() { { let x = 1; } return x; } hidden()", "ReferenceError");
             compareFailure(js, ts, "function invoke(f) { return f(); } invoke(42)", "TypeError");
-            for (String text : List.of("return 1;", "let x = 0; x += 42", "obj.x = 1", "function dup(x, x) {}",
+            for (String text : List.of("return 1;", "let x = 0; x += 42", "obj.x += 1", "function dup(x, x) {}",
                             "function f(x) { let x = 2; }", "function f() { const y = 1; let y = 2; }",
                             "function f(x = 1) { return x; }", "function f(x?: number) { return x; }",
                             "function f(...xs: number[]) { return xs; }", "function f<T>(x: T): T { return x; }",
                             "async function f() { return 1; }", "function* f() { yield 1; }",
-                            "function f(x: unknown) { return x; }", "function f() { return this; }",
-                            "f(...args)", "f?.(1)", "f<number>(1)", "obj.f(1)", "eval(1)")) {
+                            "function f(x: unknown) { return x; }", "function f() { return arguments; }",
+                            "f(...args)", "f?.(1)", "f<number>(1)", "obj?.f(1)", "eval(1)")) {
                 reject(ts, text);
             }
         }

@@ -285,7 +285,7 @@ public final class ArrayPrototypeBuiltins extends JSBuiltinsContainer.SwitchEnum
     protected Object createNode(JSContext context, JSBuiltin builtin, boolean construct, boolean newTarget, ArrayPrototype builtinEnum) {
         switch (builtinEnum) {
             case push:
-                return JSArrayPushNodeGen.create(context, builtin, args().withThis().varArgs().createArgumentNodes(context));
+                return JSArrayPushNodeGen.create(context, builtin, args().withThis().createArgumentNodes(context));
             case pop:
                 return JSArrayPopNodeGen.create(context, builtin, args().withThis().createArgumentNodes(context));
             case slice:
@@ -784,8 +784,12 @@ public final class ArrayPrototypeBuiltins extends JSBuiltinsContainer.SwitchEnum
             super(context, builtin);
         }
 
-        @Specialization(guards = {"isJSArray(thisObject)", "args.length == 0"})
-        protected Object pushArrayNone(JSDynamicObject thisObject, @SuppressWarnings("unused") Object[] args) {
+        protected static int argumentCount(VirtualFrame frame) {
+            return JSArguments.getUserArgumentCount(frame.getArguments());
+        }
+
+        @Specialization(guards = {"isJSArray(thisObject)", "argumentCount(frame) == 0"})
+        protected Object pushArrayNone(@SuppressWarnings("unused") VirtualFrame frame, JSDynamicObject thisObject) {
             long len = getLength(thisObject);
             setLength(thisObject, len); // could have side effect / throw
             if (len >= Integer.MAX_VALUE) {
@@ -796,69 +800,75 @@ public final class ArrayPrototypeBuiltins extends JSBuiltinsContainer.SwitchEnum
 
         }
 
-        @Specialization(guards = {"isJSArray(thisObject)", "args.length == 1"}, rewriteOn = SlowPathException.class)
-        protected int pushArraySingle(JSDynamicObject thisObject, Object[] args) throws SlowPathException {
+        @Specialization(guards = {"isJSArray(thisObject)", "argumentCount(frame) == 1"}, rewriteOn = SlowPathException.class)
+        protected int pushArraySingle(VirtualFrame frame, JSDynamicObject thisObject) throws SlowPathException {
             long len = getLength(thisObject);
             if (len >= Integer.MAX_VALUE) {
                 throw JSNodeUtil.slowPathException();
             }
             int iLen = (int) len;
-            write(thisObject, iLen, args[0]);
+            write(thisObject, iLen, JSArguments.getUserArgument(frame.getArguments(), 0));
             int newLength = iLen + 1;
             setLength(thisObject, newLength);
             return newLength;
         }
 
-        @Specialization(guards = {"isJSArray(thisObject)", "args.length == 1"})
-        protected double pushArraySingleLong(JSDynamicObject thisObject, Object[] args) {
+        @Specialization(guards = {"isJSArray(thisObject)", "argumentCount(frame) == 1"})
+        protected double pushArraySingleLong(VirtualFrame frame, JSDynamicObject thisObject) {
             long len = getLength(thisObject);
-            checkLength(args, len);
-            write(thisObject, len, args[0]);
+            checkLength(1, len);
+            write(thisObject, len, JSArguments.getUserArgument(frame.getArguments(), 0));
             long newLength = len + 1;
             setLength(thisObject, newLength);
             return newLength;
         }
 
-        @Specialization(guards = {"isJSArray(thisObject)", "args.length >= 2"}, rewriteOn = SlowPathException.class)
-        protected int pushArrayAll(JSDynamicObject thisObject, Object[] args) throws SlowPathException {
+        @Specialization(guards = {"isJSArray(thisObject)", "argumentCount(frame) >= 2"}, rewriteOn = SlowPathException.class)
+        protected int pushArrayAll(VirtualFrame frame, JSDynamicObject thisObject) throws SlowPathException {
+            Object[] args = frame.getArguments();
+            int count = JSArguments.getUserArgumentCount(args);
             long len = getLength(thisObject);
-            if (len + args.length >= Integer.MAX_VALUE) {
+            if (len + count >= Integer.MAX_VALUE) {
                 throw JSNodeUtil.slowPathException();
             }
             int ilen = (int) len;
-            for (int i = 0; i < args.length; i++) {
-                write(thisObject, ilen + i, args[i]);
+            for (int i = 0; i < count; i++) {
+                write(thisObject, ilen + i, JSArguments.getUserArgument(args, i));
             }
-            setLength(thisObject, ilen + args.length);
-            return ilen + args.length;
+            setLength(thisObject, ilen + count);
+            return ilen + count;
         }
 
-        @Specialization(guards = {"isJSArray(thisObject)", "args.length >= 2"})
-        protected double pushArrayAllLong(JSDynamicObject thisObject, Object[] args) {
+        @Specialization(guards = {"isJSArray(thisObject)", "argumentCount(frame) >= 2"})
+        protected double pushArrayAllLong(VirtualFrame frame, JSDynamicObject thisObject) {
+            Object[] args = frame.getArguments();
+            int count = JSArguments.getUserArgumentCount(args);
             long len = getLength(thisObject);
-            checkLength(args, len);
-            for (int i = 0; i < args.length; i++) {
-                write(thisObject, len + i, args[i]);
+            checkLength(count, len);
+            for (int i = 0; i < count; i++) {
+                write(thisObject, len + i, JSArguments.getUserArgument(args, i));
             }
-            setLength(thisObject, len + args.length);
-            return (double) len + args.length;
+            setLength(thisObject, len + count);
+            return (double) len + count;
         }
 
         @Specialization(guards = "!isJSArray(thisObject)")
-        protected double pushProperty(Object thisObject, Object[] args) {
+        protected double pushProperty(VirtualFrame frame, Object thisObject) {
+            Object[] args = frame.getArguments();
+            int count = JSArguments.getUserArgumentCount(args);
             Object thisObj = toObject(thisObject);
             long len = getLength(thisObj);
-            checkLength(args, len);
-            for (int i = 0; i < args.length; i++) {
-                write(thisObj, len + i, args[i]);
+            checkLength(count, len);
+            for (int i = 0; i < count; i++) {
+                write(thisObj, len + i, JSArguments.getUserArgument(args, i));
             }
-            long newLength = len + args.length;
+            long newLength = len + count;
             setLength(thisObj, newLength);
             return newLength;
         }
 
-        private void checkLength(Object[] args, long len) {
-            if (len + args.length > JSRuntime.MAX_SAFE_INTEGER) {
+        private void checkLength(int count, long len) {
+            if (len + count > JSRuntime.MAX_SAFE_INTEGER) {
                 errorBranch.enter();
                 throwLengthError();
             }

@@ -1,4 +1,5 @@
 //! Experimental strip-only TypeScript frontend. No JS emission or type checking.
+mod direct;
 mod seam;
 use oxc_allocator::Allocator;
 use oxc_ast::{AstKind, AstType};

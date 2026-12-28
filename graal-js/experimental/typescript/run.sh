@@ -6,7 +6,13 @@ cd "$(dirname "$0")"
 export CARGO_TARGET_DIR="${CARGO_TARGET_DIR:-$MX_ALT_OUTPUT_ROOT/ts-native}"
 out="$MX_ALT_OUTPUT_ROOT/ts"
 mkdir -p "$out"
-cargo build --locked --message-format=json > "$out/build.json"
+profile=debug
+flags=()
+if [[ ${TS_RELEASE:-0} == 1 ]]; then
+    profile=release
+    flags+=(--release)
+fi
+cargo build "${flags[@]}" --locked --message-format=json > "$out/build.json"
 gen=$(python3 - "$out/build.json" <<'PY'
 import json, sys
 for line in open(sys.argv[1]):
@@ -17,4 +23,4 @@ PY
 )
 cp=$(cd ../.. && mx classpath GRAALJS TRUFFLE_RUNTIME)
 javac -d "$out" -cp "$cp" -processorpath "$MX_ALT_OUTPUT_ROOT/truffle/dists/truffle-dsl-processor.jar" "$gen/TsNativesFFM.java" java/*.java
-java --enable-native-access=ALL-UNNAMED -Djava.library.path="$CARGO_TARGET_DIR/debug" -cp "$out:$cp" com.oracle.truffle.js.typescript.Spike "$@"
+java --enable-native-access=ALL-UNNAMED -Djava.library.path="$CARGO_TARGET_DIR/$profile" -cp "$out:$cp" com.oracle.truffle.js.typescript.Spike "$@"

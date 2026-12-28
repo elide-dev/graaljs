@@ -11,7 +11,7 @@ import com.oracle.truffle.api.source.Source;
 
 /** Optional adapter. Only explicit "ts" inputs cross the native seam. */
 @TruffleLanguage.Registration(id = "ts", name = "TypeScript", dependentLanguages = "js",
-                characterMimeTypes = {"application/typescript", "application/typescript+typed"},
+                characterMimeTypes = {"application/typescript", "application/typescript+typed", "application/typescript+ir"},
                 defaultMimeType = "application/typescript")
 public final class TypeScriptLanguage extends TruffleLanguage<TruffleLanguage.Env> {
     private static final ContextReference<Env> ENV = ContextReference.create(TypeScriptLanguage.class);
@@ -24,6 +24,15 @@ public final class TypeScriptLanguage extends TruffleLanguage<TruffleLanguage.En
     @Override
     protected CallTarget parse(ParsingRequest request) throws Exception {
         Source input = request.getSource();
+        if ("application/typescript+ir".equals(input.getMimeType())) {
+            if (!request.getArgumentNames().isEmpty() || input.getName().endsWith(".mts")) {
+                throw new TypeScriptSyntaxError("Direct IR supports scripts without arguments");
+            }
+            Env env = ENV.get(null);
+            env.initializeLanguage(env.getInternalLanguages().get("js"));
+            var result = DirectIR.parse(input);
+            return new ScriptRoot(this, result.translate(input), input, result.types()).getCallTarget();
+        }
         boolean module = input.getName().endsWith(".mts");
         var mode = "application/typescript+typed".equals(input.getMimeType()) ? TypeScript.Mode.TYPED : TypeScript.Mode.STRIP;
         TypeScript.Program program;

@@ -13,3 +13,25 @@ import free symbol=graaljs_ts_parse_free return=void error=no_failure nounwind=t
   param data type=ptr<u8> nullable=true ownership=transferred_to_callee
   param len type=usize
 end
+
+# Postorder records borrowed from the parse arena until release.
+# UTF-8 byte spans. Tags 1 number (bits=f64), 2 identifier, 3 parentheses,
+# 4 binary (aux=operator byte), 5 expression statement, 6 number annotation
+# (aux=keyword start, bits=owner start << 32 | end), 7 const (aux/bits=name span).
+struct IrOp size=24 align=8
+  field tag type=u32 offset=0
+  field start type=u32 offset=4
+  field finish type=u32 offset=8
+  field aux type=u32 offset=12
+  field bits type=u64 offset=16
+end
+import lower symbol=graaljs_ts_lower return=i32 error=no_failure nounwind=true@explicit_contract native_leaf=false@explicit_contract
+  param code type=ptr<u8> nullable=false ownership=borrowed access=read
+  param len type=usize
+  param arena type=ptr<ptr<u8>> nullable=false ownership=borrowed access=write
+  param records type=ptr<ptr<IrOp>> nullable=false ownership=borrowed access=write
+  param count type=ptr<usize> nullable=false ownership=borrowed access=write
+end
+import release symbol=graaljs_ts_release return=void error=no_failure nounwind=true@explicit_contract native_leaf=false@explicit_contract
+  param arena type=ptr<u8> nullable=false ownership=transferred_to_callee
+end

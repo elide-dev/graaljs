@@ -18,6 +18,10 @@ public final class Spike {
                     add(...box.value)
                     """;
 
+    private static Source direct(String text, String name) {
+        return Source.newBuilder("ts", text, name).mimeType("application/typescript+ir").buildLiteral();
+    }
+
     private static Source source(String name, String text, TypeScript.Mode mode) {
         String mime = mode == TypeScript.Mode.TYPED ? "application/typescript+typed" : "application/typescript";
         return Source.newBuilder("ts", text, name).mimeType(mime).buildLiteral();
@@ -80,9 +84,35 @@ public final class Spike {
         System.out.println("PASS Node fixture parsing " + mode);
     }
 
+    private static void verifyDirect(Context context) {
+        String text = "/* 🚀 */ const π: number = 20;\nconst extra: number = 1; (π + extra) * 2";
+        context.parse(direct("", "empty.ts"));
+        var input = com.oracle.truffle.api.source.Source.newBuilder("ts", text, "direct.ts").build();
+        var ir = DirectIR.parse(input);
+        var typed = TypeScript.parse(text, TypeScript.Mode.TYPED, false);
+        check(ir.types().equals(typed.types()), ir.types());
+        check(context.eval(direct(text, "direct.ts")).asInt() == 42, text);
+        for (String expr : List.of("1 + 2 * 3", "10 / 4", "3 - 5", "19 % 7", "π + 22", "2.5 * 4", "0 / 0", "0xffffffff + 1")) {
+            double expected = context.eval("js", expr).asDouble();
+            double actual = context.eval(direct(expr, "expr.ts")).asDouble();
+            check(Double.compare(expected, actual) == 0, expr);
+        }
+        for (String bad : List.of("const a = 1; const a = 2;", "const a: = 1;", "let a = 1;", "function f() {}",
+                        "export const x = 2;", "const x: string = 1;", "'use strict'; 2", "42 as number")) {
+            expectSyntaxError(context, direct(bad, "unsupported.ts"));
+        }
+        try {
+            context.eval(direct("before; const before: number = 1;", "tdz.ts"));
+            throw new AssertionError("Expected a temporal dead zone error");
+        } catch (PolyglotException e) {
+            check(e.isGuestException() && e.getMessage().contains("ReferenceError"), e);
+        }
+    }
+
     private static void verifyEngine(boolean bci) throws IOException {
         try (var context = Context.newBuilder("js", "ts").allowExperimentalOptions(true)
                         .option("js.bci", Boolean.toString(bci)).build()) {
+            verifyDirect(context);
             check(context.eval("js", "40 + 2").asInt() == 42, "ordinary JS");
             expectSyntaxError(context, Source.newBuilder("js", "const x: number = 42", "plain.js").buildLiteral());
             for (var mode : TypeScript.Mode.values()) {
@@ -113,7 +143,7 @@ public final class Spike {
                 }
             }
         }
-        System.out.println("PASS strip and typed, js.bci=" + bci);
+        System.out.println("PASS direct IR, strip and typed, js.bci=" + bci);
     }
 
     public static void main(String[] args) throws IOException {
@@ -121,6 +151,10 @@ public final class Spike {
             verifyFrontend();
             verifyEngine(false);
             verifyEngine(true);
+            return;
+        }
+        if (args[0].equals("--bench")) {
+            ParseBench.run(Boolean.parseBoolean(args[1]), Integer.parseInt(args[2]), Integer.parseInt(args[3]));
             return;
         }
         Path file = Path.of(args[0]);
@@ -137,7 +171,9 @@ public final class Spike {
             return;
         }
         try (var context = Context.newBuilder("js", "ts").build()) {
-            var input = source(file.getFileName().toString(), Files.readString(file), mode);
+            String text = Files.readString(file);
+            String name = file.getFileName().toString();
+            var input = args.length == 2 && args[1].equals("--ir") ? direct(text, name) : source(name, text, mode);
             System.out.println(context.eval(input));
         }
     }

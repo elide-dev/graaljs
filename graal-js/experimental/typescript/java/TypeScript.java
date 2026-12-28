@@ -57,15 +57,8 @@ public final class TypeScript {
     public static Program parse(String source, Mode mode, boolean module) {
         int flags = (mode == Mode.TYPED ? 1 : 0) | (module ? 2 : 0);
         byte[] input = source.getBytes(StandardCharsets.UTF_8);
-        // getBytes replaces an unpaired surrogate with '?'. Reject lossy input.
-        for (int i = 0; i < source.length(); i++) {
-            if (Character.isSurrogate(source.charAt(i))) {
-                if (Character.charCount(source.codePointAt(i)) != 2) {
-                    throw new IllegalArgumentException("Unpaired surrogate in TS source");
-                }
-                i++;
-            }
-        }
+        validate(source);
+        Native.load();
         try (var arena = Arena.ofConfined()) {
             var data = arena.allocate(ValueLayout.ADDRESS);
             var size = arena.allocate(ValueLayout.JAVA_LONG);
@@ -129,7 +122,19 @@ public final class TypeScript {
         return new String(bytes, StandardCharsets.US_ASCII);
     }
 
-    private static final class Offsets {
+    static void validate(String source) {
+        // getBytes replaces an unpaired surrogate with '?'. Reject lossy input.
+        for (int i = 0; i < source.length(); i++) {
+            if (Character.isSurrogate(source.charAt(i))) {
+                if (Character.charCount(source.codePointAt(i)) != 2) {
+                    throw new IllegalArgumentException("Unpaired surrogate in TS source");
+                }
+                i++;
+            }
+        }
+    }
+
+    static final class Offsets {
         private final int[] utf16;
 
         Offsets(String s, int bytes) {
@@ -149,14 +154,19 @@ public final class TypeScript {
             utf16[bytes] = s.length();
         }
 
+        int index(int offset) {
+            return utf16 == null ? offset : utf16[offset];
+        }
+
         Range range(ByteBuffer b) {
             int start = b.getInt();
             int end = b.getInt();
-            return utf16 == null ? new Range(start, end) : new Range(utf16[start], utf16[end]);
+            return new Range(index(start), index(end));
         }
     }
 
-    private static final class Native {
+    static final class Native {
+        static void load() { /* Trigger class initialization before FFM lookup. */ }
         static {
             System.loadLibrary("graaljs_typescript");
         }

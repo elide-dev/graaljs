@@ -242,7 +242,7 @@ public final class JSONBuiltins extends JSBuiltinsContainer.SwitchEnum<JSONBuilt
                     int len = (int) JSRuntime.toLength(JSObject.get(object, JSArray.LENGTH));
                     int elementRecordsLen = useParseRecord ? parseRecord.elements().size() : 0;
                     for (int i = 0; i < len; i++) {
-                        TruffleString stringIndex = Strings.fromInt(i);
+                        TruffleString stringIndex = JSONData.indexKey(i);
                         JSONParseRecord elementRecord = i < elementRecordsLen ? parseRecord.elements().get(i) : null;
                         Object newElement = internalizeJSONProperty(object, stringIndex, reviverFn, callReviver, elementRecord, withSource);
                         if (newElement == Undefined.instance) {

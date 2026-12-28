@@ -1311,6 +1311,21 @@ public abstract class JSFunctionCallNode extends JavaScriptNode implements JavaS
         protected abstract JSFunctionData getFunctionData();
     }
 
+    private static Object[] createBoundArguments(Object receiver, Object target, Object[] prefix, Object[] origArgs, boolean isNewTarget) {
+        int skip = isNewTarget ? 1 : 0;
+        int originalCount = JSArguments.getUserArgumentCount(origArgs);
+        Object[] arguments = JSArguments.createInitial(receiver, target, originalCount + prefix.length);
+        if (isNewTarget) {
+            Object newTarget = JSArguments.getNewTarget(origArgs);
+            arguments[JSArguments.RUNTIME_ARGUMENT_COUNT] = newTarget == JSArguments.getFunctionObject(origArgs) ? target : newTarget;
+        }
+        // Insert the bound prefix after any newTarget, copying the caller's arguments just once.
+        JSArguments.setUserArguments(arguments, skip, prefix);
+        int offset = JSArguments.RUNTIME_ARGUMENT_COUNT + skip;
+        JSArguments.arraycopy(origArgs, offset, arguments, offset + prefix.length, originalCount - skip);
+        return arguments;
+    }
+
     private static final class BoundFunctionInstanceCallNode extends JSFunctionCacheNode {
         @Child private AbstractCacheNode boundNode;
 
@@ -1377,20 +1392,7 @@ public abstract class JSFunctionCallNode extends JavaScriptNode implements JavaS
 
         private Object[] bindExtraArguments(Object[] origArgs) {
             Object target = useDynamicThis ? JSArguments.getThisObject(origArgs) : boundThis;
-            int skip = isNewTarget ? 1 : 0;
-            Object[] origUserArgs = JSArguments.extractUserArguments(origArgs, skip);
-            int newUserArgCount = addArguments.length + origUserArgs.length;
-            Object[] arguments = JSArguments.createInitial(target, targetFunctionObj, skip + newUserArgCount);
-            JSArguments.setUserArguments(arguments, skip, addArguments);
-            JSArguments.setUserArguments(arguments, skip + addArguments.length, origUserArgs);
-            if (isNewTarget) {
-                Object newTarget = JSArguments.getNewTarget(origArgs);
-                if (newTarget == JSArguments.getFunctionObject(origArgs)) {
-                    newTarget = targetFunctionObj;
-                }
-                arguments[JSArguments.RUNTIME_ARGUMENT_COUNT] = newTarget;
-            }
-            return arguments;
+            return createBoundArguments(target, targetFunctionObj, addArguments, origArgs, isNewTarget);
         }
 
         private boolean checkTargetFunction(Object[] arguments) {
@@ -1447,20 +1449,7 @@ public abstract class JSFunctionCallNode extends JavaScriptNode implements JavaS
             Object boundTargetFunction = function.getBoundTargetFunction();
             Object boundThis = useDynamicThis ? JSArguments.getThisObject(origArgs) : function.getBoundThis();
             Object[] boundArguments = function.getBoundArguments();
-            int skip = isNewTarget ? 1 : 0;
-            Object[] origUserArgs = JSArguments.extractUserArguments(origArgs, skip);
-            int newUserArgCount = boundArguments.length + origUserArgs.length;
-            Object[] arguments = JSArguments.createInitial(boundThis, boundTargetFunction, skip + newUserArgCount);
-            JSArguments.setUserArguments(arguments, skip, boundArguments);
-            JSArguments.setUserArguments(arguments, skip + boundArguments.length, origUserArgs);
-            if (isNewTarget) {
-                Object newTarget = JSArguments.getNewTarget(origArgs);
-                if (newTarget == function) {
-                    newTarget = boundTargetFunction;
-                }
-                arguments[JSArguments.RUNTIME_ARGUMENT_COUNT] = newTarget;
-            }
-            return arguments;
+            return createBoundArguments(boundThis, boundTargetFunction, boundArguments, origArgs, isNewTarget);
         }
 
         @Override

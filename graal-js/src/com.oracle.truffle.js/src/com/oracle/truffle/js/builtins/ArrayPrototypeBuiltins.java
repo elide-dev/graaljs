@@ -71,6 +71,7 @@ import com.oracle.truffle.api.interop.UnsupportedMessageException;
 import com.oracle.truffle.api.interop.UnsupportedTypeException;
 import com.oracle.truffle.api.library.CachedLibrary;
 import com.oracle.truffle.api.nodes.DirectCallNode;
+import com.oracle.truffle.api.nodes.ExplodeLoop;
 import com.oracle.truffle.api.nodes.Node;
 import com.oracle.truffle.api.nodes.SlowPathException;
 import com.oracle.truffle.api.nodes.UnexpectedResultException;
@@ -832,11 +833,25 @@ public final class ArrayPrototypeBuiltins extends JSBuiltinsContainer.SwitchEnum
                 throw JSNodeUtil.slowPathException();
             }
             int ilen = (int) len;
-            for (int i = 0; i < count; i++) {
-                write(thisObject, ilen + i, JSArguments.getUserArgument(args, i));
+            if (CompilerDirectives.inCompiledCode() && count <= 4) {
+                writeFew(thisObject, ilen, args, count);
+            } else {
+                for (int i = 0; i < count; i++) {
+                    write(thisObject, ilen + i, JSArguments.getUserArgument(args, i));
+                }
             }
             setLength(thisObject, ilen + count);
             return ilen + count;
+        }
+
+        // Bound code growth even for mixed arities and large spreads.
+        @ExplodeLoop
+        private void writeFew(JSDynamicObject thisObject, int start, Object[] args, int count) {
+            for (int i = 0; i < 4; i++) {
+                if (i < count) {
+                    write(thisObject, start + i, JSArguments.getUserArgument(args, i));
+                }
+            }
         }
 
         @Specialization(guards = {"isJSArray(thisObject)", "argumentCount(frame) >= 2"})

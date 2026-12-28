@@ -327,6 +327,11 @@ public final class JSContextOptions {
     public static final OptionKey<Boolean> COMMONJS_REQUIRE = new OptionKey<>(false);
     @CompilationFinal private boolean commonJSRequire;
 
+    public static final String COMMONJS_CONFIGURABLE_MODULE_EXPORTS_NAME = JS_OPTION_PREFIX + "commonjs-configurable-module-exports";
+    @Option(name = COMMONJS_CONFIGURABLE_MODULE_EXPORTS_NAME, category = OptionCategory.EXPERT, stability = OptionStability.EXPERIMENTAL, help = "" +
+                    "Define the CommonJS module and exports global accessors as configurable so embedders can shadow them.") //
+    public static final OptionKey<Boolean> COMMONJS_CONFIGURABLE_MODULE_EXPORTS = new OptionKey<>(false);
+
     public static final String COMMONJS_REQUIRE_CWD_NAME = JS_OPTION_PREFIX + "commonjs-require-cwd";
     @Option(name = COMMONJS_REQUIRE_CWD_NAME, category = OptionCategory.USER, usageSyntax = "<path>", help = "CommonJS default current working directory.") //
     public static final OptionKey<String> COMMONJS_REQUIRE_CWD = new OptionKey<>("");
@@ -1203,6 +1208,11 @@ public final class JSContextOptions {
 
     public boolean isCommonJSRequire() {
         return commonJSRequire;
+    }
+
+    public boolean isCommonJSConfigurableModuleExports() {
+        CompilerAsserts.neverPartOfCompilation();
+        return COMMONJS_CONFIGURABLE_MODULE_EXPORTS.getValue(optionValues);
     }
 
     public Map<String, String> getCommonJSRequireBuiltins() {

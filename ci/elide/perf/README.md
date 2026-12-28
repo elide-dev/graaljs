@@ -30,7 +30,7 @@ python3 "$P/bench.py" compare "$B/base.jar" push push-object --source "$SOURCE" 
 
 Each `--source` compiles an edited Java unit and its Truffle DSL nodes into a temporary classpath overlay on the saved JAR. Include every changed unit. Use a full build for new or removed classes, changes to generated factories or signatures, resources, startup measurements, and final verification. Keep dependency revisions fixed since both sides use the current Truffle, ICU and Regex libraries.
 
-Available cases include `points`, `uri`, `utc`, `intl`, `push`, `push-single` and `push-object`. To add a case, pass a trusted local `.js` file or add one in `cases/`. The script must evaluate to a function that checks its results, throws on errors, and returns a deterministic integer checksum on each call. Keep inputs representative of the motivating profile. Include a control that exercises a different path.
+Available cases include `points`, `uri`, `temporal`, `utc`, `intl`, `push`, `push-single` and `push-object`. To add a case, pass a trusted local `.js` file or add one in `cases/`. The script must evaluate to a function that checks its results, throws on errors, and returns a deterministic integer checksum on each call. Keep inputs representative of the motivating profile. Include a control that exercises a different path.
 
 ## Verify the result
 

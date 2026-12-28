@@ -61,8 +61,8 @@ import com.oracle.truffle.js.runtime.builtins.temporal.JSTemporalParserRecord;
 // do not call reset();
 public final class TemporalParser {
 
-    private static final String patternDate = "^([+\\-]\\d\\d\\d\\d\\d\\d|\\d\\d\\d\\d)[\\-]?(\\d\\d)[\\-]?(\\d\\d)";
-    private static final String patternTime = "^([01][0-9]|2[0-3])(:?([0-5][0-9])(?::?([0-5][0-9]|60)(?:[.,]([0-9]{1,9}))?)?)?";
+    private static final Pattern patternDate = compilePrefix("^([+\\-]\\d\\d\\d\\d\\d\\d|\\d\\d\\d\\d)[\\-]?(\\d\\d)[\\-]?(\\d\\d)");
+    private static final Pattern patternTime = compilePrefix("^([01][0-9]|2[0-3])(:?([0-5][0-9])(?::?([0-5][0-9]|60)(?:[.,]([0-9]{1,9}))?)?)?");
     // Hour 0[0-9]|1[0-9]|2[0-3]
     // MinuteSecond [0-5][0-9]
     // TimeSeparator :?
@@ -78,12 +78,15 @@ public final class TemporalParser {
     // (?:[-+](?:0[0-9]|1[0-9]|2[0-3])(?::?[0-5][0-9])?)|(?:[A-Za-z._][A-Za-z._0-9+-]*(?:/[A-Za-z._][A-Za-z._0-9+-]*)*)
     // TimeZoneAnnotation
     // [!?(?:[-+](?:0[0-9]|1[0-9]|2[0-3])(?::?[0-5][0-9])?)|(?:[A-Za-z._][A-Za-z._0-9+-]*(?:/[A-Za-z._][A-Za-z._0-9+-]*)*)]
-    private static final String patternTimeZoneAnnotation = "(\\[!?((?:[-+](?:0[0-9]|1[0-9]|2[0-3])(?::?[0-5][0-9])?)|(?:[A-Za-z._][A-Za-z._0-9+-]*(?:/[A-Za-z._][A-Za-z._0-9+-]*)*))\\])";
-    private static final String patternTimeZoneNumericUTCOffset = "^([-+])([01][0-9]|2[0-3])(:?([0-5][0-9])(?::?([0-5][0-9])(?:[.,]([0-9]{1,9}))?)?)?";
-    private static final String patternDateSpecYearMonth = "^([0-9]{4}|[+-][0-9]{6})-?(0[1-9]|1[0-2])";
-    private static final String patternDateSpecMonthDay = "^(?:--)?(0[1-9]|1[012])-?(0[1-9]|[12][0-9]|3[01])";
-    private static final String patternTimeZoneIANAName = "^[A-Za-z._][A-Za-z._0-9+-]*(?:/[A-Za-z._][A-Za-z._0-9+-]*)*";
-    private static final Pattern namedTimeZonePattern = Pattern.compile(patternTimeZoneIANAName);
+    private static final Pattern patternTimeZoneAnnotation = compilePrefix(
+                    "(\\[!?((?:[-+](?:0[0-9]|1[0-9]|2[0-3])(?::?[0-5][0-9])?)|(?:[A-Za-z._][A-Za-z._0-9+-]*(?:/[A-Za-z._][A-Za-z._0-9+-]*)*))\\])");
+    private static final Pattern patternTimeZoneNumericUTCOffset = compilePrefix("^([-+])([01][0-9]|2[0-3])(:?([0-5][0-9])(?::?([0-5][0-9])(?:[.,]([0-9]{1,9}))?)?)?");
+    private static final Pattern exactDateSpecYearMonth = Pattern.compile("^([0-9]{4}|[+-][0-9]{6})-?(0[1-9]|1[0-2])");
+    private static final Pattern patternDateSpecYearMonth = compilePrefix(exactDateSpecYearMonth.pattern());
+    private static final Pattern exactDateSpecMonthDay = Pattern.compile("^(?:--)?(0[1-9]|1[012])-?(0[1-9]|[12][0-9]|3[01])");
+    private static final Pattern patternDateSpecMonthDay = compilePrefix(exactDateSpecMonthDay.pattern());
+    private static final Pattern namedTimeZonePattern = Pattern.compile("^[A-Za-z._][A-Za-z._0-9+-]*(?:/[A-Za-z._][A-Za-z._0-9+-]*)*");
+    private static final Pattern patternTimeZoneIANAName = compilePrefix(namedTimeZonePattern.pattern());
     // LowercaseAlpha [a-z]
     // AKeyLeadingChar [a-z_]
     // AKeyChar [0-9a-z_-]
@@ -92,8 +95,8 @@ public final class TemporalParser {
     // AnnotationValue [A-Za-z0-9]+(?:-[A-Za-z0-9]+)*
     // AnnotationCriticalFlag !
     // Annotation \[(!?)([a-z_][0-9a-z_-]*)=([A-Za-z0-9]+(?:-[A-Za-z0-9]+)*)\]
-    private static final String patternAnnotationValue = "[A-Za-z0-9]+(?:-[A-Za-z0-9]+)*";
-    private static final String patternAnnotation = "(\\[(!?)([a-z_][0-9a-z_-]*)=([A-Za-z0-9]+(?:-[A-Za-z0-9]+)*)\\])";
+    private static final Pattern patternAnnotationValue = compilePrefix("[A-Za-z0-9]+(?:-[A-Za-z0-9]+)*");
+    private static final Pattern patternAnnotation = compilePrefix("(\\[(!?)([a-z_][0-9a-z_-]*)=([A-Za-z0-9]+(?:-[A-Za-z0-9]+)*)\\])");
 
     private final JSContext context;
 
@@ -159,10 +162,10 @@ public final class TemporalParser {
                 int length = pos - start;
                 TruffleString timeDateTimeUTCOffset = Strings.lazySubstring(input, start, length);
                 // Early errors for AnnotatedTime
-                if (createMatch(patternDateSpecYearMonth, timeDateTimeUTCOffset, false).matches()) {
+                if (createMatch(exactDateSpecYearMonth, timeDateTimeUTCOffset).matches()) {
                     return null;
                 }
-                Matcher matcher = createMatch(patternDateSpecMonthDay, timeDateTimeUTCOffset, false);
+                Matcher matcher = createMatch(exactDateSpecMonthDay, timeDateTimeUTCOffset);
                 if (matcher.matches() && isValidMonthDay(matcher.group(1), matcher.group(2))) {
                     return null;
                 }
@@ -585,7 +588,7 @@ public final class TemporalParser {
     }
 
     private boolean tryParseTimeZoneNumericUTCOffset() {
-        Matcher matcher = createMatch(patternTimeZoneNumericUTCOffset, rest, true);
+        Matcher matcher = createMatch(patternTimeZoneNumericUTCOffset, rest);
         if (matcher.matches()) {
             if (!hasConsistentSeparators(matcher.end(2), matcher.start(4), matcher.end(4), matcher.start(5))) {
                 return false;
@@ -668,13 +671,12 @@ public final class TemporalParser {
         return c == '+' || c == '-';
     }
 
-    private static Matcher createMatch(String pattern, TruffleString input) {
-        return createMatch(pattern, input, true);
+    private static Pattern compilePrefix(String pattern) {
+        return Pattern.compile(pattern + ".*");
     }
 
-    private static Matcher createMatch(String pattern, TruffleString input, boolean addMatchAll) {
-        Pattern patternObj = Pattern.compile(pattern + (addMatchAll ? ".*" : ""));
-        return patternObj.matcher(Strings.toJavaString(input));
+    private static Matcher createMatch(Pattern pattern, TruffleString input) {
+        return pattern.matcher(Strings.toJavaString(input));
     }
 
     private TruffleString group(TruffleString string, Matcher matcher, int groupNumber) {

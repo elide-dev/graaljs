@@ -45,6 +45,7 @@ import static com.oracle.truffle.js.runtime.array.TypedArray.BUFFER_TYPE_DIRECT;
 import static com.oracle.truffle.js.runtime.array.TypedArray.BUFFER_TYPE_INTEROP;
 import static com.oracle.truffle.js.runtime.array.TypedArray.BUFFER_TYPE_SHARED;
 
+import com.oracle.truffle.api.CompilerDirectives.CompilationFinal;
 import com.oracle.truffle.api.strings.TruffleString;
 import com.oracle.truffle.js.runtime.Errors;
 import com.oracle.truffle.js.runtime.JSConfig;
@@ -337,7 +338,7 @@ public enum TypedArrayFactory implements PrototypeSupplier {
                         (this != Float16Array || context.getEcmaScriptVersion() >= JSConfig.ECMAScript2025);
     }
 
-    static final TypedArrayFactory[] FACTORIES_ALL = TypedArrayFactory.values();
+    @CompilationFinal(dimensions = 1) static final TypedArrayFactory[] FACTORIES_ALL = TypedArrayFactory.values();
     public static final int NUMBER_OF_ELEMENT_TYPES = FACTORIES_ALL.length;
 
 }

@@ -18,6 +18,7 @@ for (const C of kinds) {
         const expected = new C(values.length);
         for (let i = 0; i < values.length; ++i) expected[i] = values[i];
         const result = new C(values);
+        assertSameContent(expected, C.from(values));
         assertSameContent(expected, result);
         result[0] = 17;
         assertTrue(values[0] !== 17);
@@ -50,3 +51,21 @@ const escaped = numbers.values();
 assertThrows(() => new BigInt64Array({[Symbol.iterator]() { return escaped; }}), TypeError);
 numbers.push(258);
 assertTrue(escaped.next().done);
+
+const mutable = [1000, 1001, 1002];
+assertSameContent([1000, 1001, 1002], Int32Array.from(mutable, (v, i) => {
+    if (i === 0) mutable[1] = -1;
+    return v;
+}));
+const target = new Int32Array(5);
+function Custom(length) {
+    mutable[2] = -2;
+    return target.subarray(1, length + 1);
+}
+assertSameContent([1000, -1, 1002], Int32Array.from.call(Custom, mutable));
+assertSameContent([0, 1000, -1, 1002, 0], target);
+
+const exposed = mutable.values();
+assertSameContent([1000, -1, -2], Int32Array.from({[Symbol.iterator]() { return exposed; }}));
+mutable.push(42);
+assertTrue(exposed.next().done);

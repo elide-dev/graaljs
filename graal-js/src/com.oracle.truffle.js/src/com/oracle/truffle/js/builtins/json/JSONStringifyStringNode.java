@@ -64,6 +64,9 @@ import com.oracle.truffle.js.runtime.JSRuntime;
 import com.oracle.truffle.js.runtime.SafeInteger;
 import com.oracle.truffle.js.runtime.Strings;
 import com.oracle.truffle.js.runtime.Symbol;
+import com.oracle.truffle.js.runtime.array.ScriptArray;
+import com.oracle.truffle.js.runtime.array.dyn.ConstantObjectArray;
+import com.oracle.truffle.js.runtime.array.dyn.ZeroBasedObjectArray;
 import com.oracle.truffle.js.runtime.builtins.JSArray;
 import com.oracle.truffle.js.runtime.builtins.JSArrayObject;
 import com.oracle.truffle.js.runtime.builtins.JSBigInt;
@@ -452,28 +455,33 @@ public abstract class JSONStringifyStringNode extends JavaScriptBaseNode {
         }
         int len = (int) length;
         concatStart(sb, '[');
-        if (data.getReplacerFnObj() == null && Strings.length(data.getGap()) == 0 && value instanceof JSArrayObject array && JSArray.hasPackedIntElements(array)) {
-            appendPackedInts(sb, array, len);
-        } else {
-            for (int index = 0; index < len; index++) {
-                if (index == 0) {
-                    concatFirstStep(sb, data);
-                } else {
-                    appendSeparator(sb, data, indent);
-                }
-                Object strPPrepared;
-                if (isArray) {
-                    strPPrepared = getPreparedJSONPropertyValueFromJSArray(data, index, (JSObject) value);
-                } else if (isForeign) {
-                    strPPrepared = getPreparedJSONPropertyValueFromForeignArray(data, index, value);
-                } else {
-                    strPPrepared = getPreparedJSONPropertyValue(data, JSONData.indexKey(index), value);
-                }
-                if (isStringifyable(strPPrepared)) {
-                    serializeJSONPropertyValue(sb, data, strPPrepared);
-                } else {
-                    append(sb, Null.NAME);
-                }
+        int start = 0;
+        if (data.getReplacerFnObj() == null && Strings.length(data.getGap()) == 0 && value instanceof JSArrayObject array) {
+            if (JSArray.hasPackedIntElements(array)) {
+                appendPackedInts(sb, array, len);
+                start = len;
+            } else if (JSArray.isJSFastArray(array)) {
+                start = appendStringPrefix(sb, array, len);
+            }
+        }
+        for (int index = start; index < len; index++) {
+            if (index == 0) {
+                concatFirstStep(sb, data);
+            } else {
+                appendSeparator(sb, data, indent);
+            }
+            Object strPPrepared;
+            if (isArray) {
+                strPPrepared = getPreparedJSONPropertyValueFromJSArray(data, index, (JSObject) value);
+            } else if (isForeign) {
+                strPPrepared = getPreparedJSONPropertyValueFromForeignArray(data, index, value);
+            } else {
+                strPPrepared = getPreparedJSONPropertyValue(data, JSONData.indexKey(index), value);
+            }
+            if (isStringifyable(strPPrepared)) {
+                serializeJSONPropertyValue(sb, data, strPPrepared);
+            } else {
+                append(sb, Null.NAME);
             }
         }
 
@@ -482,6 +490,26 @@ public abstract class JSONStringifyStringNode extends JavaScriptBaseNode {
         data.popStack();
         data.setIndent(stepback);
         return sb;
+    }
+
+    private int appendStringPrefix(TruffleStringBuilderUTF16 sb, JSArrayObject array, int len) {
+        ScriptArray type = JSArray.arrayGetArrayType(array);
+        if (!(type instanceof ConstantObjectArray || type instanceof ZeroBasedObjectArray)) {
+            return 0;
+        }
+        // A primitive string cannot run guest code. Stop before any hole or other value,
+        // since preparing that element may replace the backing store or mutate the suffix.
+        Object[] elements = (Object[]) JSArray.arrayGetArray(array);
+        int limit = Math.min(len, type instanceof ConstantObjectArray ? elements.length : JSArray.arrayGetUsedLength(array));
+        int i = 0;
+        while (i < limit && elements[i] instanceof TruffleString string) {
+            if (i != 0) {
+                append(sb, ',');
+            }
+            jsonQuote(sb, string);
+            i++;
+        }
+        return i;
     }
 
     private void appendPackedInts(TruffleStringBuilderUTF16 sb, JSArrayObject array, int len) {

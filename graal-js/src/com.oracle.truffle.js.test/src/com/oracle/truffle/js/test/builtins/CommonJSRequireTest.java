@@ -859,6 +859,32 @@ public class CommonJSRequireTest {
     }
 
     @Test
+    public void requireHashbang() throws IOException {
+        TemporaryFolder temp = new TemporaryFolder();
+        temp.create();
+        try {
+            Path root = temp.getRoot().toPath().toRealPath();
+            Files.writeString(root.resolve("probe.cjs"), "#!/usr/bin/env node\r\nmodule.exports = 42;");
+            Files.writeString(root.resolve("main.js"), "#!/usr/bin/env node\nmodule.exports = require('./probe.cjs');");
+            Files.writeString(root.resolve("empty.cjs"), "#!/usr/bin/env node");
+            Files.writeString(root.resolve("bad.cjs"), "#!/usr/bin/env node\nthrow Error('from body');");
+            Files.writeString(root.resolve("late.cjs"), "\n#!/usr/bin/env node\nmodule.exports = 0;");
+            try (Context cx = testContext(root)) {
+                assertEquals(42, cx.eval(ID, "require('./main.js')").asInt());
+                assertEquals(42, cx.eval(ID, "require('./probe.cjs')").asInt());
+                assertEquals(0, cx.eval(ID, "Object.keys(require('./empty.cjs')).length").asInt());
+                PolyglotException error = Assert.assertThrows(PolyglotException.class, () -> cx.eval(ID, "require('./bad.cjs')"));
+                PolyglotException.StackFrame frame = error.getPolyglotStackTrace().iterator().next();
+                assertEquals("bad.cjs", frame.getSourceLocation().getSource().getName());
+                assertEquals(2, frame.getSourceLocation().getStartLine());
+                Assert.assertTrue(Assert.assertThrows(PolyglotException.class, () -> cx.eval(ID, "require('./late.cjs')")).isSyntaxError());
+            }
+        } finally {
+            temp.delete();
+        }
+    }
+
+    @Test
     public void requireAndImportPackageTargets() throws IOException {
         TemporaryFolder temp = new TemporaryFolder();
         temp.create();

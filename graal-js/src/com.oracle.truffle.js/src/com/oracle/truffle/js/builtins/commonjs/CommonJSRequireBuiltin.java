@@ -297,6 +297,11 @@ public abstract class CommonJSRequireBuiltin extends GlobalBuiltins.JSFileLoadin
     }
 
     private static Object parseModule(JSRealm realm, Source source) {
+        // The wrapper moves the hashbang away from offset zero. Keep all source offsets intact.
+        CharSequence code = source.getCharacters();
+        if (code.length() >= 2 && code.charAt(0) == '#' && code.charAt(1) == '!') {
+            source = Source.newBuilder(source).content("//" + code.subSequence(2, code.length())).build();
+        }
         CallTarget moduleCallTarget = realm.getEnv().parsePublic(source, MODULE_PARSE_ARGS);
         return moduleCallTarget.call();
     }

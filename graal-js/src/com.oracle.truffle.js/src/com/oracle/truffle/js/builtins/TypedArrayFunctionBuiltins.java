@@ -1,5 +1,5 @@
 /*
- * Copyright (c) 2018, 2025, Oracle and/or its affiliates. All rights reserved.
+ * Copyright (c) 2018, 2026, Oracle and/or its affiliates. All rights reserved.
  * DO NOT ALTER OR REMOVE COPYRIGHT NOTICES OR THIS FILE HEADER.
  *
  * The Universal Permissive License (UPL), Version 1.0
@@ -43,12 +43,13 @@ package com.oracle.truffle.js.builtins;
 import com.oracle.truffle.api.dsl.Cached;
 import com.oracle.truffle.api.dsl.Fallback;
 import com.oracle.truffle.api.dsl.Specialization;
-import com.oracle.truffle.api.profiles.InlinedBranchProfile;
 import com.oracle.truffle.js.builtins.ArrayFunctionBuiltins.JSArrayFromNode;
 import com.oracle.truffle.js.builtins.ArrayFunctionBuiltins.JSArrayFunctionOperation;
 import com.oracle.truffle.js.builtins.TypedArrayFunctionBuiltinsFactory.TypedArrayFromNodeGen;
 import com.oracle.truffle.js.builtins.TypedArrayFunctionBuiltinsFactory.TypedArrayOfNodeGen;
 import com.oracle.truffle.js.nodes.access.GetIteratorFromMethodNode;
+import com.oracle.truffle.js.nodes.access.IterableToListNode;
+import com.oracle.truffle.js.nodes.access.IterableToListNodeGen;
 import com.oracle.truffle.js.nodes.function.JSBuiltin;
 import com.oracle.truffle.js.runtime.Errors;
 import com.oracle.truffle.js.runtime.JSContext;
@@ -123,6 +124,8 @@ public final class TypedArrayFunctionBuiltins extends JSBuiltinsContainer.Switch
 
     public abstract static class TypedArrayFromNode extends JSArrayFromNode {
 
+        @Child private IterableToListNode iterableToListNode = IterableToListNodeGen.create();
+
         public TypedArrayFromNode(JSContext context, JSBuiltin builtin) {
             super(context, builtin, true);
         }
@@ -130,9 +133,8 @@ public final class TypedArrayFunctionBuiltins extends JSBuiltinsContainer.Switch
         @Override
         @Specialization(guards = "isConstructor.executeBoolean(thisObj)")
         protected Object arrayFrom(Object thisObj, Object source, Object mapFn, Object thisArg,
-                        @Cached GetIteratorFromMethodNode getIteratorFromMethod,
-                        @Cached InlinedBranchProfile growBranch) {
-            return arrayFromCommon(thisObj, source, mapFn, thisArg, false, getIteratorFromMethod, growBranch);
+                        @Cached GetIteratorFromMethodNode getIteratorFromMethod) {
+            return arrayFromCommon(thisObj, source, mapFn, thisArg, false, getIteratorFromMethod);
         }
 
         @Fallback
@@ -143,18 +145,9 @@ public final class TypedArrayFunctionBuiltins extends JSBuiltinsContainer.Switch
 
         @Override
         protected JSDynamicObject arrayFromIterable(Object thisObj, Object items, Object usingIterator, Object mapFn, Object thisArg, boolean mapping,
-                        GetIteratorFromMethodNode getIteratorFromMethod, InlinedBranchProfile growProfile) {
-            SimpleArrayList<Object> values = new SimpleArrayList<>();
-
+                        GetIteratorFromMethodNode getIteratorFromMethod) {
             IteratorRecord iteratorRecord = getIteratorFromMethod.execute(this, items, usingIterator);
-            while (true) {
-                Object next = iteratorStep(iteratorRecord);
-                if (next == Boolean.FALSE) {
-                    break;
-                }
-                Object nextValue = getIteratorValue(next);
-                values.add(nextValue, this, growProfile);
-            }
+            SimpleArrayList<Object> values = iterableToListNode.execute(iteratorRecord);
             int len = values.size();
             JSTypedArrayObject obj = getArraySpeciesConstructorNode().typedArrayCreateInWriteMode(thisObj, len);
             for (int k = 0; k < len; k++) {

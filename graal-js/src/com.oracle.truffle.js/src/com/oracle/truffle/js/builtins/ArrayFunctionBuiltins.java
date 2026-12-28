@@ -50,7 +50,6 @@ import com.oracle.truffle.api.exception.AbstractTruffleException;
 import com.oracle.truffle.api.frame.VirtualFrame;
 import com.oracle.truffle.api.nodes.Node;
 import com.oracle.truffle.api.profiles.ConditionProfile;
-import com.oracle.truffle.api.profiles.InlinedBranchProfile;
 import com.oracle.truffle.api.profiles.InlinedConditionProfile;
 import com.oracle.truffle.js.builtins.ArrayFunctionBuiltinsFactory.JSArrayFromAsyncNodeGen;
 import com.oracle.truffle.js.builtins.ArrayFunctionBuiltinsFactory.JSArrayFromNodeGen;
@@ -272,13 +271,12 @@ public final class ArrayFunctionBuiltins extends JSBuiltinsContainer.SwitchEnum<
 
         @Specialization
         protected Object arrayFrom(Object thisObj, Object items, Object mapFn, Object thisArg,
-                        @Cached GetIteratorFromMethodNode getIteratorFromMethod,
-                        @Cached InlinedBranchProfile growProfile) {
-            return arrayFromCommon(thisObj, items, mapFn, thisArg, true, getIteratorFromMethod, growProfile);
+                        @Cached GetIteratorFromMethodNode getIteratorFromMethod) {
+            return arrayFromCommon(thisObj, items, mapFn, thisArg, true, getIteratorFromMethod);
         }
 
         protected Object arrayFromCommon(Object thisObj, Object items, Object mapFn, Object thisArg, boolean setLength,
-                        GetIteratorFromMethodNode getIteratorFromMethod, InlinedBranchProfile growProfile) {
+                        GetIteratorFromMethodNode getIteratorFromMethod) {
             boolean mapping;
             if (mapFn == Undefined.instance) {
                 mapping = false;
@@ -288,7 +286,7 @@ public final class ArrayFunctionBuiltins extends JSBuiltinsContainer.SwitchEnum<
             }
             Object usingIterator = getIteratorMethodNode.executeWithTarget(items);
             if (isIterable.profile(usingIterator != Undefined.instance)) {
-                return arrayFromIterable(thisObj, items, usingIterator, mapFn, thisArg, mapping, getIteratorFromMethod, growProfile);
+                return arrayFromIterable(thisObj, items, usingIterator, mapFn, thisArg, mapping, getIteratorFromMethod);
             } else {
                 // NOTE: source is not an Iterable so assume it is already an array-like object.
                 Object itemsObject = toObject(items);
@@ -297,7 +295,7 @@ public final class ArrayFunctionBuiltins extends JSBuiltinsContainer.SwitchEnum<
         }
 
         protected Object arrayFromIterable(Object thisObj, Object items, Object usingIterator, Object mapFn, Object thisArg, boolean mapping,
-                        GetIteratorFromMethodNode getIteratorFromMethod, @SuppressWarnings("unused") InlinedBranchProfile growProfile) {
+                        GetIteratorFromMethodNode getIteratorFromMethod) {
             Object obj = constructOrArray(thisObj, 0, false);
 
             IteratorRecord iteratorRecord = getIteratorFromMethod.execute(this, items, usingIterator);

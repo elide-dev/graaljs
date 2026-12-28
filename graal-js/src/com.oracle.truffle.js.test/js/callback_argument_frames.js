@@ -71,3 +71,27 @@ holder.collect = stop;
 assertSameContent(['a', 'b', 'c'], it.next(['b', 'c']).value);
 assertSameContent([1, 2, 1], order);
 holder.collect = original;
+
+function captureBound() {
+    return {receiver: this, values: arguments, target: new.target};
+}
+const innerBound = captureBound.bind(holder, 1);
+const outerBound = innerBound.bind(source, 2);
+const savedBound = outerBound(3, 4);
+assertSame(holder, savedBound.receiver);
+assertSameContent([1, 2], outerBound().values);
+assertSameContent([1, 2, 3, 4], savedBound.values);
+function invokeBound(fn) { return fn(5); }
+for (let i = 0; i < 12; i++) {
+    const dynamic = invokeBound(captureBound.bind(holder, i, source));
+    assertSame(holder, dynamic.receiver);
+    assertSameContent([i, source, 5], dynamic.values);
+}
+function AlternateTarget() {}
+for (const target of [outerBound, innerBound, AlternateTarget]) {
+    const constructed = Reflect.construct(outerBound, [3], target);
+    assertSame(target === AlternateTarget ? target : captureBound, constructed.target);
+    assertSameContent([1, 2, 3], constructed.values);
+    assertSame(constructed.target.prototype, Object.getPrototypeOf(constructed.receiver));
+}
+assertSameContent([1, 2], new outerBound().values);

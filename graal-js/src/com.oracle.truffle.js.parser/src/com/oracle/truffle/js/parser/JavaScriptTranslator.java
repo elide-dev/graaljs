@@ -41,6 +41,7 @@
 package com.oracle.truffle.js.parser;
 
 import java.util.List;
+import java.util.function.Supplier;
 
 import org.graalvm.polyglot.SandboxPolicy;
 
@@ -142,6 +143,22 @@ public final class JavaScriptTranslator {
         ScriptOrModule script = factory.createScript(context, source);
         Translator translator = newTranslator(factory, context, source, prologLength, env, isParentStrict, script);
         return translateScript(translator, rootNode);
+    }
+
+    /**
+     * Translate a complete, pre-parsed script without arguments. The supplier must recreate
+     * equivalent fresh IR for bytecode instrumentation, without retaining the initial tree.
+     */
+    public static ScriptNode translateParsedScript(NodeFactory factory, JSContext context, Source source, FunctionNode tree, Supplier<FunctionNode> reparse) {
+        if (!tree.isScript()) {
+            throw new IllegalArgumentException("root function node is not a script");
+        }
+        boolean strict = context.getParserOptions().strict();
+        if (context.getLanguageOptions().bytecodeInterpreter()) {
+            var recipe = new BytecodeSourceUnit.ParsedScriptRecipe(factory, context, source, strict, factory.createScript(context, source), reparse);
+            return BytecodeSourceUnit.createScript(recipe, tree);
+        }
+        return translateFunction(factory, context, null, source, strict, tree);
     }
 
     public static JSModuleData translateModule(NodeFactory factory, JSContext context, Source source) {

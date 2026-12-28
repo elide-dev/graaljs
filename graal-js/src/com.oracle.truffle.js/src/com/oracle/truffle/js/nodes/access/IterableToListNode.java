@@ -51,6 +51,7 @@ import com.oracle.truffle.js.runtime.JSConfig;
 import com.oracle.truffle.js.runtime.JSRealm;
 import com.oracle.truffle.js.runtime.JSRuntime;
 import com.oracle.truffle.js.runtime.array.ScriptArray;
+import com.oracle.truffle.js.runtime.array.dyn.ConstantByteArray;
 import com.oracle.truffle.js.runtime.array.dyn.ConstantIntArray;
 import com.oracle.truffle.js.runtime.array.dyn.ZeroBasedIntArray;
 import com.oracle.truffle.js.runtime.builtins.JSArray;
@@ -107,7 +108,8 @@ public abstract class IterableToListNode extends JavaScriptBaseNode {
                         arrayIterator.getIteratedObject() instanceof JSArrayObject array && JSArray.isJSFastArray(array)) {
             long length = JSArray.arrayGetLength(array);
             ScriptArray type = JSArray.arrayGetArrayType(array);
-            if (length <= JSConfig.SOFT_MAX_ARRAY_LENGTH && (type instanceof ConstantIntArray || (type instanceof ZeroBasedIntArray && JSArray.arrayGetUsedLength(array) == length))) {
+            if (length <= JSConfig.SOFT_MAX_ARRAY_LENGTH && (type instanceof ConstantByteArray || type instanceof ConstantIntArray ||
+                            (type instanceof ZeroBasedIntArray && JSArray.arrayGetUsedLength(array) == length))) {
                 return arrayIterator;
             }
         }
@@ -117,10 +119,11 @@ public abstract class IterableToListNode extends JavaScriptBaseNode {
     private SimpleArrayList<Object> collectPackedInts(JSArrayIteratorObject iterator, JSArrayObject array, int length) {
         // Dense own integers exclude holes, inherited getters and element coercion. Snapshot the
         // values before a consumer can invoke a constructor, mapping function or conversion.
-        int[] elements = (int[]) JSArray.arrayGetArray(array);
+        Object elements = JSArray.arrayGetArray(array);
         SimpleArrayList<Object> values = new SimpleArrayList<>(length);
         for (int i = 0; i < length; i++) {
-            values.addUnchecked(elements[i]);
+            int element = elements instanceof byte[] bytes ? bytes[i] : ((int[]) elements)[i];
+            values.addUnchecked(element);
             TruffleSafepoint.poll(this);
         }
         iterator.setNextIndex(length);

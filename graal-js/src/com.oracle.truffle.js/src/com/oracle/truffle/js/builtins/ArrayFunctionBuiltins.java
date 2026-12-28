@@ -92,6 +92,7 @@ import com.oracle.truffle.js.runtime.JSFrameUtil;
 import com.oracle.truffle.js.runtime.JSRuntime;
 import com.oracle.truffle.js.runtime.Strings;
 import com.oracle.truffle.js.runtime.Symbol;
+import com.oracle.truffle.js.runtime.array.dyn.ConstantIntArray;
 import com.oracle.truffle.js.runtime.builtins.BuiltinEnum;
 import com.oracle.truffle.js.runtime.builtins.JSArray;
 import com.oracle.truffle.js.runtime.builtins.JSArrayIteratorObject;
@@ -309,12 +310,19 @@ public final class ArrayFunctionBuiltins extends JSBuiltinsContainer.SwitchEnum<
                 if (iterator != null) {
                     JSArrayObject array = (JSArrayObject) iterator.getIteratedObject();
                     int length = (int) JSArray.arrayGetLength(array);
-                    int[] elements = new int[length];
-                    System.arraycopy(JSArray.arrayGetArray(array), 0, elements, 0, length);
                     // The iterator can escape through the iterator method or the next getter.
                     iterator.setNextIndex(length);
                     iterator.setIteratedObject(Undefined.instance);
-                    return JSArray.createZeroBasedIntArray(getContext(), getRealm(), elements);
+                    // Constant literal stores already copy on write. Mutable stores can have spare capacity.
+                    Object elements = JSArray.arrayGetArray(array);
+                    if (elements instanceof byte[] bytes) {
+                        return JSArray.createConstantByteArray(getContext(), getRealm(), bytes);
+                    } else if (JSArray.arrayGetArrayType(array) instanceof ConstantIntArray) {
+                        return JSArray.createConstantIntArray(getContext(), getRealm(), (int[]) elements);
+                    }
+                    int[] copy = new int[length];
+                    System.arraycopy(elements, 0, copy, 0, length);
+                    return JSArray.createZeroBasedIntArray(getContext(), getRealm(), copy);
                 }
                 obj = arrayCreate(0);
             }

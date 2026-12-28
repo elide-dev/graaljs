@@ -95,7 +95,6 @@ import com.oracle.truffle.js.runtime.Symbol;
 import com.oracle.truffle.js.runtime.array.dyn.ConstantIntArray;
 import com.oracle.truffle.js.runtime.builtins.BuiltinEnum;
 import com.oracle.truffle.js.runtime.builtins.JSArray;
-import com.oracle.truffle.js.runtime.builtins.JSArrayIteratorObject;
 import com.oracle.truffle.js.runtime.builtins.JSArrayObject;
 import com.oracle.truffle.js.runtime.builtins.JSFunction;
 import com.oracle.truffle.js.runtime.builtins.JSFunctionData;
@@ -306,13 +305,9 @@ public final class ArrayFunctionBuiltins extends JSBuiltinsContainer.SwitchEnum<
             Object obj = intrinsic ? null : constructOrArray(thisObj, 0, false);
             IteratorRecord iteratorRecord = getIteratorFromMethod.execute(this, items, usingIterator);
             if (intrinsic) {
-                JSArrayIteratorObject iterator = IterableToListNode.getPackedIntIterator(iteratorRecord, getRealm());
-                if (iterator != null) {
-                    JSArrayObject array = (JSArrayObject) iterator.getIteratedObject();
+                JSArrayObject array = IterableToListNode.tryConsumePackedInts(iteratorRecord, getRealm());
+                if (array != null) {
                     int length = (int) JSArray.arrayGetLength(array);
-                    // The iterator can escape through the iterator method or the next getter.
-                    iterator.setNextIndex(length);
-                    iterator.setIteratedObject(Undefined.instance);
                     // Constant literal stores already copy on write. Mutable stores can have spare capacity.
                     Object elements = JSArray.arrayGetArray(array);
                     if (elements instanceof byte[] bytes) {

@@ -117,6 +117,15 @@ public class ArrayPrototypeBuiltinsTest {
                                     (copy[i-1].key === copy[i].key && copy[i-1].i >= copy[i].i))) throw Error('unstable');
                             }
                         }
+                        // Exhaust the right run first, including when the left run is partial.
+                        for (const size of [31, 32, 33, 63, 64, 65, 1024]) {
+                            const input = Array.from({length: size}, (_, i) => (i + 16) % size);
+                            const copy = input.toSorted((x, y) => x - y);
+                            input.sort((x, y) => x - y);
+                            for (let i = 0; i < size; i++) {
+                                if (copy[i] !== i || input[i] !== i) throw Error('merge remainder');
+                            }
+                        }
                         // Insert the last element of each otherwise ordered run after earlier ties.
                         const runs = Array.from({length: 64}, (_, i) => ({key: i % 16 === 15 ? 5 : i % 16, i}));
                         const ties = runs.toSorted((x, y) => (x.key - y.key) / 2 || -0).filter(x => x.key === 5);

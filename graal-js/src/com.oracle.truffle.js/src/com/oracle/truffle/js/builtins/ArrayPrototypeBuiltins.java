@@ -2875,13 +2875,19 @@ public final class ArrayPrototypeBuiltins extends JSBuiltinsContainer.SwitchEnum
                     if (greaterThan(compare, values[middle - 1], values[middle])) {
                         int length = middle - first;
                         System.arraycopy(values, first, left, 0, length);
+                        // Bound the output cursor explicitly. Either input can advance on each
+                        // comparison, so neither input cursor bounds the number of writes alone.
+                        int i = 0;
                         int right = middle;
-                        int out = first;
-                        for (int i = 0; i < length;) {
-                            if (right < end && greaterThan(compare, left[i], values[right])) {
-                                values[out++] = values[right++];
+                        for (int out = first; out < end && i < length; out++) {
+                            if (right == end) {
+                                System.arraycopy(left, i, values, out, length - i);
+                                break;
+                            }
+                            if (greaterThan(compare, left[i], values[right])) {
+                                values[out] = values[right++];
                             } else {
-                                values[out++] = left[i++];
+                                values[out] = left[i++];
                             }
                             TruffleSafepoint.poll(this);
                         }

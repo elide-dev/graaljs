@@ -1,5 +1,5 @@
 /*
- * Copyright (c) 2019, 2020, Oracle and/or its affiliates. All rights reserved.
+ * Copyright (c) 2019, 2026, Oracle and/or its affiliates. All rights reserved.
  * DO NOT ALTER OR REMOVE COPYRIGHT NOTICES OR THIS FILE HEADER.
  *
  * The Universal Permissive License (UPL), Version 1.0
@@ -41,6 +41,7 @@
 package com.oracle.truffle.js.test.builtins;
 
 import org.graalvm.polyglot.Context;
+import org.graalvm.polyglot.Engine;
 import org.graalvm.polyglot.Value;
 
 import org.junit.Assert;
@@ -50,6 +51,21 @@ import com.oracle.truffle.js.lang.JavaScriptLanguage;
 import com.oracle.truffle.js.test.JSTest;
 
 public class RegExpBuiltinTest {
+
+    @Test
+    public void testForeignExecOnSharedEngine() {
+        try (Engine engine = JSTest.newEngineBuilder().build();
+                        Context context = JSTest.newContextBuilder().engine(engine).option("js.load", "true").build()) {
+            Value result = context.eval(JavaScriptLanguage.ID, """
+                            const match = loadWithNewGlobal({name: 'a.js', script: "r => RegExp.prototype[Symbol.match].call(r, 'a')"});
+                            const other = loadWithNewGlobal({name: 'b.js', script: '({rx: /a/d, Array})'});
+                            const result = match(other.rx);
+                            Object.getPrototypeOf(result) === other.Array.prototype &&
+                                Object.getPrototypeOf(result.indices) === other.Array.prototype;
+                            """);
+            Assert.assertTrue(result.asBoolean());
+        }
+    }
 
     @Test
     public void testUndefinedFlags() {

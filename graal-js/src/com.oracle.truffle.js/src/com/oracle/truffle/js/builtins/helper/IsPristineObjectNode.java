@@ -163,7 +163,10 @@ public abstract class IsPristineObjectNode extends JavaScriptBaseNode {
     }
 
     private boolean prototypeShapeUnchanged(JSDynamicObject object) {
-        return getPrototypeNode.execute(object).getShape() == initialPrototypeShape;
+        JSDynamicObject prototype = getPrototypeNode.execute(object);
+        // Realms can share a prototype shape. Bypassing a foreign RegExp's inherited exec
+        // would allocate its match result in the caller's realm.
+        return prototype.getShape() == initialPrototypeShape && (jsClass != JSRegExp.INSTANCE || prototype == getRealm().getRegExpPrototype());
     }
 
     boolean isInstanceAndDoesNotOverwriteProps(Shape objectShape) {

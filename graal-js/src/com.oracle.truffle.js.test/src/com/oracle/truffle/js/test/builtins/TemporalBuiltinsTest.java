@@ -106,6 +106,26 @@ public class TemporalBuiltinsTest extends JSTest {
     }
 
     @Test
+    public void testDefaultCalendarAcrossEnumeration() {
+        for (String version : new String[]{"latest", "staging"}) {
+            try (Context context = newContextBuilder(ID).option(TEMPORAL_NAME, "true").option(ECMASCRIPT_VERSION_NAME, version).build()) {
+                assertTrue(context.eval(ID, """
+                                const fields = {year: 2024, month: 2, day: 29};
+                                const implicit = Temporal.PlainDate.from(fields);
+                                const explicit = Temporal.PlainDate.from({...fields, calendar: "iSo8601"});
+                                const calendars = Intl.supportedValuesOf("calendar");
+                                const annotated = Temporal.PlainDate.from("2024-02-29[u-ca=ISO8601]");
+                                let rejected = false;
+                                try { new Temporal.PlainDate(2024, 2, 29, "iso8602"); } catch (e) { rejected = e instanceof RangeError; }
+                                implicit.calendarId === "iso8601" && implicit.equals(explicit) && implicit.equals(annotated) &&
+                                    calendars.includes("iso8601") && calendars.includes("gregory") && rejected &&
+                                    new Temporal.PlainDate(2024, 2, 29, "gregory").calendarId === "gregory";
+                                """).asBoolean());
+            }
+        }
+    }
+
+    @Test
     public void testNamedTimeZonesAcrossEnumeration() {
         for (String zoneRules : new String[]{"false", "true"}) {
             try (Context context = newContextBuilder(ID).option(TEMPORAL_NAME, "true").option("js.zone-rules-based-time-zones", zoneRules).build()) {

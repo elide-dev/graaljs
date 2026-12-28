@@ -1027,6 +1027,10 @@ public final class IntlUtil {
         // but our cached set is normalized already
         // => we must normalize before the lookup
         String canonical = normalizeCAType(id.toLowerCase(Locale.ROOT), false);
+        // ISO 8601 is always available. Avoid loading ICU's calendar list for the default.
+        if ("iso8601".equals(canonical)) {
+            return canonical;
+        }
         boolean supported = AVAILABLE_CALENDARS.get().contains(canonical) &&
                         (isIslamicCalendarSupported() || (!"islamic".equals(canonical) && !"islamic-rgsa".equals(canonical)));
         if (!supported) {

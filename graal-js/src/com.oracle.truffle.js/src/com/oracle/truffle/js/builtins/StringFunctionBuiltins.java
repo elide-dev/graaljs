@@ -150,7 +150,7 @@ public final class StringFunctionBuiltins extends JSBuiltinsContainer.SwitchEnum
             case fromCharCode:
                 return JSFromCharCodeNodeGen.create(context, builtin, args().varArgs().createArgumentNodes(context));
             case fromCodePoint:
-                return JSFromCodePointNodeGen.create(context, builtin, args().varArgs().createArgumentNodes(context));
+                return JSFromCodePointNodeGen.create(context, builtin, args().createArgumentNodes(context));
             case raw:
                 return StringRawNodeGen.create(context, builtin, args().fixedArgs(1).varArgs().createArgumentNodes(context));
             case dedent:
@@ -196,23 +196,35 @@ public final class StringFunctionBuiltins extends JSBuiltinsContainer.SwitchEnum
         }
 
         @Specialization
-        protected Object fromCodePoint(Object[] args,
+        protected TruffleString fromCodePoint(VirtualFrame frame,
                         @Cached JSToNumberNode toNumberNode,
                         @Cached TruffleString.FromCodePointNode fromCodePointNode,
-                        @Cached TruffleString.ConcatNode concatNode) {
-            TruffleString st = Strings.EMPTY_STRING;
-            for (Object arg : args) {
-                Number value = toNumberNode.executeNumber(arg);
-                double valueDouble = JSRuntime.doubleValue(value);
-                int valueInt = JSRuntime.intValue(value);
-                if (JSRuntime.isNegativeZero(valueDouble)) {
-                    valueInt = 0;
-                } else if (!JSRuntime.doubleIsRepresentableAsInt(valueDouble) || (valueInt < 0) || (0x10FFFF < valueInt)) {
-                    throwRangeError(value);
-                }
-                st = Strings.concat(concatNode, st, Strings.fromCodePoint(fromCodePointNode, valueInt));
+                        @Cached TruffleStringBuilder.AppendCodePointNode appendCodePointNode,
+                        @Cached TruffleStringBuilder.ToStringNode toStringNode) {
+            Object[] args = frame.getArguments();
+            int length = JSArguments.getUserArgumentCount(args);
+            if (length == 0) {
+                return Strings.EMPTY_STRING;
+            } else if (length == 1) {
+                return Strings.fromCodePoint(fromCodePointNode, toCodePoint(JSArguments.getUserArgument(args, 0), toNumberNode));
             }
-            return st;
+            var builder = Strings.builderCreate(length);
+            for (int i = 0; i < length; i++) {
+                int codePoint = toCodePoint(JSArguments.getUserArgument(args, i), toNumberNode);
+                // ECMAScript permits lone UTF-16 surrogates as code points.
+                appendCodePointNode.execute(builder, codePoint, 1, true);
+            }
+            return Strings.builderToString(toStringNode, builder);
+        }
+
+        private static int toCodePoint(Object arg, JSToNumberNode toNumberNode) {
+            Number value = toNumberNode.executeNumber(arg);
+            double number = JSRuntime.doubleValue(value);
+            int codePoint = (int) number;
+            if (number != codePoint || !Character.isValidCodePoint(codePoint)) {
+                throwRangeError(value);
+            }
+            return codePoint;
         }
 
         @TruffleBoundary

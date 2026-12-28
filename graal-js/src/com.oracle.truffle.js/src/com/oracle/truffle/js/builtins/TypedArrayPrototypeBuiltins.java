@@ -100,7 +100,6 @@ import com.oracle.truffle.js.builtins.TypedArrayPrototypeBuiltinsFactory.JSArray
 import com.oracle.truffle.js.builtins.sort.SortComparator;
 import com.oracle.truffle.js.nodes.JavaScriptBaseNode;
 import com.oracle.truffle.js.nodes.access.ForEachIndexCallNode;
-import com.oracle.truffle.js.nodes.access.ForEachIndexCallNode.MaybeResult;
 import com.oracle.truffle.js.nodes.access.ForEachIndexCallNode.MaybeResultNode;
 import com.oracle.truffle.js.nodes.access.ReadElementNode;
 import com.oracle.truffle.js.nodes.array.JSGetLengthNode;
@@ -1101,8 +1100,8 @@ public final class TypedArrayPrototypeBuiltins extends JSBuiltinsContainer.Switc
         protected MaybeResultNode makeMaybeResultNode() {
             return new ForEachIndexCallNode.MaybeResultNode() {
                 @Override
-                public MaybeResult<Object> apply(long index, Object value, Object callbackResult, Object currentResult) {
-                    return MaybeResult.continueResult(currentResult);
+                public Object apply(long index, Object value, Object callbackResult, Object currentResult) {
+                    return currentResult;
                 }
             };
         }

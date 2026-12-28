@@ -47,3 +47,31 @@ try {
 } finally {
     delete BigInt.prototype.toJSON;
 }
+
+// Compact integer arrays may use byte or int storage, including spare capacity.
+assertSame('[-128,0,127]', JSON.stringify([-128, 0, 127]));
+assertSame('[-2147483648,2147483647]', JSON.stringify([-2147483648, 2147483647]));
+const packed = [];
+for (let i = 0; i < 17; ++i) packed.push(i);
+packed.length = 3;
+assertSame('{"a":[0,1,2],"b":[0,1,2]}', JSON.stringify({a: packed, b: packed}));
+assertSame('[[0,1,2]]', JSON.stringify([packed], []));
+assertSame('[\n  0,\n  1,\n  2\n]', JSON.stringify(packed, null, 2));
+assertSame('[0,42,2]', JSON.stringify(packed, function (key, value) {
+    if (key === '0') this[1] = 42;
+    return value;
+}));
+
+const extended = [1, 2];
+extended.length = 4;
+Object.setPrototypeOf(extended, {get 3() { return 7; }});
+assertSame('[1,2,null,7]', JSON.stringify(extended));
+const changed = [1, 2, 3];
+changed.toJSON = function () {
+    Object.defineProperty(this, '1', {get() { this[2] = 5; return 4; }});
+    return this;
+};
+assertSame('[1,4,5]', JSON.stringify(changed));
+assertSame('[1,7]', JSON.stringify(new Proxy([1, 2], {
+    get(target, key) { return key === '1' ? 7 : target[key]; }
+})));

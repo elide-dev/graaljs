@@ -42,3 +42,11 @@ for (const padding of ['', ' '.repeat(128)]) {
     assertSame(42, new Function('x', padding + 'return \\u0078;')(42));
     assertThrows(() => new Function(padding + 'let \\u0069f;'), SyntaxError);
 }
+
+// Alternate ordinary character runs, surrogate pairs and escapes in the same token.
+const identifier = 'foo𐐀barΩbaz';
+const escaped = 'foo\\u{10400}bar\\u03a9baz';
+assertSame(17, new Function(identifier, 'return ' + escaped)(17));
+assertSame(19, new Function(escaped, 'return ' + identifier)(19));
+assertThrows(() => new Function('let prefix\\u0020suffix;'), SyntaxError);
+assertThrows(() => new Function('let prefix\ud800;'), SyntaxError);

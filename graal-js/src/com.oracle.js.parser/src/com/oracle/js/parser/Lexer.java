@@ -1479,6 +1479,7 @@ public final class Lexer extends Scanner implements StringPool {
     private int scanIdentifier() {
         final int start = position;
 
+        int end;
         // Make sure first character is valid start character.
         if (ch0 == '\\' && ch1 == 'u') {
             skip(2);
@@ -1487,17 +1488,23 @@ public final class Lexer extends Scanner implements StringPool {
             if (!IdentUtils.isIdentifierStart(codePoint)) {
                 error(Lexer.message(MSG_ILLEGAL_IDENTIFIER_CHARACTER), TokenType.IDENT, start, position - start);
             }
+            end = position;
         } else if (IdentUtils.isIdentifierStart(ch0)) {
-            skip(1);
+            end = start + 1;
         } else if (Character.isHighSurrogate(ch0) && Character.isLowSurrogate(ch1) && IdentUtils.isIdentifierStart(Character.toCodePoint(ch0, ch1))) {
-            skip(2);
+            end = start + 2;
         } else {
             // Not an identifier.
             return 0;
         }
 
-        // Make sure remaining characters are valid part characters.
-        while (!atEOF()) {
+        // Scan runs of ordinary identifier parts before updating the scanner lookahead.
+        while (true) {
+            while (end < limit && IdentUtils.isIdentifierPart(content.charAt(end))) {
+                end++;
+            }
+            skip(end - position);
+
             if (ch0 == '\\' && ch1 == 'u') {
                 skip(2);
                 final int codePoint = unicodeEscapeSequence(TokenType.IDENT);
@@ -1505,13 +1512,12 @@ public final class Lexer extends Scanner implements StringPool {
                 if (!IdentUtils.isIdentifierPart(codePoint)) {
                     error(Lexer.message(MSG_ILLEGAL_IDENTIFIER_CHARACTER), TokenType.IDENT, start, position - start);
                 }
-            } else if (IdentUtils.isIdentifierPart(ch0)) {
-                skip(1);
             } else if (Character.isHighSurrogate(ch0) && Character.isLowSurrogate(ch1) && IdentUtils.isIdentifierPart(Character.toCodePoint(ch0, ch1))) {
                 skip(2);
             } else {
                 break;
             }
+            end = position;
         }
 
         // Length of identifier sequence.

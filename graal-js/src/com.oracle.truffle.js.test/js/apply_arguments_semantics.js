@@ -228,3 +228,25 @@ async function applyAfterAwait() {
 applyAfterAwait(13, 14).then(result => {
     assertSameContent([13, 14], result);
 });
+
+(function testApplyArrayStorage() {
+    for (const invoke of [args => collect.apply(null, args), args => Reflect.apply(collect, null, args)]) {
+        assertSameContent([1, 2, 3], invoke([1, 2, 3]));
+        const args = [];
+        args.push(-1, 0, 2147483647);
+        assertSameContent([-1, 0, 2147483647], invoke(args));
+        args.push(4);
+        assertThrows(() => invoke(args), RangeError);
+        args.length = 2;
+        args.length = 3;
+        Object.setPrototypeOf(args, {2: 42});
+        assertSameContent([-1, 0, 42], invoke(args));
+        Object.defineProperty(args, 0, {get() { args[1] = 7; return 6; }});
+        assertSameContent([6, 7, 42], invoke(args));
+
+        const reads = [];
+        const proxy = new Proxy([1, 2], {get(a, key) { reads.push(key); return a[key]; }});
+        assertSameContent([1, 2], invoke(proxy));
+        assertSameContent(['length', '0', '1'], reads);
+    }
+})();

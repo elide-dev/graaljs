@@ -510,10 +510,7 @@ public final class FunctionPrototypeBuiltins extends JSBuiltinsContainer.SwitchE
 
         private Object apply(Object function, Object target, Object args) {
             int maxApplyArgumentLength = getContext().getLanguageOptions().maxApplyArgumentLength();
-            Object[] applyUserArgs = toObjectArray.executeObjectArray(args, maxApplyArgumentLength);
-            assert applyUserArgs.length <= maxApplyArgumentLength;
-            Object[] passedOnArguments = JSArguments.create(target, function, applyUserArgs);
-            return call.executeCall(passedOnArguments);
+            return call.executeCall(toObjectArray.executeApplyArguments(target, function, args, maxApplyArgumentLength));
         }
 
         @SuppressWarnings("unused")

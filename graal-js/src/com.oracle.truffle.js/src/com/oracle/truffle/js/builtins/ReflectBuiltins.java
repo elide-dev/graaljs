@@ -212,10 +212,7 @@ public class ReflectBuiltins extends JSBuiltinsContainer.SwitchEnum<ReflectBuilt
 
         private Object apply(Object target, Object thisArgument, Object argumentsList) {
             int maxApplyArgumentLength = getContext().getLanguageOptions().maxApplyArgumentLength();
-            Object[] applyUserArgs = toObjectArray.executeObjectArray(argumentsList, maxApplyArgumentLength);
-            assert applyUserArgs.length <= maxApplyArgumentLength;
-            Object[] passedOnArguments = JSArguments.create(thisArgument, target, applyUserArgs);
-            return call.executeCall(passedOnArguments);
+            return call.executeCall(toObjectArray.executeApplyArguments(thisArgument, target, argumentsList, maxApplyArgumentLength));
         }
 
         @SuppressWarnings("unused")

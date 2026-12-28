@@ -115,6 +115,6 @@ if __name__ == "__main__":
     sources = [p for p in implementation if p not in HOST_DRIVERS]
     if Path("java/TypeScriptLanguage.java") not in sources:
         sys.exit("Missing TypeScript language sources")
-    analyze(root, cache, [*sources, ENGINE, BYTECODE, PARSER / "JavaScriptTranslator.java", EVALUATOR, LOADER,
+    analyze(root, cache, [*sources, ENGINE, BYTECODE, PARSER / "JavaScriptTranslator.java", EVALUATOR, LOADER, LOADER.with_name("JSModuleData.java"),
                           COMMON_JS / "CommonJSRequireBuiltin.java", COMMON_JS / "NpmCompatibleESModuleLoader.java",
                           COMMON_JS / "CommonJSResolveBuiltin.java", COMMON_JS / "GlobalCommonJSRequireBuiltins.java"])

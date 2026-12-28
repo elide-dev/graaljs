@@ -84,6 +84,7 @@ import com.oracle.truffle.js.runtime.objects.JSDynamicObject;
 import com.oracle.truffle.js.runtime.objects.JSModuleData;
 import com.oracle.truffle.js.runtime.objects.JSModuleRecord;
 import com.oracle.truffle.js.runtime.objects.JSObject;
+import com.oracle.truffle.js.runtime.objects.ScriptOrModule;
 import com.oracle.truffle.js.runtime.objects.Undefined;
 import com.oracle.truffle.js.test.JSTest;
 import com.oracle.truffle.js.test.TestHelper;
@@ -101,17 +102,20 @@ public class BytecodeSourceUnitTest extends JSTest {
                 Source display = Source.newBuilder(JavaScriptLanguage.ID, "@".repeat(input.getLength()), "display").build();
                 var tree = GraalJSParserHelper.parseScript(context, input, context.getParserOptions());
                 AtomicInteger updates = new AtomicInteger();
-                ScriptNode script = JavaScriptTranslator.translateParsedScript(NodeFactory.getInstance(context), context, display, tree, () -> {
+                ScriptOrModule referrer = new ScriptOrModule(context, display);
+                ScriptNode script = JavaScriptTranslator.translateParsedScript(NodeFactory.getInstance(context), referrer, tree, () -> {
                     updates.incrementAndGet();
                     return GraalJSParserHelper.parseScript(context, input, context.getParserOptions());
                 });
                 var roots = ((JSBytecodeRootNode) script.getRootNode()).getRootNodes();
                 assertEquals(2, roots.count());
+                assertSame(referrer, ((JSBytecodeRootNode) script.getRootNode()).getActiveScriptOrModule());
                 assertEquals(42, script.run(helper.getRealm()));
                 assertEquals(0, updates.get());
                 roots.update(BytecodeConfig.COMPLETE);
                 assertEquals(1, updates.get());
                 assertEquals(2, roots.count());
+                assertSame(referrer, ((JSBytecodeRootNode) script.getRootNode()).getActiveScriptOrModule());
                 assertEquals(42, script.run(helper.getRealm()));
             } finally {
                 helper.leaveContext();
@@ -131,10 +135,12 @@ public class BytecodeSourceUnitTest extends JSTest {
                 var options = context.getParserOptions().withStrict(true);
                 var tree = GraalJSParserHelper.parseModule(context, input, options);
                 AtomicInteger updates = new AtomicInteger();
-                JSModuleData module = JavaScriptTranslator.translateParsedModule(NodeFactory.getInstance(context), context, display, tree, () -> {
+                var referrer = new JSModuleData(tree.getModule(), context, display);
+                JSModuleData module = JavaScriptTranslator.translateParsedModule(NodeFactory.getInstance(context), referrer, tree, () -> {
                     updates.incrementAndGet();
                     return GraalJSParserHelper.parseModule(context, input, options);
                 });
+                assertSame(referrer, module);
                 var roots = ((JSBytecodeRootNode) module.getFunctionData().getRootNode()).getRootNodes();
                 ScriptNode script = GraalJSEvaluator.createModuleScript(module, JSModuleRecord::new);
                 JSDynamicObject namespace = (JSDynamicObject) script.run(helper.getRealm());

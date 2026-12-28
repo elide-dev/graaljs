@@ -150,15 +150,22 @@ public final class JavaScriptTranslator {
      * equivalent fresh IR for bytecode instrumentation, without retaining the initial tree.
      */
     public static ScriptNode translateParsedScript(NodeFactory factory, JSContext context, Source source, FunctionNode tree, Supplier<FunctionNode> reparse) {
+        return translateParsedScript(factory, factory.createScript(context, source), tree, reparse);
+    }
+
+    /** Preserve the frontend's script as the referrer for dynamic imports, including after bytecode updates. */
+    public static ScriptNode translateParsedScript(NodeFactory factory, ScriptOrModule script, FunctionNode tree, Supplier<FunctionNode> reparse) {
         if (!tree.isScript()) {
             throw new IllegalArgumentException("root function node is not a script");
         }
+        JSContext context = script.getContext();
+        Source source = script.getSource();
         boolean strict = context.getParserOptions().strict();
         if (context.getLanguageOptions().bytecodeInterpreter()) {
-            var recipe = new BytecodeSourceUnit.ParsedScriptRecipe(factory, context, source, strict, factory.createScript(context, source), reparse);
+            var recipe = new BytecodeSourceUnit.ParsedScriptRecipe(factory, context, source, strict, script, reparse);
             return BytecodeSourceUnit.createScript(recipe, tree);
         }
-        return translateFunction(factory, context, null, source, strict, tree);
+        return translateScript(newTranslator(factory, context, source, 0, null, strict, script), tree);
     }
 
     public static JSModuleData translateModule(NodeFactory factory, JSContext context, Source source) {
@@ -171,10 +178,19 @@ public final class JavaScriptTranslator {
      * their own IR must also supply its reparser for bytecode updates. Null selects the JS parser.
      */
     public static JSModuleData translateParsedModule(NodeFactory factory, JSContext context, Source source, FunctionNode parsed, Supplier<FunctionNode> reparse) {
+        return translateParsedModule(factory, new JSModuleData(parsed.getModule(), context, source), parsed, reparse);
+    }
+
+    /** Translate into the frontend's module data so dynamic imports retain the same referrer. */
+    public static JSModuleData translateParsedModule(NodeFactory factory, JSModuleData moduleData, FunctionNode parsed, Supplier<FunctionNode> reparse) {
         if (!parsed.isModule() || parsed.getModule() == null) {
             throw new IllegalArgumentException("root function node is not a module");
         }
-        JSModuleData moduleData = new JSModuleData(parsed.getModule(), context, source);
+        if (moduleData.getModule() != parsed.getModule() || moduleData.getFunctionData() != null) {
+            throw new IllegalArgumentException("expected fresh module data for the supplied parse tree");
+        }
+        JSContext context = moduleData.getContext();
+        Source source = moduleData.getSource();
         if (context.getLanguageOptions().bytecodeInterpreter()) {
             BytecodeSourceUnit.createModule(factory, context, source, moduleData, parsed, reparse);
             return moduleData;

@@ -46,6 +46,7 @@ import static com.oracle.truffle.js.runtime.array.TypedArray.BUFFER_TYPE_INTEROP
 import static com.oracle.truffle.js.runtime.array.TypedArray.BUFFER_TYPE_SHARED;
 
 import java.nio.ByteBuffer;
+import java.nio.ByteOrder;
 
 import com.oracle.truffle.api.CompilerDirectives;
 import com.oracle.truffle.api.CompilerDirectives.TruffleBoundary;
@@ -496,6 +497,12 @@ public abstract class JSConstructTypedArrayNode extends JSBuiltinNode {
         // truncation and rounding for the concrete destination type.
         if (type instanceof TypedArray.TypedIntArray intType) {
             if (elements instanceof int[] ints) {
+                // Both Int32 and Uint32 store exactly the source bits in native byte order.
+                // For short inputs keep the loop inline and avoid creating a temporary view.
+                if (intType.bytesPerElement() == Integer.BYTES && len >= 64) {
+                    putInt32s(buffer, ints, len);
+                    return;
+                }
                 for (int i = 0; i < len; i++) {
                     intType.setIntImpl(buffer, 0, i, ints[i], interop);
                     TruffleSafepoint.poll(node);
@@ -523,6 +530,12 @@ public abstract class JSConstructTypedArrayNode extends JSBuiltinNode {
             }
         }
         reportLoopCount(node, len);
+    }
+
+    @TruffleBoundary
+    private static void putInt32s(JSArrayBufferObject buffer, int[] ints, int len) {
+        ByteBuffer bytes = buffer instanceof JSArrayBufferObject.Heap heap ? ByteBuffer.wrap(heap.getByteArray()) : JSArrayBuffer.getDirectByteBuffer(buffer).duplicate();
+        bytes.order(ByteOrder.nativeOrder()).asIntBuffer().put(ints, 0, len);
     }
 
     private JSArrayBufferObject createTypedArrayBuffer(long length, InlinedBranchProfile errorBranch) {

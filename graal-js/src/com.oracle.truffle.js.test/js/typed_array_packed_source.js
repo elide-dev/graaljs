@@ -69,3 +69,21 @@ const exposed = mutable.values();
 assertSameContent([1000, -1, -2], Int32Array.from({[Symbol.iterator]() { return exposed; }}));
 mutable.push(42);
 assertTrue(exposed.next().done);
+
+// Exercise both sides of the bulk-copy threshold with extra backing capacity.
+for (const length of [63, 64, 65, 4097]) {
+    const ints = [];
+    for (let i = 0; i <= length; i++) {
+        ints.push([0x12345678, -1, 0, -2147483648, 2147483647][i % 5]);
+    }
+    ints.pop();
+    for (const C of [Int32Array, Uint32Array]) {
+        const expected = new C(length);
+        for (let i = 0; i < length; i++) expected[i] = ints[i];
+        for (const actual of [new C(ints), C.from(ints)]) {
+            assertSameContent(new Uint8Array(expected.buffer), new Uint8Array(actual.buffer));
+            actual[0] = 0;
+            assertSame(0x12345678, ints[0]);
+        }
+    }
+}

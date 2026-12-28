@@ -2967,16 +2967,11 @@ public final class ArrayPrototypeBuiltins extends JSBuiltinsContainer.SwitchEnum
                         @Cached JSToObjectArrayNode toObjectArray) {
             checkCompareCallableOrUndefined(compare);
             Object obj = toObject(thisObj);
-            // Performs LengthOfArrayLike(obj), too.
+            // Capture before sorting. A comparator may change the receiver's storage, but the
+            // snapshot of dense own integers contains only integers and no getters can run.
+            boolean packedInts = obj instanceof JSArrayObject source && JSArray.hasPackedIntElements(source);
             Object[] array = toObjectArray.executeObjectArray(obj);
             int length = array.length;
-            /*
-             * According to the spec, ArrayCreate should be performed before getting the elements,
-             * but since ArrayCreate is side-effect-free (not considering out-of-memory errors) for
-             * valid array lengths, it is alright to do it after.
-             */
-            JSArrayObject result = arrayCreate(length);
-
             if (compare instanceof JSFunctionObject function && length >= MIN_MERGE_SORT_LENGTH) {
                 mergeSort(array, function);
             } else {
@@ -2986,10 +2981,19 @@ public final class ArrayPrototypeBuiltins extends JSBuiltinsContainer.SwitchEnum
                 Boundaries.arraySort(array, comparator);
             }
 
+            // Creating this ordinary array cannot run guest code. No species lookup is needed.
+            reportLoopCount(length);
+            if (packedInts) {
+                int[] elements = new int[length];
+                for (int i = 0; i < length; i++) {
+                    elements[i] = (int) array[i];
+                }
+                return JSArray.createZeroBasedIntArray(getContext(), getRealm(), elements);
+            }
+            JSArrayObject result = arrayCreate(length);
             for (int i = 0; i < length; i++) {
                 write(result, i, array[i]);
             }
-            reportLoopCount(length);
             return result;
         }
     }

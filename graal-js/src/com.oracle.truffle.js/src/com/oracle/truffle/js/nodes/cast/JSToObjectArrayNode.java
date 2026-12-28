@@ -69,8 +69,6 @@ import com.oracle.truffle.js.runtime.JSConfig;
 import com.oracle.truffle.js.runtime.JSContext;
 import com.oracle.truffle.js.runtime.JSRuntime;
 import com.oracle.truffle.js.runtime.array.ScriptArray;
-import com.oracle.truffle.js.runtime.array.dyn.ConstantIntArray;
-import com.oracle.truffle.js.runtime.array.dyn.ZeroBasedIntArray;
 import com.oracle.truffle.js.runtime.builtins.JSArray;
 import com.oracle.truffle.js.runtime.builtins.JSArrayObject;
 import com.oracle.truffle.js.runtime.objects.JSObject;
@@ -100,20 +98,23 @@ public abstract class JSToObjectArrayNode extends JavaScriptBaseNode {
     public abstract Object[] executeObjectArray(Object value, int arrayLengthLimit);
 
     public final Object[] executeApplyArguments(Object thisArgument, Object function, Object argumentsList, int arrayLengthLimit) {
-        if (argumentsList instanceof JSArrayObject array && JSArray.isJSFastArray(array)) {
+        if (argumentsList instanceof JSArrayObject array && JSArray.hasPackedIntElements(array)) {
             long length = JSArray.arrayGetLength(array);
-            ScriptArray type = JSArray.arrayGetArrayType(array);
-            // Only dense own elements can be read without invoking getters or consulting prototypes.
-            if (length <= arrayLengthLimit && (type instanceof ConstantIntArray || (type instanceof ZeroBasedIntArray && JSArray.arrayGetUsedLength(array) == length))) {
-                int[] elements = (int[]) JSArray.arrayGetArray(array);
+            if (length <= arrayLengthLimit) {
                 Object[] args = JSArguments.createInitial(thisArgument, function, (int) length);
-                for (int i = 0; i < (int) length; i++) {
-                    JSArguments.setUserArgument(args, i, elements[i]);
-                }
+                copyPackedInts(array, args, JSArguments.RUNTIME_ARGUMENT_COUNT);
                 return args;
             }
         }
         return JSArguments.create(thisArgument, function, executeObjectArray(argumentsList, arrayLengthLimit));
+    }
+
+    private static void copyPackedInts(JSArrayObject array, Object[] destination, int offset) {
+        assert JSArray.hasPackedIntElements(array) && JSArray.arrayGetLength(array) == destination.length - offset;
+        Object elements = JSArray.arrayGetArray(array);
+        for (int i = 0; i < destination.length - offset; i++) {
+            destination[offset + i] = elements instanceof byte[] bytes ? (int) bytes[i] : ((int[]) elements)[i];
+        }
     }
 
     @NeverDefault
@@ -163,9 +164,12 @@ public abstract class JSToObjectArrayNode extends JavaScriptBaseNode {
         assert JSRuntime.longIsRepresentableAsInt(len);
 
         Object[] arr = new Object[iLen];
-        for (int index = 0; index < iLen; index++) {
-            Object value = readNode.executeWithTargetAndIndex(obj, index);
-            arr[index] = value;
+        if (obj instanceof JSArrayObject array && JSArray.hasPackedIntElements(array)) {
+            copyPackedInts(array, arr, 0);
+        } else {
+            for (int index = 0; index < iLen; index++) {
+                arr[index] = readNode.executeWithTargetAndIndex(obj, index);
+            }
         }
         return arr;
     }

@@ -122,3 +122,23 @@ stringArray.length = 3;
 stringArray.length = 5;
 assertSame('["0","1","2",null,null]', JSON.stringify(stringArray));
 assertSame('["a","B"]', JSON.stringify(['a','b'], (k, v) => k === '1' ? 'B' : v));
+
+// A replacer can change the array strategy between reads. Length is captured only once.
+const liveArray = ['start', 'deleted', 'replaced', 'removed'];
+let inheritedReads = 0;
+Object.setPrototypeOf(liveArray, {get 1() { ++inheritedReads; return 'inherited'; }});
+assertSame('["start","inherited","getter",null]', JSON.stringify(liveArray, function (key, value) {
+    if (key === '0') {
+        delete this[1];
+    } else if (key === '1') {
+        Object.defineProperty(this, '2', {get() { this.length = 3; return 'getter'; }});
+    }
+    return value;
+}));
+assertSame(1, inheritedReads);
+
+const liveNumbers = [1, 2, 3];
+assertSame('[1,"1",4.5]', JSON.stringify(liveNumbers, function (key, value) {
+    if (key === '0') this[1] = {toJSON(k) { liveNumbers[2] = 4.5; return k; }};
+    return value;
+}));

@@ -242,8 +242,20 @@ public abstract class JSONStringifyStringNode extends JavaScriptBaseNode {
 
     @TruffleBoundary
     private Object getPreparedJSONPropertyValueFromJSArray(JSONData data, int key, JSObject holder) {
-        Object value = JSObject.get(holder, key);
+        Object value = getArrayElement(holder, key);
         return prepareJSONPropertyValue(data, null, key, holder, value);
+    }
+
+    private static Object getArrayElement(JSObject holder, int index) {
+        // A previous toJSON or replacer can change storage, delete an element or install a getter.
+        // Inspect the current array on every read. Holes and slow arrays need ordinary lookup.
+        if (JSArray.isJSFastArray(holder)) {
+            ScriptArray type = JSArray.arrayGetArrayType(holder);
+            if (type.hasElement(holder, index)) {
+                return type.getElementInBounds(holder, index);
+            }
+        }
+        return JSObject.get(holder, index);
     }
 
     @TruffleBoundary

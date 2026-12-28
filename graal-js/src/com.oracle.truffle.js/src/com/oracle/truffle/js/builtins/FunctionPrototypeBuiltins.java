@@ -49,6 +49,7 @@ import com.oracle.truffle.api.dsl.Idempotent;
 import com.oracle.truffle.api.dsl.ImportStatic;
 import com.oracle.truffle.api.dsl.NeverDefault;
 import com.oracle.truffle.api.dsl.Specialization;
+import com.oracle.truffle.api.frame.VirtualFrame;
 import com.oracle.truffle.api.interop.InteropLibrary;
 import com.oracle.truffle.api.interop.UnsupportedMessageException;
 import com.oracle.truffle.api.library.CachedLibrary;
@@ -159,7 +160,7 @@ public final class FunctionPrototypeBuiltins extends JSBuiltinsContainer.SwitchE
             case apply:
                 return JSApplyNodeGen.create(context, builtin, args().withThis().fixedArgs(2).createArgumentNodes(context));
             case call:
-                return JSCallNodeGen.create(context, builtin, args().withThis().fixedArgs(1).varArgs().createArgumentNodes(context));
+                return JSCallNodeGen.create(context, builtin, args().withThis().fixedArgs(1).createArgumentNodes(context));
             case _hasInstance:
                 return HasInstanceNodeGen.create(context, builtin, args().withThis().fixedArgs(1).createArgumentNodes(context));
         }
@@ -536,8 +537,15 @@ public final class FunctionPrototypeBuiltins extends JSBuiltinsContainer.SwitchE
         }
 
         @Specialization
-        protected Object call(Object function, Object target, Object[] args) {
-            return callNode.executeCall(JSArguments.create(target, function, args));
+        protected Object call(VirtualFrame frame, Object function, Object target) {
+            Object[] args = frame.getArguments();
+            // Skip thisArg and copy the remaining arguments directly into the callee's frame.
+            int count = JSArguments.getUserArgumentCount(args) - 1;
+            Object[] callArgs = JSArguments.createInitial(target, function, Math.max(0, count));
+            if (count > 0) {
+                JSArguments.arraycopy(args, JSArguments.RUNTIME_ARGUMENT_COUNT + 1, callArgs, JSArguments.RUNTIME_ARGUMENT_COUNT, count);
+            }
+            return callNode.executeCall(callArgs);
         }
 
         @Override

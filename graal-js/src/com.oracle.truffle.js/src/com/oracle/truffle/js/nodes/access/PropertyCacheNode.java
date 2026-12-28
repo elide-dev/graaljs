@@ -282,12 +282,18 @@ public abstract class PropertyCacheNode<T extends PropertyCacheNode.CacheNode<T>
     }
 
     protected abstract static class AbstractSingleRealmShapeCheckNode extends AbstractShapeCheckNode {
+        protected AbstractSingleRealmShapeCheckNode(Shape shape, JSContext context) {
+            super(shape);
+            assert !context.isMultiContext();
+        }
+    }
+
+    protected abstract static class AbstractPrototypeAssumptionCheckNode extends AbstractSingleRealmShapeCheckNode {
         @CompilationFinal(dimensions = 1) protected final Assumption[] assumptions;
 
-        protected AbstractSingleRealmShapeCheckNode(Shape shape, Assumption[] assumptions, JSContext context) {
-            super(shape);
+        protected AbstractPrototypeAssumptionCheckNode(Shape shape, Assumption[] assumptions, JSContext context) {
+            super(shape, context);
             this.assumptions = assumptions;
-            assert !context.isMultiContext();
         }
 
         @ExplodeLoop
@@ -302,7 +308,7 @@ public abstract class PropertyCacheNode<T extends PropertyCacheNode.CacheNode<T>
         }
     }
 
-    protected abstract static class AbstractFinalPrototypeShapeCheckNode extends AbstractSingleRealmShapeCheckNode {
+    protected abstract static class AbstractFinalPrototypeShapeCheckNode extends AbstractPrototypeAssumptionCheckNode {
         private final JSDynamicObject prototype;
 
         protected AbstractFinalPrototypeShapeCheckNode(Shape shape, Assumption[] assumptions, JSDynamicObject prototype, JSContext context) {
@@ -399,23 +405,20 @@ public abstract class PropertyCacheNode<T extends PropertyCacheNode.CacheNode<T>
      * @see JSConfig#SkipGlobalShapeCheck
      */
     protected static final class ConstantObjectAssumptionShapeCheckNode extends AbstractSingleRealmShapeCheckNode {
-        private static final int STABLE_PROPERTY_ASSUMPTION_INDEX = 1;
+        private final Assumption validShape;
+        private final Assumption stableProperty;
+        private final Assumption singleRealm;
 
-        private ConstantObjectAssumptionShapeCheckNode(Shape shape, Assumption[] assumptions, JSContext context) {
-            super(shape, assumptions, context);
+        private ConstantObjectAssumptionShapeCheckNode(Shape shape, Assumption stableProperty, JSContext context) {
+            super(shape, context);
+            this.validShape = shape.getValidAssumption();
+            this.stableProperty = stableProperty;
+            this.singleRealm = context.getSingleRealmAssumption();
         }
 
-        static AbstractShapeCheckNode create(Shape shape, JSDynamicObject thisObj, Object key, int depth, JSContext context) {
-            assert thisObj != null;
-            assert depth == 0;
-            Assumption[] ass = new Assumption[3];
-            int pos = 0;
-            ass[pos++] = shape.getValidAssumption();
-            assert pos == STABLE_PROPERTY_ASSUMPTION_INDEX;
-            ass[pos++] = JSShape.getPropertyAssumption(shape, key);
-            ass[pos++] = context.getSingleRealmAssumption();
-            assert pos == ass.length;
-            return new ConstantObjectAssumptionShapeCheckNode(shape, ass, context);
+        @Override
+        public boolean isValid() {
+            return validShape.isValid() && stableProperty.isValid() && singleRealm.isValid();
         }
 
         @Override
@@ -430,7 +433,7 @@ public abstract class PropertyCacheNode<T extends PropertyCacheNode.CacheNode<T>
 
         @Override
         protected boolean isUnstable() {
-            return shape.isValid() && !assumptions[STABLE_PROPERTY_ASSUMPTION_INDEX].isValid();
+            return shape.isValid() && !stableProperty.isValid();
         }
     }
 
@@ -441,7 +444,7 @@ public abstract class PropertyCacheNode<T extends PropertyCacheNode.CacheNode<T>
      * @see JSConfig#SkipFinalShapeCheck
      * @see JSConfig#SkipPrototypeShapeCheck
      */
-    protected static final class ConstantObjectPrototypeChainShapeCheckNode extends AbstractSingleRealmShapeCheckNode {
+    protected static final class ConstantObjectPrototypeChainShapeCheckNode extends AbstractPrototypeAssumptionCheckNode {
         private static final int STABLE_PROPERTY_ASSUMPTION_INDEX = 1;
 
         private final TruffleWeakReference<JSDynamicObject> prototype;
@@ -1276,11 +1279,13 @@ public abstract class PropertyCacheNode<T extends PropertyCacheNode.CacheNode<T>
         assert thisObj.getShape() == shape;
         // if isDefine is true, shape change is imminent, so don't use assumption
         if (!isDefine && (isConstantObjectFinal || (isGlobal() && JSConfig.SkipGlobalShapeCheck && getContext().isSingleRealm())) &&
-                        isPropertyAssumptionCheckEnabled() && JSShape.getPropertyAssumption(shape, key).isValid()) {
-            return ConstantObjectAssumptionShapeCheckNode.create(shape, thisObj, key, 0, getContext());
-        } else {
-            return new ShapeCheckNode(shape);
+                        isPropertyAssumptionCheckEnabled()) {
+            Assumption stableProperty = JSShape.getPropertyAssumption(shape, key);
+            if (stableProperty.isValid()) {
+                return new ConstantObjectAssumptionShapeCheckNode(shape, stableProperty, getContext());
+            }
         }
+        return new ShapeCheckNode(shape);
     }
 
     private AbstractShapeCheckNode createShapeCheckNodeDeeper(Shape shape, JSDynamicObject thisObj, JSDynamicObject protoAtDepth, int depth, boolean isConstantObjectFinal) {

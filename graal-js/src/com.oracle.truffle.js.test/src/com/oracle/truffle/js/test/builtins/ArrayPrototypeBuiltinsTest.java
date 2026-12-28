@@ -100,6 +100,41 @@ public class ArrayPrototypeBuiltinsTest {
     }
 
     @Test
+    public void testComparatorSnapshotAndStableMerges() {
+        executeSourceForResult("""
+                        for (const n of [31, 32, 33, 4095, 4096, 4097, 8193, 16385]) {
+                            const a = Array.from({length: n}, (_, i) => ({key: (i * 17) % 31, i}));
+                            a.length += 2;
+                            a[n] = undefined;
+                            const compare = (x, y) => x.key === y.key ? NaN : x.key - y.key;
+                            const copy = Object.freeze(a).toSorted(compare);
+                            if (copy === a || copy.length !== n + 2 || (n + 1) in a) throw Error('source');
+                            if (copy[n] !== undefined || copy[n+1] !== undefined || !Object.hasOwn(copy, n+1)) throw Error('holes');
+                            const sorted = a.slice().sort(compare);
+                            for (let i = 0; i < n; ++i) {
+                                if (a[i].i !== i || sorted[i] !== copy[i]) throw Error('snapshot');
+                                if (i && (compare(copy[i-1], copy[i]) > 0 ||
+                                    (copy[i-1].key === copy[i].key && copy[i-1].i >= copy[i].i))) throw Error('unstable');
+                            }
+                        }
+                        const source = Array.from({length: 65}, (_, i) => (i * 7) % 65);
+                        let first = true;
+                        const result = source.toSorted((x, y) => {
+                            if (first) {
+                                first = false;
+                                source.length = 0;
+                                Array.from({length: 50}, (_, i) => -i).toSorted((a,b) => a-b);
+                            }
+                            return {valueOf() { return x-y; }};
+                        });
+                        const err = {};
+                        try { result.toSorted(() => { throw err; }); throw Error('missing exception'); }
+                        catch (e) { if (e !== err) throw e; }
+                        result.length === 65 && result.every((x, i) => x === i);
+                        """, value -> assertTrue(value.asBoolean()));
+    }
+
+    @Test
     public void testFilterPackedIntRetention() {
         executeSourceForResult("""
                         function prefix(input, n) {

@@ -239,9 +239,11 @@ public final class GraalJSParserHelper {
             parser.parseFormalParameterList();
         }
         if (!body.isEmpty()) {
-            Parser parser = createParser(context, env, com.oracle.js.parser.Source.sourceFor(sourceName, body), errors, parserOptions,
-                            context.getLanguageOptions().validateRegExpLiterals());
-            parser.parseFunctionBody(generator, async);
+            context.checkFunctionBody(parserOptions, generator, async, body, () -> {
+                Parser parser = createParser(context, env, com.oracle.js.parser.Source.sourceFor(sourceName, body), errors, parserOptions,
+                                context.getLanguageOptions().validateRegExpLiterals());
+                parser.parseFunctionBody(generator, async);
+            });
         }
     }
 

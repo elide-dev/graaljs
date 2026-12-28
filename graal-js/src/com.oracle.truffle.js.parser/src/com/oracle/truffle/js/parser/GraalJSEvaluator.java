@@ -168,29 +168,10 @@ public final class GraalJSEvaluator implements JSParser {
             e.setLineNumber(e.getLineNumber() - 1); // undo the shift caused by the wrapping
             throw parserToJSError(null, e, context);
         }
-        StringBuilder code = new StringBuilder();
-        if (asyncFunction) {
-            code.append("(async function");
-        } else {
-            code.append("(function");
-        }
-        if (generatorFunction) {
-            code.append("*");
-        }
-        code.append(' ');
         boolean nashornCompat = context.getEcmaScriptVersion() == 5 && context.isOptionNashornCompatibilityMode();
-        if (!nashornCompat) {
-            code.append("anonymous");
-        }
-        code.append('(');
-        code.append(parameterList);
-        if (!nashornCompat) {
-            code.append('\n');
-        }
-        code.append(") {");
-        code.append(wrappedBody);
-        code.append("})");
-        Source source = Source.newBuilder(JavaScriptLanguage.ID, code.toString(), sourceName).cached(false).build();
+        String code = (asyncFunction ? "(async function" : "(function") + (generatorFunction ? "*" : "") +
+                        (nashornCompat ? " (" : " anonymous(") + parameterList + (nashornCompat ? ") {" : "\n) {") + wrappedBody + "})";
+        Source source = Source.newBuilder(JavaScriptLanguage.ID, code, sourceName).cached(false).build();
         return parseEval(context, null, null, source, false, null, activeScriptOrModule);
     }
 

@@ -67,3 +67,22 @@ for (const [input, position] of [["a", 1], ["b", 2]]) {
     assertSame(indices.groups.part, indices[position]);
     assertSame(undefined, indices[3 - position]);
 }
+
+// A boolean test must still update the match state without disturbing a later exec.
+const tested = /(?<letter>a)(.)/dg;
+assertSame(true, tested.test("xab"));
+assertSame(3, tested.lastIndex);
+assertSame("a", RegExp.$1);
+assertSame("b", RegExp.$2);
+assertSame(false, tested.test("xab"));
+assertSame(0, tested.lastIndex);
+assertSame("b", RegExp.$2);
+const detailed = tested.exec("yac");
+assertSame("a", detailed.groups.letter);
+assertSameContent([1, 2], detailed.indices.groups.letter);
+assertSameContent([2, 3], detailed.indices[2]);
+tested.exec = () => null;
+assertSame(false, tested.test("ab"));
+tested.exec = () => 42;
+assertThrows(() => tested.test("ab"), TypeError);
+assertThrows(() => Object.freeze(/a/g).test("a"), TypeError);

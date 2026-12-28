@@ -1,6 +1,7 @@
 package com.oracle.truffle.js.typescript;
 
 import java.lang.foreign.Arena;
+import java.lang.foreign.MemoryLayout;
 import java.lang.foreign.MemorySegment;
 import java.lang.foreign.ValueLayout;
 import java.nio.ByteBuffer;
@@ -12,6 +13,8 @@ import java.util.List;
 
 /** Isolated TS frontend. The result contains no pointers into the Oxc arena. */
 public final class TypeScript {
+    private static final MemoryLayout OUTPUTS = MemoryLayout.structLayout(ValueLayout.ADDRESS, ValueLayout.JAVA_LONG);
+
     private TypeScript() {}
 
     public enum Mode { STRIP, TYPED }
@@ -60,8 +63,8 @@ public final class TypeScript {
         validate(source);
         Native.load();
         try (var arena = Arena.ofConfined()) {
-            var data = arena.allocate(ValueLayout.ADDRESS);
-            var size = arena.allocate(ValueLayout.JAVA_LONG);
+            var data = arena.allocate(OUTPUTS);
+            var size = data.asSlice(ValueLayout.ADDRESS.byteSize(), ValueLayout.JAVA_LONG);
             var code = arena.allocateFrom(source);
             int bytes = Math.toIntExact(code.byteSize() - 1);
             int status = Native.parse(code, bytes, flags, data, size);

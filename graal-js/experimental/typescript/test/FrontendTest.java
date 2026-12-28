@@ -9,6 +9,10 @@ import org.graalvm.polyglot.Context;
 import org.graalvm.polyglot.PolyglotException;
 import org.graalvm.polyglot.Source;
 
+import com.oracle.js.parser.ir.AccessNode;
+import com.oracle.js.parser.ir.ExpressionStatement;
+import com.oracle.js.parser.ir.VarNode;
+
 public final class FrontendTest {
     private static final String SAMPLE = """
                     type Pair<T> = [T, T];
@@ -97,7 +101,22 @@ public final class FrontendTest {
         System.out.println("PASS Node fixture parsing " + mode);
     }
 
+    private static void sharedNames(Context context) {
+        String code = "const κόσμος = 42; const box = {κόσμος}; box.κόσμος";
+        var input = com.oracle.truffle.api.source.Source.newBuilder("ts", code, "names.ts").build();
+        var statements = DirectIR.parse(input).root().getBody().getStatements();
+        var declaration = ((VarNode) statements.getFirst()).getName();
+        var access = (AccessNode) ((ExpressionStatement) statements.getLast()).getExpression();
+        check(declaration.getNameTS() == access.getPropertyTS(), "Expected the same spelling to share storage");
+        check(declaration.getStart() < access.getStart(), "Each occurrence needs its own source position");
+        check(context.eval(direct(code, "names.ts")).asInt() == 42, code);
+        // Aa and BB have the same Java hash. Identical names can also be bound in unrelated scopes.
+        String nested = "const Aa = 40; const BB = 2; function add(Aa: number) {return Aa + BB;} add(Aa)";
+        check(context.eval(direct(nested, "collision.ts")).asInt() == 42, nested);
+    }
+
     private static void verifyDirect(Context context) {
+        sharedNames(context);
         String text = "/* 🚀 */ const π: number = 20;\nconst extra: number = 1; (π + extra) * 2";
         context.parse(direct("", "empty.ts"));
         var input = com.oracle.truffle.api.source.Source.newBuilder("ts", text, "direct.ts").build();

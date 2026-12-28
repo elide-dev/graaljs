@@ -5,6 +5,7 @@ import static com.oracle.truffle.js.typescript.TypeScript.require;
 import static java.lang.foreign.ValueLayout.*;
 
 import java.lang.foreign.Arena;
+import java.lang.foreign.MemoryLayout;
 import java.lang.foreign.MemorySegment;
 import java.util.List;
 
@@ -25,6 +26,8 @@ import com.oracle.truffle.js.typescript.TypeScript.TypeNode;
 
 /** Direct Oxc to GraalJS parser IR. No native references escape parse(). */
 record DirectIR(FunctionNode root, List<TypeNode> types, boolean commonJS, boolean needsImportAttributes) {
+    // The Linux x86-64 seam returns an arena, a record pointer and a u64 count.
+    private static final MemoryLayout OUTPUTS = MemoryLayout.structLayout(ADDRESS, ADDRESS, JAVA_LONG);
     private static final int AUTO = 0;
     private static final int MODULE = 1;
     private static final int SCRIPT = 2;
@@ -113,24 +116,26 @@ record DirectIR(FunctionNode root, List<TypeNode> types, boolean commonJS, boole
             TypeScript.validate(text);
             var code = scope.allocateFrom(text);
             int bytes = Math.toIntExact(code.byteSize() - 1);
-            var owner = scope.allocate(ADDRESS);
-            var data = scope.allocate(ADDRESS);
-            var length = scope.allocate(JAVA_LONG);
-            int status = lower(code, bytes, goal, owner, data, length);
+            // Give the native function independent out-pointers into one aligned allocation.
+            var outputs = scope.allocate(OUTPUTS);
+            var data = outputs.asSlice(ADDRESS.byteSize(), ADDRESS);
+            var length = outputs.asSlice(2 * ADDRESS.byteSize(), JAVA_LONG);
+            int status = lower(code, bytes, goal, outputs, data, length);
             if (status != 0 && status != 1 && status != 2) {
                 throw new IllegalStateException("Native TypeScript failure " + status);
             }
             if (status != 0) {
                 throw new TypeScriptSyntaxError(input.getName() + (status == 1 ? " invalid TypeScript" : " unsupported direct IR syntax"));
             }
-            var handle = owner.get(ADDRESS, 0);
+            var handle = outputs.get(ADDRESS, 0);
             require(!handle.equals(MemorySegment.NULL));
             try {
+                var records = data.get(ADDRESS, 0);
                 long count = length.get(JAVA_LONG, 0);
                 // One module header (even in an empty file), plus at most two records per byte.
-                require(count >= 0 && count <= 1 + 2L * bytes && !data.get(ADDRESS, 0).equals(MemorySegment.NULL));
+                require(count >= 0 && count <= 1 + 2L * bytes && !records.equals(MemorySegment.NULL));
                 long size = Math.multiplyExact(count, IrOp_LAYOUT.byteSize());
-                var ops = data.get(ADDRESS, 0).reinterpret(size, scope, null);
+                var ops = records.reinterpret(size, scope, null);
                 var result = new IRDecoder(input, text, new TypeScript.Offsets(text, bytes), ops).program((goal & COMMON_JS) != 0);
                 if ((goal & ~COMMON_JS) == SCRIPT) {
                     require(!result.root().isModule() || result.root().isAsync());

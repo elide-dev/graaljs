@@ -88,3 +88,26 @@ rows include the bounded scratch space added for validating type trees.
 | Bytecode | generics.mts | 796,348 → 569,658 | 65.77 → 44.23 | 143.53 → 142.71 | 47,593 → 31,254 |
 | Bytecode | async.mts | 628,594 → 527,905 | 51.04 → 39.62 | 143.29 → 142.57 | 33,824 → 27,469 |
 | Bytecode | flow.ts | 688,523 → 608,030 | 53.91 → 42.85 | 143.28 → 142.75 | 36,080 → 30,257 |
+
+### Shared names and native output storage
+
+Against the direct parser at `26957aa413b`, this pass interns identifier and
+property names within a parse, starts function operand stacks with four
+slots and places native output pointers in one aligned allocation. The
+earlier tables and these trials were run separately. Use the paired baselines.
+
+| Interpreter | Input | Instructions/parse | Wall µs/parse | Peak MiB | Java B/parse |
+|---|---|---:|---:|---:|---:|
+| AST | flow.ts | 393,629 → 368,237 | 25.59 → 25.80 | 139.26 → 139.09 | 26,232 → 25,736 |
+| AST | async.mts | 381,872 → 376,295 | 25.40 → 26.08 | 139.12 → 138.92 | 31,228 → 31,210 |
+| AST | await.cts | 145,868 → 143,375 | 9.96 → 9.98 | 138.16 → 138.00 | 13,185 → 13,185 |
+| AST | generics.mts | 423,011 → 416,133 | 27.70 → 26.38 | 139.17 → 138.66 | 31,937 → 31,532 |
+| Bytecode | flow.ts | 607,973 → 567,786 | 45.76 → 40.97 | 142.84 → 142.73 | 30,257 → 29,759 |
+| Bytecode | async.mts | 527,654 → 518,208 | 41.37 → 39.13 | 142.67 → 142.55 | 27,474 → 27,456 |
+| Bytecode | await.cts | 207,370 → 205,558 | 17.23 → 15.79 | 141.63 → 141.59 | 13,659 → 13,652 |
+| Bytecode | generics.mts | 569,380 → 560,801 | 45.50 → 43.38 | 142.70 → 142.57 | 31,257 → 30,859 |
+
+Instructions fell in all eight comparisons. The bytecode medians were faster
+on all four files. AST time rose on three inputs, most visibly on `async.mts`
+(+2.7%). The largest measured RSS change was 0.51 MiB. These short runs
+do not establish a reliable memory reduction or a suite-wide speedup.

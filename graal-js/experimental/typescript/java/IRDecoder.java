@@ -9,6 +9,7 @@ import java.lang.foreign.MemorySegment;
 import java.util.ArrayDeque;
 import java.util.ArrayList;
 import java.util.Arrays;
+import java.util.HashMap;
 import java.util.LinkedHashMap;
 import java.util.List;
 
@@ -51,6 +52,9 @@ import com.oracle.truffle.js.typescript.TypeScript.TypeNode;
 
 /** One synchronous reader per native lease. The cursor never escapes into parser IR. */
 final class IRDecoder {
+    private static final TruffleString IMPORT_META_NAME = Strings.constant("import.meta");
+    private static final TruffleString ARROW_NAME = Strings.constant(":=>");
+
     // Wire tags shared with direct.rs. See typescript.seam.
     private static final int NUMBER = 1;
     private static final int REFERENCE = 2;
@@ -115,12 +119,13 @@ final class IRDecoder {
     private final com.oracle.js.parser.Source source;
     private final TypeScript.Offsets offsets;
     private final MemorySegment ops;
+    private final HashMap<String, TruffleString> names = new HashMap<>();
     private final ArrayList<TypeNode> types = new ArrayList<>();
     private IRTypeTree typeTree;
     // Arrows can appear in the middle of an expression. Each function needs
     // its own operand stack and loop context, including concise arrows.
     private static final class Frame {
-        final ArrayDeque<Expression> stack = new ArrayDeque<>();
+        final ArrayDeque<Expression> stack = new ArrayDeque<>(4);
         int flags;
         int loopDepth;
 
@@ -292,7 +297,7 @@ final class IRDecoder {
             require(i == begin ? IdentUtils.isIdentifierStart(cp) : IdentUtils.isIdentifierPart(cp));
             i += Character.charCount(cp);
         }
-        return Strings.fromJavaString(text.substring(begin, finish));
+        return name(begin, finish);
     }
 
     private String moduleString(int begin, int finish) {
@@ -568,9 +573,14 @@ final class IRDecoder {
         require(end >= start + 2 && text.charAt(start) == '{' && text.charAt(end - 1) == '}');
     }
 
+    // Like the JS lexer, share immutable names within one parse, never across contexts.
+    private TruffleString name(int begin, int finish) {
+        return names.computeIfAbsent(text.substring(begin, finish), Strings::fromJavaString);
+    }
+
     private IdentNode identifier(int begin, int finish) {
         require(begin < finish);
-        return new IdentNode(Token.toDesc(TokenType.IDENT, begin, finish - begin), finish, Strings.fromJavaString(text.substring(begin, finish)));
+        return new IdentNode(Token.toDesc(TokenType.IDENT, begin, finish - begin), finish, name(begin, finish));
     }
 
     private static void declare(Scope scope, IdentNode id, int flags) {
@@ -774,7 +784,7 @@ final class IRDecoder {
             frame.flags |= flags & FunctionNode.USES_THIS;
         }
         return new FunctionNode(source, line, body.getToken(), finish, first, last, name, arrow ? Strings.EMPTY_STRING : name.getNameTS(),
-                        parameters.size(), parameters.size(), parameters, flags, body, null, null, arrow ? Strings.fromJavaString(":=>") : null);
+                        parameters.size(), parameters.size(), parameters, flags, body, null, null, arrow ? ARROW_NAME : null);
     }
 
     private boolean operand(Scope scope, int depth) {
@@ -813,7 +823,7 @@ final class IRDecoder {
             }
             case IMPORT_META -> {
                 require(module != null && aux == 0 && bits == 0 && end - start >= 11 && text.startsWith("import", start) && text.startsWith("meta", end - 4));
-                stack.push(new IdentNode(keyword(TokenType.IMPORT), end, Strings.fromJavaString("import.meta")).setIsImportMeta());
+                stack.push(new IdentNode(keyword(TokenType.IMPORT), end, IMPORT_META_NAME).setIsImportMeta());
             }
             case LITERAL -> {
                 if (aux == 4) {
@@ -839,7 +849,7 @@ final class IRDecoder {
                 int key = offsets.index(aux);
                 require(!stack.isEmpty() && stack.element().getStart() == start && stack.element().getFinish() < key && key < end);
                 var base = stack.pop();
-                stack.push(new AccessNode(base.getToken(), end, base, Strings.fromJavaString(text.substring(key, end))));
+                stack.push(new AccessNode(base.getToken(), end, base, name(key, end)));
             }
             case INDEX -> {
                 require(stack.size() >= 2 && text.charAt(end - 1) == ']');

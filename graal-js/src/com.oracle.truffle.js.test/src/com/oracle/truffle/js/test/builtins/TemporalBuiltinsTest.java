@@ -89,6 +89,23 @@ public class TemporalBuiltinsTest extends JSTest {
     }
 
     @Test
+    public void testExplicitUtcAliases() {
+        for (String zoneRules : new String[]{"false", "true"}) {
+            try (Context context = newContextBuilder(ID).option(TEMPORAL_NAME, "true").option("js.zone-rules-based-time-zones", zoneRules).option("js.locale", "es").build()) {
+                assertTrue(context.eval(ID, """
+                                const aliases = [["uTc", "UTC"], ["EtC/UTc", "Etc/UTC"], ["gmT", "GMT"], ["etc/GMT", "Etc/GMT"]];
+                                aliases.every(([timeZone, expected]) => {
+                                    const fmt = new Intl.DateTimeFormat("es", {timeZone, month: "long"});
+                                    const date = new Temporal.ZonedDateTime(0n, timeZone);
+                                    return fmt.resolvedOptions().timeZone === expected && fmt.format(0) === "enero" &&
+                                        date.timeZoneId === expected && date.offset === "+00:00";
+                                });
+                                """).asBoolean());
+            }
+        }
+    }
+
+    @Test
     public void testSystemTimeZoneWithSubMinuteOffset() {
         try (Context context = newContextBuilder(ID).option(TEMPORAL_NAME, "true").timeZone(ZoneId.of("+05:30:45")).build()) {
             assertEquals("+05:31", context.eval(ID, "Temporal.Now.timeZoneId()").asString());

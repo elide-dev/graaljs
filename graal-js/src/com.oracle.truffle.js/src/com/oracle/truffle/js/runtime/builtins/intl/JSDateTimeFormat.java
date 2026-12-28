@@ -118,6 +118,11 @@ public final class JSDateTimeFormat extends JSNonProxy implements JSConstructorF
 
     public static final JSDateTimeFormat INSTANCE = new JSDateTimeFormat();
 
+    private static final Pair<String, String> UTC = new Pair<>("UTC", "UTC");
+    private static final Pair<String, String> ETC_UTC = new Pair<>("Etc/UTC", "UTC");
+    private static final Pair<String, String> GMT = new Pair<>("GMT", "UTC");
+    private static final Pair<String, String> ETC_GMT = new Pair<>("Etc/GMT", "UTC");
+
     /**
      * Maps the upper-case version of a supported time zone to its case-regularized ID and its
      * primary ID.
@@ -912,7 +917,15 @@ public final class JSDateTimeFormat extends JSNonProxy implements JSConstructorF
     @TruffleBoundary
     private static Pair<String, String> getNamedTimeZoneIdentifier(String tzId) {
         String ucTzId = IntlUtil.toUpperCase(tzId);
-        return canonicalTimeZoneIDMap.get().get(ucTzId);
+        // Common system zones have fixed primary IDs. Preserve the alias for explicit options
+        // without resolving every IANA identifier on the first Intl or Temporal call.
+        return switch (ucTzId) {
+            case "UTC" -> UTC;
+            case "ETC/UTC" -> ETC_UTC;
+            case "GMT" -> GMT;
+            case "ETC/GMT" -> ETC_GMT;
+            default -> canonicalTimeZoneIDMap.get().get(ucTzId);
+        };
     }
 
     @TruffleBoundary

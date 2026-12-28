@@ -499,8 +499,8 @@ public final class IntlUtil {
     }
 
     private static boolean isAvailableLocale(JSContext ctx, Locale locale) {
-        // default locale might be missing in the available locale list
-        return getAvailableLocales().contains(locale) || ctx.getLocale().equals(locale);
+        // The default locale is always supported. Avoid enumerating ICU locales to confirm it.
+        return ctx.getLocale().equals(locale) || getAvailableLocales().contains(locale);
     }
 
     private static final LazyValue<Set<Locale>> AVAILABLE_LOCALES = new LazyValue<>(IntlUtil::initAvailableLocales);

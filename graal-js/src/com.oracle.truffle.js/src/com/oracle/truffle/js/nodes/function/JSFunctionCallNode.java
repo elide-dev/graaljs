@@ -1315,6 +1315,7 @@ public abstract class JSFunctionCallNode extends JavaScriptNode implements JavaS
         protected abstract JSFunctionData getFunctionData();
     }
 
+    @ExplodeLoop
     private static Object[] createBoundArguments(Object receiver, Object target, Object[] prefix, Object[] origArgs, boolean isNewTarget) {
         int skip = isNewTarget ? 1 : 0;
         int originalCount = JSArguments.getUserArgumentCount(origArgs);
@@ -1326,7 +1327,15 @@ public abstract class JSFunctionCallNode extends JavaScriptNode implements JavaS
         // Insert the bound prefix after any newTarget, copying the caller's arguments just once.
         JSArguments.setUserArguments(arguments, skip, prefix);
         int offset = JSArguments.RUNTIME_ARGUMENT_COUNT + skip;
-        JSArguments.arraycopy(origArgs, offset, arguments, offset + prefix.length, originalCount - skip);
+        int count = originalCount - skip;
+        if (CompilerDirectives.inCompiledCode() && CompilerDirectives.isPartialEvaluationConstant(count) && count <= 4) {
+            // A dynamic prefix length can otherwise force the caller's frame to materialize.
+            for (int i = 0; i < count; i++) {
+                arguments[offset + prefix.length + i] = origArgs[offset + i];
+            }
+        } else {
+            JSArguments.arraycopy(origArgs, offset, arguments, offset + prefix.length, count);
+        }
         return arguments;
     }
 

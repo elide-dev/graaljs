@@ -95,3 +95,13 @@ for (const target of [outerBound, innerBound, AlternateTarget]) {
     assertSame(constructed.target.prototype, Object.getPrototypeOf(constructed.receiver));
 }
 assertSameContent([1, 2], new outerBound().values);
+
+// Exercise fixed arities on either side of the compiled bound-copy limit.
+function invokeFour(fn) { return fn(1, 2, 3, 4); }
+function invokeFive(fn) { return fn(1, 2, 3, 4, 5); }
+for (const prefix of [[], [0], [-1, 0]]) {
+    const fn = captureBound.bind(holder, ...prefix);
+    assertSameContent([...prefix, 1, 2, 3, 4], invokeFour(fn).values);
+    assertSameContent([...prefix, 1, 2, 3, 4, 5], invokeFive(fn).values);
+    assertSameContent([...prefix, 1, 2, 3, 4], Reflect.construct(fn, [1, 2, 3, 4], AlternateTarget).values);
+}

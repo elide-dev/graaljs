@@ -352,10 +352,7 @@ public final class Lexer extends Scanner implements StringPool {
      * @param addEOL true if EOL token should be recorded.
      */
     private void skipLine(final boolean addEOL) {
-        // Ignore characters.
-        while (!isEOL(ch0) && !atEOF()) {
-            skip(1);
-        }
+        skipUntilEOL();
         // Skip over end of line.
         skipEOL(addEOL);
     }
@@ -446,6 +443,12 @@ public final class Lexer extends Scanner implements StringPool {
         while (isWhitespace(ch0)) {
             if (isEOL(ch0)) {
                 skipEOL(addEOL);
+            } else if (ch0 == ' ' && ch1 == ' ') {
+                int end = position + 2;
+                while (end < limit && content.charAt(end) == ' ') {
+                    end++;
+                }
+                skip(end - position);
             } else {
                 skip(1);
             }
@@ -453,10 +456,11 @@ public final class Lexer extends Scanner implements StringPool {
     }
 
     private void skipUntilEOL() {
-        // Scan for EOL.
-        while (!atEOF() && !isEOL(ch0)) {
-            skip(1);
+        int end = position;
+        while (end < limit && !isEOL(content.charAt(end))) {
+            end++;
         }
+        skip(end - position);
     }
 
     private void skipSingleLineComment() {
@@ -488,7 +492,15 @@ public final class Lexer extends Scanner implements StringPool {
             if (isEOL(ch0)) {
                 skipEOL(true);
             } else {
-                skip(1);
+                int end = position + 1;
+                while (end < limit) {
+                    char c = content.charAt(end);
+                    if (c == '*' || isEOL(c)) {
+                        break;
+                    }
+                    end++;
+                }
+                skip(end - position);
             }
         }
 

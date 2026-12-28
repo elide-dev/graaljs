@@ -194,8 +194,10 @@ public final class Lexer extends Scanner implements StringPool {
 
         this.pauseOnFunctionBody = pauseOnFunctionBody;
         this.internedStrings = new HashMap<>();
-        this.identifierNames = new String[IDENTIFIER_CACHE_SIZE];
-        this.identifierValues = new TruffleString[IDENTIFIER_CACHE_SIZE];
+        // Skip both tables for short sources with fewer than two characters per slot.
+        boolean cacheIdentifiers = len >= 2 * IDENTIFIER_CACHE_SIZE;
+        this.identifierNames = cacheIdentifiers ? new String[IDENTIFIER_CACHE_SIZE] : null;
+        this.identifierValues = cacheIdentifiers ? new TruffleString[IDENTIFIER_CACHE_SIZE] : null;
     }
 
     private Lexer(final Lexer lexer, final State state) {
@@ -930,6 +932,10 @@ public final class Lexer extends Scanner implements StringPool {
             return stringIntern(source.getString(start, length));
         }
 
+        if (identifierNames == null) {
+            return decodeIdent(source.getString(start, length), start, length);
+        }
+
         // Use the raw spelling as the key. Always compare the full range on a slot hit.
         int slot = (length * 7 + 2 * content.charAt(start) + content.charAt(start + length - 1)) & (IDENTIFIER_CACHE_SIZE - 1);
         String name = identifierNames[slot];
@@ -938,7 +944,7 @@ public final class Lexer extends Scanner implements StringPool {
         }
 
         name = source.getString(start, length);
-        TruffleString value = name.indexOf('\\') < 0 ? stringIntern(name) : valueOfEscapedIdent(start, length);
+        TruffleString value = decodeIdent(name, start, length);
         if (value != null) {
             identifierNames[slot] = name;
             identifierValues[slot] = value;
@@ -946,7 +952,11 @@ public final class Lexer extends Scanner implements StringPool {
         return value;
     }
 
-    private TruffleString valueOfEscapedIdent(final int start, final int length) {
+    private TruffleString decodeIdent(final String name, final int start, final int length) {
+        if (name.indexOf('\\') < 0) {
+            return stringIntern(name);
+        }
+
         // End of scan.
         final int end = start + length;
         // Buffer for recording characters.

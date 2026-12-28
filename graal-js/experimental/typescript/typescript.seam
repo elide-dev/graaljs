@@ -1,6 +1,6 @@
 # For parse, bit 0 retains the type tree. Bit 1 selects module grammar. Inputs are UTF-8.
 # Owned output holds a binary edit plan (0) or UTF-8 diagnostic (1). Free once.
-module graaljs_ts abi=5 target=x86_64-unknown-linux-gnu java_package=com.oracle.truffle.js.typescript java_class=TsNatives
+module graaljs_ts abi=6 target=x86_64-unknown-linux-gnu java_package=com.oracle.truffle.js.typescript java_class=TsNatives
 
 # Stable bootstrap. Compare Myna fingerprints before calling any data-bearing API.
 # Bump the module ABI for changes to record semantics, even with unchanged widths.
@@ -41,22 +41,31 @@ end
 # 39 request (span=quoted path). The latest request applies to following imports
 # and re-exports. Repeated requests retain their source order.
 # 40 import (span=local name, aux=0 named/1 default/2 namespace). Named imports
-# pack the imported name span in bits (start << 32 | end).
+# pack the imported name span in bits (start << 32 | end). External names
+# may be unescaped strings including the quotes. Local bindings are identifiers.
 # 41 export (aux=0 local/1 indirect/2 star/3 default function/4 namespace alias).
 # Local and indirect exports carry the local or imported name as span and the
 # exported name in bits. Others span the star declaration, function name or alias.
 # 42 default expression (span=whole declaration), after the expression in the
 # statement stream. This creates its own export and has no preamble entry.
 # 43 import.meta expression (span=entire expression, aux/bits zero). Forces module mode.
+# 44 await (span=entire expression, aux/bits zero), follows its argument.
+# 45 dynamic import (span=entire expression, aux=1 or 2, bits zero), follows
+# the specifier and optional options expression. Never a static request.
+# 46 async function and 47 async arrow follow 8/24 respectively, with the
+# initial async keyword included in the span.
 # Whole type-only declarations and nonempty lists of only type specifiers
 # vanish. An unused import binding is omitted. A request remains for any
 # surviving value binding, a bare import or an explicit empty import list.
 # Auto detection keeps the module goal even if all requests disappear.
 # Script-only goals permit type-only declarations without enabling strict mode.
-# Low eight bits hold the tag. Only annotations (6, 10, 11) use upper bits:
-# tag >> 8 = 0 number, 1 string, 2 boolean, 3 void.
-# A function opens with 8, followed by (9 10?)* 11? 12 statements 13.
-# An arrow uses 24 instead of 8, with either a block body or 25 expression 26.
+# Low eight bits hold the tag. Only annotations (6, 10, 11, 48) use upper bits:
+# tag >> 8 = 0 number, 1 string, 2 boolean, 3 void, or 4 Promise (11 only).
+# A Promise return has 11 (aux=Promise start, bits=owner as usual) followed by
+# 48 (span=type arguments including brackets, aux=Promise end, bits=packed
+# primitive keyword span). Packing uses start << 32 | end in UTF-8 bytes.
+# A function opens with 8 or 46, followed by (9 10?)* (11 48?)? 12 statements 13.
+# An arrow uses 24 or 47, with either a block body or 25 expression 26.
 # Binding annotations precede the initializer to retain preorder metadata.
 # A block opens with 14 and ends with 13. Single statements in control bodies
 # use the same pair with aux=1 and the full statement span on both records.
@@ -69,7 +78,9 @@ struct IrOp size=24 align=8
   field aux type=u32 offset=12
   field bits type=u64 offset=16
 end
-# For lower, flags=0 auto, 1 force module, 2 require script.
+# For lower, flags=0 auto, 1 force module, 2 script unless promoted by
+# top-level await. A non-module goal can be promoted to a strict module when
+# an unbound top-level await was initially parsed as an identifier.
 # Add 4 to goal 0 or 2 for a CommonJS wrapper permitting top-level returns
 # when the resulting program is a script. A hashbang never changes spans.
 import lower symbol=graaljs_ts_lower return=i32 error=no_failure nounwind=true@explicit_contract native_leaf=false@explicit_contract

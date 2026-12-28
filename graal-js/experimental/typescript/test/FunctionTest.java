@@ -114,6 +114,31 @@ final class FunctionTest {
         check(hints.getFirst().owner().text(ADD).equals("π: number"), hints);
     }
 
+    private static DirectIR parseModule(String text) {
+        return DirectIR.parse(com.oracle.truffle.api.source.Source.newBuilder("ts", text, "async.mts").build());
+    }
+
+    private static void comparePromiseMetadata() {
+        String text = """
+                        /* 🚀 */ export async function load(π: number): Promise /* π */ < /* 🚀 */ number > {
+                            return await π;
+                        }
+                        async function discard(): Promise<void> { await 0; }
+                        function plain(): Promise<string> { return Promise.resolve('ok'); }
+                        """;
+        var ir = parseModule(text);
+        var reference = TypeScript.parse(text, TypeScript.Mode.TYPED, true);
+        check(!ir.types().isEmpty() && ir.types().equals(reference.types()), ir.types());
+        check(reference.hints().size() == 1 && reference.hints().getFirst().ownerKind().equals("FormalParameter"), reference.hints());
+        check(!ir.root().isAsync(), "nested await marked the module async");
+        check(parseModule("if (true) { await 1; }").root().isAsync(), "module await inside a block");
+        check(!parseModule("const f = async () => await 42;").root().isAsync(), "arrow await marked the module async");
+        check(!parseModule("import('x' /* , */)").needsImportAttributes(), "comma in a comment");
+        check(!parseModule("import('x' // ,\n)").needsImportAttributes(), "comma in a line comment");
+        check(parseModule("import('x' /* , */ ,)").needsImportAttributes(), "trailing import comma");
+        check(parseModule("const f = () => import('x', {});").needsImportAttributes(), "import options in nested arrow");
+    }
+
     private static void checkAnnotations(Context ts) {
         String text = """
                         function join(a: string, b: string): string { return a + b; }
@@ -168,6 +193,7 @@ final class FunctionTest {
 
     static void run(boolean bci) {
         compareMetadata();
+        comparePromiseMetadata();
         compareExecution(bci, false);
         if (!bci) {
             compareExecution(false, true);
@@ -248,7 +274,8 @@ final class FunctionTest {
                             "function f(x) { let x = 2; }", "function f() { const y = 1; let y = 2; }",
                             "function f(x = 1) { return x; }", "function f(x?: number) { return x; }",
                             "function f(...xs: number[]) { return xs; }", "function f<T>(x: T): T { return x; }",
-                            "async function f() { return 1; }", "function* f() { yield 1; }",
+                            "async function* f() { yield 1; }", "function* f() { yield 1; }",
+                            "async function f(): Promise<unknown> {}", "async function f(): Promise<Promise<number>> {}",
                             "function f(x: unknown) { return x; }", "function f() { return arguments; }",
                             "f(...args)", "f?.(1)", "f<number>(1)", "obj?.f(1)", "eval(1)")) {
                 reject(ts, text);

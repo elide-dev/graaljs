@@ -26,12 +26,15 @@ cd experimental/typescript
 ./run.sh functions.ts --ir
 ./run.sh flow.ts --ir
 ./run.sh modules/entry.mts --entry
+./run.sh modules/async.mts --entry
 ```
 
-All six executions print 42. The functions example updates two independent
+All seven executions print 42. The functions example updates two independent
 closures. The flow example sums positive values from an array of objects
 using a typed arrow and a loop. The module example uses an extensionless
-ES import and a CommonJS dependency. `--entry` enables host file access for
+ES import and a CommonJS dependency. The async example checks that
+`require("./math.mts")` and `await import("./math")` see one namespace,
+then reads a CommonJS default export. `--entry` enables host file access for
 dependency loading. Use it only on trusted programs. Inspection prints the type tree and three
 numeric guard candidates without executing the program. After frontend changes,
 rerun just the last command of interest. Cargo generates Rust ABI checks and
@@ -65,7 +68,7 @@ TS_ELIDE="$HOME/workspace/labs/WHIPLASH-main/.dev/artifacts/native/elide/elide" 
 `./check.sh` checks Rust formatting, Clippy with warnings as errors, native
 tests and the Java integration suite against both debug and optimized native
 libraries. It also runs [Trufflecheck](TRUFFLECHECK.md) on the frontend and
-nine engine integration files. Changes to the reviewed engine diagnostics
+ten engine integration files. Changes to the reviewed engine diagnostics
 or any new findings fail the check. The script runs locally after the mx
 build. It is independent of the default JS build and CI. For rapid iteration,
 `./run.sh` runs just the Java suite against one build. Test sources are separate from the runner.
@@ -78,11 +81,13 @@ build. It is independent of the default JS build and CI. For rapid iteration,
 | Record decoding checks structure | BoundaryTest injects unknown tags, partial stacks, truncated results, invalid counts, parent indices, broken scope nesting, mismatched arity and UTF-8 boundaries. |
 | JS behavior agrees on the tested subset | FrontendTest compares 320 arithmetic programs with ordinary GraalJS on each interpreter, including NaN, infinity and signed zero. It also checks lexical scope, option guards, invalid syntax and source offsets. |
 | Functions preserve lexical state | FunctionTest compares with a separate JS realm using eager and lazy AST translation and bytecode execution. It covers shadowing, hoisting, mutable captures, argument order, missing arguments, temporal dead zones and writes to constants. |
-| Control flow and property operations preserve JS behavior | FlowTest compares 123 programs per eager AST, lazy AST and bytecode configuration. Cases include per-iteration captures, lexical `this`, short-circuit evaluation, receiver binding, evaluation order, Unicode strings and arrow name inference. It also checks thrown values, error classes and retained type spans. |
+| Control flow and property operations preserve JS behavior | FlowTest compares 125 programs per eager AST, lazy AST and bytecode configuration. Cases include per-iteration captures, lexical `this`, short-circuit evaluation, receiver binding, evaluation order, Unicode strings and arrow name inference. It also checks thrown values, error classes and retained type spans. |
 | Bytecode updates use the right parser | FunctionTest upgrades three live roots to complete instrumentation and calls the existing closure again. BytecodeSourceUnitTest exercises the generic handoff with a display source that cannot be parsed as JS. |
 | Type information cannot change execution | Hints are descriptive. Tests pass a string to a number-annotated function and check JS concatenation. |
 | Module graphs preserve identity and ordering | ModuleTest compares paired JS and TS graphs, cycles, live exports, strictness, import.meta, errors, and denied I/O. ResolutionTest checks actual file paths, URI-only entries, source fallbacks, mixed JS graphs and unused imports. |
 | CommonJS uses the realm cache | CommonJSTest checks wrapper bindings, delayed and detached resolution, top-level returns, partial exports in cycles, retries after throws and shared identity across import and require. |
+| Async modules honor dependency order | AsyncModuleTest checks promise jobs, import options, syntax errors, rejected evaluations, mixed-language graphs, shared sources in independent contexts and bytecode updates. |
+| Synchronous loads never start a static graph with top-level await | RequireModuleTest checks early CommonJS and ES side effects, retries after successful async import, cycles, cached errors and live namespace identity. |
 | No fallback in direct mode | Unsupported direct syntax raises a guest syntax error, including syntax accepted by strip mode. |
 
 For each new syntax form, add a positive execution comparison, an invalid
@@ -103,7 +108,7 @@ out-of-memory failures or a faulty native library returning invalid pointers.
 Use trusted inputs. The combined 128-level scope and expression limit applies
 during direct lowering, after parsing. It does not bound Oxc parser recursion.
 
-## Single-parse path
+## Direct parser path
 
 Select `application/typescript+ir` for direct parsing. The CLI uses `--ir` for
 isolated evaluation and `--entry` for file execution with GraalJS CommonJS
@@ -111,19 +116,20 @@ enabled. Unsupported syntax is a guest syntax error without a strip retry.
 
 | Area | Direct support |
 | --- | --- |
-| Declarations | Named ordinary functions at script or function-body level, including nested and forward declarations. Single-name `const` and `let` bindings, including uninitialized `let`. |
+| Declarations | Named ordinary and async functions at script or function-body level, including nested and forward declarations. Single-name `const` and `let` bindings, including uninitialized `let`. |
 | Scopes | Braced blocks, shadowing, captures across multiple functions and mutable captured bindings. |
-| Functions | Simple positional parameters, optional return annotations, bare or valued returns, fallthrough and higher-order calls. Expression and block arrows capture lexical `this`. |
+| Functions | Simple positional parameters, optional return annotations, bare or valued returns, fallthrough and higher-order calls. Expression and block arrows, including async arrows, capture lexical `this`. |
 | Control flow | `if` and `else`, `while`, `do…while`, classic `for` with per-iteration bindings, unlabeled `break` and `continue`, `throw` and empty statements. |
 | Expressions | Numbers, booleans, `null`, unescaped names and strings, `this`, grouping, arithmetic, relational and equality comparisons, ternaries, short-circuit logic, nullish coalescing, unary `+ - ! ~` and prefix or postfix updates on names. |
 | Objects and calls | Dense arrays, object literals with static identifier keys and shorthand, dot and computed property reads, plain assignment to names and properties, ordinary and chained calls, and method calls preserving the receiver. |
-| ES modules | Static named, default, namespace and side-effect imports. Exported bindings, aliases, re-exports, star and namespace exports, default expressions, named default functions and `import.meta`. |
-| CommonJS | Lexical wrapper parameters, top-level `this` and `return`, `module.exports`, `require` and `require.resolve`. Hashbangs preserve the original source offsets. |
-| Annotations | `number`, `string`, `boolean` and `void` on parameters, returns and bindings. The annotation does not constrain incoming or returned JS values. |
+| ES modules | Static named, default, namespace and side-effect imports. Exported bindings, aliases, re-exports, star and namespace exports, default expressions, named default functions, quoted external names and `import.meta`. |
+| Async execution | `await` in async functions, async arrows and at module top level. Dynamic `import(specifier)` and `import(specifier, options)`, including JSON import attributes. |
+| CommonJS | Lexical wrapper parameters, top-level `this` and `return`, `module.exports`, `require` (including synchronous ES modules) and `require.resolve`. Hashbangs preserve the original source offsets. |
+| Annotations | `number`, `string`, `boolean` and `void` on parameters, returns and bindings. Return annotations also support `Promise<T>` for those four types. The annotation does not constrain incoming or returned JS values. |
 
 The subset excludes block-level function declarations, duplicate bindings,
-directives, `arguments`, `eval`, rest, default or optional parameters, async
-functions, generators, generics, spread, optional chaining, destructuring,
+directives, `arguments`, `eval`, rest, default or optional parameters,
+generators, general generics, spread, optional chaining, destructuring,
 compound assignment, `for…in`, `for…of`, `switch` and `try`. Object literal
 methods, accessors and `__proto__` keys are unsupported. String literals
 cannot contain escapes. Binary operator gaps allow whitespace only.
@@ -136,9 +142,10 @@ text, including annotations.
 
 | Input | Execution |
 | --- | --- |
-| `.mts` or `application/typescript+module` | Strict ES module. An explicit module MIME type conflicts with `.cts`. |
+| `.mts` or `application/typescript+module` | Strict ES module. A `.cts` source must contain top-level `await` to use the module MIME type. |
 | `.ts` with static import, export or `import.meta` | Strict ES module, including when all imports are erased. |
-| `.ts` without module syntax, or `.cts` | GraalJS CommonJS when the host enables `js.commonjs-require`. Otherwise script evaluation. A `.cts` source rejects runtime ES module syntax. |
+| `.ts` or `.cts` with top-level `await` | Strict ES module, including when CommonJS is enabled. |
+| `.ts` without module syntax, or `.cts` without top-level `await` | GraalJS CommonJS when the host enables `js.commonjs-require`. Otherwise script evaluation. A `.cts` source here rejects static ES imports and exports. |
 
 The actual file path takes precedence over the display name. A source with
 only a file URI and content can use the URI as its base for imports. Host
@@ -166,19 +173,41 @@ enable `js.esm-eval-returns-exports`. CommonJS evaluation returns
   `CommonJSRequireBuiltin`. GraalJS creates the module and bound require
   objects, executes the wrapper, and caches by file in the current realm.
   A failed initialization removes its partial entry from that cache. Imported
-  `.cts` files use GraalJS's existing CommonJS-to-ES module bridge.
-* Imported `.ts` and `.mts` files in an ES graph use module grammar.
-  Direct mode currently rejects dynamic imports, top-level await, import
-  attributes, escaped specifiers, anonymous default function declarations
-  and synchronous `require` of ES modules. The optional frontend does not
-  register a general TS handler for arbitrary JS entry points. The loader
-  does not implement Bun's full package or tsconfig resolution.
+  `.cts` files use GraalJS's CommonJS bridge unless promoted by top-level
+  `await`. Imported `.ts` and `.mts` files in an ES graph use module grammar.
+* `import()` on its own leaves scripts and CommonJS wrappers in their
+  original mode. The executing function keeps its source as the referrer,
+  including after its parent returns. GraalJS runs the promise jobs and
+  propagates loading and evaluation failures. The direct path honors
+  `js.top-level-await` and `js.import-attributes`.
+* With the standard GraalJS CommonJS loader enabled, `require()` can
+  synchronously evaluate `.mts`, module `.ts` and `.mjs` files. It shares
+  the live namespace with static and dynamic imports. An explicit
+  `export { value as "module.exports" }` selects and caches the value
+  returned by `require()`. The namespace exposes only declared exports.
+  No synthetic `__esModule` marker is added.
+* The loader checks static dependencies before executing any module body.
+  It delays the CommonJS bridge's export discovery until this check passes.
+  A graph containing top-level `await` throws `ERR_REQUIRE_ASYNC_MODULE`,
+  even after a successful `import()`. This follows Elide's preflight rule.
+  A cycle back into an ES module currently loading through CommonJS throws
+  `ERR_REQUIRE_CYCLE_MODULE`. Pure ES and CommonJS cycles retain their
+  respective GraalJS semantics. Computed calls to `require()` are checked
+  when reached. Preflight cannot predict those calls.
+* Direct mode still rejects static import attributes, escaped specifiers,
+  anonymous default function declarations, `import.source` and `import.defer`.
+  The optional frontend does not register a general TS handler for arbitrary
+  JS entry points or implement Bun's full package or tsconfig resolution.
 
 ### Execution and lifetime
 
 * Java validates the original string and passes UTF-8 in confined native memory.
-  Oxc parses once. Its semantic pass checks early errors before any records
-  are published. A bounded walk emits nested scope records and postfix
+  Oxc normally parses once. For ambiguous top-level `await` such as
+  `await(42)`, semantic analysis distinguishes a reference to a local
+  binding from an unbound name. Unbound top-level uses and failed script
+  parses containing `await` can trigger one strict module retry. The
+  retry must contain a real top-level await expression. Explicit module
+  grammar needs no retry. Oxc checks early errors before publishing records. A bounded walk emits nested scope records and postfix
   expressions into a vector in the same bump allocator. The AST remains
   private to Rust.
 * Myna generates the Rust record and Java FFM layout, offsets, and downcalls

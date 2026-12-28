@@ -1,5 +1,7 @@
 //! Narrow, fail-closed script and module lowering. The only native data that Java sees is
 //! a contiguous record stream allocated alongside the Oxc AST.
+mod annotations;
+mod async_goal;
 mod flow;
 mod module;
 use super::seam::bindings::IrOp;
@@ -50,7 +52,16 @@ const THROW: u32 = 34;
 const ARRAY: u32 = 35;
 const KEY: u32 = 36;
 const OBJECT: u32 = 37;
+const AWAIT: u32 = 44;
+const DYNAMIC_IMPORT: u32 = 45;
+const ASYNC_FUNCTION: u32 = 46;
+const ASYNC_ARROW: u32 = 47;
+const PROMISE_ARGUMENT: u32 = 48;
 const MAX_DEPTH: usize = 128;
+
+fn packed(span: Span) -> u64 {
+    u64::from(span.start) << 32 | u64::from(span.end)
+}
 
 #[derive(Clone, Copy, PartialEq, Eq)]
 pub(super) enum Goal {
@@ -122,6 +133,24 @@ impl Lower<'_> {
             Expression::NullLiteral(n) => self.emit(LITERAL, n.span, 0, 0),
             Expression::StringLiteral(s) if !s.span.source_text(self.text).contains('\\') => {
                 self.emit(LITERAL, s.span, 3, 0)
+            }
+            Expression::AwaitExpression(a) => {
+                self.expression(&a.argument, depth + 1)?;
+                self.emit(AWAIT, a.span, 0, 0);
+            }
+            Expression::ImportExpression(i) if i.phase.is_none() => {
+                // Dynamic imports are runtime operands. They must never add
+                // a static module request or force module mode on a script.
+                self.expression(&i.source, depth + 1)?;
+                if let Some(options) = &i.options {
+                    self.expression(options, depth + 1)?;
+                }
+                self.emit(
+                    DYNAMIC_IMPORT,
+                    i.span,
+                    1 + u32::from(i.options.is_some()),
+                    0,
+                );
             }
             Expression::ImportMeta(m) => self.emit(module::IMPORT_META, m.span, 0, 0),
             Expression::ThisExpression(t) => self.emit(LITERAL, t.span, 4, 0),
@@ -279,51 +308,29 @@ impl Lower<'_> {
         Some(())
     }
 
-    fn annotation(
-        &mut self,
-        tag: u32,
-        annotation: &TSTypeAnnotation<'_>,
-        owner: Span,
-    ) -> Option<()> {
-        // Keep the owner and keyword offsets in the same 24-byte record.
-        let kind = match &annotation.type_annotation {
-            TSType::TSNumberKeyword(_) => 0,
-            TSType::TSStringKeyword(_) => 1,
-            TSType::TSBooleanKeyword(_) => 2,
-            TSType::TSVoidKeyword(_) => 3,
-            _ => return None,
-        };
-        self.emit(
-            tag | (kind << 8),
-            annotation.span,
-            annotation.type_annotation.span().start,
-            u64::from(owner.start) << 32 | u64::from(owner.end),
-        );
-        Some(())
-    }
-
     fn function(&mut self, f: &Function<'_>, depth: usize) -> Option<()> {
         let id = f.id.as_ref()?;
         let body = f.body.as_ref()?;
         if !plain_name(self.text, id.span, id.name.as_str())
             || f.declare
-            || f.r#async
             || f.generator
             || f.type_parameters.is_some()
             || f.this_param.is_some()
         {
             return None;
         }
-        self.emit(FUNCTION, f.span, id.span.start, u64::from(id.span.end));
+        let tag = if f.r#async { ASYNC_FUNCTION } else { FUNCTION };
+        self.emit(tag, f.span, id.span.start, u64::from(id.span.end));
         self.parameters(&f.params, f.return_type.as_deref(), f.span)?;
         self.function_body(body, f.params.items.len(), depth)
     }
 
     fn arrow(&mut self, f: &ArrowFunctionExpression<'_>, depth: usize) -> Option<()> {
-        if f.r#async || f.type_parameters.is_some() {
+        if f.type_parameters.is_some() {
             return None;
         }
-        self.emit(ARROW, f.span, 0, 0);
+        let tag = if f.r#async { ASYNC_ARROW } else { ARROW };
+        self.emit(tag, f.span, 0, 0);
         self.parameters(&f.params, f.return_type.as_deref(), f.span)?;
         let arity = f.params.items.len();
         if let ArrowFunctionBody::FunctionBody(body) = &f.body {
@@ -483,6 +490,28 @@ pub(super) fn lower<'a>(
     text: &'a str,
     goal: Goal,
 ) -> Result<&'a mut [IrOp], i32> {
+    let original_status = match lower_once(arena, text, goal) {
+        Ok(Some(ops)) => return Ok(ops),
+        Ok(None) => 1, // Unresolved top-level await parsed as an identifier.
+        // A forced script rejects top-level await. An ambiguous auto input
+        // such as await [1, 2] can also fail as a computed index before
+        // semantic analysis. Only retry a potentially different parse goal.
+        Err(status) if goal != Goal::Module && text.contains("await") => status,
+        Err(status) => return Err(status),
+    };
+    match lower_once(arena, text, Goal::Module) {
+        Ok(Some(ops)) if async_goal::contains_top_level_await(ops) => Ok(ops),
+        _ => Err(original_status),
+    }
+}
+
+// None asks the caller to resolve an ambiguous top-level await as a module.
+// The explicit Module goal never returns None and there is at most one retry.
+fn lower_once<'a>(
+    arena: &'a Allocator,
+    text: &'a str,
+    goal: Goal,
+) -> Result<Option<&'a mut [IrOp]>, i32> {
     // TypeScript permits import/export declarations under the script grammar.
     // A forced script must stay sloppy for parsing and semantic checks even if
     // it contains erasable declarations. Auto inputs keep Oxc's resolved goal.
@@ -527,11 +556,15 @@ pub(super) fn lower<'a>(
     if !checked.diagnostics.is_empty() {
         return Err(1);
     }
+    let scope = checked.semantic.scoping();
+    if !module && async_goal::unresolved_await(scope) {
+        return Ok(None);
+    }
     let ops = lower.ops.into_arena_slice_mut();
     if header_len == 0 || parsed.module_record.import_entries.is_empty() {
-        return Ok(ops);
+        return Ok(Some(ops));
     }
-    module::prune_imports(ops, header_len, text, checked.semantic.scoping())
+    module::prune_imports(ops, header_len, text, scope).map(Some)
 }
 
 #[cfg(test)]
@@ -630,6 +663,94 @@ mod tests {
     }
 
     #[test]
+    fn async_function_and_arrow_wire_order() {
+        let arena = Allocator::default();
+        let text = "async function f(x: number): Promise<number> { return await x; }
+            const load = async file => await import(file);";
+        let ops = lower(&arena, text).unwrap();
+        assert_eq!(
+            ops.iter().map(|op| op.tag).collect::<Vec<_>>(),
+            [
+                46,
+                9,
+                10,
+                11 | (4 << 8),
+                48,
+                12,
+                2,
+                44,
+                16,
+                13,
+                47,
+                9,
+                25,
+                2,
+                45,
+                44,
+                26,
+                7,
+            ]
+        );
+        let span = |op: IrOp| Span::new(op.start, op.finish).source_text(text);
+        assert_eq!(span(ops[0]), text.lines().next().unwrap());
+        assert_eq!(span(ops[7]), "await x");
+        assert_eq!(span(ops[10]), "async file => await import(file)");
+        assert_eq!(span(ops[14]), "import(file)");
+        assert_eq!(span(ops[15]), "await import(file)");
+        assert_eq!((ops[14].aux, ops[14].bits), (1, 0));
+        assert_eq!((ops[15].aux, ops[15].bits), (0, 0));
+    }
+
+    #[test]
+    fn dynamic_import_arguments_are_runtime_operands() {
+        let arena = Allocator::default();
+        let text = "import(path(), { with: { type: 'json' } })";
+        let ops = lower(&arena, text).unwrap();
+        assert_eq!(
+            ops.iter().map(|op| op.tag).collect::<Vec<_>>(),
+            [2, 15, 36, 36, 19, 37, 37, 45, 5]
+        );
+        assert_eq!((ops[7].aux, ops[7].bits), (2, 0));
+        assert_eq!(
+            Span::new(ops[7].start, ops[7].finish).source_text(text),
+            text
+        );
+        for unsupported in [
+            "import()",
+            "import(...a)",
+            "import(a,b,c)",
+            "import.source('a')",
+            "import.defer('a')",
+        ] {
+            assert!(lower(&arena, unsupported).is_err(), "{unsupported}");
+        }
+    }
+
+    #[test]
+    fn await_requires_a_module_or_enclosing_async_function() {
+        let arena = Allocator::default();
+        for text in [
+            "function plain() { return await 1; }",
+            "async function outer() { function plain() { return await 1; } }",
+            "export function plain() { return await 1; }",
+            "const f = () => await 42;",
+            "async function bad(await) {}",
+            "async (await) => 1",
+        ] {
+            assert!(lower(&arena, text).is_err(), "{text}");
+        }
+        assert!(lower(&arena, "async function f() { return () => 42; }").is_ok());
+        assert!(
+            lower(
+                &arena,
+                "function f() { return async () => { return await 42; }; }"
+            )
+            .is_ok()
+        );
+        assert!(lower(&arena, &format!("{}1", "await ".repeat(129))).is_err());
+    }
+
+    #[test]
     fn lowering_depth_is_bounded() {
         let arena = Allocator::default();
         let expression = |depth| format!("{}1{}", "(".repeat(depth), ")".repeat(depth));
@@ -652,7 +773,7 @@ mod tests {
             "function f() { 'use strict'; }",
             "function f() { return arguments; }",
             "function* gen() {}",
-            "async function f() {}",
+            "async function* f() {}",
             "function f() { eval(1); }",
             "{ function f() {} }",
             "f<number>(1)",
@@ -660,7 +781,7 @@ mod tests {
             "42 as number",
             "x?.v",
             "x?.[0]",
-            "async x => x",
+            "async <T>(x: T) => x",
             "(...xs) => xs[0]",
             "({ get x() { return 1; } })",
             "for (let k in o) {}",

@@ -197,6 +197,8 @@ public final class FrontendTest {
             ModuleTest.run(bci);
             ResolutionTest.run(bci);
             CommonJSTest.run(bci);
+            AsyncModuleTest.run(bci);
+            RequireModuleTest.run(bci);
             options(bci);
         }
         System.out.println("PASS frontend suite");

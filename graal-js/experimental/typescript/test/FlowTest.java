@@ -92,6 +92,8 @@ final class FlowTest {
                     "box[key](2)",
                     "receiver()[method()](argument()) + order",
                     "box.missing === undefined",
+                    "const asyncIdentity = async x => x; asyncIdentity.constructor.name",
+                    "(async () => { await 1; return 42; })().constructor.name",
                     "const inc = n => n + 1; inc(41)",
                     "((n: number): number => { let y = n * 2; return y; })(21)",
                     "const make = (base: number) => (delta: number) => base + delta; make(40)(2)",
@@ -151,6 +153,8 @@ final class FlowTest {
 
     private static void checkMetadata() {
         checkMetadata(TYPED_ARROW);
+        checkMetadata("/* 🚀 */ const label = async (π: string): Promise /* π */ < string > => await π;");
+        checkMetadata("const flag = async (): Promise<boolean> => { return await true; };");
         checkMetadata("const fn: number = (x: number): number => x; fn(42)");
         checkMetadata("let a: number = 0; for (let i: number = 0; i < 2; i++) a = a + i;");
     }
@@ -205,7 +209,7 @@ final class FlowTest {
                             "break;", "continue;", "while (false) { const invalid = () => { break; }; }",
                             "box?.base", "box.plus?.(1)", "box.base++", "({ get x() { return 1; } })",
                             "const escaped = 'a\\nb';", "for (const value of values) value;",
-                            "async x => x", "(x = 1) => x", "(...xs) => xs", "({x}) => x", "(x?: number) => x",
+                            "async (x = 1) => x", "(x = 1) => x", "(...xs) => xs", "({x}) => x", "(x?: number) => x",
                             "while (false) { return 1; }", "if (true) let invalid = 1;")) {
                 rejects(ts, code);
             }

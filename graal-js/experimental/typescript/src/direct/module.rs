@@ -14,10 +14,6 @@ const EXPORT: u32 = 41;
 const DEFAULT: u32 = 42;
 pub(super) const IMPORT_META: u32 = 43;
 
-fn packed(span: Span) -> u64 {
-    u64::from(span.start) << 32 | u64::from(span.end)
-}
-
 // Match Bun's erasure of nonempty lists consisting solely of explicit
 // type specifiers. Empty braces still request module evaluation.
 fn only_type_exports(specs: &[ExportSpecifier<'_>]) -> bool {
@@ -200,10 +196,16 @@ impl Lower<'_> {
         Some(())
     }
 
+    // External names may be string literals. Keep the quotes in the span,
+    // including for an empty export name, so Java can validate the token.
     fn module_name(&self, name: &ModuleExportName<'_>) -> Option<Span> {
         let span = name.span();
-        if matches!(name, ModuleExportName::StringLiteral(_))
-            || span.source_text(self.text).contains('\\')
+        let raw = span.source_text(self.text);
+        if raw.contains('\\') {
+            return None;
+        }
+        if let ModuleExportName::StringLiteral(literal) = name
+            && raw.get(1..raw.len().checked_sub(1)?)? != literal.value.as_str()?
         {
             return None;
         }
@@ -242,6 +244,10 @@ impl Lower<'_> {
         for spec in specs {
             if spec.export_kind.is_type() {
                 continue;
+            }
+            // Only re-exports can refer to a quoted name on the left.
+            if !indirect && matches!(spec.local, ModuleExportName::StringLiteral(_)) {
+                return None;
             }
             let name = self.module_name(&spec.local)?;
             let alias = self.module_name(&spec.exported)?;
@@ -599,21 +605,117 @@ mod tests {
     }
 
     #[test]
+    fn top_level_await_selects_module_goal() {
+        let arena = Allocator::default();
+        for text in [
+            "await 42",
+            "const value: number = await Promise.resolve(42);",
+            "await import('./dep.ts');",
+            "if (true) { await f(); }",
+            "export default await f()",
+            "await (42); export {}",
+        ] {
+            for goal in [
+                Goal::Auto,
+                Goal::AutoCommonJs,
+                Goal::Module,
+                Goal::Script,
+                Goal::CommonJs,
+            ] {
+                let ops = lower(&arena, text, goal).unwrap();
+                assert_eq!(ops[0].tag, 38, "{text}");
+                assert!(ops.iter().any(|op| op.tag == 44), "{text}");
+                assert!(!ops.iter().any(|op| op.tag == REQUEST), "{text}");
+            }
+        }
+        for text in [
+            "import('./dep.ts');",
+            "async function f() { await 42; }",
+            "const f = async () => await 42;",
+        ] {
+            for goal in [Goal::Auto, Goal::AutoCommonJs, Goal::Script, Goal::CommonJs] {
+                let ops = lower(&arena, text, goal).unwrap();
+                assert_ne!(ops[0].tag, 38, "{text}");
+            }
+        }
+    }
+
+    #[test]
+    fn async_default_export_and_live_imports() {
+        let arena = Allocator::default();
+        let text =
+            "import {read} from 'a'; export default async function load() { return await read(); }";
+        let ops = lower(&arena, text, Goal::Auto).unwrap();
+        assert_eq!(
+            ops.iter().map(|op| op.tag).collect::<Vec<_>>(),
+            [38, 39, 40, 41, 46, 12, 2, 15, 44, 16, 13]
+        );
+        assert_eq!(ops[3].aux, 3);
+        let text =
+            "import {Promise} from 'missing'; export const f = async (): Promise<void> => {}";
+        let ops = lower(&arena, text, Goal::Auto).unwrap();
+        assert!(!ops.iter().any(|op| op.tag == REQUEST));
+    }
+
+    #[test]
+    fn quoted_external_names_retain_complete_spans() {
+        let arena = Allocator::default();
+        let text = r#"const x = 42;
+            export {x as 'module.exports'};
+            import { "x-y" as local } from 'a';
+            export { local as '' };
+            export { 'π 🚀' as "alias" } from 'b';
+            export { 'same' } from 'b';
+            export * as 'star alias' from 'c';"#;
+        let ops = lower(&arena, text, Goal::Auto).unwrap();
+        let names = ops
+            .iter()
+            .filter(|op| matches!(op.tag, IMPORT | EXPORT))
+            .map(|op| {
+                let span = Span::new(op.start, op.finish).source_text(text);
+                let other = Span::new((op.bits >> 32) as u32, op.bits as u32).source_text(text);
+                (op.tag, op.aux, span, other)
+            })
+            .collect::<Vec<_>>();
+        assert_eq!(
+            names,
+            [
+                (41, 0, "x", "'module.exports'"),
+                (40, 0, "local", r#""x-y""#),
+                (41, 0, "local", "''"),
+                (41, 1, "'π 🚀'", r#""alias""#),
+                (41, 1, "'same'", "'same'"),
+                (41, 4, "'star alias'", ""),
+            ]
+        );
+        for source in [
+            "const x = 1; export { 'x' as name }",
+            "import { x as 'local' } from 'a'",
+            "import { 'x' } from 'a'",
+        ] {
+            assert!(lower(&arena, source, Goal::Auto).is_err(), "{source}");
+        }
+    }
+
+    #[test]
     fn reject_unsupported_module_forms() {
         let arena = Allocator::default();
         for text in [
             "import data from 'a' with { type: 'json' }",
             "export * from 'a' with { type: 'json' }",
-            "import { 'value' as x } from 'a'",
+            r"import { 'v\u0061lue' as x } from 'a'",
+            r"const x = 1; export {x as 'module\u002eexports'}",
+            r"export { 'x\n' as x } from 'a'",
+            r"export * as 'x\n' from 'a'",
             r"import { v\u0061lue as x } from 'a'",
             r"import './\u0061.ts'",
             "export class X {}",
             "export default function() {}",
-            "export default await f()",
+            "export default await new Foo()",
             "export const {x} = obj",
             "export const x = 1, y = 2",
             "export = 42",
-            "import('other')",
+            "import.source('other')",
         ] {
             assert_eq!(lower(&arena, text, Goal::Auto).err(), Some(2), "{text}");
         }

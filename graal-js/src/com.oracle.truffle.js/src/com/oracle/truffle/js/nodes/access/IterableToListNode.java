@@ -99,12 +99,21 @@ public abstract class IterableToListNode extends JavaScriptBaseNode {
      * before executing any user code. The iterator method or the next getter may have exposed it.
      */
     public static JSArrayObject tryConsumePackedInts(IteratorRecord iterator, JSRealm realm) {
+        return tryConsumePackedInts(iterator, realm, JSConfig.SOFT_MAX_ARRAY_LENGTH);
+    }
+
+    /** Leave the iterator untouched if the caller would hit its limit before exhaustion. */
+    public static JSArrayObject tryConsumePackedInts(IteratorRecord iterator, JSRealm realm, long limit) {
         JSArrayIteratorObject arrayIterator = getPackedIntIterator(iterator, realm);
         if (arrayIterator == null) {
             return null;
         }
         JSArrayObject array = (JSArrayObject) arrayIterator.getIteratedObject();
-        arrayIterator.setNextIndex(JSArray.arrayGetLength(array));
+        long length = JSArray.arrayGetLength(array);
+        if (length > limit) {
+            return null;
+        }
+        arrayIterator.setNextIndex(length);
         arrayIterator.setIteratedObject(Undefined.instance);
         return array;
     }

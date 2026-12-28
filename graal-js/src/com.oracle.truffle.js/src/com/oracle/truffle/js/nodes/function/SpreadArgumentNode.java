@@ -42,6 +42,7 @@ package com.oracle.truffle.js.nodes.function;
 
 import java.util.Set;
 
+import com.oracle.truffle.api.TruffleSafepoint;
 import com.oracle.truffle.api.dsl.Cached;
 import com.oracle.truffle.api.dsl.Specialization;
 import com.oracle.truffle.api.frame.VirtualFrame;
@@ -50,10 +51,13 @@ import com.oracle.truffle.api.nodes.UnexpectedResultException;
 import com.oracle.truffle.api.profiles.InlinedBranchProfile;
 import com.oracle.truffle.js.nodes.JavaScriptNode;
 import com.oracle.truffle.js.nodes.access.GetIteratorUnaryNode;
+import com.oracle.truffle.js.nodes.access.IterableToListNode;
 import com.oracle.truffle.js.nodes.access.IteratorGetNextValueNode;
 import com.oracle.truffle.js.nodes.access.JSConstantNode;
 import com.oracle.truffle.js.runtime.Errors;
 import com.oracle.truffle.js.runtime.JSContext;
+import com.oracle.truffle.js.runtime.builtins.JSArray;
+import com.oracle.truffle.js.runtime.builtins.JSArrayObject;
 import com.oracle.truffle.js.runtime.objects.IteratorRecord;
 import com.oracle.truffle.js.runtime.util.SimpleArrayList;
 
@@ -111,6 +115,17 @@ public abstract class SpreadArgumentNode extends JavaScriptNode {
                     @Cached InlinedBranchProfile growBranch,
                     @Cached InlinedBranchProfile errorBranch) {
         IteratorRecord iteratorRecord = getIteratorNode.execute(frame);
+        // Check after GetIterator. Its method and next getter can expose or advance the iterator.
+        JSArrayObject packed = IterableToListNode.tryConsumePackedInts(iteratorRecord, getRealm(), context.getFunctionArgumentsLimit() - argList.size());
+        if (packed != null) {
+            int length = (int) JSArray.arrayGetLength(packed);
+            Object elements = JSArray.arrayGetArray(packed);
+            for (int i = 0; i < length; i++) {
+                argList.add(elements instanceof byte[] bytes ? (int) bytes[i] : ((int[]) elements)[i], this, growBranch);
+                TruffleSafepoint.poll(this);
+            }
+            return;
+        }
         for (;;) {
             Object nextArg = iteratorStepNode.execute(frame, iteratorRecord);
             if (nextArg == null) {

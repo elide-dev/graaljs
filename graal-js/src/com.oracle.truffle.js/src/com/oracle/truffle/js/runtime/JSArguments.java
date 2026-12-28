@@ -67,6 +67,28 @@ public final class JSArguments {
         return createZeroArg(Null.instance, null);
     }
 
+    // Fixed-arity calls build only the frame arguments. An Object[] argument still selects
+    // the varargs overload and supplies all of its elements as user arguments.
+    public static Object[] create(Object target, Object function) {
+        return createZeroArg(target, function);
+    }
+
+    public static Object[] create(Object target, Object function, Object arg0) {
+        return createOneArg(target, function, arg0);
+    }
+
+    public static Object[] create(Object target, Object function, Object arg0, Object arg1) {
+        return new Object[]{target, function, arg0, arg1};
+    }
+
+    public static Object[] create(Object target, Object function, Object arg0, Object arg1, Object arg2) {
+        return new Object[]{target, function, arg0, arg1, arg2};
+    }
+
+    public static Object[] create(Object target, Object function, Object arg0, Object arg1, Object arg2, Object arg3) {
+        return new Object[]{target, function, arg0, arg1, arg2, arg3};
+    }
+
     public static Object[] create(Object target, Object function, Object... userArguments) {
         Object[] arguments = createInitial(target, function, userArguments.length);
         setUserArguments(arguments, 0, userArguments);

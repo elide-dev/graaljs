@@ -256,12 +256,12 @@ public final class ArrayFunctionBuiltins extends JSBuiltinsContainer.SwitchEnum<
             return iteratorStepNode.execute(iteratorRecord);
         }
 
-        protected final Object callMapFn(Object target, Object function, Object... userArguments) {
+        protected final Object callMapFn(Object target, Object function, Object value, Object index) {
             if (callMapFnNode == null) {
                 CompilerDirectives.transferToInterpreterAndInvalidate();
                 callMapFnNode = insert(JSFunctionCallNode.createCall());
             }
-            return callMapFnNode.executeCall(JSArguments.create(target, function, userArguments));
+            return callMapFnNode.executeCall(JSArguments.create(target, function, value, index));
         }
 
         protected long getSourceLength(Object thisObject) {

@@ -90,3 +90,28 @@ assertThrows(() => appendAll(partial, [6, 7, 8]), TypeError);
 assertSame(6, partial[0]);
 assertSame(0, partial.length);
 assertFalse(Object.hasOwn(partial, 2));
+
+// An indexed property on Object.prototype must still participate in [[Set]].
+const generic = {length: 1200};
+let setterCalls = 0;
+try {
+    Object.defineProperty(Object.prototype, '1200', {
+        configurable: true,
+        set(value) {
+            assertSame(generic, this);
+            assertSame(7, value);
+            setterCalls++;
+        }
+    });
+    assertSame(1201, push.call(generic, 7));
+    assertSame(1, setterCalls);
+    assertSame(false, Object.hasOwn(generic, '1200'));
+    Object.defineProperty(Object.prototype, '1201', {configurable: true, value: 11});
+    assertThrows(() => push.call(generic, 9), TypeError);
+    assertSame(1201, generic.length);
+} finally {
+    delete Object.prototype[1200];
+    delete Object.prototype[1201];
+}
+assertSame(1202, push.call(generic, 10));
+assertSame(10, generic[1201]);

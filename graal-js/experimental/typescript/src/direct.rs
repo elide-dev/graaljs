@@ -122,6 +122,14 @@ pub fn lower<'a>(arena: &'a Allocator, text: &'a str) -> Result<&'a mut [IrOp], 
     for stmt in &program.body {
         lower.statement(stmt).ok_or(2)?;
     }
+    // Oxc defers early errors to its semantic pass. Never translate unchecked IR.
+    if !oxc_semantic::SemanticBuilder::new_compiler()
+        .build(&program)
+        .diagnostics
+        .is_empty()
+    {
+        return Err(1);
+    }
     Ok(lower.ops.into_arena_slice_mut())
 }
 
@@ -146,6 +154,14 @@ mod tests {
     }
 
     #[test]
+    fn lowering_depth_is_bounded() {
+        let arena = Allocator::default();
+        let expression = |depth| format!("{}1{}", "(".repeat(depth), ")".repeat(depth));
+        assert!(lower(&arena, &expression(128)).is_ok());
+        assert_eq!(lower(&arena, &expression(129)).err(), Some(2));
+    }
+
+    #[test]
     fn no_partial_programs() {
         let arena = Allocator::default();
         for text in [
@@ -156,6 +172,12 @@ mod tests {
         ] {
             assert_eq!(lower(&arena, text).err(), Some(2));
         }
-        assert_eq!(lower(&arena, "const x: = 1").err(), Some(1));
+        for invalid in [
+            "const x: = 1",
+            "const let = 1; let",
+            "const a = 1; const a = 2;",
+        ] {
+            assert_eq!(lower(&arena, invalid).err(), Some(1), "{invalid}");
+        }
     }
 }

@@ -1,8 +1,9 @@
 # Experimental TypeScript frontend for GraalJS
 
 This standalone Truffle language accepts explicit `ts` sources. All native bindings,
-parsing, metadata, and tests live here. The only engine change extracts JavaScriptLanguage.createParsedProgram
-so translated scripts use the existing JS interop boundary. The regular GraalJS
+parsing, metadata, and tests live here. The only engine change extracts
+`JavaScriptLanguage.createParsedProgram` so translated scripts use the existing
+JS interop boundary. The regular GraalJS
 build has no Rust, Myna or TypeScript dependency.
 
 ## Quick cycle
@@ -31,15 +32,50 @@ Java FFM bindings from `typescript.seam`. The runner compiles the adapter agains
 the local engine and enables native access for this JVM.
 
 ```sh
-cargo test --locked
-cargo clippy --locked --all-targets -- -D warnings
 ./run.sh
-NODE_TS_FIXTURES="$HOME/workspace/testsuite/suites/node/test/fixtures/typescript" ./run.sh
+./check.sh
+NODE_TS_FIXTURES="$HOME/workspace/testsuite/suites/node/test/fixtures/typescript" ./check.sh
 ```
 
 The no-argument runner tests direct IR, strip and typed modes on the AST and bytecode
 interpreters. The optional fixture path adds parse-only checks on nine supported
 and five unsupported or invalid Node inputs in strip and typed modes.
+
+## Checks before extending the grammar
+
+`./check.sh` checks Rust formatting, Clippy with warnings as errors, native
+tests and the Java integration suite against both debug and optimized native
+libraries. The script runs locally after the mx build. It is independent of
+the default JS build and CI. For rapid iteration, `./run.sh` runs just the
+Java suite against one build. Test sources are separate from the runner.
+
+| Contract | Evidence |
+| --- | --- |
+| Only the Rust seam handles raw pointers | Crate lint policy and Clippy require explicit, documented unsafe blocks. |
+| Native and JVM bindings agree | Myna layout assertions, startup fingerprint comparison and a mismatch test. A native fixture fixes the numeric wire tags and operand order. |
+| A parse owns its output independently | Native tests discard input before reading records, check empty results on errors, and free both successful and diagnostic buffers. Four JVM workers compare metadata across 400 independent parses per build. |
+| Record decoding checks structure | BoundaryTest injects unknown tags, partial stacks, truncated results, invalid counts, parent indices and UTF-8 boundaries. |
+| JS behavior agrees on the tested subset | FrontendTest compares 320 arithmetic programs with ordinary GraalJS on each interpreter, including NaN, infinity and signed zero. It also checks lexical scope, option guards, invalid syntax and source offsets. |
+| Type information cannot change execution | Hints are descriptive. Tests pass a string to a number-annotated function and check JS concatenation. |
+| No fallback in direct mode | Unsupported direct syntax raises a guest syntax error, including syntax accepted by strip mode. |
+
+For each new syntax form, add a positive execution comparison, an invalid
+or unsupported neighbor and a source-range test. Add a native record test
+for new opcodes and a malformed record test for new decoder states. Update
+`typescript.seam` and bump the module ABI for any change in wire meaning.
+Myna fingerprints alone cannot describe how a tag is interpreted.
+
+### Failure and ownership rules
+
+The input belongs to the Java caller. Direct lowering transfers one arena
+only on success. Strip and typed parsing transfer one boxed byte slice for
+either a successful result or a syntax diagnostic. Java releases each in a
+finally block. Negative statuses indicate bridge failures. They must not be
+reported as guest syntax errors. Rust catches unwinding parser panics at the
+boundary. This does not protect against stack exhaustion, process aborts,
+out-of-memory failures or a faulty native library returning invalid pointers.
+Use trusted inputs. The 128-level expression limit applies during direct
+lowering, after parsing. It does not bound Oxc parser recursion.
 
 ## Single-parse path
 
@@ -47,11 +83,13 @@ Select `application/typescript+ir` or `--ir`. This is an explicit script-only
 experiment for unescaped identifiers, numeric literals, parentheses, binary
 arithmetic (+, -, *, /, %), expression statements and single-binding const
 declarations with an optional number annotation. It rejects unsupported nodes,
-directives, modules, named script arguments and forced strict mode. There is
+directives, modules, named script arguments, forced strict mode, legacy
+const-as-var and ECMAScript versions before ES2021. There is
 no automatic retry through the strip path. This keeps parse counts observable.
 
 * Java validates the original string and passes UTF-8 in confined native memory.
-  Oxc parses once. A bounded walk emits a compact postorder stream into an
+  Oxc parses once. Its semantic pass checks early errors before any records
+  are published. A bounded walk emits a compact postorder stream into an
   arena vector in the same bump allocator. The AST remains private to Rust.
 * Myna generates the Rust record and Java FFM layout, offsets, and downcalls
   from `typescript.seam`. The output is a borrowed slice of 24-byte records.
@@ -83,24 +121,29 @@ current-thread Java allocation. It excludes execution, source creation, native
 allocation and other threads. The direct path is specialized for this small
 grammar. The timings include differences in translation and language dispatch.
 
-Local medians across three fresh JVMs per row, GraalVM 25.7.0-elide.17,
+Local medians after enabling Oxc semantic checks, three fresh JVMs per row, GraalVM 25.7.0-elide.17,
 512 MiB fixed heap, optimized Rust, 600 parses per batch for two declarations
 and 120 for 64. Times are microseconds per parse. Allocation is bytes per
 parse on the Java caller thread.
 
 | Interpreter | Declarations | Strip µs | Typed µs | Direct µs | Typed bytes | Direct bytes |
 | --- | ---: | ---: | ---: | ---: | ---: | ---: |
-| AST | 2 | 9.09 | 9.44 | 5.49 | 12,160 | 6,824 |
-| AST | 64 | 54.02 | 62.95 | 29.10 | 158,680 | 83,544 |
-| Bytecode | 2 | 4.61 | 5.19 | 3.17 | 13,760 | 7,520 |
-| Bytecode | 64 | 69.55 | 77.81 | 42.89 | 175,952 | 99,760 |
+| AST | 2 | 9.11 | 24.27 | 8.61 | 12,096 | 6,784 |
+| AST | 64 | 64.41 | 75.85 | 36.44 | 156,384 | 83,592 |
+| Bytecode | 2 | 7.01 | 5.99 | 3.92 | 13,680 | 7,528 |
+| Bytecode | 64 | 128.23 | 117.09 | 71.13 | 173,632 | 99,784 |
+
+Use these as local observations. The two-declaration AST case ranged from
+11.56 to 28.46 µs in typed mode and 5.36 to 15.85 µs in direct mode. The host
+was shared with other builds. Avoid using these timings as regression thresholds.
 
 ## Strip and typed data flow
 
 1. `TypeScriptLanguage` selects strip mode for `application/typescript` (default)
    and typed mode for `application/typescript+typed`. The file runner defaults
    to typed mode for experimentation.
-2. Oxc parses the original TypeScript once. A visitor records erasure ranges
+2. Oxc parses the original TypeScript once and checks early errors. A visitor
+   records erasure ranges
    and optionally captures nested type syntax. There is no transformer or code
    generator. The native arena expires before returning to Java.
 3. The owned little-endian buffer uses 32-bit words for the module flag, edit
@@ -130,6 +173,8 @@ There is no TypeScript dependency loader, CommonJS host, TSX, type checker,
 native-image integration or complete module detection.
 
 Enums, namespaces, decorators, parameter properties and mixed type specifiers
-are outside this subset. Some valid TypeScript will fail parsing. Erasure
+are outside this subset. The frontend also conservatively rejects assertions
+that could turn strings into directives or an arrow expression into a block.
+Some valid TypeScript will fail parsing. Erasure
 around line breaks, directives and ambiguous expressions still needs broader
 differential testing before relying on semantic equivalence.

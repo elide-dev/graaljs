@@ -13,3 +13,4 @@ oxc_parser = { git = "https://github.com/elide-tools/oxc.git", rev = "0c45df6e8c
 oxc_ast = { git = "https://github.com/elide-tools/oxc.git", rev = "0c45df6e8cde88bdeaef432ace6b00620420135a" }
 oxc_ast_visit = { git = "https://github.com/elide-tools/oxc.git", rev = "0c45df6e8cde88bdeaef432ace6b00620420135a" }
 oxc_span = { git = "https://github.com/elide-tools/oxc.git", rev = "0c45df6e8cde88bdeaef432ace6b00620420135a" }
+oxc_semantic = { git = "https://github.com/elide-tools/oxc.git", rev = "0c45df6e8cde88bdeaef432ace6b00620420135a" }

@@ -1,8 +1,15 @@
-//! Experimental strip-only TypeScript frontend. No JS emission or type checking.
+//! Experimental TypeScript frontend. No JS emission or type checking.
+#![deny(
+    unsafe_code,
+    unsafe_op_in_unsafe_fn,
+    clippy::undocumented_unsafe_blocks
+)]
+
 mod direct;
+#[allow(unsafe_code)] // All raw pointers and exported ABI functions live here.
 mod seam;
 use oxc_allocator::Allocator;
-use oxc_ast::{AstKind, AstType};
+use oxc_ast::{AstKind, AstType, ast::Expression};
 use oxc_ast_visit::Visit;
 use oxc_parser::Parser;
 use oxc_span::{GetSpan, SourceType, Span};
@@ -51,6 +58,20 @@ impl<'a> Visit<'a> for Scan<'_> {
         let mut assertion = None;
         if !enclosing.in_type {
             match node {
+                // A bare string after erasure could start a directive prologue.
+                ExpressionStatement(s)
+                    if matches!(
+                        s.expression.get_inner_expression(),
+                        Expression::StringLiteral(_)
+                    ) && !matches!(
+                        s.expression,
+                        Expression::StringLiteral(_) | Expression::ParenthesizedExpression(_)
+                    ) =>
+                {
+                    self.error.get_or_insert_with(|| {
+                        format!("erasure could create a directive at byte {}", span.start)
+                    });
+                }
                 ImportSpecifier(d) if d.import_kind.is_type() => {
                     self.error
                         .get_or_insert_with(|| "use a separate import type declaration".into());
@@ -111,6 +132,20 @@ impl<'a> Visit<'a> for Scan<'_> {
                     edit = Some(Span::new(e.expression.span().end, span.end));
                 }
                 TSNonNullExpression(e) => edit = Some(Span::new(e.expression.span().end, span.end)),
+                // Prefix removal can turn an object result into a block or a
+                // function expression into a declaration. Require grouping.
+                TSTypeAssertion(e)
+                    if !matches!(
+                        e.expression,
+                        Expression::NumericLiteral(_)
+                            | Expression::Identifier(_)
+                            | Expression::ParenthesizedExpression(_)
+                    ) =>
+                {
+                    self.error.get_or_insert_with(|| {
+                        format!("group the asserted expression at byte {}", span.start)
+                    });
+                }
                 TSTypeAssertion(e) => {
                     assertion = Some(e.type_annotation.span());
                     let prefix = Span::new(span.start, e.expression.span().start);
@@ -187,6 +222,14 @@ fn parse(text: &str, typed: bool, module: bool) -> Result<Vec<u8>, String> {
     };
     let result = Parser::new(&arena, text, grammar).parse();
     if let Some(error) = result.diagnostics.first() {
+        let offset = error.labels.first().map_or(0, |label| label.offset());
+        return Err(format!("{error} at byte {offset}"));
+    }
+    if let Some(error) = oxc_semantic::SemanticBuilder::new_compiler()
+        .build(&result.program)
+        .diagnostics
+        .first()
+    {
         let offset = error.labels.first().map_or(0, |label| label.offset());
         return Err(format!("{error} at byte {offset}"));
     }

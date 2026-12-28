@@ -22,5 +22,13 @@ for line in open(sys.argv[1]):
 PY
 )
 cp=$(cd ../.. && mx classpath GRAALJS TRUFFLE_RUNTIME)
-javac -d "$out" -cp "$cp" -processorpath "$MX_ALT_OUTPUT_ROOT/truffle/dists/truffle-dsl-processor.jar" "$gen/TsNativesFFM.java" java/*.java
-java --enable-native-access=ALL-UNNAMED -Djava.library.path="$CARGO_TARGET_DIR/$profile" -cp "$out:$cp" com.oracle.truffle.js.typescript.Spike "$@"
+main=Spike
+vm_flags=()
+sources=(java/*.java)
+if [[ $# == 0 ]]; then
+    main=FrontendTest
+    vm_flags+=(-ea)
+    sources+=(test/*.java)
+fi
+javac -Xlint:unchecked,rawtypes -Werror -d "$out" -cp "$cp" -processorpath "$MX_ALT_OUTPUT_ROOT/truffle/dists/truffle-dsl-processor.jar" "$gen/TsNativesFFM.java" "${sources[@]}"
+java "${vm_flags[@]}" --enable-native-access=ALL-UNNAMED -Djava.library.path="$CARGO_TARGET_DIR/$profile" -cp "$out:$cp" com.oracle.truffle.js.typescript."$main" "$@"

@@ -56,35 +56,37 @@ public final class TypeScript {
 
     public static Program parse(String source, Mode mode, boolean module) {
         int flags = (mode == Mode.TYPED ? 1 : 0) | (module ? 2 : 0);
-        byte[] input = source.getBytes(StandardCharsets.UTF_8);
+
         validate(source);
         Native.load();
         try (var arena = Arena.ofConfined()) {
             var data = arena.allocate(ValueLayout.ADDRESS);
             var size = arena.allocate(ValueLayout.JAVA_LONG);
-            var code = arena.allocate(Math.max(1, input.length));
-            code.asSlice(0, input.length).copyFrom(MemorySegment.ofArray(input));
-            int status = Native.parse(code, input.length, flags, data, size);
+            var code = arena.allocateFrom(source);
+            int bytes = Math.toIntExact(code.byteSize() - 1);
+            int status = Native.parse(code, bytes, flags, data, size);
             var output = data.get(ValueLayout.ADDRESS, 0);
             long length = size.get(ValueLayout.JAVA_LONG, 0);
-            if (output.equals(MemorySegment.NULL)) {
-                throw new IllegalStateException("Invalid TypeScript frontend input");
+            if (status < 0 || output.equals(MemorySegment.NULL)) {
+                throw new IllegalStateException("Native TypeScript failure " + status);
             }
             try {
                 ByteBuffer buffer = output.reinterpret(length).asByteBuffer().order(ByteOrder.LITTLE_ENDIAN);
                 if (status != 0) {
                     throw new IllegalArgumentException(StandardCharsets.UTF_8.decode(buffer).toString());
                 }
-                return decode(source, input.length, buffer);
+                return decode(source, bytes, buffer);
             } finally {
                 Native.free(output, length);
             }
         }
     }
 
-    private static Program decode(String source, int bytes, ByteBuffer buffer) {
-        boolean module = buffer.getInt() != 0;
+    static Program decode(String source, int bytes, ByteBuffer buffer) {
+        require(buffer.remaining() >= 12);
+        boolean module = flag(buffer);
         int edits = buffer.getInt();
+        require(edits >= 0 && edits <= (buffer.remaining() - 4) / 12);
         if (edits == 0 && buffer.remaining() == 4 && buffer.getInt(buffer.position()) == 0) {
             return new Program(source, List.of(), module);
         }
@@ -92,22 +94,27 @@ public final class TypeScript {
         char[] js = source.toCharArray();
         for (int i = 0; i < edits; ++i) {
             var range = offsets.range(buffer);
+            require(range.start < range.end);
             for (int j = range.start; j < range.end; j++) {
                 char c = js[j];
                 if (c != '\n' && c != '\r' && c != 0x2028 && c != 0x2029) {
                     js[j] = ' ';
                 }
             }
-            if (buffer.getInt() != 0) {
+            if (flag(buffer)) {
                 js[range.start] = ';';
             }
         }
         int count = buffer.getInt();
+        // Minimum node size is five words and two length prefixes.
+        require(count >= 0 && count <= buffer.remaining() / 28);
         var types = new ArrayList<TypeNode>(count);
         for (int i = 0; i < count; ++i) {
+            require(buffer.remaining() >= 28);
             var span = offsets.range(buffer);
             var owner = offsets.range(buffer);
             int parent = buffer.getInt();
+            require(parent >= -1 && parent < i);
             types.add(new TypeNode(name(buffer), span, name(buffer), owner, parent));
         }
         if (buffer.hasRemaining()) {
@@ -117,13 +124,28 @@ public final class TypeScript {
     }
 
     private static String name(ByteBuffer buffer) {
-        byte[] bytes = new byte[buffer.getInt()];
+        require(buffer.remaining() >= Integer.BYTES);
+        int length = buffer.getInt();
+        require(length > 0 && length <= buffer.remaining());
+        byte[] bytes = new byte[length];
         buffer.get(bytes);
         return new String(bytes, StandardCharsets.US_ASCII);
     }
 
+    static void require(boolean valid) {
+        if (!valid) {
+            throw new IllegalStateException("Malformed native TypeScript result");
+        }
+    }
+
+    private static boolean flag(ByteBuffer buffer) {
+        int value = buffer.getInt();
+        require(value == 0 || value == 1);
+        return value == 1;
+    }
+
     static void validate(String source) {
-        // getBytes replaces an unpaired surrogate with '?'. Reject lossy input.
+        // UTF-8 encoding replaces an unpaired surrogate with '?'. Reject lossy input.
         for (int i = 0; i < source.length(); i++) {
             if (Character.isSurrogate(source.charAt(i))) {
                 if (Character.charCount(source.codePointAt(i)) != 2) {
@@ -136,8 +158,10 @@ public final class TypeScript {
 
     static final class Offsets {
         private final int[] utf16;
+        private final int byteLength;
 
         Offsets(String s, int bytes) {
+            byteLength = bytes;
             if (s.length() == bytes) {
                 utf16 = null;
                 return;
@@ -155,12 +179,16 @@ public final class TypeScript {
         }
 
         int index(int offset) {
-            return utf16 == null ? offset : utf16[offset];
+            require(offset >= 0 && offset <= byteLength);
+            int index = utf16 == null ? offset : utf16[offset];
+            require(index >= 0);
+            return index;
         }
 
         Range range(ByteBuffer b) {
             int start = b.getInt();
             int end = b.getInt();
+            require(start <= end);
             return new Range(index(start), index(end));
         }
     }
@@ -169,6 +197,20 @@ public final class TypeScript {
         static void load() { /* Trigger class initialization before FFM lookup. */ }
         static {
             System.loadLibrary("graaljs_typescript");
+            verifyAbi(TsNativesFFM.ABI_FINGERPRINT);
+        }
+
+        static void verifyAbi(String fingerprint) {
+            try (var arena = Arena.ofConfined()) {
+                var bytes = arena.allocateFrom(fingerprint);
+                if (TsNativesFFM.compatible(bytes, bytes.byteSize() - 1) != 1) {
+                    throw new LinkageError("Myna ABI mismatch for graaljs_typescript");
+                }
+            } catch (RuntimeException | Error ex) {
+                throw ex;
+            } catch (Throwable ex) {
+                throw new ExceptionInInitializerError(ex);
+            }
         }
 
         static int parse(MemorySegment code, long len, int flags, MemorySegment out, MemorySegment size) {

@@ -1,9 +1,16 @@
 # Bit 0 retains the type tree. Bit 1 selects module grammar. Inputs are UTF-8.
 # Owned output holds a binary edit plan (0) or UTF-8 diagnostic (1). Free once.
-module graaljs_ts abi=1 target=x86_64-unknown-linux-gnu java_package=com.oracle.truffle.js.typescript java_class=TsNatives
+module graaljs_ts abi=2 target=x86_64-unknown-linux-gnu java_package=com.oracle.truffle.js.typescript java_class=TsNatives
+
+# Stable bootstrap. Compare Myna fingerprints before calling any data-bearing API.
+# Bump the module ABI for changes to record semantics, even with unchanged widths.
+import compatible symbol=graaljs_ts_compatible return=i32 error=no_failure nounwind=true@explicit_contract native_leaf=false@explicit_contract
+  param fingerprint type=ptr<u8> nullable=false ownership=borrowed access=read
+  param len type=usize
+end
 
 import parse symbol=graaljs_ts_parse return=i32 error=no_failure nounwind=true@explicit_contract native_leaf=false@explicit_contract
-  param code type=ptr<u8> nullable=true ownership=borrowed access=read nocapture=true@explicit_contract readonly=true@explicit_contract
+  param code type=ptr<u8> nullable=false ownership=borrowed access=read nocapture=true@explicit_contract readonly=true@explicit_contract
   param codeLen type=usize
   param flags type=u32
   param outData type=ptr<ptr<u8>> nullable=false ownership=borrowed access=write

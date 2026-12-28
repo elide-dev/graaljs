@@ -75,3 +75,28 @@ assertSame('[1,4,5]', JSON.stringify(changed));
 assertSame('[1,7]', JSON.stringify(new Proxy([1, 2], {
     get(target, key) { return key === '1' ? 7 : target[key]; }
 })));
+
+// A cached replacer call must preserve the receiver and arguments across reentry.
+const nested = { x: 3 };
+const seen = [];
+const replacer = new Proxy(function () {}, {
+    apply(target, receiver, args) {
+        const [key, value] = args;
+        assertSame(2, args.length);
+        seen.push(key);
+        if (key === '') {
+            assertSame(value, receiver['']);
+            return value;
+        }
+        assertSame(nested, receiver);
+        return JSON.stringify(value, (k, v) => v + 1);
+    }
+});
+assertSame('{"x":"4"}', JSON.stringify(nested, replacer));
+assertSameContent(['', 'x'], seen);
+assertThrows(() => JSON.stringify(nested, () => { throw new RangeError(); }), RangeError);
+const bound = function (key, value) {
+    assertSame(nested, this);
+    return value;
+}.bind(nested);
+assertSame('{"x":3}', JSON.stringify(nested, bound));

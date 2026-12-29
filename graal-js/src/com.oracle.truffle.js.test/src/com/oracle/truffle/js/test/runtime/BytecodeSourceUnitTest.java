@@ -48,6 +48,7 @@ import static org.junit.Assert.assertSame;
 import static org.junit.Assert.assertTrue;
 import static org.junit.Assert.fail;
 
+import java.io.ByteArrayOutputStream;
 import java.util.List;
 import java.util.concurrent.atomic.AtomicInteger;
 import java.util.concurrent.atomic.AtomicReference;
@@ -90,6 +91,30 @@ import com.oracle.truffle.js.test.JSTest;
 import com.oracle.truffle.js.test.TestHelper;
 
 public class BytecodeSourceUnitTest extends JSTest {
+
+    @Test
+    public void testBytecodeDumpUsesContextOutput() {
+        String property = "truffle.js.dump";
+        String previous = System.clearProperty(property);
+        var out = new ByteArrayOutputStream();
+        try (var context = newContextBuilder().option(JSContextOptions.USE_BCI_NAME, "true").out(out).build()) {
+            context.parse(JavaScriptLanguage.ID, "function silent() {}");
+            assertEquals(0, out.size());
+
+            System.setProperty(property, "true");
+            context.parse(JavaScriptLanguage.ID, "function outer() { function inner() { return 42; } return inner(); }");
+            String dump = out.toString();
+            assertTrue(dump.contains("name=:program)"));
+            assertTrue(dump.contains("name=outer)"));
+            assertTrue(dump.contains("name=inner)"));
+        } finally {
+            if (previous == null) {
+                System.clearProperty(property);
+            } else {
+                System.setProperty(property, previous);
+            }
+        }
+    }
 
     @Test
     public void testParsedScriptUsesSuppliedReparse() {

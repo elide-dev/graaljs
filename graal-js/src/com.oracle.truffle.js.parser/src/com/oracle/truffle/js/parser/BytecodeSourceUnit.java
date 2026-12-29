@@ -57,6 +57,7 @@ import com.oracle.truffle.api.bytecode.BytecodeRootNodes;
 import com.oracle.truffle.api.frame.FrameDescriptor;
 import com.oracle.truffle.api.source.Source;
 import com.oracle.truffle.api.strings.TruffleString;
+import com.oracle.truffle.js.lang.JavaScriptLanguage;
 import com.oracle.truffle.js.nodes.JSFrameDescriptor;
 import com.oracle.truffle.js.nodes.NodeFactory;
 import com.oracle.truffle.js.nodes.ScriptNode;
@@ -176,8 +177,9 @@ final class BytecodeSourceUnit implements BytecodeParser<JSBytecodeRootNodeGen.B
         }
         identities.roots = null;
         if (Boolean.getBoolean("truffle.js.dump")) {
+            var out = JavaScriptLanguage.getCurrentJSRealm().getOutputWriter();
             for (JSBytecodeRootNode root : roots.getNodes()) {
-                System.out.println(root.dump());
+                out.println(root.dump());
             }
         }
     }

@@ -103,6 +103,16 @@ public class CommonJSWithCustomFsTest {
     }
 
     @Test
+    public void testDeniedWithoutMessage() {
+        DenyAllFs fs = new DenyAllFs(null, null);
+        try (Context ctx = createTestContext(fs, "./")) {
+            fs.denyAll();
+            Value error = ctx.eval("js", "try { require('does.not.exist'); } catch (e) { String(e); }");
+            assertEquals("TypeError: Cannot load module: 'does.not.exist'", error.asString());
+        }
+    }
+
+    @Test
     public void testDeniedAsync() {
         String js = """
                         async function asyncFun(thenable) {
@@ -320,11 +330,17 @@ public class CommonJSWithCustomFsTest {
     private static class DenyAllFs implements FileSystem {
 
         private final String denyPath;
+        private final String message;
         private final FileSystem delegate = FileSystem.newDefaultFileSystem();
         private boolean blockAll = false;
 
-        DenyAllFs(String blockPath) {
+        DenyAllFs(String blockPath, String message) {
             this.denyPath = blockPath;
+            this.message = message;
+        }
+
+        DenyAllFs(String blockPath) {
+            this(blockPath, "Not allowed by this FileSystem.");
         }
 
         DenyAllFs() {
@@ -337,7 +353,7 @@ public class CommonJSWithCustomFsTest {
 
         private void checkAccess() {
             if (blockAll) {
-                throw new SecurityException("Not allowed by this FileSystem.");
+                throw new SecurityException(message);
             }
         }
 

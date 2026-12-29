@@ -69,8 +69,11 @@ import java.util.HashSet;
 import java.util.List;
 import java.util.Locale;
 import java.util.Map;
+import java.util.Objects;
 import java.util.Set;
 import java.util.stream.Stream;
+
+import org.jspecify.annotations.Nullable;
 
 import com.oracle.js.parser.ir.Module.ImportPhase;
 import com.oracle.js.parser.ir.Module.ModuleRequest;
@@ -138,7 +141,7 @@ public class NpmCompatibleESModuleLoader extends DefaultESModuleLoader {
     }
 
     @TruffleBoundary
-    static TruffleFile resolveRequire(JSRealm realm, String specifier, TruffleFile directory) {
+    static @Nullable TruffleFile resolveRequire(JSRealm realm, String specifier, TruffleFile directory) {
         // Do not initialize or replace an embedder's ES module loader when resolving require().
         NpmCompatibleESModuleLoader loader = realm.getContextOptions().getModuleLoaderFactoryMode() == ModuleLoaderFactoryMode.DEFAULT &&
                         realm.getModuleLoader() instanceof NpmCompatibleESModuleLoader npm ? npm : create(realm);
@@ -170,20 +173,20 @@ public class NpmCompatibleESModuleLoader extends DefaultESModuleLoader {
 
     /** A source frontend can select the CommonJS wrapper for specific files in its own graph. */
     public interface ModuleFormatResolver extends SourceTextModuleFactory {
-        CommonJSRequireBuiltin.ModuleParser commonJSParser(TruffleFile file);
+        CommonJSRequireBuiltin.@Nullable ModuleParser commonJSParser(TruffleFile file);
 
         /** An optional mapping for a bare specifier before package lookup. */
-        default TruffleFile resolveBareSpecifier(String specifier) {
+        default @Nullable TruffleFile resolveBareSpecifier(String specifier) {
             return null;
         }
 
         /** Optional source parser for the global require function when called from this source. */
-        default CommonJSRequireBuiltin.ModuleParser requireParser() {
+        default CommonJSRequireBuiltin.@Nullable ModuleParser requireParser() {
             return null;
         }
     }
 
-    private record PreparedCommonJS(TruffleFile file, Source source, CommonJSRequireBuiltin.ParsedModule parsed) {
+    private record PreparedCommonJS(TruffleFile file, Source source, CommonJSRequireBuiltin.@Nullable ParsedModule parsed) {
     }
 
     // A CommonJS import normally executes immediately to discover its named exports. Hold the
@@ -193,10 +196,10 @@ public class NpmCompatibleESModuleLoader extends DefaultESModuleLoader {
         final Map<CanonicalModuleKey, PreparedCommonJS> wrappers = new HashMap<>();
     }
 
-    private Map<CanonicalModuleKey, PreparedCommonJS> preparedWrappers;
-    private Set<CyclicModuleRecord> importingCommonJS;
+    private @Nullable Map<CanonicalModuleKey, PreparedCommonJS> preparedWrappers;
+    private @Nullable Set<CyclicModuleRecord> importingCommonJS;
 
-    JSModuleRecord lookupRequiredModule(TruffleFile file) {
+    @Nullable JSModuleRecord lookupRequiredModule(TruffleFile file) {
         var cached = lookupLoadedModule(new CanonicalModuleKey(file.getPath(), Map.of()));
         // A generated CommonJS bridge has the same key but no file of its own.
         return cached instanceof JSModuleRecord esm && esm.getSource().getPath() != null ? esm : null;
@@ -266,12 +269,12 @@ public class NpmCompatibleESModuleLoader extends DefaultESModuleLoader {
      */
     @TruffleBoundary
     @Override
-    public AbstractModuleRecord resolveImportedModule(ScriptOrModule referencingModule, ModuleRequest moduleRequest) {
-        return resolveImportedModule(referencingModule, moduleRequest, null);
+    public AbstractModuleRecord resolveImportedModule(@Nullable ScriptOrModule referencingModule, ModuleRequest moduleRequest) {
+        return Objects.requireNonNull(resolveImportedModule(referencingModule, moduleRequest, null));
     }
 
     // Only a preflight can return null, for an edge whose CommonJS exports require execution.
-    private AbstractModuleRecord resolveImportedModule(ScriptOrModule referencingModule, ModuleRequest moduleRequest, RequiredGraph preflight) {
+    private @Nullable AbstractModuleRecord resolveImportedModule(@Nullable ScriptOrModule referencingModule, ModuleRequest moduleRequest, @Nullable RequiredGraph preflight) {
         AbstractModuleRecord customModule = resolveCustomModule(referencingModule, moduleRequest);
         if (customModule != null) {
             return customModule;
@@ -352,7 +355,7 @@ public class NpmCompatibleESModuleLoader extends DefaultESModuleLoader {
         }
     }
 
-    private AbstractModuleRecord loadModuleFromOpaqueURI(ScriptOrModule referrer, ModuleRequest moduleRequest, URI moduleURI, RequiredGraph preflight) throws IOException {
+    private @Nullable AbstractModuleRecord loadModuleFromOpaqueURI(@Nullable ScriptOrModule referrer, ModuleRequest moduleRequest, URI moduleURI, @Nullable RequiredGraph preflight) throws IOException {
         CanonicalModuleKey moduleKey = getOpaqueModuleKey(moduleURI, moduleRequest);
         ModuleRequest filteredRequest = moduleRequest.withAttributes(moduleKey.importAttributes());
         AbstractModuleRecord existingModule = lookupLoadedModule(moduleKey);
@@ -402,7 +405,8 @@ public class NpmCompatibleESModuleLoader extends DefaultESModuleLoader {
         return super.addLoadedModule(moduleRequest, moduleRecord);
     }
 
-    private AbstractModuleRecord loadCoreModuleReplacement(ScriptOrModule referencingModule, ModuleRequest moduleRequest, String moduleReplacementName, RequiredGraph preflight) {
+    private @Nullable AbstractModuleRecord loadCoreModuleReplacement(@Nullable ScriptOrModule referencingModule, ModuleRequest moduleRequest, String moduleReplacementName,
+                    @Nullable RequiredGraph preflight) {
         String specifier = moduleRequest.specifier().toJavaStringUncached();
         log("IMPORT resolve built-in ", specifier);
         CanonicalModuleKey moduleKey = new CanonicalModuleKey(specifier, moduleRequest.attributes());
@@ -447,11 +451,11 @@ public class NpmCompatibleESModuleLoader extends DefaultESModuleLoader {
         return record;
     }
 
-    private AbstractModuleRecord tryLoadingAsCommonjsModule(ScriptOrModule referencingModule, ModuleRequest moduleRequest, String specifier, RequiredGraph preflight) {
+    private @Nullable AbstractModuleRecord tryLoadingAsCommonjsModule(@Nullable ScriptOrModule referencingModule, ModuleRequest moduleRequest, String specifier, @Nullable RequiredGraph preflight) {
         return tryLoadingAsCommonjsModule(referencingModule, moduleRequest, specifier, new CanonicalModuleKey(specifier, Map.of()), null, preflight);
     }
 
-    private PreparedCommonJS prepareCommonJS(String specifier, CanonicalModuleKey key, CommonJSRequireBuiltin.ModuleParser parser, RequiredGraph preflight) {
+    private @Nullable PreparedCommonJS prepareCommonJS(String specifier, CanonicalModuleKey key, CommonJSRequireBuiltin.@Nullable ModuleParser parser, @Nullable RequiredGraph preflight) {
         if (parser == null || realm.getContextOptions().getModuleLoaderFactoryMode() != ModuleLoaderFactoryMode.DEFAULT || getCoreModuleReplacement(realm, specifier) != null) {
             return null;
         }
@@ -467,13 +471,13 @@ public class NpmCompatibleESModuleLoader extends DefaultESModuleLoader {
         Source source = CommonJSRequireBuiltin.moduleSource(file);
         prepared = new PreparedCommonJS(file, source, parser.parse(realm, source));
         if (preflight != null) {
-            wrappers.put(key, prepared);
+            preflight.wrappers.put(key, prepared);
         }
         return prepared;
     }
 
-    private AbstractModuleRecord tryLoadingAsCommonjsModule(ScriptOrModule referencingModule, ModuleRequest moduleRequest, String specifier, CanonicalModuleKey moduleKey,
-                    CommonJSRequireBuiltin.ModuleParser parser, RequiredGraph preflight) {
+    private @Nullable AbstractModuleRecord tryLoadingAsCommonjsModule(@Nullable ScriptOrModule referencingModule, ModuleRequest moduleRequest, String specifier, CanonicalModuleKey moduleKey,
+                    CommonJSRequireBuiltin.@Nullable ModuleParser parser, @Nullable RequiredGraph preflight) {
         AbstractModuleRecord existingModule = lookupLoadedModule(moduleKey);
         if (existingModule != null) {
             log("IMPORT resolve built-in from cache ", specifier);
@@ -503,12 +507,16 @@ public class NpmCompatibleESModuleLoader extends DefaultESModuleLoader {
         return record;
     }
 
-    private JSObject executeCommonJS(ScriptOrModule referencingModule, String specifier, CommonJSRequireBuiltin.ModuleParser parser, PreparedCommonJS prepared) {
-        boolean track = parser != null && referencingModule instanceof CyclicModuleRecord;
-        if (track && importingCommonJS == null) {
-            importingCommonJS = new HashSet<>();
+    private JSObject executeCommonJS(@Nullable ScriptOrModule referencingModule, String specifier, CommonJSRequireBuiltin.@Nullable ModuleParser parser, @Nullable PreparedCommonJS prepared) {
+        Set<CyclicModuleRecord> addedTo = null;
+        if (parser != null && referencingModule instanceof CyclicModuleRecord cyclic) {
+            if (importingCommonJS == null) {
+                importingCommonJS = new HashSet<>();
+            }
+            if (importingCommonJS.add(cyclic)) {
+                addedTo = importingCommonJS;
+            }
         }
-        boolean added = track && importingCommonJS.add((CyclicModuleRecord) referencingModule);
         try {
             if (prepared != null) {
                 return CommonJSRequireBuiltin.evalJavaScriptFile(prepared.file(), specifier, realm, null, parser, prepared.source(),
@@ -519,8 +527,8 @@ public class NpmCompatibleESModuleLoader extends DefaultESModuleLoader {
                 return CommonJSRequireBuiltin.requireImpl(specifier, entryPath, realm, null, parser);
             }
         } finally {
-            if (added) {
-                importingCommonJS.remove(referencingModule);
+            if (addedTo != null) {
+                addedTo.remove(referencingModule);
             }
         }
     }
@@ -843,7 +851,7 @@ public class NpmCompatibleESModuleLoader extends DefaultESModuleLoader {
     /**
      * PACKAGE_IMPORTS_EXPORTS_RESOLVE(matchKey, matchObj, packageURL, isImports, conditions).
      */
-    private URI packageImportsExportsResolve(String matchKey, JSObject matchObj, URI packageURL, boolean isImports, PackageRequest request, TruffleLanguage.Env env) {
+    private @Nullable URI packageImportsExportsResolve(String matchKey, JSObject matchObj, URI packageURL, boolean isImports, PackageRequest request, TruffleLanguage.Env env) {
         // 1. If matchKey ends in "/", then
         if (matchKey.endsWith("/")) {
             // 1.1 Throw an Invalid Module Specifier error.
@@ -897,7 +905,7 @@ public class NpmCompatibleESModuleLoader extends DefaultESModuleLoader {
     /**
      * PACKAGE_TARGET_RESOLVE(packageURL, target, patternMatch, isImports, conditions).
      */
-    private URI packageTargetResolve(URI packageURL, String key, Object target, String patternMatch, boolean isImports, PackageRequest request, TruffleLanguage.Env env) {
+    private @Nullable URI packageTargetResolve(URI packageURL, String key, Object target, @Nullable String patternMatch, boolean isImports, PackageRequest request, TruffleLanguage.Env env) {
         // 1. If target is a String, then
         if (target instanceof TruffleString targetTStr) {
             String targetStr = targetTStr.toString();
@@ -1103,8 +1111,11 @@ public class NpmCompatibleESModuleLoader extends DefaultESModuleLoader {
             // 10.2 Set parentURL to the parent folder URL of parentURL.
             currentParentUrl = currentParentUrl.getParent();
             // 10.3 If the folder at packageURL does not exist, then
-            TruffleFile maybeFolder = packageUrl != null ? env.getPublicTruffleFile(packageUrl) : null;
-            if (maybeFolder == null || !maybeFolder.exists() || !maybeFolder.isDirectory()) {
+            if (packageUrl == null) {
+                continue;
+            }
+            TruffleFile maybeFolder = env.getPublicTruffleFile(packageUrl);
+            if (!maybeFolder.exists() || !maybeFolder.isDirectory()) {
                 continue;
             }
             // 10.4 Let pjson be the result of READ_PACKAGE_JSON(packageURL).
@@ -1144,7 +1155,7 @@ public class NpmCompatibleESModuleLoader extends DefaultESModuleLoader {
     /**
      * PACKAGE_SELF_RESOLVE(packageName, packageSubpath, parentURL).
      */
-    private URI packageSelfResolve(String packageName, String packageSubpath, URI parentURL, PackageRequest request, TruffleLanguage.Env env) {
+    private @Nullable URI packageSelfResolve(String packageName, String packageSubpath, URI parentURL, PackageRequest request, TruffleLanguage.Env env) {
         // 1. Let packageURL be the result of LOOKUP_PACKAGE_SCOPE(parentURL).
         URI packageUrl = lookupPackageScope(parentURL, env);
         // 2. If packageURL is null, then Return undefined.
@@ -1170,7 +1181,7 @@ public class NpmCompatibleESModuleLoader extends DefaultESModuleLoader {
     /**
      * LOOKUP_PACKAGE_SCOPE(url).
      */
-    private URI lookupPackageScope(URI url, TruffleLanguage.Env env) {
+    private @Nullable URI lookupPackageScope(URI url, TruffleLanguage.Env env) {
         // 1. Let scopeURL be url
         URI scopeUrl = url;
         // 2. While scopeURL is not the file system root,
@@ -1223,7 +1234,7 @@ public class NpmCompatibleESModuleLoader extends DefaultESModuleLoader {
             return false;
         }
 
-        String getTypeProperty() {
+        @Nullable String getTypeProperty() {
             assert hasTypeProperty();
             Object nameValue = JSObject.get(jsonObj, TYPE);
             if (nameValue instanceof TruffleString nameStr) {
@@ -1274,7 +1285,7 @@ public class NpmCompatibleESModuleLoader extends DefaultESModuleLoader {
         }
     }
 
-    private PackageJson readPackageJson(URI packageUrl, TruffleLanguage.Env env) {
+    private @Nullable PackageJson readPackageJson(URI packageUrl, TruffleLanguage.Env env) {
         URI pjsonUrl = packageUrl.resolve(PACKAGE_JSON);
         if (!fileExists(pjsonUrl, env)) {
             return null;
@@ -1298,11 +1309,11 @@ public class NpmCompatibleESModuleLoader extends DefaultESModuleLoader {
         return CommonJSResolution.fileExists(env.getPublicTruffleFile(url));
     }
 
-    private static boolean isFileURI(URI maybe) {
+    private static boolean isFileURI(@Nullable URI maybe) {
         return maybe != null && FILE.equals(maybe.getScheme());
     }
 
-    private static URI getPackageUrl(String packageSpecifier, TruffleFile parentURL) {
+    private static @Nullable URI getPackageUrl(String packageSpecifier, TruffleFile parentURL) {
         try {
             URI combined = new URI("./" + NODE_MODULES + "/" + packageSpecifier);
             TruffleFile resolved = parentURL.resolve(String.valueOf(combined));
@@ -1313,7 +1324,7 @@ public class NpmCompatibleESModuleLoader extends DefaultESModuleLoader {
         return null;
     }
 
-    private static URI getParentUrl(URI scopeUrl, TruffleLanguage.Env env) {
+    private static @Nullable URI getParentUrl(URI scopeUrl, TruffleLanguage.Env env) {
         TruffleFile asFile = env.getPublicTruffleFile(scopeUrl);
         if (asFile.getParent() != null) {
             return asFile.getParent().toUri();
@@ -1349,7 +1360,7 @@ public class NpmCompatibleESModuleLoader extends DefaultESModuleLoader {
         return parentURL.resolve(specifier);
     }
 
-    private TruffleFile getFullPath(ScriptOrModule referencingModule) {
+    private TruffleFile getFullPath(@Nullable ScriptOrModule referencingModule) {
         String refPath = referencingModule == null ? null : referencingModule.getSource().getPath();
         if (refPath == null) {
             refPath = realm.getContextOptions().getRequireCwd();
@@ -1357,7 +1368,7 @@ public class NpmCompatibleESModuleLoader extends DefaultESModuleLoader {
         return realm.getEnv().getPublicTruffleFile(refPath);
     }
 
-    private static void validateEncodedSeparators(URI resolved, URI parentURL, TruffleLanguage.Env env) {
+    private static void validateEncodedSeparators(URI resolved, @Nullable URI parentURL, TruffleLanguage.Env env) {
         String rawPath = resolved.getRawPath();
         if (rawPath != null && rawPath.indexOf('%') >= 0) {
             String upperPath = rawPath.toUpperCase(Locale.ROOT);

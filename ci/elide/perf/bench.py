@@ -4,6 +4,7 @@ import argparse
 import hashlib
 import json
 import os
+import platform
 from pathlib import Path
 import shutil
 import statistics
@@ -33,6 +34,22 @@ def classpath():
 
 def java_tool(tool):
     return str(Path(os.environ["JAVA_HOME"]) / "bin" / tool) if os.getenv("JAVA_HOME") else tool
+
+
+def image_options():
+    if platform.machine() not in ("x86_64", "amd64"):
+        return ["-O2", "-march=native"]
+    flags = ["-O2", "-march=haswell"]
+    home = subprocess.check_output([HERE.parent / "bin/native-toolchain"], text=True).strip()
+    if home:
+        tools = Path(home) / "bin"
+        flags.extend(["-H:+UnlockExperimentalVMOptions",
+                      f"-H:CCompilerPath={tools / 'x86_64-unknown-linux-gnu-clang'}",
+                      f"-H:NativeLinkerOption=--ld-path={tools / 'ld.lld'}",
+                      "-H:NativeLinkerOption=-flto=thin",
+                      "-H:NativeLinkerOption=-Wl,--fat-lto-objects",
+                      "-H:-UnlockExperimentalVMOptions"])
+    return flags
 
 
 def compile_probe(directory, jars):
@@ -211,7 +228,7 @@ def main():
                 shutil.copyfile(language, opts.output)
             else:
                 cp = compile_probe(Path(tmp), [opts.jar, *deps])
-                subprocess.run([java_tool("native-image"), "-O2", "-march=native", "-cp", cp,
+                subprocess.run([java_tool("native-image"), *image_options(), "-cp", cp,
                                 "Probe", opts.output.resolve()], check=True)
 
 

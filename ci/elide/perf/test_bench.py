@@ -1,11 +1,48 @@
 """Parsing and reporting checks independent of the installed JDK and perf privileges."""
 
+from pathlib import Path
+import os
+import subprocess
+import tempfile
 import unittest
+from unittest.mock import patch
 
 if __package__:
     from . import bench
 else:
     import bench
+
+
+class NativeImageTest(unittest.TestCase):
+    @patch.object(bench.platform, "machine", return_value="x86_64")
+    def test_hermetic_probe(self, _machine):
+        with tempfile.TemporaryDirectory() as tmp:
+            root = Path(tmp, "test bundle")
+            tools = root / "bin"
+            tools.mkdir(parents=True)
+            for tool in ("x86_64-unknown-linux-gnu-clang", "x86_64-unknown-linux-gnu-clang++", "ld.lld", "llvm-ar"):
+                path = tools / tool
+                path.touch(mode=0o755)
+            with patch.dict(os.environ, {"ELIDE_TOOLCHAIN_HOME_LOCAL": str(root),
+                                         "ELIDE_TOOLCHAIN_HOME": str(Path(tmp, "other"))}):
+                options = bench.image_options()
+                self.assertIn("-march=haswell", options)
+                self.assertIn(f"-H:CCompilerPath={tools / 'x86_64-unknown-linux-gnu-clang'}", options)
+                self.assertIn(f"-H:NativeLinkerOption=--ld-path={tools / 'ld.lld'}", options)
+                self.assertIn("-H:NativeLinkerOption=-flto=thin", options)
+                (tools / "ld.lld").unlink()
+                result = subprocess.run([bench.HERE.parent / "bin/native-toolchain"], capture_output=True, text=True)
+                self.assertNotEqual(result.returncode, 0)
+                self.assertIn("ld.lld", result.stderr)
+
+    @patch.object(bench.platform, "machine", return_value="x86_64")
+    def test_standalone_haswell(self, _machine):
+        with tempfile.TemporaryDirectory() as tmp, patch.dict(os.environ, {"HOME": tmp, "PATH": "/usr/bin:/bin"}, clear=True):
+            self.assertEqual(bench.image_options(), ["-O2", "-march=haswell"])
+
+    @patch.object(bench.platform, "machine", return_value="aarch64")
+    def test_other_cpu(self, _machine):
+        self.assertEqual(bench.image_options(), ["-O2", "-march=native"])
 
 
 class MeasurementTest(unittest.TestCase):

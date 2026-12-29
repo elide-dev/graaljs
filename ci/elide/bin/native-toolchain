@@ -1,0 +1,24 @@
+#!/usr/bin/env bash
+# Print the Linux x86-64 bundle root, or nothing for a standalone host build.
+set -euo pipefail
+
+# Match Elide tools/toolchains/native.mts, Linux amd64 2026.12.5.
+pin=cac208b1788bb0e77a313214fdb68b9407f6f3a2664527239f44bce313618ed9
+installed="${MISE_DATA_DIR:-$HOME/.local/share/mise}/installs/http-elide-elide-toolchain/$pin"
+home=${ELIDE_TOOLCHAIN_HOME_LOCAL:-${ELIDE_TOOLCHAIN_HOME:-}}
+if [[ -z $home ]]; then
+    if [[ -x $installed/bin/elide-toolchain ]]; then
+        home=$installed
+    elif command -v elide-toolchain >/dev/null; then
+        home=$(dirname "$(realpath "$(command -v elide-toolchain)")")/..
+    else
+        exit 0
+    fi
+fi
+for tool in x86_64-unknown-linux-gnu-clang x86_64-unknown-linux-gnu-clang++ ld.lld llvm-ar; do
+    if [[ ! -x $home/bin/$tool ]]; then
+        echo "Missing Elide toolchain executable $home/bin/$tool" >&2
+        exit 1
+    fi
+done
+cd "$home" && pwd -P

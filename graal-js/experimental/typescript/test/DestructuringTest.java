@@ -226,6 +226,13 @@ final class DestructuringTest {
             check(nested.getMemberKeys().equals(Set.of("one", "right", "other", "tail")), nested.getMemberKeys());
             check(nested.getMember("one").asInt() + nested.getMember("right").asInt() == 42, nested);
             check(nested.getMember("tail").getArrayElement(0).asInt() == 2 && nested.getMember("other").getMemberKeys().isEmpty(), nested);
+            var computed = ts.eval(oxc("""
+                            export let count = 0;
+                            export const { [++count]: [, answer = ++count + 40, ...tail], ...other } = {1: [7, undefined, 2], spare: 3};
+                            """));
+            check(computed.getMemberKeys().equals(Set.of("count", "answer", "tail", "other")), computed.getMemberKeys());
+            check(computed.getMember("count").asInt() == 2 && computed.getMember("answer").asInt() == 42, computed);
+            check(computed.getMember("tail").getArrayElement(0).asInt() == 2 && computed.getMember("other").getMember("spare").asInt() == 3, computed);
             var awaited = ts.eval(oxc("const { default: answer } = await Promise.resolve({default: 42}); export { answer };"));
             check(awaited.getMember("answer").asInt() == 42, awaited);
         }

@@ -7,6 +7,9 @@ import java.lang.foreign.MemorySegment;
 import java.util.ArrayList;
 import java.util.Arrays;
 import java.util.List;
+import java.util.Objects;
+
+import org.jspecify.annotations.Nullable;
 
 import com.oracle.js.parser.Lexer.RegexToken;
 import com.oracle.js.parser.Token;
@@ -52,9 +55,9 @@ final class OxcScript {
         int switchDepth;
         Frame nonArrow = this;
         TypeHint returnHint = TypeHint.NONE;
-        OxcClasses.ParameterProperties properties;
-        IdentNode self;
-        ArrayList<OxcFunctions.BlockFunction> blockFunctions;
+        OxcClasses.@Nullable ParameterProperties properties;
+        @Nullable IdentNode self;
+        @Nullable ArrayList<OxcFunctions.BlockFunction> blockFunctions;
 
         Frame(int flags) {
             this.flags = flags;
@@ -79,12 +82,12 @@ final class OxcScript {
     }
 
     Frame frame = new Frame(FunctionNode.IS_SCRIPT | FunctionNode.IS_PROGRAM | FunctionNode.IS_ANONYMOUS);
-    private OxcModules module;
-    OxcEnums enums;
-    OxcNamespaces namespace;
+    private @Nullable OxcModules module;
+    @Nullable OxcEnums enums;
+    @Nullable OxcNamespaces namespace;
     MemorySegment links = MemorySegment.NULL;
     MemorySegment unusedImports = MemorySegment.NULL;
-    private ArrayList<RegexToken> regexes;
+    private @Nullable ArrayList<RegexToken> regexes;
     boolean needsImportAttributes;
     boolean needsExplicitResourceManagement;
 
@@ -132,7 +135,7 @@ final class OxcScript {
         var block = new Block(token, text.length(), flags | body.blockFlags, scope, body.items);
         var function = new FunctionNode(source, 1, token, text.length(), token, Token.toDesc(TokenType.EOF, text.length(), 0),
                         null, Strings.EMPTY_STRING, 0, 0, List.of(), frame.flags | body.functionFlags(), block, null,
-                        esm ? module.finish(scope) : null, Strings.fromJavaString(esm ? GraalJSParserHelper.COLON_MODULE : input.getName()));
+                        module == null ? null : module.finish(scope), Strings.fromJavaString(esm ? GraalJSParserHelper.COLON_MODULE : input.getName()));
         return new OxcProgram(function, OxcTypes.detach(offsets, facts), wrap, needsImportAttributes, needsExplicitResourceManagement, options,
                         regexes == null ? List.of() : List.copyOf(regexes));
     }
@@ -177,7 +180,8 @@ final class OxcScript {
 
     TruffleString name(long node) {
         long span = memory.i64(node);
-        return names.value(intern(node, offsets.index((int) span), offsets.index((int) (span >>> 32))));
+        int slot = intern(node, offsets.index((int) span), offsets.index((int) (span >>> 32)));
+        return Objects.requireNonNull(names.value(slot));
     }
 
     IdentNode propertyIdentifier(long node) {
@@ -201,7 +205,7 @@ final class OxcScript {
     static final class Statements {
         int blockFlags;
         final ArrayList<com.oracle.js.parser.ir.Statement> items = new ArrayList<>();
-        private ArrayList<VarNode> hoisted;
+        private @Nullable ArrayList<VarNode> hoisted;
 
         void declare(VarNode declaration) {
             if (hoisted == null) {
@@ -278,7 +282,7 @@ final class OxcScript {
             if (eval || (frame.flags & (FunctionNode.USES_THIS | FunctionNode.USES_SUPER | FunctionNode.HAS_DIRECT_SUPER)) != 0) {
                 scope.putSymbol(new Symbol(TokenType.THIS.getNameTS(), flags | Symbol.IS_THIS));
             }
-            if ((frame.flags & FunctionNode.USES_SUPER) != 0 || eval && (frame.flags & FunctionNode.IS_METHOD) != 0) {
+            if ((frame.flags & FunctionNode.USES_SUPER) != 0 || (eval && (frame.flags & FunctionNode.IS_METHOD) != 0)) {
                 scope.putSymbol(new Symbol(TokenType.SUPER.getNameTS(), flags | Symbol.IS_SUPER));
             }
             if (eval || (frame.flags & FunctionNode.USES_NEW_TARGET) != 0) {
@@ -320,7 +324,7 @@ final class OxcScript {
         int length = memory.length(vec);
         long entry = memory.elements(vec, length, Statement.SIZE, Statement.ALIGN);
         if (scope.isModuleScope()) {
-            module.header(scope, entry, length);
+            Objects.requireNonNull(module).header(scope, entry, length);
         }
         for (int i = 0; i < length; i++, entry += Statement.SIZE) {
             statement(scope, memory.u8(entry), memory.i64(entry + Statement.PAYLOAD), depth, body);
@@ -330,7 +334,7 @@ final class OxcScript {
                 frame.properties.prepend(this, body);
             }
             if (frame.blockFunctions != null) {
-                OxcFunctions.hoistBlockFunctions(frame, scope);
+                OxcFunctions.hoistBlockFunctions(frame.blockFunctions, scope);
             }
             if (scope.isFunctionTopScope()) {
                 finishFunctionScope(scope);
@@ -389,8 +393,8 @@ final class OxcScript {
                     namespace.export(node, depth, body);
                     return;
                 }
-                if (tag >= Statement.ImportDeclaration && (scope.isModuleScope() && module.statement(scope, tag, node, depth, body) ||
-                                module == null && OxcModules.erased(this, tag, node))) {
+                if (tag >= Statement.ImportDeclaration && (module == null ? OxcModules.erased(this, tag, node) :
+                                scope.isModuleScope() && module.statement(scope, tag, node, depth, body))) {
                     return;
                 }
                 body.items.add(OxcFlow.statement(this, scope, tag, node, depth));
@@ -438,7 +442,7 @@ final class OxcScript {
             long init = declaration + VariableDeclarator.init;
             var value = memory.u8(init) == OxcLayout.Expression.NONE ? null : expression(scope, init, depth);
             boolean simple = memory.u8(pattern) == BindingPattern.BindingIdentifier;
-            if ((constant || !simple) && value == null || using && !simple) {
+            if (((constant || !simple) && value == null) || (using && !simple)) {
                 throw unsupported();
             }
             int finish = i + 1 == count ? end(node) : end(declaration);
@@ -453,7 +457,7 @@ final class OxcScript {
                 }
             });
             if (binding instanceof IdentNode name) {
-                var initial = OxcExpressions.inferName(name, value);
+                var initial = value == null ? null : OxcExpressions.inferName(name, value);
                 if (using) {
                     if ("let".equals(name.getName())) {
                         throw unsupported();
@@ -676,7 +680,7 @@ final class OxcScript {
                 long vec = node + ArrayExpression.elements;
                 int count = memory.length(vec);
                 long entry = memory.elements(vec, count, ArrayExpressionElement.SIZE, ArrayExpressionElement.ALIGN);
-                var values = new Expression[count];
+                @Nullable Expression[] values = new Expression[count];
                 boolean spread = false;
                 for (int i = 0; i < count; i++, entry += ArrayExpressionElement.SIZE) {
                     int kind = memory.u8(entry);
@@ -746,7 +750,7 @@ final class OxcScript {
         int limit = right.getStart();
         while (pos < limit) {
             char c = text.charAt(pos);
-            if (c == ')' && op.isAssignment() || Character.isWhitespace(c) || Character.isSpaceChar(c) || c == 0xfeff) {
+            if ((c == ')' && op.isAssignment()) || Character.isWhitespace(c) || Character.isSpaceChar(c) || c == 0xfeff) {
                 pos++;
             } else if (text.startsWith("/*", pos)) {
                 int close = text.indexOf("*/", pos + 2, limit);
@@ -904,7 +908,7 @@ final class OxcScript {
             value = OxcExpressions.inferName(keyName.getPropertyNameTS(), value);
         }
         return new PropertyNode(property.getToken(), end(prop), property, value, null, null, false, computed, false, proto, false,
-                        computed && (value instanceof FunctionNode fn && fn.isAnonymous() || value instanceof com.oracle.js.parser.ir.ClassNode clazz && clazz.isAnonymous()));
+                        computed && ((value instanceof FunctionNode fn && fn.isAnonymous()) || (value instanceof com.oracle.js.parser.ir.ClassNode clazz && clazz.isAnonymous())));
     }
 
     // With import attributes disabled, GraalJS also rejects a trailing comma after one

@@ -2,6 +2,8 @@ package com.oracle.truffle.js.typescript;
 
 import java.util.List;
 
+import org.jspecify.annotations.Nullable;
+
 import com.oracle.truffle.api.strings.TruffleString;
 import com.oracle.truffle.js.nodes.module.CreateImportMetaNode;
 import com.oracle.truffle.js.runtime.Strings;
@@ -20,7 +22,7 @@ final class TypeScriptModuleRecord extends JSModuleRecord implements TypeScriptR
 
     // Imported and required modules can both have a null URL. Only program evaluation
     // creates an entry, and that distinction belongs to the realm's record, not shared data.
-    TypeScriptModuleRecord(JSModuleData module, JSModuleLoader loader, String url, List<TypeScript.TypeNode> types) {
+    TypeScriptModuleRecord(JSModuleData module, JSModuleLoader loader, @Nullable String url, List<TypeScript.TypeNode> types) {
         this(module, loader, url, types, false);
     }
 
@@ -28,7 +30,7 @@ final class TypeScriptModuleRecord extends JSModuleRecord implements TypeScriptR
         return new TypeScriptModuleRecord(module, loader, null, types, true);
     }
 
-    private TypeScriptModuleRecord(JSModuleData module, JSModuleLoader loader, String url, List<TypeScript.TypeNode> types, boolean entry) {
+    private TypeScriptModuleRecord(JSModuleData module, JSModuleLoader loader, @Nullable String url, List<TypeScript.TypeNode> types, boolean entry) {
         super(module, loader, null, url);
         this.types = types;
         this.entry = entry;

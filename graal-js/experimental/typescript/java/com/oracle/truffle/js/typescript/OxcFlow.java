@@ -5,6 +5,8 @@ import static com.oracle.truffle.js.typescript.TypeScript.require;
 import java.util.ArrayList;
 import java.util.List;
 
+import org.jspecify.annotations.Nullable;
+
 import com.oracle.js.parser.Token;
 import com.oracle.js.parser.TokenType;
 import com.oracle.js.parser.ir.Block;
@@ -137,8 +139,8 @@ final class OxcFlow {
 
     private static Block branch(OxcScript script, Scope parent, long entry, int depth, boolean ifBranch) {
         int tag = script.memory.u8(entry);
-        if (tag == OxcLayout.Statement.NONE || tag == OxcLayout.Statement.FunctionDeclaration &&
-                        (!ifBranch || !script.options.annexB() || (script.frame.flags & FunctionNode.IS_STRICT) != 0)) {
+        if (tag == OxcLayout.Statement.NONE || (tag == OxcLayout.Statement.FunctionDeclaration &&
+                        (!ifBranch || !script.options.annexB() || (script.frame.flags & FunctionNode.IS_STRICT) != 0))) {
             throw OxcScript.unsupported();
         }
         long node = script.memory.i64(entry + OxcLayout.Statement.PAYLOAD);
@@ -242,7 +244,7 @@ final class OxcFlow {
             boolean using = kind == VariableDeclarationKind.Using || kind == VariableDeclarationKind.AwaitUsing;
             long declarations = declaration + VariableDeclaration.declarations;
             if (memory.length(declarations) != 1 || memory.u8(declaration + VariableDeclaration.declare) != 0 ||
-                            !using && kind != VariableDeclarationKind.Var && kind != VariableDeclarationKind.Let && kind != VariableDeclarationKind.Const) {
+                            (!using && kind != VariableDeclarationKind.Var && kind != VariableDeclarationKind.Let && kind != VariableDeclarationKind.Const)) {
                 throw OxcScript.unsupported();
             }
             long declarator = memory.elements(declarations, 1, VariableDeclarator.SIZE, VariableDeclarator.ALIGN);
@@ -251,8 +253,8 @@ final class OxcFlow {
             boolean hasInitializer = memory.u8(init) != OxcLayout.Expression.NONE;
             // Annex B permits an initializer only on a simple, non-strict var in for-in.
             if (memory.u8(declarator + VariableDeclarator.definite) != 0 ||
-                            hasInitializer && (!script.options.annexB() || of || kind != VariableDeclarationKind.Var || memory.u8(pattern) != BindingPattern.BindingIdentifier ||
-                                            (script.frame.flags & FunctionNode.IS_STRICT) != 0)) {
+                            (hasInitializer && (!script.options.annexB() || of || kind != VariableDeclarationKind.Var || memory.u8(pattern) != BindingPattern.BindingIdentifier ||
+                                            (script.frame.flags & FunctionNode.IS_STRICT) != 0))) {
                 throw OxcScript.unsupported();
             }
             if (kind == VariableDeclarationKind.Var) {
@@ -262,7 +264,7 @@ final class OxcFlow {
                 target = OxcPatterns.read(script, scope, pattern, depth + 1, id -> {
                     script.declareVar(scope, id);
                     int end = initial == null ? id.getFinish() : initial.getFinish();
-                    items.add(new VarNode(line, varToken, end, id.setIsDeclaredHere(), OxcExpressions.inferName(id, initial), varFlags));
+                    items.add(new VarNode(line, varToken, end, id.setIsDeclaredHere(), initial == null ? null : OxcExpressions.inferName(id, initial), varFlags));
                 });
             } else {
                 // GraalJS initializes lexical loop names while assigning the next value.
@@ -394,7 +396,7 @@ final class OxcFlow {
         items.add(declaration);
     }
 
-    private static JoinPredecessorExpression optionalJoin(OxcScript script, Scope scope, long entry, int depth) {
+    private static @Nullable JoinPredecessorExpression optionalJoin(OxcScript script, Scope scope, long entry, int depth) {
         return script.memory.u8(entry) == OxcLayout.Expression.NONE ? null : new JoinPredecessorExpression(script.expression(scope, entry, depth));
     }
 }

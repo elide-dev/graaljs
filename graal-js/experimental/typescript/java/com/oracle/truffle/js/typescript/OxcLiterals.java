@@ -7,6 +7,8 @@ import java.math.BigInteger;
 import java.util.Arrays;
 import java.util.function.ObjIntConsumer;
 
+import org.jspecify.annotations.Nullable;
+
 import com.oracle.js.parser.Token;
 import com.oracle.js.parser.TokenType;
 import com.oracle.js.parser.ir.CallNode;
@@ -65,7 +67,7 @@ final class OxcLiterals {
         return template(script, scope, node, depth, null);
     }
 
-    private static Expression template(OxcScript script, Scope scope, long node, int depth, Expression tag) {
+    private static Expression template(OxcScript script, Scope scope, long node, int depth, @Nullable Expression tag) {
         var memory = script.memory;
         long expressions = node + TemplateLiteral.expressions;
         long quasis = node + TemplateLiteral.quasis;
@@ -94,7 +96,7 @@ final class OxcLiterals {
             if (i == 0) {
                 head = token;
             }
-            if (tag == null) {
+            if (raw == null || strings == null) {
                 parts[2 * i] = LiteralNode.newInstance(token, cooked(script, cookedValue, to - from));
             } else {
                 raw[i] = LiteralNode.newInstance(token, rawTemplate(script.text, from, to));

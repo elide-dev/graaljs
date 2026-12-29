@@ -7,6 +7,8 @@ import java.util.ArrayList;
 import java.util.function.Consumer;
 import java.util.function.Function;
 
+import org.jspecify.annotations.Nullable;
+
 import com.oracle.js.parser.Token;
 import com.oracle.js.parser.TokenType;
 import com.oracle.js.parser.ir.AccessNode;
@@ -29,9 +31,9 @@ final class OxcPatterns {
     private final OxcScript script;
     private final OxcMemory memory;
     private final Scope scope;
-    private final Function<IdentNode, Expression> declare;
+    private final @Nullable Function<IdentNode, Expression> declare;
 
-    private OxcPatterns(OxcScript script, Scope scope, Function<IdentNode, Expression> declare) {
+    private OxcPatterns(OxcScript script, Scope scope, @Nullable Function<IdentNode, Expression> declare) {
         this.script = script;
         this.memory = script.memory;
         this.scope = scope;
@@ -51,7 +53,33 @@ final class OxcPatterns {
 
     /** Module headers only need bound names. Do not translate computed keys or defaults twice. */
     static void names(OxcScript script, long pattern, int depth, Consumer<IdentNode> consume) {
-        read(script, null, pattern, depth, consume);
+        if (depth > OxcScript.MAX_DEPTH) {
+            throw OxcScript.unsupported();
+        }
+        var memory = script.memory;
+        long node = memory.i64(pattern + BindingPattern.PAYLOAD);
+        int tag = memory.u8(pattern);
+        switch (tag) {
+            case BindingPattern.BindingIdentifier -> consume.accept(script.identifier(node));
+            case BindingPattern.AssignmentPattern -> names(script, node + AssignmentPattern.left, depth + 1, consume);
+            case BindingPattern.ArrayPattern, BindingPattern.ObjectPattern -> {
+                boolean array = tag == BindingPattern.ArrayPattern;
+                long elements = node + (array ? ArrayPattern.elements : ObjectPattern.properties);
+                int size = array ? ArrayPatternElement.SIZE : BindingProperty.SIZE;
+                int count = memory.length(elements);
+                long entry = memory.elements(elements, count, size, array ? ArrayPatternElement.ALIGN : BindingProperty.ALIGN);
+                for (int i = 0; i < count; i++, entry += size) {
+                    if (!array || memory.u8(entry) != ArrayPatternElement.Elision) {
+                        names(script, array ? entry : entry + BindingProperty.value, depth + 1, consume);
+                    }
+                }
+                long rest = memory.i64(node + (array ? ArrayPattern.rest : ObjectPattern.rest));
+                if (rest != 0) {
+                    names(script, rest + BindingRestElement.argument, depth + 1, consume);
+                }
+            }
+            default -> throw OxcScript.unsupported();
+        }
     }
 
     static Expression assignment(OxcScript script, Scope scope, long target, int depth) {
@@ -59,7 +87,7 @@ final class OxcPatterns {
     }
 
     private Expression binding(long pattern, int depth) {
-        if (depth > OxcScript.MAX_DEPTH) {
+        if (declare == null || depth > OxcScript.MAX_DEPTH) {
             throw OxcScript.unsupported();
         }
         long node = memory.i64(pattern + BindingPattern.PAYLOAD);
@@ -105,9 +133,6 @@ final class OxcPatterns {
     }
 
     private Expression initializer(Expression left, long init, int depth) {
-        if (scope == null) {
-            return null;
-        }
         var right = script.expression(scope, init, depth + 1);
         int pos = script.operatorPosition(TokenType.ASSIGN, left, right);
         return new BinaryNode(Token.toDesc(TokenType.ASSIGN, pos, 1), left, left instanceof IdentNode id ? OxcExpressions.inferName(id, right) : right);
@@ -115,9 +140,6 @@ final class OxcPatterns {
 
     private UnaryNode rest(long node, int depth, TokenType op) {
         var value = declare == null ? target(node + AssignmentTargetRest.target, depth + 1) : binding(node + BindingRestElement.argument, depth + 1);
-        if (scope == null) {
-            return null;
-        }
         int start = script.start(node);
         require(script.text.startsWith("...", start));
         return new UnaryNode(Token.toDesc(op, start, 3), value);
@@ -129,23 +151,18 @@ final class OxcPatterns {
         int hole = declare == null ? ArrayAssignmentTargetElement.Elision : ArrayPatternElement.Elision;
         int count = memory.length(elements);
         long entry = memory.elements(elements, count, size, align);
-        var items = scope == null ? null : new ArrayList<Expression>(count + (rest == 0 ? 0 : 1));
+        var items = new ArrayList<@Nullable Expression>(count + (rest == 0 ? 0 : 1));
         for (int i = 0; i < count; i++, entry += size) {
             Expression value = null;
             if (memory.u8(entry) != hole) {
                 value = declare == null ? target(entry, depth + 1) : binding(entry, depth + 1);
             }
-            if (items != null) {
-                items.add(value);
-            }
+            items.add(value);
         }
         if (rest != 0) {
-            var tail = rest(rest, depth, TokenType.SPREAD_ARRAY);
-            if (items != null) {
-                items.add(tail);
-            }
+            items.add(rest(rest, depth, TokenType.SPREAD_ARRAY));
         }
-        return items == null ? null : LiteralNode.newInstance(Token.toDesc(TokenType.LBRACKET, script.start(node), 1), script.end(node), items, rest != 0, false);
+        return LiteralNode.newInstance(Token.toDesc(TokenType.LBRACKET, script.start(node), 1), script.end(node), items, rest != 0, false);
     }
 
     private Expression object(long node, long properties, long rest, int depth) {
@@ -153,11 +170,9 @@ final class OxcPatterns {
         int align = declare == null ? AssignmentTargetProperty.ALIGN : BindingProperty.ALIGN;
         int count = memory.length(properties);
         long entry = memory.elements(properties, count, size, align);
-        var items = scope == null ? null : new ArrayList<PropertyNode>(count + (rest == 0 ? 0 : 1));
+        var items = new ArrayList<PropertyNode>(count + (rest == 0 ? 0 : 1));
         for (int i = 0; i < count; i++, entry += size) {
-            if (items == null) {
-                binding(entry + BindingProperty.value, depth + 1);
-            } else if (declare == null) {
+            if (declare == null) {
                 items.add(assignmentProperty(entry, depth));
             } else {
                 items.add(property(entry + BindingProperty.key, entry + BindingProperty.value, depth));
@@ -165,11 +180,9 @@ final class OxcPatterns {
         }
         if (rest != 0) {
             var tail = rest(rest, depth, TokenType.SPREAD_OBJECT);
-            if (items != null) {
-                items.add(new PropertyNode(Token.recast(tail.getToken(), TokenType.ELLIPSIS), tail.getFinish(), tail, null, null, null, false, false, false, false));
-            }
+            items.add(new PropertyNode(Token.recast(tail.getToken(), TokenType.ELLIPSIS), tail.getFinish(), tail, null, null, null, false, false, false, false));
         }
-        return items == null ? null : new ObjectNode(Token.toDesc(TokenType.LBRACE, script.start(node), 1), script.end(node), items, false);
+        return new ObjectNode(Token.toDesc(TokenType.LBRACE, script.start(node), 1), script.end(node), items, false);
     }
 
     private PropertyNode assignmentProperty(long entry, int depth) {

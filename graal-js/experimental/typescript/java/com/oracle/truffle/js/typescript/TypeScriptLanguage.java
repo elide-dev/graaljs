@@ -2,12 +2,14 @@ package com.oracle.truffle.js.typescript;
 
 import java.nio.charset.Charset;
 import java.util.List;
+import java.util.Objects;
 
 import org.graalvm.options.OptionCategory;
 import org.graalvm.options.OptionDescriptors;
 import org.graalvm.options.OptionKey;
 import org.graalvm.options.OptionStability;
 import org.graalvm.options.OptionType;
+import org.jspecify.annotations.Nullable;
 
 import com.oracle.truffle.api.CallTarget;
 import com.oracle.truffle.api.Option;
@@ -28,7 +30,7 @@ import com.oracle.truffle.js.lang.JavaScriptLanguage;
 public final class TypeScriptLanguage extends TruffleLanguage<TypeScriptLanguage.State> {
     public static final class FileTypeDetector implements TruffleFile.FileTypeDetector {
         @Override
-        public String findMimeType(TruffleFile file) {
+        public @Nullable String findMimeType(TruffleFile file) {
             String name = file.getName();
             int dot = name == null ? -1 : name.lastIndexOf('.');
             if (dot < 0) {
@@ -44,7 +46,7 @@ public final class TypeScriptLanguage extends TruffleLanguage<TypeScriptLanguage
         }
 
         @Override
-        public Charset findEncoding(TruffleFile file) {
+        public @Nullable Charset findEncoding(TruffleFile file) {
             return null;
         }
     }
@@ -92,7 +94,7 @@ public final class TypeScriptLanguage extends TruffleLanguage<TypeScriptLanguage
         return new TypeScriptLanguageOptionDescriptors();
     }
 
-    static Env environment() {
+    static @Nullable Env environment() {
         State state = STATE.get(null);
         return state == null ? null : state.env;
     }
@@ -103,7 +105,7 @@ public final class TypeScriptLanguage extends TruffleLanguage<TypeScriptLanguage
         return state == null ? TypeScriptPaths.DEFAULT : state.paths;
     }
 
-    static OxcWorkspace workspace() {
+    static @Nullable OxcWorkspace workspace() {
         State state = STATE.get(null);
         return state == null ? null : state.workspace;
     }
@@ -154,13 +156,13 @@ public final class TypeScriptLanguage extends TruffleLanguage<TypeScriptLanguage
 
     private CallTarget parseSource(ParsingRequest request) throws Exception {
         Source input = request.getSource();
-        String selected = input.getMimeType() == null ? environment().getOptions().get(MODE) : null;
+        Env env = Objects.requireNonNull(environment());
         String mime = input.getMimeType();
+        String selected = mime == null ? env.getOptions().get(MODE) : null;
         if (mime == null ? OxcProgram.isJSX(input) : !mime.equals("application/typescript+strip") && !mime.equals("application/typescript+typed")) {
             if (!request.getArgumentNames().isEmpty()) {
                 throw new TypeScriptSyntaxError("The TypeScript frontend does not support named arguments");
             }
-            Env env = environment();
             // Hosts may supply content and only a file URI. Keep that file as the base for
             // relative imports and the canonical entry key, without reading it a second time.
             var uri = input.getURI();
@@ -178,7 +180,7 @@ public final class TypeScriptLanguage extends TruffleLanguage<TypeScriptLanguage
         try {
             program = OxcParse.strip(input.getCharacters().toString(), mode == TypeScript.Mode.TYPED, module, workspace());
         } catch (IllegalArgumentException error) {
-            throw TypeScriptSyntaxError.fromDiagnostic(input, error.getMessage());
+            throw TypeScriptSyntaxError.fromDiagnostic(input, Objects.requireNonNullElse(error.getMessage(), "Invalid TypeScript source"));
         }
         if (program.module() && input.getName().endsWith(".cts")) {
             throw new TypeScriptSyntaxError("ES module syntax in " + input.getName());
@@ -186,7 +188,7 @@ public final class TypeScriptLanguage extends TruffleLanguage<TypeScriptLanguage
         Source js = Source.newBuilder("js", program.javascript(), input.getName()).uri(input.getURI())
                         .mimeType(program.module() ? "application/javascript+module" : "application/javascript")
                         .cached(input.isCached()).internal(input.isInternal()).build();
-        var target = environment().parseInternal(js, request.getArgumentNames().toArray(String[]::new));
+        var target = env.parseInternal(js, request.getArgumentNames().toArray(String[]::new));
         return new ScriptRoot(this, target, input, program.types()).getCallTarget();
     }
 

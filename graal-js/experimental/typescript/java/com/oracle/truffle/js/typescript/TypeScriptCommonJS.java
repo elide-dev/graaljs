@@ -1,5 +1,7 @@
 package com.oracle.truffle.js.typescript;
 
+import org.jspecify.annotations.Nullable;
+
 import com.oracle.truffle.api.TruffleFile;
 import com.oracle.truffle.api.source.Source;
 import com.oracle.truffle.js.builtins.commonjs.CommonJSRequireBuiltin;
@@ -11,7 +13,7 @@ enum TypeScriptCommonJS implements CommonJSRequireBuiltin.ModuleParser {
     INSTANCE;
 
     @Override
-    public TruffleFile resolveBareSpecifier(String specifier) {
+    public @Nullable TruffleFile resolveBareSpecifier(String specifier) {
         return TypeScriptLanguage.paths().mapped(specifier, true);
     }
 
@@ -21,7 +23,7 @@ enum TypeScriptCommonJS implements CommonJSRequireBuiltin.ModuleParser {
     }
 
     @Override
-    public ParsedModule parse(JSRealm realm, Source source) {
+    public @Nullable ParsedModule parse(JSRealm realm, Source source) {
         String path = OxcProgram.fileName(source);
         if (path.endsWith(".mjs")) {
             return ParsedModule.esm(TypeScriptResolver.javaScriptModule(realm.getContext(), source, realm.getModuleLoader(), null));

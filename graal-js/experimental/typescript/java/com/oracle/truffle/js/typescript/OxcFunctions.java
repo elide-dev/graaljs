@@ -5,6 +5,8 @@ import static com.oracle.truffle.js.typescript.TypeScript.require;
 import java.util.ArrayList;
 import java.util.List;
 
+import org.jspecify.annotations.Nullable;
+
 import com.oracle.js.parser.Token;
 import com.oracle.js.parser.TokenType;
 import com.oracle.js.parser.ir.Block;
@@ -49,9 +51,9 @@ final class OxcFunctions {
         }
     }
 
-    static void hoistBlockFunctions(OxcScript.Frame frame, Scope body) {
+    static void hoistBlockFunctions(List<BlockFunction> blockFunctions, Scope body) {
         // Wait for the complete body so that later lexical declarations can veto hoisting.
-        next: for (var candidate : frame.blockFunctions) {
+        next: for (var candidate : blockFunctions) {
             var id = candidate.id();
             String name = id.getName();
             for (var scope = candidate.block().getParent(); scope != body; scope = scope.getParent()) {
@@ -102,11 +104,11 @@ final class OxcFunctions {
         return function(script, parent, node, depth, functionName(script, node, FunctionType.FunctionExpression), null, 0, script.start(node), null);
     }
 
-    static FunctionNode method(OxcScript script, Scope parent, long node, int depth, TruffleString name, int kind, int methodStart) {
+    static FunctionNode method(OxcScript script, Scope parent, long node, int depth, @Nullable TruffleString name, int kind, int methodStart) {
         return method(script, parent, node, depth, name, kind, methodStart, null);
     }
 
-    static FunctionNode method(OxcScript script, Scope parent, long node, int depth, TruffleString name, int kind, int methodStart, OxcClasses constructorOwner) {
+    static FunctionNode method(OxcScript script, Scope parent, long node, int depth, @Nullable TruffleString name, int kind, int methodStart, @Nullable OxcClasses constructorOwner) {
         if (functionName(script, node, FunctionType.FunctionExpression) != null) {
             throw OxcScript.unsupported();
         }
@@ -117,7 +119,7 @@ final class OxcFunctions {
         return function(script, parent, node, depth, null, name, kind | FunctionNode.IS_METHOD, methodStart, constructorOwner);
     }
 
-    private static IdentNode functionName(OxcScript script, long node, int type) {
+    private static @Nullable IdentNode functionName(OxcScript script, long node, int type) {
         var memory = script.memory;
         memory.check(node, Function.SIZE, Function.ALIGN);
         if (memory.u8(node + Function.type) != type || memory.u8(node + Function.declare) != 0) {
@@ -128,7 +130,8 @@ final class OxcFunctions {
         return memory.i64(id + BindingIdentifier.name) == 0 ? null : script.identifier(id);
     }
 
-    private static FunctionNode function(OxcScript script, Scope parent, long node, int depth, IdentNode name, TruffleString methodName, int kind, int begin, OxcClasses constructorOwner) {
+    private static FunctionNode function(OxcScript script, Scope parent, long node, int depth, @Nullable IdentNode name, @Nullable TruffleString methodName,
+                    int kind, int begin, @Nullable OxcClasses constructorOwner) {
         var memory = script.memory;
         boolean arrow = (kind & FunctionNode.IS_ARROW) != 0;
         boolean async = memory.u8(node + (arrow ? ArrowFunctionExpression.async : Function.async)) != 0;

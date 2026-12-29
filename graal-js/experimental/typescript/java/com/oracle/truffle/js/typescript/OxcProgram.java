@@ -3,6 +3,9 @@ package com.oracle.truffle.js.typescript;
 import static com.oracle.truffle.js.typescript.TypeScript.require;
 
 import java.util.List;
+import java.util.Objects;
+
+import org.jspecify.annotations.Nullable;
 
 import com.oracle.js.parser.Token;
 import com.oracle.js.parser.Lexer.RegexToken;
@@ -35,8 +38,8 @@ record OxcProgram(FunctionNode root, List<TypeNode> types, boolean commonJS, boo
 
     // Bytecode instrumentation can request a reparse outside the originating context.
     // Capture only immutable parser settings, never the context, workspace or arena.
-    record Options(boolean verbatim, boolean annexB, String jsxImportSource, boolean typeHints) {
-        static Options forSource(Source input, boolean verbatim, boolean annexB, OxcWorkspace pool) {
+    record Options(boolean verbatim, boolean annexB, @Nullable String jsxImportSource, boolean typeHints) {
+        static Options forSource(Source input, boolean verbatim, boolean annexB, @Nullable OxcWorkspace pool) {
             String jsx = null;
             if (isJSX(input)) {
                 jsx = (pool == null ? TypeScriptConfig.DEFAULT.compilerOptions() : TypeScriptLanguage.paths().options()).jsxImportSource();
@@ -110,7 +113,7 @@ record OxcProgram(FunctionNode root, List<TypeNode> types, boolean commonJS, boo
         return jsxFlag(fileName(input), input.getMimeType()) != 0;
     }
 
-    private static int jsxFlag(String name, String mime) {
+    private static int jsxFlag(String name, @Nullable String mime) {
         // Explicit JSX MIME types also select the grammar for in-memory sources.
         if ("application/javascript+jsx".equals(mime)) {
             return JSX;
@@ -147,11 +150,11 @@ record OxcProgram(FunctionNode root, List<TypeNode> types, boolean commonJS, boo
         return parseForHost(input, commonJS, verbatim, JavaScriptLanguage.getCurrentLanguage().getJSContext().isOptionAnnexB(), TypeScriptLanguage.workspace());
     }
 
-    static OxcProgram parseForHost(Source input, boolean commonJS, boolean verbatim, boolean annexB, OxcWorkspace pool) {
+    static OxcProgram parseForHost(Source input, boolean commonJS, boolean verbatim, boolean annexB, @Nullable OxcWorkspace pool) {
         return parseEntry(input, commonJS, Options.forSource(input, verbatim, annexB, pool), pool);
     }
 
-    private static OxcProgram parseEntry(Source input, boolean commonJS, Options options, OxcWorkspace pool) {
+    private static OxcProgram parseEntry(Source input, boolean commonJS, Options options, @Nullable OxcWorkspace pool) {
         if (options.jsxImportSource() != null) {
             return parse(input, MODULE, options, pool);
         }
@@ -174,7 +177,7 @@ record OxcProgram(FunctionNode root, List<TypeNode> types, boolean commonJS, boo
         return parse(input, MODULE, Options.forSource(input, verbatim, false, pool), pool);
     }
 
-    private static OxcProgram parse(Source input, int goal, Options options, OxcWorkspace pool) {
+    private static OxcProgram parse(Source input, int goal, Options options, @Nullable OxcWorkspace pool) {
         String text = input.getCharacters().toString();
         if (text.length() > Token.LENGTH_MASK) {
             throw new TypeScriptSyntaxError("Source exceeds parser token range");
@@ -190,7 +193,7 @@ record OxcProgram(FunctionNode root, List<TypeNode> types, boolean commonJS, boo
             }
             return result;
         } catch (IllegalArgumentException ex) {
-            throw new TypeScriptSyntaxError(ex.getMessage());
+            throw new TypeScriptSyntaxError(Objects.requireNonNullElse(ex.getMessage(), "Invalid TypeScript source"));
         }
     }
 }

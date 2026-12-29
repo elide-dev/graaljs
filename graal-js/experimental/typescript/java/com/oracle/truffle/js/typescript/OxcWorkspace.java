@@ -3,15 +3,17 @@ package com.oracle.truffle.js.typescript;
 import java.lang.foreign.MemorySegment;
 import java.util.concurrent.atomic.AtomicReference;
 
+import org.jspecify.annotations.Nullable;
+
 /**
  * One reusable Oxc bump arena per Truffle context. Only an idle owner can
  * move between threads. Active parses, including nested parses, are exclusive.
  */
 final class OxcWorkspace implements AutoCloseable {
     // null means empty. NULL is a permanent tombstone after context disposal.
-    private final AtomicReference<MemorySegment> idle = new AtomicReference<>();
+    private final AtomicReference<@Nullable MemorySegment> idle = new AtomicReference<>();
 
-    private final AtomicReference<OxcNames> names = new AtomicReference<>();
+    private final AtomicReference<@Nullable OxcNames> names = new AtomicReference<>();
 
     private final boolean preinitializing;
     private boolean parsedDuringPreinit;
@@ -45,7 +47,7 @@ final class OxcWorkspace implements AutoCloseable {
             parsedDuringPreinit = true;
         }
         var previous = idle.get();
-        if (previous == MemorySegment.NULL) {
+        if (MemorySegment.NULL.equals(previous)) {
             throw new IllegalStateException("Closed Oxc workspace");
         }
         return previous != null && idle.compareAndSet(previous, null) ? previous : MemorySegment.NULL;
@@ -62,7 +64,7 @@ final class OxcWorkspace implements AutoCloseable {
     public void close() {
         var workspace = idle.getAndSet(MemorySegment.NULL);
         names.set(null);
-        if (workspace != null && workspace != MemorySegment.NULL) {
+        if (workspace != null && !MemorySegment.NULL.equals(workspace)) {
             try {
                 OxcBindings.current().dispose(workspace);
             } catch (Throwable ex) {

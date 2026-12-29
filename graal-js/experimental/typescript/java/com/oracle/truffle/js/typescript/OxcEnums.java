@@ -47,7 +47,7 @@ final class OxcEnums {
         final Map<String, Kind> kinds = new LinkedHashMap<>();
     }
 
-    private final Map<Scope, Map<String, Members>> declarations = new IdentityHashMap<>();
+    private final IdentityHashMap<Scope, Map<String, Members>> declarations = new IdentityHashMap<>();
 
     static void declaration(OxcScript script, Scope scope, long node, int depth, OxcScript.Statements body) {
         script.memory.check(node, TSEnumDeclaration.SIZE, TSEnumDeclaration.ALIGN);
@@ -67,7 +67,7 @@ final class OxcEnums {
         int start = script.start(node + TSEnumDeclaration.body);
         int end = script.end(node);
         long token = Token.toDesc(TokenType.LBRACE, start, 1);
-        var local = declarations.computeIfAbsent(parent, unused -> new HashMap<>());
+        var local = declarations.computeIfAbsent(parent, _ -> new HashMap<>());
         var members = local.get(name.getName());
         // Bun materializes even const enums. A merged declaration reuses the object
         // but starts its implicit numbering at zero.

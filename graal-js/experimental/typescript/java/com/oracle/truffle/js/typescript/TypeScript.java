@@ -5,6 +5,8 @@ import java.util.ArrayList;
 import java.util.Arrays;
 import java.util.List;
 
+import org.jspecify.annotations.Nullable;
+
 /** Isolated TS frontend. The result contains no pointers into the Oxc arena. */
 public final class TypeScript {
     private TypeScript() {}
@@ -145,7 +147,7 @@ public final class TypeScript {
     }
 
     static final class Offsets {
-        private final int[] utf16;
+        private final int @Nullable [] utf16;
         private final int byteLength;
 
         Offsets(String s, int bytes) {

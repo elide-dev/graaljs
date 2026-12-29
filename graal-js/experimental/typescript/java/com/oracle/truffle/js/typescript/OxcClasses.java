@@ -7,6 +7,9 @@ import static com.oracle.truffle.js.typescript.TypeScript.require;
 import java.util.ArrayList;
 import java.util.HashMap;
 import java.util.List;
+import java.util.Objects;
+
+import org.jspecify.annotations.Nullable;
 
 import com.oracle.js.parser.Token;
 import com.oracle.js.parser.TokenType;
@@ -39,14 +42,14 @@ final class OxcClasses {
     private final OxcMemory memory;
     private final int depth;
     private final Scope scope;
-    private final IdentNode name;
+    private final @Nullable IdentNode name;
     private final long token;
     private final int finish;
-    private final Expression heritage;
-    private final List<Expression> decorators;
+    private final @Nullable Expression heritage;
+    private final @Nullable List<Expression> decorators;
     private final List<ClassElement> elements = new ArrayList<>();
-    private List<ClassElement> parameterFields;
-    private HashMap<String, Integer> unmatchedPrivateAccessors;
+    private List<ClassElement> parameterFields = List.of();
+    private @Nullable HashMap<String, Integer> unmatchedPrivateAccessors;
     private ClassElement constructor;
     private boolean hasDecoratedElements;
     private boolean hasPrivateMethods;
@@ -97,7 +100,7 @@ final class OxcClasses {
         if (constructor == null) {
             constructor = defaultConstructor();
         }
-        if (parameterFields != null) {
+        if (!parameterFields.isEmpty()) {
             // Bun reserves an own property before user fields run, including on derived instances.
             elements.addAll(0, parameterFields);
             hasFields = true;
@@ -131,7 +134,7 @@ final class OxcClasses {
                         reader.staticCount, reader.hasPrivateMethods, reader.hasPrivateInstanceMethods, reader.hasFields, reader.hasDecoratedElements);
     }
 
-    private List<Expression> decorators(Scope parent, long vec) {
+    private @Nullable List<Expression> decorators(Scope parent, long vec) {
         int count = memory.length(vec);
         if (count == 0) {
             return null;
@@ -264,7 +267,7 @@ final class OxcClasses {
     private record Initializer(FunctionNode function, boolean anonymous) {
     }
 
-    private Initializer initializer(long node, long start, long value, Expression key) {
+    private Initializer initializer(long node, long start, long value, @Nullable Expression key) {
         int line = script.input.getLineNumber(script.start(node));
         int end = script.end(node);
         var outer = script.frame;
@@ -283,7 +286,7 @@ final class OxcClasses {
                 var expr = script.expression(local, value, depth + 1);
                 if (key instanceof PropertyKey property) {
                     expr = OxcExpressions.inferName(property.getPropertyNameTS(), expr);
-                } else if (expr instanceof FunctionNode fn && fn.isAnonymous() || expr instanceof ClassNode clazz && clazz.isAnonymous()) {
+                } else if ((expr instanceof FunctionNode fn && fn.isAnonymous()) || (expr instanceof ClassNode clazz && clazz.isAnonymous())) {
                     anonymous = true;
                     expr = new UnaryNode(Token.recast(expr.getToken(), TokenType.NAMEDEVALUATION), expr);
                 }
@@ -359,7 +362,7 @@ final class OxcClasses {
         private final Scope constructorScope;
         private final List<IdentNode> names = new ArrayList<>();
         private boolean bodySuper;
-        private IdentNode helper;
+        private @Nullable IdentNode helper;
 
         ParameterProperties(Scope constructorScope) {
             this.constructorScope = constructorScope;
@@ -369,7 +372,7 @@ final class OxcClasses {
             var first = names.getFirst();
             int line = script.input.getLineNumber(first.getStart());
             // A derived constructor may have called super() in its parameter defaults.
-            if ((script.frame.flags & FunctionNode.IS_DERIVED_CONSTRUCTOR) == 0 || !bodySuper && (script.frame.flags & FunctionNode.HAS_DIRECT_SUPER) != 0) {
+            if ((script.frame.flags & FunctionNode.IS_DERIVED_CONSTRUCTOR) == 0 || (!bodySuper && (script.frame.flags & FunctionNode.HAS_DIRECT_SUPER) != 0)) {
                 var init = assignments(constructorScope, null);
                 body.items.addFirst(new ExpressionStatement(line, init.getToken(), init.getFinish(), init));
             } else if (helper != null) {
@@ -411,7 +414,7 @@ final class OxcClasses {
             return new BinaryNode(comma, result, receiver(call));
         }
 
-        private Expression assignments(Scope local, Expression call) {
+        private Expression assignments(Scope local, @Nullable Expression call) {
             Expression value = call;
             for (IdentNode name : names) {
                 // Do not expand a derived super() expression backwards into the parameter list.
@@ -420,7 +423,7 @@ final class OxcClasses {
                 var assignment = new BinaryNode(Token.recast(id.getToken(), TokenType.ASSIGN), target, OxcScript.reference(local, id));
                 value = value == null ? assignment : new BinaryNode(Token.recast(id.getToken(), TokenType.COMMARIGHT), value, assignment);
             }
-            return value;
+            return Objects.requireNonNull(value);
         }
     }
 

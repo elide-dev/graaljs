@@ -6,10 +6,12 @@ import static java.lang.foreign.ValueLayout.*;
 import java.lang.foreign.Arena;
 import java.lang.foreign.MemorySegment;
 
+import org.jspecify.annotations.Nullable;
+
 /** One read-only FFM segment per used arena chunk, never one per AST node. */
 final class SegmentOxcMemory extends OxcMemory {
     private final MemorySegment first;
-    private final MemorySegment[] chunks;
+    private final MemorySegment @Nullable [] chunks;
 
     private SegmentOxcMemory(long base, long bytes, Arena scope) {
         super(base, bytes);

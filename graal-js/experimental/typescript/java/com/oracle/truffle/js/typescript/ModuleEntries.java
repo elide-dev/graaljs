@@ -6,6 +6,8 @@ import java.util.LinkedHashMap;
 import java.util.LinkedHashSet;
 import java.util.List;
 
+import org.jspecify.annotations.Nullable;
+
 import com.oracle.js.parser.ir.Module;
 import com.oracle.js.parser.ir.Module.ExportEntry;
 import com.oracle.js.parser.ir.Module.ImportEntry;
@@ -50,7 +52,7 @@ final class ModuleEntries {
         add(ExportEntry.exportSpecifier(exported, local));
     }
 
-    void indirect(ModuleRequest request, TruffleString imported, TruffleString exported) {
+    void indirect(ModuleRequest request, TruffleString imported, @Nullable TruffleString exported) {
         add(exported == null ? ExportEntry.exportStarFrom(request) : ExportEntry.exportIndirect(exported, request, imported));
     }
 

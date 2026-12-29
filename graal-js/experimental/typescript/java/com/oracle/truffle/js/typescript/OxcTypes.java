@@ -63,11 +63,15 @@ final class OxcTypes extends AbstractList<TypeNode> implements RandomAccess {
         var data = new int[(int) (bytes / Integer.BYTES)];
         MemorySegment.copy(facts, JAVA_INT, 0, data, 0, data.length);
         for (int i = 0; i < data.length; i += STRIDE) {
-            int start = data[i + START] = offsets.index(data[i + START]);
-            int end = data[i + END] = offsets.index(data[i + END]);
-            int ownerStart = data[i + OWNER_START] = offsets.index(data[i + OWNER_START]);
-            int ownerEnd = data[i + OWNER_END] = offsets.index(data[i + OWNER_END]);
+            int start = offsets.index(data[i + START]);
+            int end = offsets.index(data[i + END]);
+            int ownerStart = offsets.index(data[i + OWNER_START]);
+            int ownerEnd = offsets.index(data[i + OWNER_END]);
             require(ownerStart <= start && start <= end && end <= ownerEnd);
+            data[i + START] = start;
+            data[i + END] = end;
+            data[i + OWNER_START] = ownerStart;
+            data[i + OWNER_END] = ownerEnd;
             OxcLayout.kind(data[i + KIND]);
             OxcLayout.kind(data[i + OWNER_KIND]);
             int parent = data[i + PARENT];

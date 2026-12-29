@@ -140,9 +140,9 @@ public final class Lexer extends Scanner implements StringPool {
     private final Map<String, TruffleString> internedStrings;
 
     // Avoid creating and hashing a substring for each repeated identifier in this source.
-    private static final int IDENTIFIER_CACHE_SIZE = 32;
     private final String[] identifierNames;
     private final TruffleString[] identifierValues;
+    private int recentSlot;
 
     private static final int JAVASCRIPT_WHITESPACE_HIGH_START = '\u1680'; // Ogham space mark
 
@@ -194,10 +194,10 @@ public final class Lexer extends Scanner implements StringPool {
 
         this.pauseOnFunctionBody = pauseOnFunctionBody;
         this.internedStrings = new HashMap<>();
-        // Skip both tables for short sources with fewer than two characters per slot.
-        boolean cacheIdentifiers = len >= 2 * IDENTIFIER_CACHE_SIZE;
-        this.identifierNames = cacheIdentifiers ? new String[IDENTIFIER_CACHE_SIZE] : null;
-        this.identifierValues = cacheIdentifiers ? new TruffleString[IDENTIFIER_CACHE_SIZE] : null;
+        // Larger sources have more live names. Skip both arrays for tiny scripts.
+        int slots = len < 64 ? 0 : Math.max(32, Math.min(512, Integer.highestOneBit(len) >>> 6));
+        this.identifierNames = slots == 0 ? null : new String[slots];
+        this.identifierValues = slots == 0 ? null : new TruffleString[slots];
     }
 
     private Lexer(final Lexer lexer, final State state) {
@@ -948,20 +948,34 @@ public final class Lexer extends Scanner implements StringPool {
             return decodeIdent(source.getString(start, length), start, length);
         }
 
-        // Use the raw spelling as the key. Always compare the full range on a slot hit.
-        int slot = (length * 7 + 2 * content.charAt(start) + content.charAt(start + length - 1)) & (IDENTIFIER_CACHE_SIZE - 1);
+        // Check the entire raw spelling before allocating either representation.
+        int hash = length * 31 + 7 * content.charAt(start) + content.charAt(start + length - 1);
+        int slot = hash & (identifierNames.length - 1);
         String name = identifierNames[slot];
         if (name != null && name.length() == length && content.regionMatches(start, name, 0, length)) {
+            recentSlot = slot;
             return identifierValues[slot];
         }
-
         name = source.getString(start, length);
         TruffleString value = decodeIdent(name, start, length);
         if (value != null) {
             identifierNames[slot] = name;
             identifierValues[slot] = value;
+            recentSlot = slot;
         }
         return value;
+    }
+
+    // Lookahead or a nested lexer can replace the slot before the parser creates a node.
+    // A Unicode escape always takes more UTF-16 code units than the decoded character.
+    String spelling(TruffleString value) {
+        if (identifierValues != null && identifierValues[recentSlot] == value) {
+            String raw = identifierNames[recentSlot];
+            if (raw.length() == (value.byteLength(TruffleString.Encoding.UTF_16) >> 1)) {
+                return raw;
+            }
+        }
+        return value.toJavaStringUncached();
     }
 
     private TruffleString decodeIdent(final String name, final int start, final int length) {

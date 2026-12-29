@@ -53,6 +53,8 @@ import com.oracle.js.parser.Source;
 import com.oracle.js.parser.ir.CallNode;
 import com.oracle.js.parser.ir.ExpressionStatement;
 import com.oracle.js.parser.ir.FunctionNode;
+import com.oracle.js.parser.ir.IdentNode;
+import com.oracle.js.parser.ir.VarNode;
 import com.oracle.truffle.js.test.JSTest;
 
 public class ParserTest {
@@ -60,6 +62,41 @@ public class ParserTest {
     private static FunctionNode testHelper(String code) {
         ScriptEnvironment env = ScriptEnvironment.builder().build();
         return new Parser(env, Source.sourceFor("", code), new ErrorManager.ThrowErrorManager()).parse();
+    }
+
+    @Test
+    public void testIdentifierSpellings() {
+        FunctionNode program = testHelper("var itemName = 1; itemName; \\u0069temName; // padding for the identifier cache");
+        var body = program.getBody();
+        var statements = body.getStatements();
+        IdentNode declaration = ((VarNode) statements.get(0)).getName();
+        Assert.assertSame(declaration.getName(), body.getScope().getExistingSymbol("itemName").getName());
+        for (int i = 1; i < 3; i++) {
+            IdentNode use = (IdentNode) ((ExpressionStatement) statements.get(i)).getExpression();
+            Assert.assertNotSame(declaration, use);
+            Assert.assertEquals(declaration.getName(), use.getName());
+            if (i == 1) {
+                Assert.assertSame(declaration.getName(), use.getName());
+            }
+            Assert.assertSame(declaration.getNameTS(), use.getNameTS());
+        }
+    }
+
+    @Test
+    public void testInternedStringCollisions() {
+        // Same length and endpoints. Force replacement, then mix in a
+        // literal whose value is the raw spelling of an escaped identifier.
+        try (Context context = JSTest.newContextBuilder().build()) {
+            Assert.assertTrue(context.eval("js", """
+                            (() => {
+                                const aAName = 1, aBName = 2, aCName = 4, aDName = 8;
+                                const raw = '\\\\u0061CName', cooked = 'aCName', empty = '';
+                                const obj = {aAName, aBName, aCName, aDName};
+                                return raw !== cooked && !(raw in obj) && obj[cooked] === \\u0061CName &&
+                                    obj['aAName'] + aBName + aCName + obj.aDName === 15 && empty === '';
+                            })()
+                            """).asBoolean());
+        }
     }
 
     @Test(expected = ParserException.class) // should not throw AssertionError

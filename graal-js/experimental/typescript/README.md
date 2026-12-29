@@ -443,6 +443,12 @@ not install a process-wide loader. To get the namespace from `Context.eval`,
 enable `js.esm-eval-returns-exports`. CommonJS evaluation returns
 `module.exports`.
 
+The default `import.meta` object has `main === true` for an evaluated
+TypeScript module entry. Dependencies loaded through static imports,
+dynamic imports and `require()` receive `false`. A host-provided initializer
+retains full control over `import.meta`. The explicit `.cts` CommonJS
+wrapper permits top-level `new.target` and evaluates it to `undefined`.
+
 * GraalJS handles linking, evaluation, live bindings and cyclic module
   records. Oxc supplies requests and binding spans. On TypeScript input,
   unused imported values are removed by default using Oxc's existing semantic pass.

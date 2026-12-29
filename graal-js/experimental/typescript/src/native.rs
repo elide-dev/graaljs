@@ -65,7 +65,9 @@ fn parse_once<'a>(
         Goal::Auto | Goal::AutoCommonJs => SourceType::ts(),
         Goal::Module => SourceType::ts().with_module(true),
         Goal::Tsx => SourceType::tsx().with_module(true),
-        Goal::Script | Goal::CommonJs => SourceType::ts().with_script(true),
+        Goal::Script => SourceType::ts().with_script(true),
+        // An explicit CommonJS wrapper binds new.target, including through nested arrows.
+        Goal::CommonJs => SourceType::ts().with_commonjs(true),
     };
     let commonjs = !probe_await && matches!(goal, Goal::AutoCommonJs | Goal::CommonJs);
     let mut program = parse_program(arena, text, grammar, commonjs).map_err(|e| (INVALID, e))?;
@@ -664,6 +666,22 @@ mod tests {
                 assert_goal(text, goal, false);
             }
         }
+    }
+
+    #[test]
+    fn commonjs_new_target_requires_an_explicit_wrapper() {
+        for text in [
+            "new.target",
+            "(() => new.target)()",
+            "/* await */ new.target",
+        ] {
+            assert_goal(text, Goal::CommonJs, false);
+            for goal in [Goal::Script, Goal::Auto, Goal::Module] {
+                invalid(text, goal);
+            }
+        }
+        invalid("new.target; export const name = 1;", Goal::CommonJs);
+        invalid("new.target; await 1;", Goal::CommonJs);
     }
 
     #[test]

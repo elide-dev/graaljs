@@ -41,6 +41,11 @@ final class CommonJSTest {
                         globalThis.loads = (globalThis.loads || 0) + 1;
                         exports.base = privateValue;
                         """);
+        Files.writeString(dir.resolve("target.cts"), """
+                        const get = () => new.target;
+                        module.exports = new.target === undefined && get() === undefined && eval("new.target") === undefined;
+                        """);
+        Files.writeString(dir.resolve("read-target.cts"), "module.exports = require('./target.cts');");
         Files.createDirectory(dir.resolve("nested"));
         Files.writeString(dir.resolve("nested/path.cts"), "module.exports = require.resolve;");
         Files.writeString(dir.resolve("nested/dep.ts"), "module.exports = 42;");
@@ -109,6 +114,9 @@ final class CommonJSTest {
             var literal = Source.newBuilder("ts", "module.exports = " + i, "literal.cts").mimeType("application/typescript").buildLiteral();
             check(context.eval(literal).asInt() == i, "reused a different in-memory module with the same display name");
         }
+        check(context.eval(file(dir, "read-target.cts")).asBoolean(), "required wrapper new.target");
+        var target = Source.newBuilder("ts", "module.exports = new.target === undefined", "entry.cts").mimeType(OXC).buildLiteral();
+        check(context.eval(target).asBoolean(), "entry wrapper new.target");
         var empty = Source.newBuilder("ts", "", "empty.cts").mimeType("application/typescript").buildLiteral();
         check(context.eval(empty).getMemberKeys().isEmpty(), "empty CommonJS exports");
         var exported = context.eval(file(dir, "replace.cts"));

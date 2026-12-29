@@ -51,7 +51,7 @@ record OxcProgram(FunctionNode root, List<TypeNode> types, boolean commonJS, boo
         // The root may outlive translation. Capture only retained metadata, never this IR tree.
         var retained = types;
         var program = root.isModule()
-                        ? GraalJSEvaluator.createModuleScript(translateModule(context, input), (data, loader) -> new TypeScriptModuleRecord(data, loader, null, retained))
+                        ? GraalJSEvaluator.createModuleScript(translateModule(context, input), (data, loader) -> TypeScriptModuleRecord.entry(data, loader, retained))
                         : translateScript(context, input);
         if (commonJS) {
             program = CommonJSRequireBuiltin.createModuleScript(context, input, program, TypeScriptCommonJS.INSTANCE);

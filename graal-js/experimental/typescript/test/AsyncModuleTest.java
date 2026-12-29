@@ -246,12 +246,16 @@ final class AsyncModuleTest {
     private static void sharedSource(Path dir, boolean bci) throws IOException {
         Files.writeString(dir.resolve("per-realm.mts"), """
                         globalThis.count = (globalThis.count || 0) + 1;
+                        export const main = import.meta.main;
                         export let value: number = 40;
                         export function inc(): number { return ++value; }
                         """);
+        Files.writeString(dir.resolve("lazy-meta.mts"), "export const main = import.meta.main;");
         Files.writeString(dir.resolve("cached.mts"), """
                         const required = require('./per-realm.mts');
                         const imported = await import('./per-realm.mts');
+                        const dynamic = await import('./lazy-meta.mts');
+                        if (import.meta.main !== true || required.main !== false || dynamic.main !== false) throw new Error("wrong import.meta.main");
                         export default [required === imported, required.inc(), imported.value, globalThis.count].join(',');
                         """);
         Source source = file(dir, "cached.mts");
@@ -286,7 +290,7 @@ final class AsyncModuleTest {
                 var data = ir.translateModule(realm.getContext(), input);
                 root = (JSBytecodeRootNode) data.getFunctionData().getRootNode();
                 var types = ir.types();
-                GraalJSEvaluator.createModuleScript(data, (module, loader) -> new TypeScriptModuleRecord(module, loader, null, types)).run(realm);
+                GraalJSEvaluator.createModuleScript(data, (module, loader) -> TypeScriptModuleRecord.entry(module, loader, types)).run(realm);
             } finally {
                 ts.leave();
             }

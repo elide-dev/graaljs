@@ -12,6 +12,10 @@ import org.graalvm.polyglot.PolyglotException;
 import org.graalvm.polyglot.Source;
 import org.graalvm.polyglot.io.IOAccess;
 
+import com.oracle.truffle.js.runtime.JSRealm;
+import com.oracle.truffle.js.runtime.Strings;
+import com.oracle.truffle.js.runtime.objects.JSObject;
+
 /** File resolution tests. TS_BUN and TS_ELIDE optionally select local comparison binaries. */
 final class ResolutionTest {
     private static final String OXC = "application/typescript";
@@ -100,6 +104,21 @@ final class ResolutionTest {
                         export const root = {};
                         export default [left, right, token === oxc, fallback === oxc, globalThis.loads, readRoot() === root].join(',');
                         """);
+        write(dir, "child.ts", "export const main: boolean = import.meta.main;");
+        write(dir, "child.mjs", "export const main = import.meta.main;");
+        write(dir, "meta.mts", """
+                        import { main as typed } from './child.ts';
+                        import { main as js } from './child.mjs';
+                        import { read as self } from './meta.mts';
+                        export function read() { return import.meta; }
+                        const meta = self();
+                        const flags = Object.getOwnPropertyDescriptor(meta, 'main');
+                        if (meta !== import.meta || !meta.url.startsWith('file:')) throw new Error("wrong entry record");
+                        if (!flags.writable || !flags.enumerable || !flags.configurable) throw new Error("wrong main descriptor");
+                        export default [meta.main, typed, js].join(',');
+                        delete meta.main;
+                        if ('main' in read()) throw new Error("restored a deleted main flag");
+                        """);
     }
 
     private static void compare(Context context, Path dir, String file, String expected, boolean uriOnly) throws IOException {
@@ -120,6 +139,23 @@ final class ResolutionTest {
         } catch (PolyglotException error) {
             if (!error.isGuestException() || error.isInternalError() || !error.getMessage().contains("onlyTs.mjs")) {
                 throw new AssertionError(error);
+            }
+        }
+    }
+
+    private static void hostMetadata(boolean bci) {
+        try (var context = Context.newBuilder("js", "ts").allowExperimentalOptions(true)
+                        .option("js.bci", Boolean.toString(bci)).option("js.esm-eval-returns-exports", "true").build()) {
+            context.initialize("js");
+            context.enter();
+            try {
+                JSRealm.get(null).getContext().setImportMetaInitializer((meta, module) -> JSObject.set(meta, Strings.constant("custom"), 42));
+            } finally {
+                context.leave();
+            }
+            var source = Source.newBuilder("ts", "export default import.meta.custom === 42 && !('main' in import.meta);", "host.mts").mimeType(OXC).buildLiteral();
+            if (!context.eval(source).getMember("default").asBoolean()) {
+                throw new AssertionError("Overrode host import.meta initializer");
             }
         }
     }
@@ -166,10 +202,12 @@ final class ResolutionTest {
                 compare(context, dir, "explicit.ts", explicit, false);
                 compare(context, dir, "order.ts", order, false);
                 compare(context, dir, "entry.ts", graph, true);
+                compare(context, dir, "meta.mts", "true,false,false", true);
                 compare(context, dir, "collisions.ts", collisions, false);
                 compare(context, dir, "elision.ts", "existing.ts", false);
                 checkMissing(context, dir);
             }
+            hostMetadata(bci);
             if (!bci) {
                 reference(dir, "TS_BUN", "explicit.ts", explicit);
                 reference(dir, "TS_BUN", "order.ts", order);

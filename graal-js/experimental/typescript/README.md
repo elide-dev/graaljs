@@ -61,17 +61,33 @@ supports a standalone shared library when no archive is supplied.
 
 ## Pre-initialize the realm and internal sources
 
-Register the hook from application setup or a Native Image feature's
-`afterRegistration`, before Truffle initializes any contexts.
+Register the hook before Truffle initializes any contexts. In a Native Image
+feature, use a method reference to a class available at runtime. An inline
+lambda declared inside the feature can make the hosted-only `Feature` class
+reachable from the image heap. See [PreinitGuest](svm/guest/PreinitGuest.java).
 
 ```java
-JSEngine.setRealmInitializedHook(realm -> {
-    if (realm.getEnv().isPreInitialization()) {
-        installGlobals(realm);
-        realm.getEnv().parsePublic(internalSource);
+public final class Install implements Feature {
+    @Override
+    public void afterRegistration(AfterRegistrationAccess access) {
+        JSEngine.setRealmInitializedHook(Bootstrap::initialize);
     }
-});
+}
+
+final class Bootstrap {
+    static void initialize(JSRealm realm) {
+        if (realm.getEnv().isPreInitialization()) {
+            installGlobals(realm);
+            realm.getEnv().parsePublic(internalSource);
+        }
+    }
+}
 ```
+
+Keep a strong reference to internal sources whose cached targets must
+survive until first use. Use the realm's embedder data slot or an existing
+host object attached to the realm. The probe retains an internal source and
+checks call target identity after patching before it runs the source.
 
 The callback runs on the entered context thread once per new top-level JS
 realm, including when `ts` initializes its JS dependency. A failed callback
@@ -517,9 +533,15 @@ guards. The option defaults to false. Strip and typed erasure never emit
 guards. Instrumentation reparses keep the original settings without
 retaining the context or native arena.
 
-### TSX runtime
+### JSX and TSX runtime
 
-Use a `.tsx` filename for JSX. The frontend generates ordinary GraalJS
+Use `.jsx` for JavaScript with JSX and `.tsx` for TypeScript with JSX.
+The explicit MIME types `application/javascript+jsx` and `application/typescript+tsx`
+take precedence over the extension. JavaScript JSX preserves unused imports
+and rejects TypeScript annotations. TSX applies the configured TypeScript
+import policy. The new JavaScript JSX grammar requires the matching Rust crate.
+
+The frontend generates ordinary GraalJS
 calls to the automatic runtime and imports only the helpers in use from
 `<jsxImportSource>/jsx-runtime`. Single children use `jsx`, multiple or
 spread children use `jsxs`, and fragments use `Fragment`. A `key` after
@@ -530,6 +552,34 @@ are installed. JSX text and attributes use Oxc's named entity table.
 The automatic runtime is fixed for this frontend. Classic factory settings,
 development helpers and per-file JSX pragmas are outside this configuration.
 See [JsxTest](test/JsxTest.java) for a minimal standalone runtime.
+
+### Parse for tooling
+
+```java
+var analysis = TypeScript.analyze(text, "component.tsx");
+for (var ref : analysis.references()) {
+    System.out.println(ref.specifier() + " " + ref.literal().text(text));
+}
+```
+
+This entry point needs the native parser and accepts source text in memory.
+The name selects the grammar. It creates no polyglot context, executable
+GraalJS tree or call target and performs no module resolution. Results
+survive arena release. The same API works in a build tool or a Native Image
+builder with a matching shared library loaded.
+
+* `module()` describes the parsed module goal. `types()` retains the original
+  Oxc type spans and their owners.
+* `references()` lists top-level static imports, re-exports and external
+  import-equals declarations before elision. It includes both the decoded
+  specifier and original literal and statement ranges. `typeOnly()` records
+  explicit type-only syntax. Dynamic imports and ordinary calls are excluded.
+* `comments()` gives the original comment ranges, including delimiters.
+  All ranges are half-open UTF-16 indices. `AnalysisException.offset()`
+  locates syntax diagnostics and returns -1 for unlocated errors.
+
+Use these facts for dependency scanning and source-preserving edits.
+Formatting, full token traversal and type checking require additional tooling.
 
 ### Erasure and retained type information
 

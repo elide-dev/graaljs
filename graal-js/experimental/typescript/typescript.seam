@@ -29,7 +29,8 @@ end
 # Declaration grammar (128) returns facts alone. No runtime root, edits or module resolution.
 # Strip (16) and typed (32) use the same owner for edits and type facts.
 # Native goals are auto (0), module (1), script (2). Add 4 to auto/script for CommonJS,
-# 8 for verbatimModuleSyntax or 64 to enable JSX with the module goal. Bit 0 forces module grammar for strip/typed.
+# 8 for verbatimModuleSyntax. For modules add 64 for TSX or 256 for JavaScript JSX.
+# Bit 0 forces module grammar for strip/typed.
 opaque ParseArena
 opaque Workspace
 struct OxcRegion size=16 align=8

@@ -143,10 +143,13 @@ fn prepare(lease: &mut Lease, text: &str, flags: u32) -> Result<OxcView, i32> {
         return Ok(view);
     }
     const VERBATIM: u32 = 8;
+    const TSX_MODULE: u32 = 1 | 64;
+    const JSX_MODULE: u32 = 1 | 256;
     let goal = match flags & !VERBATIM {
         0 => Goal::Auto,
         1 => Goal::Module,
-        65 => Goal::Tsx,
+        TSX_MODULE => Goal::Tsx,
+        JSX_MODULE => Goal::Jsx,
         2 => Goal::Script,
         4 => Goal::AutoCommonJs,
         6 => Goal::CommonJs,

@@ -85,6 +85,7 @@ final class JsxTest {
                                     && new C().view()[1] === 'item';
                                 """);
                 check(context.eval(Source.newBuilder("ts", test.toFile()).build()).getMember("default").asBoolean(), "TSX entry");
+                checkGrammars(context, dir, bci);
                 for (String code : List.of("<a></b>", "const t = <a x={} />", "const t = <a key />", "const x = <number>42")) {
                     invalid(context, code, "invalid.tsx");
                 }
@@ -109,13 +110,40 @@ final class JsxTest {
                 }
             }
         }
-        System.out.println("PASS TSX automatic runtime, import source, components, children and keys bci=" + bci);
+        System.out.println("PASS JSX and TSX grammars, automatic runtime, import source, components, children and keys bci=" + bci);
+    }
+
+    private static void checkGrammars(Context context, Path dir, boolean bci) throws IOException {
+        for (String code : List.of("const n: number = 1; export default <i>{n}</i>", "export default <Card<number> />")) {
+            invalid(context, Source.newBuilder("ts", code, "view.jsx").buildLiteral());
+            invalid(context, Source.newBuilder("ts", code, "view.tsx").mimeType("application/javascript+jsx").buildLiteral());
+            context.parse(Source.newBuilder("ts", code, "view.jsx").mimeType("application/typescript+tsx").buildLiteral());
+        }
+        // JavaScript must run an imported module even when its named binding goes unused.
+        Files.writeString(dir.resolve("setup.mts"), "globalThis.setup = 'loaded'; export const unused = true;");
+        for (String file : List.of("imports.tsx", "imports.jsx")) {
+            var entry = Files.writeString(dir.resolve(file), """
+                            import {unused} from './setup.mts';
+                            const item = <i />;
+                            export default item[1] + ':' + (globalThis.setup ?? 'elided');
+                            """);
+            String expected = file.endsWith(".jsx") ? "i:loaded" : "i:elided";
+            if (!bci) {
+                ResolutionTest.reference(dir, "TS_BUN", file, expected);
+            }
+            var result = context.eval(Source.newBuilder("ts", entry.toFile()).build()).getMember("default").asString();
+            check(expected.equals(result), file + " " + result);
+        }
     }
 
     private static void invalid(Context context, String text, String name) {
+        invalid(context, Source.newBuilder("ts", text, name).mimeType("application/typescript").buildLiteral());
+    }
+
+    private static void invalid(Context context, Source source) {
         try {
-            context.parse(Source.newBuilder("ts", text, name).mimeType("application/typescript").buildLiteral());
-            throw new AssertionError("Accepted " + text);
+            context.parse(source);
+            throw new AssertionError("Accepted " + source.getCharacters());
         } catch (PolyglotException error) {
             check(error.isSyntaxError() && !error.isInternalError(), error);
         }

@@ -12,7 +12,6 @@ import com.oracle.truffle.api.source.SourceSection;
 @ExportLibrary(InteropLibrary.class)
 final class TypeScriptSyntaxError extends AbstractTruffleException {
     private static final long serialVersionUID = 1L;
-    private static final String BYTE_OFFSET = " at byte ";
     private final SourceSection section;
 
     TypeScriptSyntaxError(String message) {
@@ -25,38 +24,16 @@ final class TypeScriptSyntaxError extends AbstractTruffleException {
     }
 
     static TypeScriptSyntaxError fromDiagnostic(Source input, String detail) {
-        // The Oxc seam appends the first label's UTF-8 byte offset to located diagnostics.
-        int marker = detail.lastIndexOf(BYTE_OFFSET);
-        if (marker >= 0) {
-            SourceSection section = diagnosticSection(input, detail, marker + BYTE_OFFSET.length());
-            if (section != null) {
-                String message = input.getName() + ":" + section.getStartLine() + ":" + section.getStartColumn() + ": " + detail.substring(0, marker);
-                return new TypeScriptSyntaxError(message, section);
-            }
-        }
-        return new TypeScriptSyntaxError(input.getName() + " " + detail);
-    }
-
-    private static SourceSection diagnosticSection(Source input, String detail, int start) {
-        int offset;
-        try {
-            offset = Integer.parseInt(detail, start, detail.length(), 10);
-        } catch (NumberFormatException e) {
-            return null;
-        }
-        // Translate only the prefix. A rejected source needs no full offset table.
         CharSequence text = input.getCharacters();
-        int index = 0;
-        while (offset > 0 && index < text.length()) {
-            int cp = Character.codePointAt(text, index);
-            offset -= cp <= 127 ? 1 : cp <= 2047 ? 2 : cp <= 65535 ? 3 : 4;
-            index += Character.charCount(cp);
-        }
-        if (offset != 0) {
-            return null;
+        var diagnostic = OxcDiagnostic.decode(text, detail);
+        int index = diagnostic.offset();
+        if (index < 0) {
+            return new TypeScriptSyntaxError(input.getName() + " " + detail);
         }
         int length = index == text.length() ? 0 : Character.charCount(Character.codePointAt(text, index));
-        return input.createSection(index, length);
+        var section = input.createSection(index, length);
+        String message = input.getName() + ":" + section.getStartLine() + ":" + section.getStartColumn() + ": " + diagnostic.message();
+        return new TypeScriptSyntaxError(message, section);
     }
 
     SourceSection section() {

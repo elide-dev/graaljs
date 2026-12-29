@@ -533,10 +533,6 @@ impl<'a> Visit<'a> for Scan<'_, '_> {
     }
 }
 
-fn word(out: &mut Vec<u8>, value: u32) {
-    out.extend(value.to_le_bytes());
-}
-
 fn declarations<'a>(arena: &'a Allocator, text: &'a str) -> Result<&'a mut [OxcFact], String> {
     let program = parse_program(arena, text, SourceType::d_ts(), false)?;
     let scan = scan(arena, &program, Output::Facts)?;

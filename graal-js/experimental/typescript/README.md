@@ -43,8 +43,10 @@ directory. A host crate can import the parser directly with a path dependency.
 graaljs-typescript = { path = "../graaljs/graal-js/experimental/typescript" }
 ```
 
-Use the same GraalJS tag for the JARs and native crate. For example, JSX
-requires a parser flag that earlier builds of ABI 12 do not recognize.
+Build the JARs and native crate from the same GraalJS revision. ABI 13
+changes the binary result of `graaljs_ts_config`. Rebuild the native host
+and the Native Image companion when moving from ABI 12. The startup
+fingerprint check rejects mismatched libraries before parsing.
 
 If the host also uses Oxc for tooling, build both in one Cargo graph. Match
 the Git URL and exact `rev` in [Cargo.toml](Cargo.toml) across the host's
@@ -143,7 +145,7 @@ TS_HOST_ARCHIVE=/absolute/path/libhost.a TS_PREINIT_LIBRARY=/absolute/path/libho
 ## Quick cycle
 
 Use Linux x86-64 with Haswell features, a JDK 25, mx, rustup, Python 3 and a sibling
-Graal checkout at the suite pin. The frontend uses Elide's Myna 0.30.0
+Graal checkout at the suite pin. The frontend uses [Myna 0.31.0](https://github.com/elide-dev/myna/commit/976b049acd8d6cf4455ba26c37de65c3072d3ee2)
 and [elide-tools/oxc 0.165.1](https://github.com/elide-tools/oxc/commit/07d542310e4275517b47d8117343a5b052ec76a8).
 The standalone lockfile selects `oxc_resolver` 11.25.1. The manifest accepts
 the same compatible versions as Elide's Rolldown integration.
@@ -180,11 +182,11 @@ uses `await(42)` to select ES module execution even with CommonJS enabled.
 `--entry` enables host file access for dependency loading. Use it only on
 trusted programs. `--inspect` prints the type tree and three numeric guard
 candidates for `example.ts` without executing it. After frontend changes,
-rerun just the command of interest. Standalone builds compare all seven committed
+rerun just the command of interest. Standalone builds compare all committed
 binding files against freshly generated output. To update them after a seam or
 Oxc upgrade, run `GRAALJS_TS_GENERATE=update ./run.sh example.ts`, review the
 changes and run `./check.sh`. Cargo generates Rust ABI checks and Java
-FFM bindings from [typescript.seam](typescript.seam) (ABI 12).
+FFM and Native Image bindings from [typescript.seam](typescript.seam) (ABI 13).
 [generate-layout.py](generate-layout.py) uses offline Cargo metadata to find the
 exact Oxc Git dependency. It reads the fork's `ast_tools` layout assertions,
 enum definitions, arena vector layout and raw-transfer discriminants. A source
@@ -360,7 +362,7 @@ tests, layout generator tests and the Java integration suite against debug and o
 libraries. The optimized run repeats the frontend suite with type hints
 enabled. Use `TS_RELEASE=1 TS_CHECK_HINTS=1 ./run.sh` to repeat both settings
 without rebuilding the debug library. `./check.sh` also runs [Trufflecheck](TRUFFLECHECK.md)
-on 31 frontend and 33 engine integration files. Changes to the 75 reviewed engine diagnostics
+on 33 frontend and 33 engine integration files. Changes to the 75 reviewed engine diagnostics
 or any new findings fail the check. The script runs locally after the mx
 build. It is independent of the default JS build and CI. For rapid iteration,
 `./run.sh` runs just the Java suite against one build. Test sources are separate from the runner.
@@ -407,7 +409,17 @@ into it. `OxcParse` calls the raw generated binding to avoid the owning
 factory's extra input copy. A successful open transfers one lease, even
 when the descriptor reports a syntax diagnostic. The reader detaches
 the GraalJS tree and type facts, ends the lease in a finally block, then
-closes the input arena. Configuration parsing still transfers its own boxed byte slice.
+closes the input arena.
+
+Configuration parsing uses Myna's versioned `TsConfig` snapshot. The Rust
+writer interns UTF-8 strings and preserves the order of path patterns,
+replacement lists and module suffixes. Rust copies the frozen frame into
+the owned byte slice used by the existing `free` entry point. The JVM
+borrows that allocation through a scoped `MemorySegment`. Native Image
+reads it through a generated `Pointer` view. Both validate the layout
+fingerprint, row references and UTF-8 before constructing immutable Java
+options. No cursor survives the call to `free`. Errors still return a UTF-8
+diagnostic. The Oxc AST is never serialized into this snapshot.
 
 Each Truffle context can retain one idle Oxc bump arena with at most 64 KiB
 of chunk capacity. A normal parse makes one transitioning Myna call to

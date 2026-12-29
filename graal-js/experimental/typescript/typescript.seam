@@ -1,4 +1,4 @@
-module graaljs_ts abi=12 target=x86_64-unknown-linux-gnu java_package=com.oracle.truffle.js.typescript java_class=TsNatives
+module graaljs_ts abi=13 target=x86_64-unknown-linux-gnu java_package=com.oracle.truffle.js.typescript java_class=TsNatives
 
 # Stable bootstrap. Compare Myna fingerprints before calling any data-bearing API.
 # Only the fixed-size comparison and ownership handoff are leaves. Parser
@@ -10,9 +10,7 @@ import compatible symbol=graaljs_ts_compatible return=i32 error=no_failure nounw
 end
 
 # Config takes embedder-supplied JSONC. Free either result with free.
-# LE u32 verbatim, nullable baseUrl, path count, (pattern, list of targets)*,
-# nullable moduleSuffixes, jsxImportSource. UTF-8 strings and lists are u32 length-prefixed.
-# A nullable length of 0xffffffff means absent. Path order is significant.
+# Success returns a validated TsConfig snapshot. Errors return UTF-8 diagnostics.
 import config symbol=graaljs_ts_config return=i32 error=no_failure nounwind=true@explicit_contract native_leaf=false@explicit_contract
   param code type=ptr<u8> nullable=false ownership=borrowed access=read nocapture=true@explicit_contract readonly=true@explicit_contract
   param codeLen type=usize
@@ -102,4 +100,27 @@ import park symbol=graaljs_ts_park return=ptr<Workspace> error=no_failure nounwi
 end
 import dispose symbol=graaljs_ts_dispose return=void error=no_failure nounwind=true@explicit_contract native_leaf=false@explicit_contract
   param workspace type=ptr<Workspace> nullable=false ownership=transferred_to_callee access=read_write
+end
+
+# Preserve ordered path patterns, targets and module suffixes. Only config is
+# serialized. The program, type facts and edits remain borrowed from Oxc.
+snapshot TsConfig version=1 magic=0x31435354 pinned=b08a64074c62ca48 svm=true
+  limit max_bytes=2147483639
+  limit max_rows=2147483647
+  limit max_strings=2147483647
+  root Options
+end
+table Options snapshot=TsConfig
+  field verbatim type=bool
+  string base_url optional=true
+  string jsx_import_source
+  rows paths table=Mapping
+  rows suffixes table=Text
+end
+table Mapping snapshot=TsConfig
+  string pattern
+  rows targets table=Text
+end
+table Text snapshot=TsConfig
+  string value
 end

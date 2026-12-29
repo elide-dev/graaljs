@@ -4,19 +4,26 @@ package com.oracle.truffle.js.typescript;
 import java.lang.foreign.*;
 import java.lang.invoke.MethodHandle;
 
+/** Java 25 FFM bindings for seam {@code graaljs_ts}. */
 public final class TsNativesFFM {
     private TsNativesFFM() {}
-    public static final String ABI_FINGERPRINT = "1488ca0d3beb791776b803b806f82b8f57f93e3eacb63912d139feadd61abb5b";
+    /** Canonical ABI fingerprint of the seam descriptor. */
+    public static final String ABI_FINGERPRINT = "280fff7d3d2bda28f674236faff52a5e7f24760ddd54c54b58b9f1fc59b9a050";
     static {
         if (ValueLayout.ADDRESS.byteSize() != 8) throw new ExceptionInInitializerError("64-bit seam target required");
     }
+    /** Memory layout of struct {@code OxcEdit}. */
     public static final StructLayout OxcEdit_LAYOUT = MemoryLayout.structLayout(
         ValueLayout.JAVA_INT.withName("start"),
         ValueLayout.JAVA_INT.withName("finish"),
         ValueLayout.JAVA_INT.withName("statement"));
+    /** Byte offset of {@code OxcEdit.start}. */
     public static final long OxcEdit_start_OFFSET = 0L;
+    /** Byte offset of {@code OxcEdit.finish}. */
     public static final long OxcEdit_finish_OFFSET = 4L;
+    /** Byte offset of {@code OxcEdit.statement}. */
     public static final long OxcEdit_statement_OFFSET = 8L;
+    /** Memory layout of struct {@code OxcFact}. */
     public static final StructLayout OxcFact_LAYOUT = MemoryLayout.structLayout(
         ValueLayout.JAVA_INT.withName("start"),
         ValueLayout.JAVA_INT.withName("finish"),
@@ -25,23 +32,37 @@ public final class TsNativesFFM {
         ValueLayout.JAVA_INT.withName("parent"),
         ValueLayout.JAVA_INT.withName("kind"),
         ValueLayout.JAVA_INT.withName("ownerKind"));
+    /** Byte offset of {@code OxcFact.start}. */
     public static final long OxcFact_start_OFFSET = 0L;
+    /** Byte offset of {@code OxcFact.finish}. */
     public static final long OxcFact_finish_OFFSET = 4L;
+    /** Byte offset of {@code OxcFact.ownerStart}. */
     public static final long OxcFact_ownerStart_OFFSET = 8L;
+    /** Byte offset of {@code OxcFact.ownerFinish}. */
     public static final long OxcFact_ownerFinish_OFFSET = 12L;
+    /** Byte offset of {@code OxcFact.parent}. */
     public static final long OxcFact_parent_OFFSET = 16L;
+    /** Byte offset of {@code OxcFact.kind}. */
     public static final long OxcFact_kind_OFFSET = 20L;
+    /** Byte offset of {@code OxcFact.ownerKind}. */
     public static final long OxcFact_ownerKind_OFFSET = 24L;
+    /** Memory layout of struct {@code OxcLink}. */
     public static final StructLayout OxcLink_LAYOUT = MemoryLayout.structLayout(
         ValueLayout.JAVA_INT.withName("useStart"),
         ValueLayout.JAVA_INT.withName("bindingStart"));
+    /** Byte offset of {@code OxcLink.useStart}. */
     public static final long OxcLink_useStart_OFFSET = 0L;
+    /** Byte offset of {@code OxcLink.bindingStart}. */
     public static final long OxcLink_bindingStart_OFFSET = 4L;
+    /** Memory layout of struct {@code OxcRegion}. */
     public static final StructLayout OxcRegion_LAYOUT = MemoryLayout.structLayout(
         ValueLayout.ADDRESS.withName("base"),
         ValueLayout.JAVA_LONG.withName("bytes"));
+    /** Byte offset of {@code OxcRegion.base}. */
     public static final long OxcRegion_base_OFFSET = 0L;
+    /** Byte offset of {@code OxcRegion.bytes}. */
     public static final long OxcRegion_bytes_OFFSET = 8L;
+    /** Memory layout of struct {@code OxcView}. */
     public static final StructLayout OxcView_LAYOUT = MemoryLayout.structLayout(
         ValueLayout.JAVA_LONG.withName("layoutId"),
         ValueLayout.ADDRESS.withName("root"),
@@ -63,180 +84,325 @@ public final class TsNativesFFM {
         ValueLayout.JAVA_LONG.withName("linkCount"));
     /** A pointer to one OxcView: a read or return through it is a 128-byte segment in the global scope, and so is a null one, at address 0: test address() == 0 before reading, since a read through it is unchecked native access. */
     public static final AddressLayout OxcView_POINTER = ValueLayout.ADDRESS.withTargetLayout(OxcView_LAYOUT);
+    /** Byte offset of {@code OxcView.layoutId}. */
     public static final long OxcView_layoutId_OFFSET = 0L;
+    /** Byte offset of {@code OxcView.root}. */
     public static final long OxcView_root_OFFSET = 8L;
+    /** Byte offset of {@code OxcView.regions}. */
     public static final long OxcView_regions_OFFSET = 16L;
+    /** Byte offset of {@code OxcView.regionCount}. */
     public static final long OxcView_regionCount_OFFSET = 24L;
+    /** Byte offset of {@code OxcView.edits}. */
     public static final long OxcView_edits_OFFSET = 32L;
+    /** Byte offset of {@code OxcView.editCount}. */
     public static final long OxcView_editCount_OFFSET = 40L;
+    /** Byte offset of {@code OxcView.facts}. */
     public static final long OxcView_facts_OFFSET = 48L;
+    /** Byte offset of {@code OxcView.factCount}. */
     public static final long OxcView_factCount_OFFSET = 56L;
+    /** Byte offset of {@code OxcView.unused}. */
     public static final long OxcView_unused_OFFSET = 64L;
+    /** Byte offset of {@code OxcView.unusedCount}. */
     public static final long OxcView_unusedCount_OFFSET = 72L;
+    /** Byte offset of {@code OxcView.diagnostic}. */
     public static final long OxcView_diagnostic_OFFSET = 80L;
+    /** Byte offset of {@code OxcView.diagnosticBytes}. */
     public static final long OxcView_diagnosticBytes_OFFSET = 88L;
+    /** Byte offset of {@code OxcView.isModule}. */
     public static final long OxcView_isModule_OFFSET = 96L;
+    /** Byte offset of {@code OxcView.status}. */
     public static final long OxcView_status_OFFSET = 100L;
+    /** Byte offset of {@code OxcView.reusable}. */
     public static final long OxcView_reusable_OFFSET = 104L;
+    /** Byte offset of {@code OxcView.links}. */
     public static final long OxcView_links_OFFSET = 112L;
+    /** Byte offset of {@code OxcView.linkCount}. */
     public static final long OxcView_linkCount_OFFSET = 120L;
-    /** The count of OxcView.regions: regionCount, widened unsigned (above Long.MAX_VALUE it reads negative, which every view rejects: take the view before looping on this count). A record an import returns, or one read through OxcView_POINTER, is sized already, even when null: test address() == 0 before reading it. Reinterpret any other zero-length pointer to OxcView_LAYOUT first. */
+    /** The count of OxcView.regions: regionCount, widened unsigned (above Long.MAX_VALUE it reads negative, which every view rejects: take the view before looping on this count). A record an import returns, or one read through OxcView_POINTER, is sized already, even when null: test address() == 0 before reading it. Reinterpret any other zero-length pointer to OxcView_LAYOUT first.
+     * @param record the struct segment
+     * @return the unsigned element count
+     */
     public static long OxcView_regions_count(MemorySegment record) {
         return record.get(ValueLayout.JAVA_LONG, 24L);
     }
-    /** The regionCount elements at regions, read-only; valid for as long as the record is, which the caller ensures. IndexOutOfBoundsException for a count the pointer cannot hold or a misaligned pointer. A record an import returns, or one read through OxcView_POINTER, is sized already, even when null: test address() == 0 before reading it. Reinterpret any other zero-length pointer to OxcView_LAYOUT first. */
+    /** The regionCount elements at regions, read-only; valid for as long as the record is, which the caller ensures. IndexOutOfBoundsException for a count the pointer cannot hold or a misaligned pointer. A record an import returns, or one read through OxcView_POINTER, is sized already, even when null: test address() == 0 before reading it. Reinterpret any other zero-length pointer to OxcView_LAYOUT first.
+     * @param record the struct segment
+     * @return the read-only view segment
+     */
     public static MemorySegment OxcView_regions(MemorySegment record) {
         MemorySegment base = record.get(ValueLayout.ADDRESS, 16L);
         long bytes = seam$viewBytes(base, OxcView_regions_count(record), 16L, 8L, "OxcView.regions", "regionCount");
         return base.reinterpret(bytes).asReadOnly();
     }
-    /** The regionCount elements at regions, read-only and alive while owner is (the record's own lifetime is the caller's contract; a confined owner confines the view to its thread). IndexOutOfBoundsException for a count the pointer cannot hold or a misaligned pointer. A record an import returns, or one read through OxcView_POINTER, is sized already, even when null: test address() == 0 before reading it. Reinterpret any other zero-length pointer to OxcView_LAYOUT first. */
+    /** The regionCount elements at regions, read-only and alive while owner is (the record's own lifetime is the caller's contract; a confined owner confines the view to its thread). IndexOutOfBoundsException for a count the pointer cannot hold or a misaligned pointer. A record an import returns, or one read through OxcView_POINTER, is sized already, even when null: test address() == 0 before reading it. Reinterpret any other zero-length pointer to OxcView_LAYOUT first.
+     * @param record the struct segment
+     * @param owner the arena scoping the returned view
+     * @return the read-only view segment
+     */
     public static MemorySegment OxcView_regions(MemorySegment record, Arena owner) {
         MemorySegment base = record.get(ValueLayout.ADDRESS, 16L);
         long bytes = seam$viewBytes(base, OxcView_regions_count(record), 16L, 8L, "OxcView.regions", "regionCount");
         return base.reinterpret(bytes, owner, null).asReadOnly();
     }
-    /** Element i of a view of OxcView.regions taken once; IndexOutOfBoundsException unless 0 <= i < view.byteSize() / 16L, which is regionCount for a view from OxcView_regions. */
+    /** Element i of a view of OxcView.regions taken once; IndexOutOfBoundsException unless {@code 0 <= i < view.byteSize() / 16L}, which is regionCount for a view from OxcView_regions.
+     * @param view the counted view segment
+     * @param i the zero-based element index
+     * @return the element at {@code i}
+     */
     public static MemorySegment OxcView_regions_at(MemorySegment view, long i) {
         return view.asSlice(java.util.Objects.checkIndex(i, view.byteSize() / 16L) * 16L, 16L);
     }
-    /** Element i of OxcView.regions through one view; IndexOutOfBoundsException unless 0 <= i < regionCount. A record an import returns, or one read through OxcView_POINTER, is sized already, even when null: test address() == 0 before reading it. Reinterpret any other zero-length pointer to OxcView_LAYOUT first. */
+    /** Element i of OxcView.regions through one view; IndexOutOfBoundsException unless {@code 0 <= i < regionCount}. A record an import returns, or one read through OxcView_POINTER, is sized already, even when null: test address() == 0 before reading it. Reinterpret any other zero-length pointer to OxcView_LAYOUT first.
+     * @param record the struct segment
+     * @param i the zero-based element index
+     * @return the element at {@code i}
+     */
     public static MemorySegment OxcView_regions(MemorySegment record, long i) {
         return OxcView_regions_at(OxcView_regions(record), i);
     }
-    /** Element i of OxcView.regions, read-only and alive while owner is (a confined owner confines it to its thread); IndexOutOfBoundsException unless 0 <= i < regionCount. A record an import returns, or one read through OxcView_POINTER, is sized already, even when null: test address() == 0 before reading it. Reinterpret any other zero-length pointer to OxcView_LAYOUT first. */
+    /** Element i of OxcView.regions, read-only and alive while owner is (a confined owner confines it to its thread); IndexOutOfBoundsException unless {@code 0 <= i < regionCount}. A record an import returns, or one read through OxcView_POINTER, is sized already, even when null: test address() == 0 before reading it. Reinterpret any other zero-length pointer to OxcView_LAYOUT first.
+     * @param record the struct segment
+     * @param i the zero-based element index
+     * @param owner the arena scoping the element
+     * @return the scoped element segment at {@code i}
+     */
     public static MemorySegment OxcView_regions(MemorySegment record, long i, Arena owner) {
         return OxcView_regions_at(OxcView_regions(record, owner), i);
     }
-    /** The count of OxcView.edits: editCount, widened unsigned (above Long.MAX_VALUE it reads negative, which every view rejects: take the view before looping on this count). A record an import returns, or one read through OxcView_POINTER, is sized already, even when null: test address() == 0 before reading it. Reinterpret any other zero-length pointer to OxcView_LAYOUT first. */
+    /** The count of OxcView.edits: editCount, widened unsigned (above Long.MAX_VALUE it reads negative, which every view rejects: take the view before looping on this count). A record an import returns, or one read through OxcView_POINTER, is sized already, even when null: test address() == 0 before reading it. Reinterpret any other zero-length pointer to OxcView_LAYOUT first.
+     * @param record the struct segment
+     * @return the unsigned element count
+     */
     public static long OxcView_edits_count(MemorySegment record) {
         return record.get(ValueLayout.JAVA_LONG, 40L);
     }
-    /** The editCount elements at edits, read-only; valid for as long as the record is, which the caller ensures. IndexOutOfBoundsException for a count the pointer cannot hold or a misaligned pointer. A record an import returns, or one read through OxcView_POINTER, is sized already, even when null: test address() == 0 before reading it. Reinterpret any other zero-length pointer to OxcView_LAYOUT first. */
+    /** The editCount elements at edits, read-only; valid for as long as the record is, which the caller ensures. IndexOutOfBoundsException for a count the pointer cannot hold or a misaligned pointer. A record an import returns, or one read through OxcView_POINTER, is sized already, even when null: test address() == 0 before reading it. Reinterpret any other zero-length pointer to OxcView_LAYOUT first.
+     * @param record the struct segment
+     * @return the read-only view segment
+     */
     public static MemorySegment OxcView_edits(MemorySegment record) {
         MemorySegment base = record.get(ValueLayout.ADDRESS, 32L);
         long bytes = seam$viewBytes(base, OxcView_edits_count(record), 12L, 4L, "OxcView.edits", "editCount");
         return base.reinterpret(bytes).asReadOnly();
     }
-    /** The editCount elements at edits, read-only and alive while owner is (the record's own lifetime is the caller's contract; a confined owner confines the view to its thread). IndexOutOfBoundsException for a count the pointer cannot hold or a misaligned pointer. A record an import returns, or one read through OxcView_POINTER, is sized already, even when null: test address() == 0 before reading it. Reinterpret any other zero-length pointer to OxcView_LAYOUT first. */
+    /** The editCount elements at edits, read-only and alive while owner is (the record's own lifetime is the caller's contract; a confined owner confines the view to its thread). IndexOutOfBoundsException for a count the pointer cannot hold or a misaligned pointer. A record an import returns, or one read through OxcView_POINTER, is sized already, even when null: test address() == 0 before reading it. Reinterpret any other zero-length pointer to OxcView_LAYOUT first.
+     * @param record the struct segment
+     * @param owner the arena scoping the returned view
+     * @return the read-only view segment
+     */
     public static MemorySegment OxcView_edits(MemorySegment record, Arena owner) {
         MemorySegment base = record.get(ValueLayout.ADDRESS, 32L);
         long bytes = seam$viewBytes(base, OxcView_edits_count(record), 12L, 4L, "OxcView.edits", "editCount");
         return base.reinterpret(bytes, owner, null).asReadOnly();
     }
-    /** Element i of a view of OxcView.edits taken once; IndexOutOfBoundsException unless 0 <= i < view.byteSize() / 12L, which is editCount for a view from OxcView_edits. */
+    /** Element i of a view of OxcView.edits taken once; IndexOutOfBoundsException unless {@code 0 <= i < view.byteSize() / 12L}, which is editCount for a view from OxcView_edits.
+     * @param view the counted view segment
+     * @param i the zero-based element index
+     * @return the element at {@code i}
+     */
     public static MemorySegment OxcView_edits_at(MemorySegment view, long i) {
         return view.asSlice(java.util.Objects.checkIndex(i, view.byteSize() / 12L) * 12L, 12L);
     }
-    /** Element i of OxcView.edits through one view; IndexOutOfBoundsException unless 0 <= i < editCount. A record an import returns, or one read through OxcView_POINTER, is sized already, even when null: test address() == 0 before reading it. Reinterpret any other zero-length pointer to OxcView_LAYOUT first. */
+    /** Element i of OxcView.edits through one view; IndexOutOfBoundsException unless {@code 0 <= i < editCount}. A record an import returns, or one read through OxcView_POINTER, is sized already, even when null: test address() == 0 before reading it. Reinterpret any other zero-length pointer to OxcView_LAYOUT first.
+     * @param record the struct segment
+     * @param i the zero-based element index
+     * @return the element at {@code i}
+     */
     public static MemorySegment OxcView_edits(MemorySegment record, long i) {
         return OxcView_edits_at(OxcView_edits(record), i);
     }
-    /** Element i of OxcView.edits, read-only and alive while owner is (a confined owner confines it to its thread); IndexOutOfBoundsException unless 0 <= i < editCount. A record an import returns, or one read through OxcView_POINTER, is sized already, even when null: test address() == 0 before reading it. Reinterpret any other zero-length pointer to OxcView_LAYOUT first. */
+    /** Element i of OxcView.edits, read-only and alive while owner is (a confined owner confines it to its thread); IndexOutOfBoundsException unless {@code 0 <= i < editCount}. A record an import returns, or one read through OxcView_POINTER, is sized already, even when null: test address() == 0 before reading it. Reinterpret any other zero-length pointer to OxcView_LAYOUT first.
+     * @param record the struct segment
+     * @param i the zero-based element index
+     * @param owner the arena scoping the element
+     * @return the scoped element segment at {@code i}
+     */
     public static MemorySegment OxcView_edits(MemorySegment record, long i, Arena owner) {
         return OxcView_edits_at(OxcView_edits(record, owner), i);
     }
-    /** The count of OxcView.facts: factCount, widened unsigned (above Long.MAX_VALUE it reads negative, which every view rejects: take the view before looping on this count). A record an import returns, or one read through OxcView_POINTER, is sized already, even when null: test address() == 0 before reading it. Reinterpret any other zero-length pointer to OxcView_LAYOUT first. */
+    /** The count of OxcView.facts: factCount, widened unsigned (above Long.MAX_VALUE it reads negative, which every view rejects: take the view before looping on this count). A record an import returns, or one read through OxcView_POINTER, is sized already, even when null: test address() == 0 before reading it. Reinterpret any other zero-length pointer to OxcView_LAYOUT first.
+     * @param record the struct segment
+     * @return the unsigned element count
+     */
     public static long OxcView_facts_count(MemorySegment record) {
         return record.get(ValueLayout.JAVA_LONG, 56L);
     }
-    /** The factCount elements at facts, read-only; valid for as long as the record is, which the caller ensures. IndexOutOfBoundsException for a count the pointer cannot hold or a misaligned pointer. A record an import returns, or one read through OxcView_POINTER, is sized already, even when null: test address() == 0 before reading it. Reinterpret any other zero-length pointer to OxcView_LAYOUT first. */
+    /** The factCount elements at facts, read-only; valid for as long as the record is, which the caller ensures. IndexOutOfBoundsException for a count the pointer cannot hold or a misaligned pointer. A record an import returns, or one read through OxcView_POINTER, is sized already, even when null: test address() == 0 before reading it. Reinterpret any other zero-length pointer to OxcView_LAYOUT first.
+     * @param record the struct segment
+     * @return the read-only view segment
+     */
     public static MemorySegment OxcView_facts(MemorySegment record) {
         MemorySegment base = record.get(ValueLayout.ADDRESS, 48L);
         long bytes = seam$viewBytes(base, OxcView_facts_count(record), 28L, 4L, "OxcView.facts", "factCount");
         return base.reinterpret(bytes).asReadOnly();
     }
-    /** The factCount elements at facts, read-only and alive while owner is (the record's own lifetime is the caller's contract; a confined owner confines the view to its thread). IndexOutOfBoundsException for a count the pointer cannot hold or a misaligned pointer. A record an import returns, or one read through OxcView_POINTER, is sized already, even when null: test address() == 0 before reading it. Reinterpret any other zero-length pointer to OxcView_LAYOUT first. */
+    /** The factCount elements at facts, read-only and alive while owner is (the record's own lifetime is the caller's contract; a confined owner confines the view to its thread). IndexOutOfBoundsException for a count the pointer cannot hold or a misaligned pointer. A record an import returns, or one read through OxcView_POINTER, is sized already, even when null: test address() == 0 before reading it. Reinterpret any other zero-length pointer to OxcView_LAYOUT first.
+     * @param record the struct segment
+     * @param owner the arena scoping the returned view
+     * @return the read-only view segment
+     */
     public static MemorySegment OxcView_facts(MemorySegment record, Arena owner) {
         MemorySegment base = record.get(ValueLayout.ADDRESS, 48L);
         long bytes = seam$viewBytes(base, OxcView_facts_count(record), 28L, 4L, "OxcView.facts", "factCount");
         return base.reinterpret(bytes, owner, null).asReadOnly();
     }
-    /** Element i of a view of OxcView.facts taken once; IndexOutOfBoundsException unless 0 <= i < view.byteSize() / 28L, which is factCount for a view from OxcView_facts. */
+    /** Element i of a view of OxcView.facts taken once; IndexOutOfBoundsException unless {@code 0 <= i < view.byteSize() / 28L}, which is factCount for a view from OxcView_facts.
+     * @param view the counted view segment
+     * @param i the zero-based element index
+     * @return the element at {@code i}
+     */
     public static MemorySegment OxcView_facts_at(MemorySegment view, long i) {
         return view.asSlice(java.util.Objects.checkIndex(i, view.byteSize() / 28L) * 28L, 28L);
     }
-    /** Element i of OxcView.facts through one view; IndexOutOfBoundsException unless 0 <= i < factCount. A record an import returns, or one read through OxcView_POINTER, is sized already, even when null: test address() == 0 before reading it. Reinterpret any other zero-length pointer to OxcView_LAYOUT first. */
+    /** Element i of OxcView.facts through one view; IndexOutOfBoundsException unless {@code 0 <= i < factCount}. A record an import returns, or one read through OxcView_POINTER, is sized already, even when null: test address() == 0 before reading it. Reinterpret any other zero-length pointer to OxcView_LAYOUT first.
+     * @param record the struct segment
+     * @param i the zero-based element index
+     * @return the element at {@code i}
+     */
     public static MemorySegment OxcView_facts(MemorySegment record, long i) {
         return OxcView_facts_at(OxcView_facts(record), i);
     }
-    /** Element i of OxcView.facts, read-only and alive while owner is (a confined owner confines it to its thread); IndexOutOfBoundsException unless 0 <= i < factCount. A record an import returns, or one read through OxcView_POINTER, is sized already, even when null: test address() == 0 before reading it. Reinterpret any other zero-length pointer to OxcView_LAYOUT first. */
+    /** Element i of OxcView.facts, read-only and alive while owner is (a confined owner confines it to its thread); IndexOutOfBoundsException unless {@code 0 <= i < factCount}. A record an import returns, or one read through OxcView_POINTER, is sized already, even when null: test address() == 0 before reading it. Reinterpret any other zero-length pointer to OxcView_LAYOUT first.
+     * @param record the struct segment
+     * @param i the zero-based element index
+     * @param owner the arena scoping the element
+     * @return the scoped element segment at {@code i}
+     */
     public static MemorySegment OxcView_facts(MemorySegment record, long i, Arena owner) {
         return OxcView_facts_at(OxcView_facts(record, owner), i);
     }
-    /** The count of OxcView.unused: unusedCount, widened unsigned (above Long.MAX_VALUE it reads negative, which every view rejects: take the view before looping on this count). A record an import returns, or one read through OxcView_POINTER, is sized already, even when null: test address() == 0 before reading it. Reinterpret any other zero-length pointer to OxcView_LAYOUT first. */
+    /** The count of OxcView.unused: unusedCount, widened unsigned (above Long.MAX_VALUE it reads negative, which every view rejects: take the view before looping on this count). A record an import returns, or one read through OxcView_POINTER, is sized already, even when null: test address() == 0 before reading it. Reinterpret any other zero-length pointer to OxcView_LAYOUT first.
+     * @param record the struct segment
+     * @return the unsigned element count
+     */
     public static long OxcView_unused_count(MemorySegment record) {
         return record.get(ValueLayout.JAVA_LONG, 72L);
     }
-    /** The unusedCount elements at unused, read-only; valid for as long as the record is, which the caller ensures. IndexOutOfBoundsException for a count the pointer cannot hold or a misaligned pointer. A record an import returns, or one read through OxcView_POINTER, is sized already, even when null: test address() == 0 before reading it. Reinterpret any other zero-length pointer to OxcView_LAYOUT first. */
+    /** The unusedCount elements at unused, read-only; valid for as long as the record is, which the caller ensures. IndexOutOfBoundsException for a count the pointer cannot hold or a misaligned pointer. A record an import returns, or one read through OxcView_POINTER, is sized already, even when null: test address() == 0 before reading it. Reinterpret any other zero-length pointer to OxcView_LAYOUT first.
+     * @param record the struct segment
+     * @return the read-only view segment
+     */
     public static MemorySegment OxcView_unused(MemorySegment record) {
         MemorySegment base = record.get(ValueLayout.ADDRESS, 64L);
         long bytes = seam$viewBytes(base, OxcView_unused_count(record), 4L, 4L, "OxcView.unused", "unusedCount");
         return base.reinterpret(bytes).asReadOnly();
     }
-    /** The unusedCount elements at unused, read-only and alive while owner is (the record's own lifetime is the caller's contract; a confined owner confines the view to its thread). IndexOutOfBoundsException for a count the pointer cannot hold or a misaligned pointer. A record an import returns, or one read through OxcView_POINTER, is sized already, even when null: test address() == 0 before reading it. Reinterpret any other zero-length pointer to OxcView_LAYOUT first. */
+    /** The unusedCount elements at unused, read-only and alive while owner is (the record's own lifetime is the caller's contract; a confined owner confines the view to its thread). IndexOutOfBoundsException for a count the pointer cannot hold or a misaligned pointer. A record an import returns, or one read through OxcView_POINTER, is sized already, even when null: test address() == 0 before reading it. Reinterpret any other zero-length pointer to OxcView_LAYOUT first.
+     * @param record the struct segment
+     * @param owner the arena scoping the returned view
+     * @return the read-only view segment
+     */
     public static MemorySegment OxcView_unused(MemorySegment record, Arena owner) {
         MemorySegment base = record.get(ValueLayout.ADDRESS, 64L);
         long bytes = seam$viewBytes(base, OxcView_unused_count(record), 4L, 4L, "OxcView.unused", "unusedCount");
         return base.reinterpret(bytes, owner, null).asReadOnly();
     }
-    /** Element i of a view of OxcView.unused taken once; IndexOutOfBoundsException unless 0 <= i < view.byteSize() / 4L, which is unusedCount for a view from OxcView_unused. */
+    /** Element i of a view of OxcView.unused taken once; IndexOutOfBoundsException unless {@code 0 <= i < view.byteSize() / 4L}, which is unusedCount for a view from OxcView_unused.
+     * @param view the counted view segment
+     * @param i the zero-based element index
+     * @return the element at {@code i}
+     */
     public static int OxcView_unused_at(MemorySegment view, long i) {
         return view.getAtIndex(ValueLayout.JAVA_INT, java.util.Objects.checkIndex(i, view.byteSize() / 4L));
     }
-    /** Element i of OxcView.unused through one view; IndexOutOfBoundsException unless 0 <= i < unusedCount. A record an import returns, or one read through OxcView_POINTER, is sized already, even when null: test address() == 0 before reading it. Reinterpret any other zero-length pointer to OxcView_LAYOUT first. */
+    /** Element i of OxcView.unused through one view; IndexOutOfBoundsException unless {@code 0 <= i < unusedCount}. A record an import returns, or one read through OxcView_POINTER, is sized already, even when null: test address() == 0 before reading it. Reinterpret any other zero-length pointer to OxcView_LAYOUT first.
+     * @param record the struct segment
+     * @param i the zero-based element index
+     * @return the element at {@code i}
+     */
     public static int OxcView_unused(MemorySegment record, long i) {
         return OxcView_unused_at(OxcView_unused(record), i);
     }
-    /** The count of OxcView.diagnostic: diagnosticBytes, widened unsigned (above Long.MAX_VALUE it reads negative, which every view rejects: take the view before looping on this count). A record an import returns, or one read through OxcView_POINTER, is sized already, even when null: test address() == 0 before reading it. Reinterpret any other zero-length pointer to OxcView_LAYOUT first. */
+    /** The count of OxcView.diagnostic: diagnosticBytes, widened unsigned (above Long.MAX_VALUE it reads negative, which every view rejects: take the view before looping on this count). A record an import returns, or one read through OxcView_POINTER, is sized already, even when null: test address() == 0 before reading it. Reinterpret any other zero-length pointer to OxcView_LAYOUT first.
+     * @param record the struct segment
+     * @return the unsigned element count
+     */
     public static long OxcView_diagnostic_count(MemorySegment record) {
         return record.get(ValueLayout.JAVA_LONG, 88L);
     }
-    /** The diagnosticBytes elements at diagnostic, read-only; valid for as long as the record is, which the caller ensures. IndexOutOfBoundsException for a count the pointer cannot hold or a misaligned pointer. A record an import returns, or one read through OxcView_POINTER, is sized already, even when null: test address() == 0 before reading it. Reinterpret any other zero-length pointer to OxcView_LAYOUT first. */
+    /** The diagnosticBytes elements at diagnostic, read-only; valid for as long as the record is, which the caller ensures. IndexOutOfBoundsException for a count the pointer cannot hold or a misaligned pointer. A record an import returns, or one read through OxcView_POINTER, is sized already, even when null: test address() == 0 before reading it. Reinterpret any other zero-length pointer to OxcView_LAYOUT first.
+     * @param record the struct segment
+     * @return the read-only view segment
+     */
     public static MemorySegment OxcView_diagnostic(MemorySegment record) {
         MemorySegment base = record.get(ValueLayout.ADDRESS, 80L);
         long bytes = seam$viewBytes(base, OxcView_diagnostic_count(record), 1L, 1L, "OxcView.diagnostic", "diagnosticBytes");
         return base.reinterpret(bytes).asReadOnly();
     }
-    /** The diagnosticBytes elements at diagnostic, read-only and alive while owner is (the record's own lifetime is the caller's contract; a confined owner confines the view to its thread). IndexOutOfBoundsException for a count the pointer cannot hold or a misaligned pointer. A record an import returns, or one read through OxcView_POINTER, is sized already, even when null: test address() == 0 before reading it. Reinterpret any other zero-length pointer to OxcView_LAYOUT first. */
+    /** The diagnosticBytes elements at diagnostic, read-only and alive while owner is (the record's own lifetime is the caller's contract; a confined owner confines the view to its thread). IndexOutOfBoundsException for a count the pointer cannot hold or a misaligned pointer. A record an import returns, or one read through OxcView_POINTER, is sized already, even when null: test address() == 0 before reading it. Reinterpret any other zero-length pointer to OxcView_LAYOUT first.
+     * @param record the struct segment
+     * @param owner the arena scoping the returned view
+     * @return the read-only view segment
+     */
     public static MemorySegment OxcView_diagnostic(MemorySegment record, Arena owner) {
         MemorySegment base = record.get(ValueLayout.ADDRESS, 80L);
         long bytes = seam$viewBytes(base, OxcView_diagnostic_count(record), 1L, 1L, "OxcView.diagnostic", "diagnosticBytes");
         return base.reinterpret(bytes, owner, null).asReadOnly();
     }
-    /** Element i of a view of OxcView.diagnostic taken once; IndexOutOfBoundsException unless 0 <= i < view.byteSize() / 1L, which is diagnosticBytes for a view from OxcView_diagnostic. */
+    /** Element i of a view of OxcView.diagnostic taken once; IndexOutOfBoundsException unless {@code 0 <= i < view.byteSize() / 1L}, which is diagnosticBytes for a view from OxcView_diagnostic.
+     * @param view the counted view segment
+     * @param i the zero-based element index
+     * @return the element at {@code i}
+     */
     public static byte OxcView_diagnostic_at(MemorySegment view, long i) {
         return view.getAtIndex(ValueLayout.JAVA_BYTE, java.util.Objects.checkIndex(i, view.byteSize() / 1L));
     }
-    /** Element i of OxcView.diagnostic through one view; IndexOutOfBoundsException unless 0 <= i < diagnosticBytes. A record an import returns, or one read through OxcView_POINTER, is sized already, even when null: test address() == 0 before reading it. Reinterpret any other zero-length pointer to OxcView_LAYOUT first. */
+    /** Element i of OxcView.diagnostic through one view; IndexOutOfBoundsException unless {@code 0 <= i < diagnosticBytes}. A record an import returns, or one read through OxcView_POINTER, is sized already, even when null: test address() == 0 before reading it. Reinterpret any other zero-length pointer to OxcView_LAYOUT first.
+     * @param record the struct segment
+     * @param i the zero-based element index
+     * @return the element at {@code i}
+     */
     public static byte OxcView_diagnostic(MemorySegment record, long i) {
         return OxcView_diagnostic_at(OxcView_diagnostic(record), i);
     }
-    /** The count of OxcView.links: linkCount, widened unsigned (above Long.MAX_VALUE it reads negative, which every view rejects: take the view before looping on this count). A record an import returns, or one read through OxcView_POINTER, is sized already, even when null: test address() == 0 before reading it. Reinterpret any other zero-length pointer to OxcView_LAYOUT first. */
+    /** The count of OxcView.links: linkCount, widened unsigned (above Long.MAX_VALUE it reads negative, which every view rejects: take the view before looping on this count). A record an import returns, or one read through OxcView_POINTER, is sized already, even when null: test address() == 0 before reading it. Reinterpret any other zero-length pointer to OxcView_LAYOUT first.
+     * @param record the struct segment
+     * @return the unsigned element count
+     */
     public static long OxcView_links_count(MemorySegment record) {
         return record.get(ValueLayout.JAVA_LONG, 120L);
     }
-    /** The linkCount elements at links, read-only; valid for as long as the record is, which the caller ensures. IndexOutOfBoundsException for a count the pointer cannot hold or a misaligned pointer. A record an import returns, or one read through OxcView_POINTER, is sized already, even when null: test address() == 0 before reading it. Reinterpret any other zero-length pointer to OxcView_LAYOUT first. */
+    /** The linkCount elements at links, read-only; valid for as long as the record is, which the caller ensures. IndexOutOfBoundsException for a count the pointer cannot hold or a misaligned pointer. A record an import returns, or one read through OxcView_POINTER, is sized already, even when null: test address() == 0 before reading it. Reinterpret any other zero-length pointer to OxcView_LAYOUT first.
+     * @param record the struct segment
+     * @return the read-only view segment
+     */
     public static MemorySegment OxcView_links(MemorySegment record) {
         MemorySegment base = record.get(ValueLayout.ADDRESS, 112L);
         long bytes = seam$viewBytes(base, OxcView_links_count(record), 8L, 4L, "OxcView.links", "linkCount");
         return base.reinterpret(bytes).asReadOnly();
     }
-    /** The linkCount elements at links, read-only and alive while owner is (the record's own lifetime is the caller's contract; a confined owner confines the view to its thread). IndexOutOfBoundsException for a count the pointer cannot hold or a misaligned pointer. A record an import returns, or one read through OxcView_POINTER, is sized already, even when null: test address() == 0 before reading it. Reinterpret any other zero-length pointer to OxcView_LAYOUT first. */
+    /** The linkCount elements at links, read-only and alive while owner is (the record's own lifetime is the caller's contract; a confined owner confines the view to its thread). IndexOutOfBoundsException for a count the pointer cannot hold or a misaligned pointer. A record an import returns, or one read through OxcView_POINTER, is sized already, even when null: test address() == 0 before reading it. Reinterpret any other zero-length pointer to OxcView_LAYOUT first.
+     * @param record the struct segment
+     * @param owner the arena scoping the returned view
+     * @return the read-only view segment
+     */
     public static MemorySegment OxcView_links(MemorySegment record, Arena owner) {
         MemorySegment base = record.get(ValueLayout.ADDRESS, 112L);
         long bytes = seam$viewBytes(base, OxcView_links_count(record), 8L, 4L, "OxcView.links", "linkCount");
         return base.reinterpret(bytes, owner, null).asReadOnly();
     }
-    /** Element i of a view of OxcView.links taken once; IndexOutOfBoundsException unless 0 <= i < view.byteSize() / 8L, which is linkCount for a view from OxcView_links. */
+    /** Element i of a view of OxcView.links taken once; IndexOutOfBoundsException unless {@code 0 <= i < view.byteSize() / 8L}, which is linkCount for a view from OxcView_links.
+     * @param view the counted view segment
+     * @param i the zero-based element index
+     * @return the element at {@code i}
+     */
     public static MemorySegment OxcView_links_at(MemorySegment view, long i) {
         return view.asSlice(java.util.Objects.checkIndex(i, view.byteSize() / 8L) * 8L, 8L);
     }
-    /** Element i of OxcView.links through one view; IndexOutOfBoundsException unless 0 <= i < linkCount. A record an import returns, or one read through OxcView_POINTER, is sized already, even when null: test address() == 0 before reading it. Reinterpret any other zero-length pointer to OxcView_LAYOUT first. */
+    /** Element i of OxcView.links through one view; IndexOutOfBoundsException unless {@code 0 <= i < linkCount}. A record an import returns, or one read through OxcView_POINTER, is sized already, even when null: test address() == 0 before reading it. Reinterpret any other zero-length pointer to OxcView_LAYOUT first.
+     * @param record the struct segment
+     * @param i the zero-based element index
+     * @return the element at {@code i}
+     */
     public static MemorySegment OxcView_links(MemorySegment record, long i) {
         return OxcView_links_at(OxcView_links(record), i);
     }
-    /** Element i of OxcView.links, read-only and alive while owner is (a confined owner confines it to its thread); IndexOutOfBoundsException unless 0 <= i < linkCount. A record an import returns, or one read through OxcView_POINTER, is sized already, even when null: test address() == 0 before reading it. Reinterpret any other zero-length pointer to OxcView_LAYOUT first. */
+    /** Element i of OxcView.links, read-only and alive while owner is (a confined owner confines it to its thread); IndexOutOfBoundsException unless {@code 0 <= i < linkCount}. A record an import returns, or one read through OxcView_POINTER, is sized already, even when null: test address() == 0 before reading it. Reinterpret any other zero-length pointer to OxcView_LAYOUT first.
+     * @param record the struct segment
+     * @param i the zero-based element index
+     * @param owner the arena scoping the element
+     * @return the scoped element segment at {@code i}
+     */
     public static MemorySegment OxcView_links(MemorySegment record, long i, Arena owner) {
         return OxcView_links_at(OxcView_links(record, owner), i);
     }
@@ -250,71 +416,209 @@ public final class TsNativesFFM {
             throw new IndexOutOfBoundsException(view + " is misaligned: 0x" + Long.toHexString(base.address()) + " is not a multiple of " + alignment);
         return count * size;
     }
+    /** FFM function descriptor of {@code compatible}. */
     public static final FunctionDescriptor compatible_DESCRIPTOR = FunctionDescriptor.of(ValueLayout.JAVA_INT, ValueLayout.ADDRESS, ValueLayout.JAVA_LONG);
+    /** Links a downcall handle for {@code compatible}.
+     * @param lookup the symbol lookup resolving the native symbol
+     * @return the linked downcall method handle
+     */
     public static MethodHandle compatible(SymbolLookup lookup) {
-        return Linker.nativeLinker().downcallHandle(lookup.find("graaljs_ts_compatible").orElseThrow(() -> new UnsatisfiedLinkError("graaljs_ts_compatible")), compatible_DESCRIPTOR);
+        MemorySegment symbol = lookup.find("graaljs_ts_compatible").orElseThrow(() -> new UnsatisfiedLinkError("graaljs_ts_compatible"));
+        return Linker.nativeLinker().downcallHandle(symbol, compatible_DESCRIPTOR);
     }
-    /** Critical calls require the declared bounded, nonblocking, non-reentrant leaf contract. */
+    /** Critical calls require the declared bounded, nonblocking, non-reentrant leaf contract.
+     * @param lookup the symbol lookup resolving the native symbol
+     * @param critical {@code true} to link a critical leaf downcall
+     * @return the linked downcall method handle
+     */
     public static MethodHandle compatible(SymbolLookup lookup, boolean critical) {
         if (!critical) return compatible(lookup);
-        return Linker.nativeLinker().downcallHandle(lookup.find("graaljs_ts_compatible").orElseThrow(() -> new UnsatisfiedLinkError("graaljs_ts_compatible")), compatible_DESCRIPTOR, Linker.Option.critical(false));
+        MemorySegment symbol = lookup.find("graaljs_ts_compatible").orElseThrow(() -> new UnsatisfiedLinkError("graaljs_ts_compatible"));
+        if (symbol.isNative() && symbol.scope().equals(Arena.global().scope())) {
+            MemorySegment loaded = SymbolLookup.loaderLookup().find("graaljs_ts_compatible").orElse(null);
+            if (loaded != null && loaded.address() == symbol.address() && compatible_Binding.ADDRESS == symbol.address()) return compatible_CriticalDowncall.ENTRY;
+        }
+        return Linker.nativeLinker().downcallHandle(symbol, compatible_DESCRIPTOR, Linker.Option.critical(false));
     }
+    /** FFM function descriptor of {@code config}. */
     public static final FunctionDescriptor config_DESCRIPTOR = FunctionDescriptor.of(ValueLayout.JAVA_INT, ValueLayout.ADDRESS, ValueLayout.JAVA_LONG, ValueLayout.ADDRESS, ValueLayout.ADDRESS);
+    /** Links a downcall handle for {@code config}.
+     * @param lookup the symbol lookup resolving the native symbol
+     * @return the linked downcall method handle
+     */
     public static MethodHandle config(SymbolLookup lookup) {
-        return Linker.nativeLinker().downcallHandle(lookup.find("graaljs_ts_config").orElseThrow(() -> new UnsatisfiedLinkError("graaljs_ts_config")), config_DESCRIPTOR);
+        MemorySegment symbol = lookup.find("graaljs_ts_config").orElseThrow(() -> new UnsatisfiedLinkError("graaljs_ts_config"));
+        if (symbol.isNative() && symbol.scope().equals(Arena.global().scope())) {
+            MemorySegment loaded = SymbolLookup.loaderLookup().find("graaljs_ts_config").orElse(null);
+            if (loaded != null && loaded.address() == symbol.address() && config_Binding.ADDRESS == symbol.address()) return config_Downcall.ENTRY;
+        }
+        return Linker.nativeLinker().downcallHandle(symbol, config_DESCRIPTOR);
     }
-    /** Critical calls require the declared bounded, nonblocking, non-reentrant leaf contract. */
+    /** Critical calls require the declared bounded, nonblocking, non-reentrant leaf contract.
+     * @param lookup the symbol lookup resolving the native symbol
+     * @param critical {@code true} to link a critical leaf downcall
+     * @return the linked downcall method handle
+     */
     public static MethodHandle config(SymbolLookup lookup, boolean critical) {
         if (!critical) return config(lookup);
         throw new IllegalArgumentException("critical downcall requires a native leaf contract");
     }
+    /** FFM function descriptor of {@code dispose}. */
     public static final FunctionDescriptor dispose_DESCRIPTOR = FunctionDescriptor.ofVoid(ValueLayout.ADDRESS);
+    /** Links a downcall handle for {@code dispose}.
+     * @param lookup the symbol lookup resolving the native symbol
+     * @return the linked downcall method handle
+     */
     public static MethodHandle dispose(SymbolLookup lookup) {
-        return Linker.nativeLinker().downcallHandle(lookup.find("graaljs_ts_dispose").orElseThrow(() -> new UnsatisfiedLinkError("graaljs_ts_dispose")), dispose_DESCRIPTOR);
+        MemorySegment symbol = lookup.find("graaljs_ts_dispose").orElseThrow(() -> new UnsatisfiedLinkError("graaljs_ts_dispose"));
+        if (symbol.isNative() && symbol.scope().equals(Arena.global().scope())) {
+            MemorySegment loaded = SymbolLookup.loaderLookup().find("graaljs_ts_dispose").orElse(null);
+            if (loaded != null && loaded.address() == symbol.address() && dispose_Binding.ADDRESS == symbol.address()) return dispose_Downcall.ENTRY;
+        }
+        return Linker.nativeLinker().downcallHandle(symbol, dispose_DESCRIPTOR);
     }
-    /** Critical calls require the declared bounded, nonblocking, non-reentrant leaf contract. */
+    /** Critical calls require the declared bounded, nonblocking, non-reentrant leaf contract.
+     * @param lookup the symbol lookup resolving the native symbol
+     * @param critical {@code true} to link a critical leaf downcall
+     * @return the linked downcall method handle
+     */
     public static MethodHandle dispose(SymbolLookup lookup, boolean critical) {
         if (!critical) return dispose(lookup);
         throw new IllegalArgumentException("critical downcall requires a native leaf contract");
     }
+    /** FFM function descriptor of {@code open}. */
     public static final FunctionDescriptor open_DESCRIPTOR = FunctionDescriptor.of(ValueLayout.JAVA_INT, ValueLayout.ADDRESS, ValueLayout.JAVA_LONG, ValueLayout.JAVA_INT, ValueLayout.ADDRESS, ValueLayout.ADDRESS, OxcView_POINTER);
+    /** Links a downcall handle for {@code open}.
+     * @param lookup the symbol lookup resolving the native symbol
+     * @return the linked downcall method handle
+     */
     public static MethodHandle open(SymbolLookup lookup) {
-        return Linker.nativeLinker().downcallHandle(lookup.find("graaljs_ts_open").orElseThrow(() -> new UnsatisfiedLinkError("graaljs_ts_open")), open_DESCRIPTOR);
+        MemorySegment symbol = lookup.find("graaljs_ts_open").orElseThrow(() -> new UnsatisfiedLinkError("graaljs_ts_open"));
+        if (symbol.isNative() && symbol.scope().equals(Arena.global().scope())) {
+            MemorySegment loaded = SymbolLookup.loaderLookup().find("graaljs_ts_open").orElse(null);
+            if (loaded != null && loaded.address() == symbol.address() && open_Binding.ADDRESS == symbol.address()) return open_Downcall.ENTRY;
+        }
+        return Linker.nativeLinker().downcallHandle(symbol, open_DESCRIPTOR);
     }
-    /** Critical calls require the declared bounded, nonblocking, non-reentrant leaf contract. */
+    /** Critical calls require the declared bounded, nonblocking, non-reentrant leaf contract.
+     * @param lookup the symbol lookup resolving the native symbol
+     * @param critical {@code true} to link a critical leaf downcall
+     * @return the linked downcall method handle
+     */
     public static MethodHandle open(SymbolLookup lookup, boolean critical) {
         if (!critical) return open(lookup);
         throw new IllegalArgumentException("critical downcall requires a native leaf contract");
     }
+    /** FFM function descriptor of {@code park}. */
     public static final FunctionDescriptor park_DESCRIPTOR = FunctionDescriptor.of(ValueLayout.ADDRESS, ValueLayout.ADDRESS);
+    /** Links a downcall handle for {@code park}.
+     * @param lookup the symbol lookup resolving the native symbol
+     * @return the linked downcall method handle
+     */
     public static MethodHandle park(SymbolLookup lookup) {
-        return Linker.nativeLinker().downcallHandle(lookup.find("graaljs_ts_park").orElseThrow(() -> new UnsatisfiedLinkError("graaljs_ts_park")), park_DESCRIPTOR);
+        MemorySegment symbol = lookup.find("graaljs_ts_park").orElseThrow(() -> new UnsatisfiedLinkError("graaljs_ts_park"));
+        return Linker.nativeLinker().downcallHandle(symbol, park_DESCRIPTOR);
     }
-    /** Critical calls require the declared bounded, nonblocking, non-reentrant leaf contract. */
+    /** Critical calls require the declared bounded, nonblocking, non-reentrant leaf contract.
+     * @param lookup the symbol lookup resolving the native symbol
+     * @param critical {@code true} to link a critical leaf downcall
+     * @return the linked downcall method handle
+     */
     public static MethodHandle park(SymbolLookup lookup, boolean critical) {
         if (!critical) return park(lookup);
-        return Linker.nativeLinker().downcallHandle(lookup.find("graaljs_ts_park").orElseThrow(() -> new UnsatisfiedLinkError("graaljs_ts_park")), park_DESCRIPTOR, Linker.Option.critical(false));
+        MemorySegment symbol = lookup.find("graaljs_ts_park").orElseThrow(() -> new UnsatisfiedLinkError("graaljs_ts_park"));
+        if (symbol.isNative() && symbol.scope().equals(Arena.global().scope())) {
+            MemorySegment loaded = SymbolLookup.loaderLookup().find("graaljs_ts_park").orElse(null);
+            if (loaded != null && loaded.address() == symbol.address() && park_Binding.ADDRESS == symbol.address()) return park_CriticalDowncall.ENTRY;
+        }
+        return Linker.nativeLinker().downcallHandle(symbol, park_DESCRIPTOR, Linker.Option.critical(false));
     }
+    /** FFM function descriptor of {@code free}. */
     public static final FunctionDescriptor free_DESCRIPTOR = FunctionDescriptor.ofVoid(ValueLayout.ADDRESS, ValueLayout.JAVA_LONG);
+    /** Links a downcall handle for {@code free}.
+     * @param lookup the symbol lookup resolving the native symbol
+     * @return the linked downcall method handle
+     */
     public static MethodHandle free(SymbolLookup lookup) {
-        return Linker.nativeLinker().downcallHandle(lookup.find("graaljs_ts_parse_free").orElseThrow(() -> new UnsatisfiedLinkError("graaljs_ts_parse_free")), free_DESCRIPTOR);
+        MemorySegment symbol = lookup.find("graaljs_ts_parse_free").orElseThrow(() -> new UnsatisfiedLinkError("graaljs_ts_parse_free"));
+        if (symbol.isNative() && symbol.scope().equals(Arena.global().scope())) {
+            MemorySegment loaded = SymbolLookup.loaderLookup().find("graaljs_ts_parse_free").orElse(null);
+            if (loaded != null && loaded.address() == symbol.address() && free_Binding.ADDRESS == symbol.address()) return free_Downcall.ENTRY;
+        }
+        return Linker.nativeLinker().downcallHandle(symbol, free_DESCRIPTOR);
     }
-    /** Critical calls require the declared bounded, nonblocking, non-reentrant leaf contract. */
+    /** Critical calls require the declared bounded, nonblocking, non-reentrant leaf contract.
+     * @param lookup the symbol lookup resolving the native symbol
+     * @param critical {@code true} to link a critical leaf downcall
+     * @return the linked downcall method handle
+     */
     public static MethodHandle free(SymbolLookup lookup, boolean critical) {
         if (!critical) return free(lookup);
         throw new IllegalArgumentException("critical downcall requires a native leaf contract");
     }
+    /** FFM function descriptor of {@code release}. */
     public static final FunctionDescriptor release_DESCRIPTOR = FunctionDescriptor.ofVoid(ValueLayout.ADDRESS);
+    /** Links a downcall handle for {@code release}.
+     * @param lookup the symbol lookup resolving the native symbol
+     * @return the linked downcall method handle
+     */
     public static MethodHandle release(SymbolLookup lookup) {
-        return Linker.nativeLinker().downcallHandle(lookup.find("graaljs_ts_release").orElseThrow(() -> new UnsatisfiedLinkError("graaljs_ts_release")), release_DESCRIPTOR);
+        MemorySegment symbol = lookup.find("graaljs_ts_release").orElseThrow(() -> new UnsatisfiedLinkError("graaljs_ts_release"));
+        if (symbol.isNative() && symbol.scope().equals(Arena.global().scope())) {
+            MemorySegment loaded = SymbolLookup.loaderLookup().find("graaljs_ts_release").orElse(null);
+            if (loaded != null && loaded.address() == symbol.address() && release_Binding.ADDRESS == symbol.address()) return release_Downcall.ENTRY;
+        }
+        return Linker.nativeLinker().downcallHandle(symbol, release_DESCRIPTOR);
     }
-    /** Critical calls require the declared bounded, nonblocking, non-reentrant leaf contract. */
+    /** Critical calls require the declared bounded, nonblocking, non-reentrant leaf contract.
+     * @param lookup the symbol lookup resolving the native symbol
+     * @param critical {@code true} to link a critical leaf downcall
+     * @return the linked downcall method handle
+     */
     public static MethodHandle release(SymbolLookup lookup, boolean critical) {
         if (!critical) return release(lookup);
         throw new IllegalArgumentException("critical downcall requires a native leaf contract");
     }
+    /** Constant handles to typed loader entries. Symbols resolve on first call. */
+    public static final class LoaderHandles {
+        private LoaderHandles() {}
+        /** Returns the typed loader entry for {@code compatible}.
+         * @return the constant method handle
+         */
+        public static MethodHandle compatible() { return compatible_CriticalDowncall.ENTRY; }
+        /** Returns the typed loader entry for {@code config}.
+         * @return the constant method handle
+         */
+        public static MethodHandle config() { return config_Downcall.ENTRY; }
+        /** Returns the typed loader entry for {@code dispose}.
+         * @return the constant method handle
+         */
+        public static MethodHandle dispose() { return dispose_Downcall.ENTRY; }
+        /** Returns the typed loader entry for {@code open}.
+         * @return the constant method handle
+         */
+        public static MethodHandle open() { return open_Downcall.ENTRY; }
+        /** Returns the typed loader entry for {@code park}.
+         * @return the constant method handle
+         */
+        public static MethodHandle park() { return park_CriticalDowncall.ENTRY; }
+        /** Returns the typed loader entry for {@code free}.
+         * @return the constant method handle
+         */
+        public static MethodHandle free() { return free_Downcall.ENTRY; }
+        /** Returns the typed loader entry for {@code release}.
+         * @return the constant method handle
+         */
+        public static MethodHandle release() { return release_Downcall.ENTRY; }
+    }
     private static final class compatible_CriticalDowncall {
         static final MethodHandle HANDLE = Linker.nativeLinker().downcallHandle(TsNativesFFM.compatible_DESCRIPTOR, Linker.Option.critical(false));
+        static final MethodHandle ENTRY;
+        static {
+            try {
+                ENTRY = java.lang.invoke.MethodHandles.lookup().findStatic(TsNativesFFM.class, "compatible", HANDLE.type().dropParameterTypes(0, 1));
+            } catch (ReflectiveOperationException failure) { throw new ExceptionInInitializerError(failure); }
+        }
     }
     // ABI adapters may be compiled into an image; addresses remain runtime-bound.
     private static final class compatible_Downcall {
@@ -323,41 +627,93 @@ public final class TsNativesFFM {
     private static final class compatible_Binding {
         static final long ADDRESS = SymbolLookup.loaderLookup().find("graaljs_ts_compatible").orElseThrow(() -> new UnsatisfiedLinkError("graaljs_ts_compatible")).address();
     }
+    /** Invokes {@code compatible} through the loader symbol lookup.
+     * @param fingerprint the call argument
+     * @param len the call argument
+     * @return the native return value
+     * @throws Throwable if the native downcall fails
+     */
     public static int compatible(MemorySegment fingerprint, long len) throws Throwable {
         return (int) TsNativesFFM.compatible_CriticalDowncall.HANDLE.invokeExact(MemorySegment.ofAddress(TsNativesFFM.compatible_Binding.ADDRESS), fingerprint, len);
     }
     // ABI adapters may be compiled into an image; addresses remain runtime-bound.
     private static final class config_Downcall {
         static final MethodHandle HANDLE = Linker.nativeLinker().downcallHandle(TsNativesFFM.config_DESCRIPTOR);
+        static final MethodHandle ENTRY;
+        static {
+            try {
+                ENTRY = java.lang.invoke.MethodHandles.lookup().findStatic(TsNativesFFM.class, "config", HANDLE.type().dropParameterTypes(0, 1));
+            } catch (ReflectiveOperationException failure) { throw new ExceptionInInitializerError(failure); }
+        }
     }
     private static final class config_Binding {
         static final long ADDRESS = SymbolLookup.loaderLookup().find("graaljs_ts_config").orElseThrow(() -> new UnsatisfiedLinkError("graaljs_ts_config")).address();
     }
+    /** Invokes {@code config} through the loader symbol lookup.
+     * @param code the call argument
+     * @param codeLen the call argument
+     * @param outData the call argument
+     * @param outLen the call argument
+     * @return the native return value
+     * @throws Throwable if the native downcall fails
+     */
     public static int config(MemorySegment code, long codeLen, MemorySegment outData, MemorySegment outLen) throws Throwable {
         return (int) TsNativesFFM.config_Downcall.HANDLE.invokeExact(MemorySegment.ofAddress(TsNativesFFM.config_Binding.ADDRESS), code, codeLen, outData, outLen);
     }
     // ABI adapters may be compiled into an image; addresses remain runtime-bound.
     private static final class dispose_Downcall {
         static final MethodHandle HANDLE = Linker.nativeLinker().downcallHandle(TsNativesFFM.dispose_DESCRIPTOR);
+        static final MethodHandle ENTRY;
+        static {
+            try {
+                ENTRY = java.lang.invoke.MethodHandles.lookup().findStatic(TsNativesFFM.class, "dispose", HANDLE.type().dropParameterTypes(0, 1));
+            } catch (ReflectiveOperationException failure) { throw new ExceptionInInitializerError(failure); }
+        }
     }
     private static final class dispose_Binding {
         static final long ADDRESS = SymbolLookup.loaderLookup().find("graaljs_ts_dispose").orElseThrow(() -> new UnsatisfiedLinkError("graaljs_ts_dispose")).address();
     }
+    /** Invokes {@code dispose} through the loader symbol lookup.
+     * @param workspace the call argument
+     * @throws Throwable if the native downcall fails
+     */
     public static void dispose(MemorySegment workspace) throws Throwable {
         TsNativesFFM.dispose_Downcall.HANDLE.invokeExact(MemorySegment.ofAddress(TsNativesFFM.dispose_Binding.ADDRESS), workspace);
     }
     // ABI adapters may be compiled into an image; addresses remain runtime-bound.
     private static final class open_Downcall {
         static final MethodHandle HANDLE = Linker.nativeLinker().downcallHandle(TsNativesFFM.open_DESCRIPTOR);
+        static final MethodHandle ENTRY;
+        static {
+            try {
+                ENTRY = java.lang.invoke.MethodHandles.lookup().findStatic(TsNativesFFM.class, "open", HANDLE.type().dropParameterTypes(0, 1));
+            } catch (ReflectiveOperationException failure) { throw new ExceptionInInitializerError(failure); }
+        }
     }
     private static final class open_Binding {
         static final long ADDRESS = SymbolLookup.loaderLookup().find("graaljs_ts_open").orElseThrow(() -> new UnsatisfiedLinkError("graaljs_ts_open")).address();
     }
+    /** Invokes {@code open} through the loader symbol lookup.
+     * @param code the call argument
+     * @param len the call argument
+     * @param flags the call argument
+     * @param workspace the call argument
+     * @param arena the call argument
+     * @param view the call argument
+     * @return the native return value
+     * @throws Throwable if the native downcall fails
+     */
     public static int open(MemorySegment code, long len, int flags, MemorySegment workspace, MemorySegment arena, MemorySegment view) throws Throwable {
         return (int) TsNativesFFM.open_Downcall.HANDLE.invokeExact(MemorySegment.ofAddress(TsNativesFFM.open_Binding.ADDRESS), code, len, flags, workspace, arena, view);
     }
     private static final class park_CriticalDowncall {
         static final MethodHandle HANDLE = Linker.nativeLinker().downcallHandle(TsNativesFFM.park_DESCRIPTOR, Linker.Option.critical(false));
+        static final MethodHandle ENTRY;
+        static {
+            try {
+                ENTRY = java.lang.invoke.MethodHandles.lookup().findStatic(TsNativesFFM.class, "park", HANDLE.type().dropParameterTypes(0, 1));
+            } catch (ReflectiveOperationException failure) { throw new ExceptionInInitializerError(failure); }
+        }
     }
     // ABI adapters may be compiled into an image; addresses remain runtime-bound.
     private static final class park_Downcall {
@@ -366,28 +722,59 @@ public final class TsNativesFFM {
     private static final class park_Binding {
         static final long ADDRESS = SymbolLookup.loaderLookup().find("graaljs_ts_park").orElseThrow(() -> new UnsatisfiedLinkError("graaljs_ts_park")).address();
     }
+    /** Invokes {@code park} through the loader symbol lookup.
+     * @param arena the call argument
+     * @return the native return value
+     * @throws Throwable if the native downcall fails
+     */
     public static MemorySegment park(MemorySegment arena) throws Throwable {
         return (MemorySegment) TsNativesFFM.park_CriticalDowncall.HANDLE.invokeExact(MemorySegment.ofAddress(TsNativesFFM.park_Binding.ADDRESS), arena);
     }
     // ABI adapters may be compiled into an image; addresses remain runtime-bound.
     private static final class free_Downcall {
         static final MethodHandle HANDLE = Linker.nativeLinker().downcallHandle(TsNativesFFM.free_DESCRIPTOR);
+        static final MethodHandle ENTRY;
+        static {
+            try {
+                ENTRY = java.lang.invoke.MethodHandles.lookup().findStatic(TsNativesFFM.class, "free", HANDLE.type().dropParameterTypes(0, 1));
+            } catch (ReflectiveOperationException failure) { throw new ExceptionInInitializerError(failure); }
+        }
     }
     private static final class free_Binding {
         static final long ADDRESS = SymbolLookup.loaderLookup().find("graaljs_ts_parse_free").orElseThrow(() -> new UnsatisfiedLinkError("graaljs_ts_parse_free")).address();
     }
+    /** Invokes {@code free} through the loader symbol lookup.
+     * @param data the call argument
+     * @param len the call argument
+     * @throws Throwable if the native downcall fails
+     */
     public static void free(MemorySegment data, long len) throws Throwable {
         TsNativesFFM.free_Downcall.HANDLE.invokeExact(MemorySegment.ofAddress(TsNativesFFM.free_Binding.ADDRESS), data, len);
     }
     // ABI adapters may be compiled into an image; addresses remain runtime-bound.
     private static final class release_Downcall {
         static final MethodHandle HANDLE = Linker.nativeLinker().downcallHandle(TsNativesFFM.release_DESCRIPTOR);
+        static final MethodHandle ENTRY;
+        static {
+            try {
+                ENTRY = java.lang.invoke.MethodHandles.lookup().findStatic(TsNativesFFM.class, "release", HANDLE.type().dropParameterTypes(0, 1));
+            } catch (ReflectiveOperationException failure) { throw new ExceptionInInitializerError(failure); }
+        }
     }
     private static final class release_Binding {
         static final long ADDRESS = SymbolLookup.loaderLookup().find("graaljs_ts_release").orElseThrow(() -> new UnsatisfiedLinkError("graaljs_ts_release")).address();
     }
+    /** Invokes {@code release} through the loader symbol lookup.
+     * @param arena the call argument
+     * @throws Throwable if the native downcall fails
+     */
     public static void release(MemorySegment arena) throws Throwable {
         TsNativesFFM.release_Downcall.HANDLE.invokeExact(MemorySegment.ofAddress(TsNativesFFM.release_Binding.ADDRESS), arena);
+    }
+    private static final class Myna$Annotations {
+        /** A missing symbol or unlisted enum value is represented by Java null. */
+        @java.lang.annotation.Target({java.lang.annotation.ElementType.FIELD, java.lang.annotation.ElementType.METHOD})
+        @interface Nullable {}
     }
         /**
          * Explicit library binding. The caller owns the lookup/library arena and must keep it
@@ -396,16 +783,23 @@ public final class TsNativesFFM {
          * Missing symbols fail only when invoked, allowing import-only libraries.
          */
         public static final class LibraryBinding {
-        private final MemorySegment compatible_address;
-        private final MemorySegment config_address;
-        private final MemorySegment dispose_address;
-        private final MemorySegment open_address;
-        private final MemorySegment park_address;
-        private final MemorySegment free_address;
-        private final MemorySegment release_address;
+        @Myna$Annotations.Nullable private final MemorySegment compatible_address;
+        @Myna$Annotations.Nullable private final MemorySegment config_address;
+        @Myna$Annotations.Nullable private final MemorySegment dispose_address;
+        @Myna$Annotations.Nullable private final MemorySegment open_address;
+        @Myna$Annotations.Nullable private final MemorySegment park_address;
+        @Myna$Annotations.Nullable private final MemorySegment free_address;
+        @Myna$Annotations.Nullable private final MemorySegment release_address;
+        /** Opens the native library at {@code path} inside {@code arena}.
+         * @param path the native library path
+         * @param arena the arena governing the loaded library
+         */
         public LibraryBinding(java.nio.file.Path path, Arena arena) {
             this(SymbolLookup.libraryLookup(path, arena));
         }
+        /** Binds symbols from {@code lookup}.
+         * @param lookup the symbol lookup resolving library functions
+         */
         public LibraryBinding(SymbolLookup lookup) {
             java.util.Objects.requireNonNull(lookup);
             this.compatible_address = lookup.find("graaljs_ts_compatible").orElse(null);
@@ -416,128 +810,263 @@ public final class TsNativesFFM {
             this.free_address = lookup.find("graaljs_ts_parse_free").orElse(null);
             this.release_address = lookup.find("graaljs_ts_release").orElse(null);
         }
-        /** The resolved address of graaljs_ts_compatible, valid while the library arena is open. */
+        /** The resolved address of graaljs_ts_compatible, valid while the library arena is open.
+         * @return the resolved symbol segment
+         */
         public MemorySegment compatible_address() {
             if (this.compatible_address == null) throw new UnsatisfiedLinkError("graaljs_ts_compatible");
             return this.compatible_address;
         }
-        /** The resolved address of graaljs_ts_config, valid while the library arena is open. */
+        /** The resolved address of graaljs_ts_config, valid while the library arena is open.
+         * @return the resolved symbol segment
+         */
         public MemorySegment config_address() {
             if (this.config_address == null) throw new UnsatisfiedLinkError("graaljs_ts_config");
             return this.config_address;
         }
-        /** The resolved address of graaljs_ts_dispose, valid while the library arena is open. */
+        /** The resolved address of graaljs_ts_dispose, valid while the library arena is open.
+         * @return the resolved symbol segment
+         */
         public MemorySegment dispose_address() {
             if (this.dispose_address == null) throw new UnsatisfiedLinkError("graaljs_ts_dispose");
             return this.dispose_address;
         }
-        /** The resolved address of graaljs_ts_open, valid while the library arena is open. */
+        /** The resolved address of graaljs_ts_open, valid while the library arena is open.
+         * @return the resolved symbol segment
+         */
         public MemorySegment open_address() {
             if (this.open_address == null) throw new UnsatisfiedLinkError("graaljs_ts_open");
             return this.open_address;
         }
-        /** The resolved address of graaljs_ts_park, valid while the library arena is open. */
+        /** The resolved address of graaljs_ts_park, valid while the library arena is open.
+         * @return the resolved symbol segment
+         */
         public MemorySegment park_address() {
             if (this.park_address == null) throw new UnsatisfiedLinkError("graaljs_ts_park");
             return this.park_address;
         }
-        /** The resolved address of graaljs_ts_parse_free, valid while the library arena is open. */
+        /** The resolved address of graaljs_ts_parse_free, valid while the library arena is open.
+         * @return the resolved symbol segment
+         */
         public MemorySegment free_address() {
             if (this.free_address == null) throw new UnsatisfiedLinkError("graaljs_ts_parse_free");
             return this.free_address;
         }
-        /** The resolved address of graaljs_ts_release, valid while the library arena is open. */
+        /** The resolved address of graaljs_ts_release, valid while the library arena is open.
+         * @return the resolved symbol segment
+         */
         public MemorySegment release_address() {
             if (this.release_address == null) throw new UnsatisfiedLinkError("graaljs_ts_release");
             return this.release_address;
         }
+        /** Invokes {@code compatible} against this library binding.
+         * @param fingerprint the call argument
+         * @param len the call argument
+         * @return the native return value
+         * @throws Throwable if the native downcall fails
+         */
         public int compatible(MemorySegment fingerprint, long len) throws Throwable {
             if (this.compatible_address == null) throw new UnsatisfiedLinkError("graaljs_ts_compatible");
             return (int) TsNativesFFM.compatible_Downcall.HANDLE.invokeExact(this.compatible_address, fingerprint, len);
         }
+        /** Invokes {@code config} against this library binding.
+         * @param code the call argument
+         * @param codeLen the call argument
+         * @param outData the call argument
+         * @param outLen the call argument
+         * @return the native return value
+         * @throws Throwable if the native downcall fails
+         */
         public int config(MemorySegment code, long codeLen, MemorySegment outData, MemorySegment outLen) throws Throwable {
             if (this.config_address == null) throw new UnsatisfiedLinkError("graaljs_ts_config");
             return (int) TsNativesFFM.config_Downcall.HANDLE.invokeExact(this.config_address, code, codeLen, outData, outLen);
         }
+        /** Invokes {@code dispose} against this library binding.
+         * @param workspace the call argument
+         * @throws Throwable if the native downcall fails
+         */
         public void dispose(MemorySegment workspace) throws Throwable {
             if (this.dispose_address == null) throw new UnsatisfiedLinkError("graaljs_ts_dispose");
             TsNativesFFM.dispose_Downcall.HANDLE.invokeExact(this.dispose_address, workspace);
         }
+        /** Invokes {@code open} against this library binding.
+         * @param code the call argument
+         * @param len the call argument
+         * @param flags the call argument
+         * @param workspace the call argument
+         * @param arena the call argument
+         * @param view the call argument
+         * @return the native return value
+         * @throws Throwable if the native downcall fails
+         */
         public int open(MemorySegment code, long len, int flags, MemorySegment workspace, MemorySegment arena, MemorySegment view) throws Throwable {
             if (this.open_address == null) throw new UnsatisfiedLinkError("graaljs_ts_open");
             return (int) TsNativesFFM.open_Downcall.HANDLE.invokeExact(this.open_address, code, len, flags, workspace, arena, view);
         }
+        /** Invokes {@code park} against this library binding.
+         * @param arena the call argument
+         * @return the native return value
+         * @throws Throwable if the native downcall fails
+         */
         public MemorySegment park(MemorySegment arena) throws Throwable {
             if (this.park_address == null) throw new UnsatisfiedLinkError("graaljs_ts_park");
             return (MemorySegment) TsNativesFFM.park_Downcall.HANDLE.invokeExact(this.park_address, arena);
         }
+        /** Invokes {@code free} against this library binding.
+         * @param data the call argument
+         * @param len the call argument
+         * @throws Throwable if the native downcall fails
+         */
         public void free(MemorySegment data, long len) throws Throwable {
             if (this.free_address == null) throw new UnsatisfiedLinkError("graaljs_ts_parse_free");
             TsNativesFFM.free_Downcall.HANDLE.invokeExact(this.free_address, data, len);
         }
+        /** Invokes {@code release} against this library binding.
+         * @param arena the call argument
+         * @throws Throwable if the native downcall fails
+         */
         public void release(MemorySegment arena) throws Throwable {
             if (this.release_address == null) throw new UnsatisfiedLinkError("graaljs_ts_release");
             TsNativesFFM.release_Downcall.HANDLE.invokeExact(this.release_address, arena);
         }
     }
+        // Only bounded, nonblocking, non-reentrant native leaves are exposed.
         /**
          * Explicit library binding. The caller owns the lookup/library arena and must keep it
          * alive for every call and any native values or callbacks that outlive a call.
          * Closing that arena invalidates its symbol segments; FFM rejects subsequent calls.
          * Missing symbols fail only when invoked, allowing import-only libraries.
          */
-        // Only bounded, nonblocking, non-reentrant native leaves are exposed.
         public static final class CriticalLibraryBinding {
-        private final MemorySegment compatible_address;
-        private final MemorySegment park_address;
+        private static boolean matchesLoader(MemorySegment symbol, String name) {
+            if (symbol == null || !symbol.isNative() || !symbol.scope().equals(Arena.global().scope())) return false;
+            MemorySegment loaded = SymbolLookup.loaderLookup().find(name).orElse(null);
+            return loaded != null && loaded.address() == symbol.address();
+        }
+        @Myna$Annotations.Nullable private final MemorySegment compatible_address;
+        private final boolean compatible$loader;
+        @Myna$Annotations.Nullable private final MemorySegment park_address;
+        private final boolean park$loader;
+        /** Opens the native library at {@code path} inside {@code arena}.
+         * @param path the native library path
+         * @param arena the arena governing the loaded library
+         */
         public CriticalLibraryBinding(java.nio.file.Path path, Arena arena) {
             this(SymbolLookup.libraryLookup(path, arena));
         }
+        /** Binds symbols from {@code lookup}.
+         * @param lookup the symbol lookup resolving library functions
+         */
         public CriticalLibraryBinding(SymbolLookup lookup) {
             java.util.Objects.requireNonNull(lookup);
             this.compatible_address = lookup.find("graaljs_ts_compatible").orElse(null);
+            this.compatible$loader = matchesLoader(this.compatible_address, "graaljs_ts_compatible") && TsNativesFFM.compatible_Binding.ADDRESS == this.compatible_address.address();
             this.park_address = lookup.find("graaljs_ts_park").orElse(null);
+            this.park$loader = matchesLoader(this.park_address, "graaljs_ts_park") && TsNativesFFM.park_Binding.ADDRESS == this.park_address.address();
         }
-        /** The resolved address of graaljs_ts_compatible, valid while the library arena is open. */
+        /** The resolved address of graaljs_ts_compatible, valid while the library arena is open.
+         * @return the resolved symbol segment
+         */
         public MemorySegment compatible_address() {
             if (this.compatible_address == null) throw new UnsatisfiedLinkError("graaljs_ts_compatible");
             return this.compatible_address;
         }
-        /** The resolved address of graaljs_ts_park, valid while the library arena is open. */
+        /** The resolved address of graaljs_ts_park, valid while the library arena is open.
+         * @return the resolved symbol segment
+         */
         public MemorySegment park_address() {
             if (this.park_address == null) throw new UnsatisfiedLinkError("graaljs_ts_park");
             return this.park_address;
         }
+        /** Invokes {@code compatible} against this library binding.
+         * @param fingerprint the call argument
+         * @param len the call argument
+         * @return the native return value
+         * @throws Throwable if the native downcall fails
+         */
         public int compatible(MemorySegment fingerprint, long len) throws Throwable {
+            if (this.compatible$loader) {
+                return (int) TsNativesFFM.compatible_CriticalDowncall.HANDLE.invokeExact(MemorySegment.ofAddress(TsNativesFFM.compatible_Binding.ADDRESS), fingerprint, len);
+            }
             if (this.compatible_address == null) throw new UnsatisfiedLinkError("graaljs_ts_compatible");
             return (int) TsNativesFFM.compatible_CriticalDowncall.HANDLE.invokeExact(this.compatible_address, fingerprint, len);
         }
+        /** Invokes {@code park} against this library binding.
+         * @param arena the call argument
+         * @return the native return value
+         * @throws Throwable if the native downcall fails
+         */
         public MemorySegment park(MemorySegment arena) throws Throwable {
+            if (this.park$loader) {
+                return (MemorySegment) TsNativesFFM.park_CriticalDowncall.HANDLE.invokeExact(MemorySegment.ofAddress(TsNativesFFM.park_Binding.ADDRESS), arena);
+            }
             if (this.park_address == null) throw new UnsatisfiedLinkError("graaljs_ts_park");
             return (MemorySegment) TsNativesFFM.park_CriticalDowncall.HANDLE.invokeExact(this.park_address, arena);
         }
     }
+    // Throwable.addSuppressed forbids self-suppression by identity, regardless of equals.
+    @SuppressWarnings("ReferenceEquality")
+    private static void suppress$cleanup(Throwable failure, Throwable cleanup) {
+        if (cleanup != failure) failure.addSuppressed(cleanup);
+    }
+        /** Releases a native resource allocation at {@code address}. */
         @FunctionalInterface
-        public interface NativeDestructor { void destroy(MemorySegment address) throws Throwable; }
+        public interface NativeDestructor {
+            /** Destroys the native resource at {@code address}.
+             * @param address the resource handle segment
+             * @throws Throwable if native destruction fails
+             */
+            void destroy(MemorySegment address) throws Throwable;
+        }
         /**
          * On successful return, takes sole ownership and returns a non-null consumer owner.
          * On failure, undo registrations without freeing; the generated factory destroys the value.
          * The consumer must keep the library arena alive until destruction, guard all borrows,
          * and enforce requiredThread for access and destruction (null permits shared ownership).
+         *
+         * @param <T> the consumer owner type
          */
         @FunctionalInterface
         public interface ResourceFactory<T> {
+            /** Adopts ownership of {@code address}.
+             * @param address the created resource handle segment
+             * @param destructor the destructor releasing {@code address}
+             * @param requiredThread the required access and destruction thread, or {@code null} when shared
+             * @return the non-null consumer owner
+             * @throws Throwable if adoption fails
+             */
             T adopt(MemorySegment address, NativeDestructor destructor, Thread requiredThread) throws Throwable;
         }
+    /** Lifecycle factories for owned resource {@code ParseArena}. */
     public static final class ParseArena {
         private ParseArena() {}
         /**
          * What a constructor returns for a status outside its success list, when it created
          * nothing: null, a value, or a throw. The out slot is ignored then.
+         *
+         * @param <T> the consumer result type
          */
         @FunctionalInterface
-        public interface Failure<T> { T failed(int status) throws Throwable; }
-        /** Copies the held buffer into memory the resource owns until it is destroyed. */
+        public interface Failure<T> {
+            /** Handles a non-success status code.
+             * @param status the status returned by the native constructor
+             * @return the fallback result
+             * @throws Throwable if reported as an exception
+             */
+            T failed(int status) throws Throwable;
+        }
+        /** Copies the held buffer into memory the resource owns until it is destroyed.
+         * @param <T> the consumer owner type
+         * @param binding the explicit library binding
+         * @param factory the consumer resource factory
+         * @param onFailure the handler invoked on non-success status
+         * @param arg0 the constructor argument
+         * @param arg2 the constructor argument
+         * @param arg3 the constructor argument
+         * @param arg5 the constructor argument
+         * @return the adopted owner, or fallback result
+         * @throws Throwable if creation or adoption fails
+         */
         public static <T> T create(LibraryBinding binding, ResourceFactory<T> factory, Failure<? extends T> onFailure, MemorySegment arg0, int arg2, MemorySegment arg3, MemorySegment arg5) throws Throwable {
             java.util.Objects.requireNonNull(factory);
             java.util.Objects.requireNonNull(onFailure);
@@ -573,13 +1102,22 @@ public final class TsNativesFFM {
                 return java.util.Objects.requireNonNull(factory.adopt(address, destructor, Thread.currentThread()));
             } catch (Throwable failure) {
                 try { destructor.destroy(address); }
-                catch (Throwable cleanup) { if (cleanup != failure) failure.addSuppressed(cleanup); }
+                catch (Throwable cleanup) { suppress$cleanup(failure, cleanup); }
                 throw failure;
             }
         }
     }
+    /** Lifecycle factories for owned resource {@code Workspace}. */
     public static final class Workspace {
         private Workspace() {}
+        /** Creates and adopts a {@code Workspace} resource.
+         * @param <T> the consumer owner type
+         * @param binding the explicit library binding
+         * @param factory the consumer resource factory
+         * @param arg0 the constructor argument
+         * @return the adopted owner, or fallback result
+         * @throws Throwable if creation or adoption fails
+         */
         public static <T> T create(LibraryBinding binding, ResourceFactory<T> factory, MemorySegment arg0) throws Throwable {
             java.util.Objects.requireNonNull(factory);
             MemorySegment address = binding.park(arg0);
@@ -588,7 +1126,7 @@ public final class TsNativesFFM {
                 return java.util.Objects.requireNonNull(factory.adopt(address, binding::dispose, null));
             } catch (Throwable failure) {
                 try { binding.dispose(address); }
-                catch (Throwable cleanup) { if (cleanup != failure) failure.addSuppressed(cleanup); }
+                catch (Throwable cleanup) { suppress$cleanup(failure, cleanup); }
                 throw failure;
             }
         }

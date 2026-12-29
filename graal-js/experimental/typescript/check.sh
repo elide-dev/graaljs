@@ -4,7 +4,7 @@ set -euo pipefail
 cd "$(dirname "$0")"
 source ./toolchain.sh
 : "${MX_ALT_OUTPUT_ROOT:?Use an isolated mx output root}"
-: "${MYNA_JAR:?Point MYNA_JAR at Myna 0.30.0}"
+: "${MYNA_JAR:?Point MYNA_JAR at Myna 0.31.0}"
 export CARGO_TARGET_DIR="${CARGO_TARGET_DIR:-$MX_ALT_OUTPUT_ROOT/ts-native}"
 # Share the testsuite's Bun oracle when available. An explicitly empty TS_BUN skips it.
 bun_version=1.5.0

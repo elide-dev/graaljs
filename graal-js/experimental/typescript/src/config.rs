@@ -4,7 +4,10 @@ use std::path::Path;
 
 use oxc_resolver::{CompilerOptions, TsConfig};
 
-use crate::word;
+use crate::seam::snapshots::ts_config::{
+    StrId, TextId,
+    write::{TsConfigWriter, WriteError},
+};
 
 pub(super) fn parse(source: &str) -> Result<Vec<u8>, String> {
     // Only the raw fields are exported. The real base directory belongs to
@@ -18,51 +21,62 @@ pub(super) fn parse(source: &str) -> Result<Vec<u8>, String> {
     encode(&config.compiler_options)
 }
 
-fn string(out: &mut Vec<u8>, text: &str) -> Result<(), String> {
+impl From<WriteError> for String {
+    fn from(error: WriteError) -> Self {
+        format!("Cannot encode tsconfig: {}", error.kind.name())
+    }
+}
+
+fn string(writer: &mut TsConfigWriter, text: &str) -> Result<StrId, String> {
     if text.contains('\0') {
         return Err("NUL in tsconfig string".into());
     }
-    word(out, text.len() as u32);
-    out.extend_from_slice(text.as_bytes());
-    Ok(())
+    Ok(writer.string(text)?)
+}
+
+fn text_row(writer: &mut TsConfigWriter, text: &str) -> Result<TextId, String> {
+    let value = string(writer, text)?;
+    Ok(writer.add_text(value)?)
 }
 
 fn encode(options: &CompilerOptions) -> Result<Vec<u8>, String> {
-    let mut out = Vec::new();
-    word(
-        &mut out,
-        u32::from(options.verbatim_module_syntax.unwrap_or(false)),
-    );
-    if let Some(base) = &options.base_url {
-        string(&mut out, &base.to_string_lossy())?;
-    } else {
-        word(&mut out, u32::MAX);
-    }
-    let paths = options.paths.as_deref();
-    word(&mut out, paths.map_or(0, |p| p.len() as u32));
-    if let Some(paths) = paths {
-        for (pattern, targets) in paths {
-            string(&mut out, pattern)?;
-            word(&mut out, targets.len() as u32);
-            for target in targets {
-                string(&mut out, &target.to_string_lossy())?;
-            }
-        }
-    }
-    if let Some(suffixes) = &options.module_suffixes {
-        word(&mut out, suffixes.len() as u32);
-        for suffix in suffixes {
-            string(&mut out, suffix)?;
-        }
-    } else {
-        word(&mut out, u32::MAX);
-    }
-    let jsx_import_source = options.jsx_import_source.as_deref().unwrap_or("react");
-    if jsx_import_source.is_empty() {
+    let mut writer = TsConfigWriter::new();
+    let base = options
+        .base_url
+        .as_ref()
+        .map(|path| string(&mut writer, &path.to_string_lossy()))
+        .transpose()?;
+    let jsx = options.jsx_import_source.as_deref().unwrap_or("react");
+    if jsx.is_empty() {
         return Err("Expected a nonempty jsxImportSource".into());
     }
-    string(&mut out, jsx_import_source)?;
-    Ok(out)
+    let jsx = string(&mut writer, jsx)?;
+    let mut paths = Vec::new();
+    if let Some(mappings) = options.paths.as_deref() {
+        for (pattern, targets) in mappings {
+            let pattern = string(&mut writer, pattern)?;
+            let targets = targets
+                .iter()
+                .map(|target| text_row(&mut writer, &target.to_string_lossy()))
+                .collect::<Result<Vec<_>, _>>()?;
+            paths.push(writer.add_mapping(pattern, &targets)?);
+        }
+    }
+    let mut suffixes = Vec::new();
+    if let Some(values) = &options.module_suffixes {
+        for suffix in values {
+            suffixes.push(text_row(&mut writer, suffix)?);
+        }
+    }
+    let root = writer.add_options(
+        options.verbatim_module_syntax.unwrap_or(false),
+        base,
+        jsx,
+        &paths,
+        &suffixes,
+    )?;
+    // The shared free entry point owns a boxed byte slice, including for diagnostics.
+    Ok(writer.finish(root)?.as_bytes().to_vec())
 }
 
 #[cfg(test)]
@@ -81,27 +95,22 @@ mod tests {
                 "noEmit": true,
             },
         }"#;
-        let mut expected = Vec::new();
-        for part in [
-            &[1, 2][..],
-            &[2, 1],
-            &[1, 3],
-            &[1],
-            &[2, 3],
-            &[3],
-            &[2, 2],
-            &[0],
-            &[6],
-        ]
-        .into_iter()
-        .zip(["π", "z", "./z", "a", "./a", "./b", ".x", "", "preact"])
-        {
-            for &value in part.0 {
-                word(&mut expected, value);
-            }
-            expected.extend_from_slice(part.1.as_bytes());
-        }
-        assert_eq!(parse(input).unwrap(), expected);
+        use crate::seam::snapshots::ts_config::{Root, TsConfig};
+        let bytes = parse(input).unwrap();
+        let frame = TsConfig::validate(&bytes).unwrap();
+        let Root::Options(options) = frame.root();
+        assert!(options.verbatim());
+        assert_eq!(options.base_url(), Some("π"));
+        assert_eq!(options.jsx_import_source(), "preact");
+        let mut paths = options.paths();
+        let z = paths.next().unwrap();
+        assert_eq!(z.pattern(), "z");
+        assert!(z.targets().map(|row| row.value()).eq(["./z"]));
+        let a = paths.next().unwrap();
+        assert_eq!(a.pattern(), "a");
+        assert!(a.targets().map(|row| row.value()).eq(["./a", "./b"]));
+        assert_eq!(paths.len(), 0);
+        assert!(options.suffixes().map(|row| row.value()).eq([".x", ""]));
         assert_eq!(
             parse("{}").unwrap(),
             parse(r#"{"compilerOptions":{"jsxImportSource":"react"}}"#).unwrap()

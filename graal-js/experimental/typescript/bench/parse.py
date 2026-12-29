@@ -29,7 +29,7 @@ def run(opts, work):
     language, deps = bench.classpath()
     classes = Path(os.environ["MX_ALT_OUTPUT_ROOT"]) / "ts"
     cargo = Path(os.environ.get("CARGO_TARGET_DIR", classes.parent / "ts-native"))
-    native = cargo / "release/libgraaljs_typescript.so"
+    native = cargo / "x86_64-unknown-linux-gnu/release/libgraaljs_typescript.so"
     if opts.snapshot:
         snapshot(opts.snapshot, language, classes, native)
         return

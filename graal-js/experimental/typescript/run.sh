@@ -1,6 +1,7 @@
 #!/usr/bin/env bash
 set -euo pipefail
 cd "$(dirname "$0")"
+source ./toolchain.sh
 : "${MYNA_JAR:?Point MYNA_JAR at the Elide-pinned Myna 0.30.0 jar}"
 : "${MX_ALT_OUTPUT_ROOT:?Use an isolated mx output root}"
 export CARGO_TARGET_DIR="${CARGO_TARGET_DIR:-$MX_ALT_OUTPUT_ROOT/ts-native}"
@@ -11,6 +12,12 @@ flags=()
 if [[ ${TS_RELEASE:-0} == 1 ]]; then
     profile=release
     flags+=(--release)
+    if [[ -n ${ELIDE_TOOLCHAIN_HOME:-} ]]; then
+        flags+=(--config .cargo/elide-lto.toml)
+        echo "ThinLTO via $ts_cc and LLD $ts_lld" >&2
+    else
+        echo "No Elide toolchain found, using standalone Rust ThinLTO" >&2
+    fi
 fi
 cargo build "${flags[@]}" --locked --message-format=json > "$out/build.json"
 gen=$(python3 - "$out/build.json" <<'PY'
@@ -31,4 +38,4 @@ if [[ $# == 0 ]]; then
     sources+=(test/*.java)
 fi
 javac -Xlint:unchecked,rawtypes -Werror -d "$out" -cp "$cp" -processorpath "$MX_ALT_OUTPUT_ROOT/truffle/dists/truffle-dsl-processor.jar" "$gen/TsNativesFFM.java" "${sources[@]}"
-java "${vm_flags[@]}" --enable-native-access=ALL-UNNAMED -Djava.library.path="$CARGO_TARGET_DIR/$profile" -cp "$out:$cp" com.oracle.truffle.js.typescript."$main" "$@"
+java "${vm_flags[@]}" --enable-native-access=ALL-UNNAMED -Djava.library.path="$CARGO_TARGET_DIR/$ts_target/$profile" -cp "$out:$cp" com.oracle.truffle.js.typescript."$main" "$@"

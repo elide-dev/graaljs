@@ -18,17 +18,16 @@ use oxc_ast_visit::Visit;
 use oxc_parser::{ParseOptions, Parser};
 use oxc_span::{GetSpan, SourceType, Span};
 
-// Keep the runtime parser options aligned with Elide. Spell out each field
-// so an Oxc option change requires an explicit decision here. Both frontends
-// run semantic checks, which require precomputed identifier hashes.
+// Both frontends need parenthesized source ranges and identifier hashes
+// for semantic checks. Keep the defaults for intrinsics and optional regex
+// parsing even if another embedder dependency enables that Cargo feature.
 fn parser_options(commonjs: bool, module_record: bool) -> ParseOptions {
     ParseOptions {
-        parse_regular_expression: false,
         allow_return_outside_function: commonjs,
         preserve_parens: true,
-        allow_v8_intrinsics: false,
         enable_ident_hashes: true,
         build_module_record: module_record,
+        ..ParseOptions::default()
     }
 }
 

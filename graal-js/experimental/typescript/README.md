@@ -8,7 +8,7 @@ has no Rust, Myna or TypeScript dependency.
 
 ## Quick cycle
 
-Use Linux x86-64, a JDK 25 on PATH, mx, Rust with Cargo, Python 3 and a sibling
+Use Linux x86-64 with Haswell features, a JDK 25, mx, rustup, Python 3 and a sibling
 Graal checkout at the suite pin. The frontend uses Elide's Myna 0.30.0
 and [elide-tools/oxc 0.165.1](https://github.com/elide-tools/oxc/commit/45f05d2d878349733d089394a0dc902b89fa4830).
 The tsconfig parser uses `oxc_resolver` 11.25.0, pinned to Elide's Rolldown integration.
@@ -75,6 +75,45 @@ exercise both interpreters against fixed expectations.
 TS_BUN="$HOME/.local/share/mise/installs/bun/1.5.0/bin/bun" \
 TS_ELIDE="$HOME/workspace/labs/WHIPLASH-main/.dev/artifacts/native/elide/elide" ./check.sh
 ```
+
+## Native toolchain
+
+`rust-toolchain.toml` selects Elide's `nightly-2026-11-28` for the frontend
+directory only. Run `rustup show active-toolchain` here to install the pinned
+compiler and components on a new machine. The native library and the GraalJS
+Native Image performance probe target Haswell. Rust also explicitly enables
+AES, uses generic tuning and generates position-independent code.
+
+The launchers look for `ELIDE_TOOLCHAIN_HOME_LOCAL`, `ELIDE_TOOLCHAIN_HOME`,
+the pinned Elide 2026.12.5 mise install and then `elide-toolchain` on PATH.
+To use an existing Elide checkout directly, set the bundle root before running
+the tests.
+
+```sh
+export ELIDE_TOOLCHAIN_HOME="$HOME/workspace/labs/WHIPLASH-main/.dev/toolchains/elide-toolchain/mise"
+./check.sh
+```
+
+The bundle supplies the GNU Clang driver, C++ compiler, archiver and LLD.
+Rust uses the project nightly even when the bundle ships a different Rust
+channel. The launcher checks the LLVM major versions before building.
+Host build scripts and proc macros use Clang without the target CPU or
+linker-plugin flags. `JAVA_HOME` selects the JDK for Myna, javac and execution.
+
+`TS_RELEASE=1 ./run.sh` rebuilds the Rust standard library and lets LLD run
+ThinLTO across bitcode inputs. Release settings follow Elide's on-demand
+libraries with optimization level 2, one code generation unit and panic
+unwinding for the FFM boundary. The GNU build keeps glibc's dispatched
+memory routines. If no bundle is installed, Cargo handles standalone
+ThinLTO with the system linker. When the bundle is available, `./check.sh`
+checks the LLVM summaries in the actual release archives and the linker
+identity in the shared library.
+
+Oxc's parser needs syntax, spans and identifier hashes for semantic analysis.
+The standalone build disables its optional regular expression AST. GraalJS
+validates regex patterns after erasure. Direct mode still rejects regex
+literals. The frontend uses no transformer, code generator, linter, CFG or
+serialized AST. Oxc's AST crate still depends on regular expression types.
 
 ## Configure a context
 
@@ -367,6 +406,35 @@ mode order. The runner reports median batch means for Context.parse and
 current-thread Java allocation. It excludes execution, source creation, native
 allocation and other threads. The direct path is specialized for this small
 grammar. The timings include differences in translation and language dispatch.
+
+#### Oxc and toolchain update
+
+These numbers compare the first ABI 8 build (`46845f69fcc`, Oxc 0.163.0,
+standalone Cargo release) to Oxc 0.165.1 with Elide's November 28 Rust
+nightly, Haswell and the 2026.12.5 ThinLTO toolchain. The GraalJS language
+JAR was identical. This is a combined change, including parser options and
+the module-record fast path. It cannot attribute savings to a particular flag.
+
+Medians of five alternating fresh JVMs per build, 2,500 uncached direct
+parses per batch, AST interpreter, GraalVM 25.7.0-elide.17. These inputs
+measure parsing only. They do not load dependencies or execute the program.
+The configured example uses its source text without the project options.
+
+| Input | Instructions per parse before → after | Time per parse before → after | JVM peak MiB before → after |
+| --- | ---: | ---: | ---: |
+| `flow.ts` | 368,661 → 364,125 | 26.15 → 25.42 µs | 139.18 → 138.88 |
+| `modules/async.mts` | 377,034 → 372,983 | 26.05 → 24.70 µs | 138.90 → 138.73 |
+| `modules/generics.mts` | 416,710 → 410,190 | 28.56 → 27.31 µs | 138.76 → 138.28 |
+| `modules/configured.mts` | 237,350 → 233,241 | 15.75 → 15.30 µs | 138.33 → 137.75 |
+
+The release shared object went from 2,748,408 to 1,671,600 bytes, including
+symbol stripping. All peak RSS differences were under 0.6 MiB and should be
+treated as noise. See the benchmark guide for snapshot creation.
+
+```sh
+taskset -c 6,8,10,12 ./bench/parse.py flow.ts modules/async.mts modules/generics.mts modules/configured.mts \
+    --modes direct --rounds 5 --batch 2500 --base "$base" --json "$MX_ALT_OUTPUT_ROOT/ts-oxc165-lto.json"
+```
 
 #### Exported arrow in an ES module
 

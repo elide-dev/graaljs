@@ -119,6 +119,9 @@ public final class FrontendTest {
             TemplateTest.run(context);
             NodeFixturesTest.run(context, bci);
             for (var mode : TypeScript.Mode.values()) {
+                // Oxc only tokenizes the literal. The ordinary GraalJS parser checks the pattern.
+                check(context.eval(source("pattern.ts", "((s: string) => /^a+b$/i.test(s))('Aaab')", mode)).asBoolean(), mode);
+                expectSyntaxError(context, source("pattern-error.ts", "const pattern: RegExp = /(/", mode));
                 expectSyntaxError(context, source("bad.cts", "export const x = 1;", mode));
                 context.eval(source("export.ts", "export const x: number = 42;", mode));
                 check(!TypeScript.parse("import type { T } from 'missing';", mode, false).module(), mode);

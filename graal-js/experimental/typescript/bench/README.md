@@ -8,6 +8,9 @@ control and RSS collection as [the GraalJS performance runner](../../../../ci/el
 Build the optimized library and matching Java sources immediately before
 each measurement or snapshot. The runner packages the existing binaries.
 A debug-only build may leave an older release library in the Cargo cache.
+The parser benchmark reads `x86_64-unknown-linux-gnu/release` under the Cargo
+target directory. For source comparisons, use the same `ELIDE_TOOLCHAIN_HOME`
+on both builds to keep the CPU, sysroot and linker settings fixed.
 
 ```sh
 TS_RELEASE=1 ./run.sh

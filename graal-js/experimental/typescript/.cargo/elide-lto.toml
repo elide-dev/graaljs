@@ -1,0 +1,18 @@
+# Merge with config.toml only for the Elide GNU release link. Have LLD
+# perform ThinLTO once, including the bitcode from the rebuilt Rust std.
+[profile.release]
+lto = "off"
+
+[unstable]
+build-std = ["std", "core", "alloc", "proc_macro", "panic_abort"]
+build-std-features = ["panic-unwind"]
+
+[target.x86_64-unknown-linux-gnu]
+rustflags = [
+    "-Clinker-plugin-lto",
+    "-Clink-arg=-flto=thin",
+    "-Clink-arg=-fuse-ld=lld",
+    "-Clink-arg=-Wl,--fat-lto-objects",
+    "-Clink-arg=-Wl,--icf=safe",
+    "-Clink-arg=-Wl,--mllvm=-inline-threshold=125",
+]

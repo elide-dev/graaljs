@@ -1,18 +1,50 @@
+cargo-features = ["profile-rustflags"]
+
 [package]
 name = "graaljs-typescript"
 version = "0.1.0"
 edition = "2024"
+rust-version = "1.99.0"
 publish = false
 
 [lib]
 crate-type = ["cdylib", "rlib"]
 
 [dependencies]
+# Only collect syntax, type spans and semantic references. GraalJS handles
+# regex execution. Neither a regex AST nor transform/codegen is needed.
 oxc_allocator = { git = "https://github.com/elide-tools/oxc.git", rev = "45f05d2d878349733d089394a0dc902b89fa4830" }
-oxc_parser = { git = "https://github.com/elide-tools/oxc.git", rev = "45f05d2d878349733d089394a0dc902b89fa4830" }
+oxc_parser = { default-features = false, git = "https://github.com/elide-tools/oxc.git", rev = "45f05d2d878349733d089394a0dc902b89fa4830" }
 oxc_ast = { git = "https://github.com/elide-tools/oxc.git", rev = "45f05d2d878349733d089394a0dc902b89fa4830" }
 oxc_ast_visit = { git = "https://github.com/elide-tools/oxc.git", rev = "45f05d2d878349733d089394a0dc902b89fa4830" }
 oxc_span = { git = "https://github.com/elide-tools/oxc.git", rev = "45f05d2d878349733d089394a0dc902b89fa4830" }
 oxc_semantic = { git = "https://github.com/elide-tools/oxc.git", rev = "45f05d2d878349733d089394a0dc902b89fa4830" }
 # Keep the compiler option model aligned with Elide's Rolldown integration.
 oxc_resolver = "=11.25.0"
+
+[profile.dev]
+incremental = false
+codegen-units = 256
+split-debuginfo = "unpacked"
+
+# Match Elide's on-demand cdylibs. The FFM boundary catches parser panics
+# and returns an error to Java, which requires the unwind runtime.
+[profile.release]
+panic = "unwind"
+opt-level = 2
+lto = "thin"
+incremental = false
+overflow-checks = false
+trim-paths = "all"
+codegen-units = 1
+debug = true
+split-debuginfo = "unpacked"
+strip = "symbols"
+rustflags = [
+    "-Zunstable-options",
+    "-Zinline-mir=yes",
+    "-Zmir-opt-level=2",
+    "-Zshare-generics=y",
+    "-Cllvm-args=--enable-dfa-jump-thread",
+    "-Zlocation-detail=none",
+]

@@ -631,26 +631,21 @@ public final class ArrayPrototypeBuiltins extends JSBuiltinsContainer.SwitchEnum
         @Child private ArrayCreateNode arrayCreateNode;
 
         protected void setLength(Object thisObject, int length) {
-            // Let the first write specialize the node. Compiled code can eliminate the redundant
-            // write after indexed stores, while the interpreter would still box the length.
-            if (CompilerDirectives.inInterpreter() && setLengthNode != null && thisObject instanceof JSArrayObject array &&
-                            JSArray.isJSFastArray(array) && arrayGetLength(array) == length && !arrayGetArrayType(array).isLengthNotWritable()) {
-                return;
-            }
-            setLengthIntl(thisObject, length);
+            // Keep the length unboxed while letting the interpreter specialize every array type
+            // that compiled code can encounter, even if an indexed write already grew the array.
+            getOrCreateSetLengthNode().executeInt(thisObject, length);
         }
 
         protected void setLength(Object thisObject, long length) {
-            setLengthIntl(thisObject, JSRuntime.longToIntOrDouble(length));
+            getOrCreateSetLengthNode().execute(thisObject, JSRuntime.longToIntOrDouble(length));
         }
 
-        private void setLengthIntl(Object thisObject, Object length) {
-            assert !(length instanceof Long);
+        private JSSetLengthNode getOrCreateSetLengthNode() {
             if (setLengthNode == null) {
                 CompilerDirectives.transferToInterpreterAndInvalidate();
                 setLengthNode = insert(JSSetLengthNode.create(getContext(), THROW_ERROR));
             }
-            setLengthNode.execute(thisObject, length);
+            return setLengthNode;
         }
 
         private ReadElementNode getOrCreateReadNode() {

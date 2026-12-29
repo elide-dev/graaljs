@@ -46,6 +46,7 @@ import java.util.Locale;
 
 import org.graalvm.shadowed.com.ibm.icu.text.CaseMap;
 
+import com.oracle.truffle.api.CompilerDirectives.CompilationFinal;
 import com.oracle.truffle.api.CompilerDirectives.TruffleBoundary;
 import com.oracle.truffle.api.interop.InteropLibrary;
 import com.oracle.truffle.api.interop.UnsupportedMessageException;
@@ -557,7 +558,37 @@ public final class Strings {
         return fromLong(TruffleString.FromLongNode.getUncached(), longValue);
     }
 
+    // Keep the first few indices cheap on small workloads. Each range is initialized once,
+    // only when reached, and retains no source, realm or user-provided strings.
+    private static final int SMALL_INDEX_LIMIT = 16;
+    private static final int INDEX_LIMIT = 256;
+
+    private static final class SmallIndexStrings {
+        @CompilationFinal(dimensions = 1) static final TruffleString[] VALUES = indexStrings(0, SMALL_INDEX_LIMIT);
+    }
+
+    private static final class IndexStrings {
+        @CompilationFinal(dimensions = 1) static final TruffleString[] VALUES = indexStrings(SMALL_INDEX_LIMIT, INDEX_LIMIT);
+    }
+
+    private static TruffleString[] indexStrings(int start, int end) {
+        TruffleString[] strings = new TruffleString[end - start];
+        TruffleString.FromLongNode node = TruffleString.FromLongNode.getUncached();
+        for (int i = start; i < end; i++) {
+            // Preserve TruffleString's lazy numeric representation and decimal parsing fast path.
+            strings[i - start] = node.execute(i, TruffleString.Encoding.UTF_16, true);
+        }
+        return strings;
+    }
+
+    private static TruffleString indexString(int index) {
+        return index < SMALL_INDEX_LIMIT ? SmallIndexStrings.VALUES[index] : IndexStrings.VALUES[index - SMALL_INDEX_LIMIT];
+    }
+
     public static TruffleString fromLong(TruffleString.FromLongNode node, long longValue) {
+        if (Long.compareUnsigned(longValue, INDEX_LIMIT) < 0) {
+            return indexString((int) longValue);
+        }
         return node.execute(longValue, TruffleString.Encoding.UTF_16, true);
     }
 

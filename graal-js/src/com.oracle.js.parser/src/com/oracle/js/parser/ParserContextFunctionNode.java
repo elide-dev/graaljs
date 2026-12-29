@@ -366,7 +366,7 @@ class ParserContextFunctionNode extends ParserContextBaseNode {
     private boolean addParameterBinding(IdentNode bindingIdentifier) {
         // Parameters have a temporal dead zone if the parameter list contains expressions.
         boolean tdz = hasParameterExpressions();
-        Symbol paramSymbol = new Symbol(bindingIdentifier.getNameTS(), Symbol.IS_LET | Symbol.IS_PARAM | (!tdz ? Symbol.HAS_BEEN_DECLARED : 0));
+        Symbol paramSymbol = Symbol.forIdentifier(bindingIdentifier, Symbol.IS_LET | Symbol.IS_PARAM | (!tdz ? Symbol.HAS_BEEN_DECLARED : 0));
         if (getParameterScope().putSymbol(paramSymbol) == null) {
             return true;
         } else {
@@ -490,7 +490,7 @@ class ParserContextFunctionNode extends ParserContextBaseNode {
             if (parameters != null) {
                 for (int i = 0; i < parameters.size(); i++) {
                     IdentNode parameter = parameters.get(i);
-                    scope.putSymbol(new Symbol(parameter.getNameTS(), Symbol.IS_VAR | Symbol.IS_PARAM));
+                    scope.putSymbol(Symbol.forIdentifier(parameter, Symbol.IS_VAR | Symbol.IS_PARAM));
                 }
             }
         }
@@ -695,7 +695,7 @@ class ParserContextFunctionNode extends ParserContextBaseNode {
                     assert Parser.ARGUMENTS_NAME.equals(functionDecl.getName().getName()) : functionDecl;
                     symbolFlags |= Symbol.IS_VAR_REDECLARED_HERE;
                 }
-                bodyScope.putSymbol(new Symbol(functionDecl.getName().getNameTS(), symbolFlags));
+                bodyScope.putSymbol(Symbol.forIdentifier(functionDecl.getName(), symbolFlags));
             }
             functionDeclScope.getExistingSymbol(varName).setHoistedBlockFunctionDeclaration();
         }

@@ -1761,7 +1761,7 @@ public class Parser extends AbstractParser {
         assert isStrictMode;
         Scope classHeadScope = Scope.createClassHead(lc.getCurrentScope());
         if (className != null) {
-            classHeadScope.putSymbol(new Symbol(className.getNameTS(), Symbol.IS_CONST));
+            classHeadScope.putSymbol(Symbol.forIdentifier(className, Symbol.IS_CONST));
         }
         ParserContextClassNode classNode = new ParserContextClassNode(classHeadScope);
         lc.push(classNode);
@@ -2716,7 +2716,7 @@ public class Parser extends AbstractParser {
             int symbolFlags = varNode.getSymbolFlags() |
                             (scope.isSwitchBlockScope() ? Symbol.IS_DECLARED_IN_SWITCH_BLOCK : 0) |
                             (varNode.isFunctionDeclaration() ? Symbol.IS_BLOCK_FUNCTION_DECLARATION : 0);
-            Symbol existing = scope.putSymbol(new Symbol(varNode.getName().getNameTS(), symbolFlags));
+            Symbol existing = scope.putSymbol(Symbol.forIdentifier(varNode.getName(), symbolFlags));
             assert existing == null || (existing.isBlockFunctionDeclaration() && varNode.isFunctionDeclaration()) : existing;
 
             if (varNode.isFunctionDeclaration() && isAnnexB()) {
@@ -2756,7 +2756,7 @@ public class Parser extends AbstractParser {
                 // A top-level `function arguments() {}` replaces the arguments object, though.
                 symbolFlags |= Symbol.IS_ARGUMENTS;
             }
-            varScope.putSymbol(new Symbol(varNode.getName().getNameTS(), symbolFlags));
+            varScope.putSymbol(Symbol.forIdentifier(varNode.getName(), symbolFlags));
 
             /*
              * Hoisted var declarations conflict with any lexical declaration of the same name in
@@ -7365,7 +7365,7 @@ public class Parser extends AbstractParser {
         if (moduleScope.hasSymbol(ident.getName())) {
             throw error(ECMAErrors.getMessage(MSG_SYNTAX_ERROR_REDECLARE_VARIABLE, ident.getName()), ident.getToken());
         }
-        moduleScope.putSymbol(new Symbol(ident.getNameTS(), Symbol.IS_CONST | Symbol.HAS_BEEN_DECLARED | (star ? 0 : Symbol.IS_IMPORT_BINDING)));
+        moduleScope.putSymbol(Symbol.forIdentifier(ident, Symbol.IS_CONST | Symbol.HAS_BEEN_DECLARED | (star ? 0 : Symbol.IS_IMPORT_BINDING)));
     }
 
     private void declareImportBinding(IdentNode ident) {

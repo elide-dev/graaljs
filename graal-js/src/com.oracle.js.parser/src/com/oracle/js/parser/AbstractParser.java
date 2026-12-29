@@ -454,11 +454,12 @@ public abstract class AbstractParser {
 
             return createIdentNode(identToken, finish, ident);
         } else if (type.isContextualKeyword() || isNonStrictModeIdent()) {
+            final String spelling = type.getName();
             final TruffleString ident = lexer.stringIntern(type.getNameTS());
 
             next();
 
-            return new IdentNode(identToken, finish, ident);
+            return new IdentNode(identToken, finish, spelling, ident);
         } else {
             // Not an IDENT.
             throw error(expectMessage(IDENT));
@@ -478,7 +479,7 @@ public abstract class AbstractParser {
      */
     protected IdentNode createIdentNode(final long identToken, final int identFinish, final TruffleString name) {
         assert isInterned(name) : name;
-        return new IdentNode(identToken, identFinish, name);
+        return new IdentNode(identToken, identFinish, lexer.spelling(name), name);
     }
 
     private boolean isInterned(final TruffleString name) {

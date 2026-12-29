@@ -1,5 +1,5 @@
 /*
- * Copyright (c) 2014, 2024, Oracle and/or its affiliates. All rights reserved.
+ * Copyright (c) 2014, 2026, Oracle and/or its affiliates. All rights reserved.
  * DO NOT ALTER OR REMOVE COPYRIGHT NOTICES OR THIS FILE HEADER.
  *
  * The Universal Permissive License (UPL), Version 1.0
@@ -519,11 +519,6 @@ class ParserContextFunctionNode extends ParserContextBaseNode {
         return parameterBlock.getScope();
     }
 
-    private boolean needsArguments() {
-        return getFlag(FunctionNode.USES_ARGUMENTS | FunctionNode.HAS_EVAL) != 0 &&
-                        getFlag(FunctionNode.DEFINES_ARGUMENTS | FunctionNode.IS_ARROW | FunctionNode.IS_CLASS_FIELD_INITIALIZER | FunctionNode.IS_PROGRAM) == 0;
-    }
-
     private boolean hasFunctionSelf() {
         return getFlag(FunctionNode.NO_FUNCTION_SELF) == 0 && !name.isEmpty();
     }
@@ -555,7 +550,7 @@ class ParserContextFunctionNode extends ParserContextBaseNode {
     }
 
     public void finishBodyScope(StringPool strings) {
-        if (needsArguments()) {
+        if (FunctionNode.needsArguments(getFlags())) {
             putFunctionSymbolIfAbsent(Parser.ARGUMENTS_NAME, strings.stringIntern(Parser.ARGUMENTS_NAME_TS), Symbol.IS_ARGUMENTS);
         }
         if (hoistableBlockFunctionDeclarations != null) {
@@ -712,7 +707,7 @@ class ParserContextFunctionNode extends ParserContextBaseNode {
         if (isArrow()) {
             // Propagate the presence of eval to the first non-arrow and all arrow parents in
             // between as HAS_ARROW_EVAL.
-            // This ensures that `this`, `new.target`, and `super` are available to the eval
+            // This ensures that `arguments`, `this`, `new.target`, and `super` are available to the eval
             // even if the parent does not use them (and does not have an eval itself).
             // e.g.:
             // function fun(){ return (() => eval("this"))(); };

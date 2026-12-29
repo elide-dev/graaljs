@@ -1,5 +1,5 @@
 /*
- * Copyright (c) 2010, 2022, Oracle and/or its affiliates. All rights reserved.
+ * Copyright (c) 2010, 2026, Oracle and/or its affiliates. All rights reserved.
  * DO NOT ALTER OR REMOVE COPYRIGHT NOTICES OR THIS FILE HEADER.
  *
  * The Universal Permissive License (UPL), Version 1.0
@@ -173,12 +173,6 @@ public final class FunctionNode extends LexicalContextExpression implements Flag
 
     /** Does this function or any nested functions contain an eval? */
     private static final int HAS_DEEP_EVAL = HAS_EVAL | HAS_NESTED_EVAL;
-
-    /**
-     * Does this function potentially need "arguments"? Note that this is not a full test, as
-     * further negative check of {@link #DEFINES_ARGUMENTS} is needed.
-     */
-    private static final int MAYBE_NEEDS_ARGUMENTS = USES_ARGUMENTS | HAS_EVAL;
 
     /**
      * Does this function need the parent scope? It needs it if either it or its descendants use
@@ -552,21 +546,16 @@ public final class FunctionNode extends LexicalContextExpression implements Flag
     }
 
     /**
-     * Returns true if this function needs to have an Arguments object defined as a local variable
-     * named "arguments". Functions that use "arguments" as identifier and don't define it as a name
-     * of a parameter or a nested function (see ECMAScript 5.1 Chapter 10.5), as well as any
-     * function that uses eval or with, or has a nested function that does the same, will have an
-     * "arguments" object. Also, if this function is a script, it will not have an "arguments"
-     * object, because it does not have local variables; rather the Global object will have an
-     * explicit "arguments" property that provides command-line arguments for the script.
-     *
-     * @return true if this function needs an arguments object.
+     * Returns true if this function needs an implicit arguments binding.
      */
     public boolean needsArguments() {
-        // uses "arguments" or calls eval, but it does not redefine "arguments", and finally, it's
-        // not a script, since for top-level scripts, "arguments" is picked up from a global
-        // property instead.
-        return getFlag(MAYBE_NEEDS_ARGUMENTS) && !getFlag(DEFINES_ARGUMENTS | IS_ARROW | IS_CLASS_FIELD_INITIALIZER) && !isProgram();
+        return needsArguments(flags);
+    }
+
+    public static boolean needsArguments(int flags) {
+        // Direct eval in a nested arrow can reference the enclosing function's arguments.
+        return (flags & (USES_ARGUMENTS | HAS_EVAL | HAS_ARROW_EVAL)) != 0 &&
+                        (flags & (DEFINES_ARGUMENTS | IS_ARROW | IS_CLASS_FIELD_INITIALIZER | IS_PROGRAM)) == 0;
     }
 
     /**

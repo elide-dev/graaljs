@@ -145,6 +145,14 @@ public final class TypeScriptLanguage extends TruffleLanguage<TypeScriptLanguage
 
     @Override
     protected CallTarget parse(ParsingRequest request) throws Exception {
+        try {
+            return parseSource(request);
+        } catch (TypeScriptSyntaxError error) {
+            throw error.asJSException(request.getSource());
+        }
+    }
+
+    private CallTarget parseSource(ParsingRequest request) throws Exception {
         Source input = request.getSource();
         String selected = input.getMimeType() == null ? environment().getOptions().get(MODE) : null;
         String mime = input.getMimeType();

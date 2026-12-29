@@ -267,7 +267,7 @@ final class OxcModules {
                 default -> throw OxcMemory.malformed();
             };
             if (values.putIfAbsent(attribute, string(entry + ImportAttribute.value)) != null) {
-                throw new TypeScriptSyntaxError("Duplicate import attribute " + attribute.toJavaStringUncached());
+                throw new TypeScriptSyntaxError("Duplicate import attribute " + attribute.toJavaStringUncached(), script.start(entry));
             }
         }
         return ModuleRequest.create(specifier, values);
@@ -280,7 +280,7 @@ final class OxcModules {
             case ModuleExportName.StringLiteral -> {
                 var exported = string(value);
                 if (!TruffleString.IsValidNode.getUncached().execute(exported, TruffleString.Encoding.UTF_16)) {
-                    throw new TypeScriptSyntaxError("Malformed export name");
+                    throw new TypeScriptSyntaxError("Malformed export name", script.start(value));
                 }
                 yield exported;
             }

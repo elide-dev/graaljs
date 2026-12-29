@@ -79,7 +79,7 @@ interface TypeScriptResolver extends NpmCompatibleESModuleLoader.ModuleFormatRes
                 return new TypeScriptModuleRecord(program.translateModule(context, source), loader, url, program.types());
             } catch (TypeScriptSyntaxError error) {
                 // import() must reject with a guest SyntaxError that JavaScript can inspect.
-                throw Errors.createSyntaxError(error.getMessage(), error, error.section(), false);
+                throw error.asJSException(source);
             }
         }
         return javaScriptModule(context, source, loader, url);

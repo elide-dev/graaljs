@@ -320,7 +320,8 @@ public final class ClassDefinitionNode extends NamedEvaluationTargetNode impleme
             InitializeInstanceElementsNode initializeStaticElements = this.staticElementsNode;
             if (initializeStaticElements == null) {
                 CompilerDirectives.transferToInterpreterAndInvalidate();
-                this.staticElementsNode = initializeStaticElements = insert(InitializeInstanceElementsNode.create(context));
+                this.staticElementsNode = insert(InitializeInstanceElementsNode.create(context));
+                initializeStaticElements = this.staticElementsNode;
             }
             initializeStaticElements.executeStaticElements(newConstructor, staticElements);
         }

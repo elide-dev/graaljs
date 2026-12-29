@@ -55,6 +55,11 @@ public final class OxcImage extends OxcBindings {
     }
 
     @Override
+    TsConfigSnapshot borrowConfig(MemorySegment data, long length, Arena scope) {
+        return TsConfigNativeSnapshot.fromPointer(WordFactory.pointer(data.address()), length);
+    }
+
+    @Override
     void free(MemorySegment data, long length) {
         TsNatives.free(WordFactory.pointer(data.address()), length);
     }

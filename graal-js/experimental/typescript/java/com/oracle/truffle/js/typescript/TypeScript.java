@@ -1,20 +1,12 @@
 package com.oracle.truffle.js.typescript;
 
-import java.lang.foreign.Arena;
-import java.lang.foreign.MemoryLayout;
 import java.lang.foreign.MemorySegment;
-import java.lang.foreign.ValueLayout;
-import java.nio.ByteBuffer;
-import java.nio.ByteOrder;
-import java.nio.charset.StandardCharsets;
 import java.util.ArrayList;
 import java.util.Arrays;
 import java.util.List;
 
 /** Isolated TS frontend. The result contains no pointers into the Oxc arena. */
 public final class TypeScript {
-    private static final MemoryLayout OUTPUTS = MemoryLayout.structLayout(ValueLayout.ADDRESS, ValueLayout.JAVA_LONG);
-
     private TypeScript() {}
 
     public enum Mode { STRIP, TYPED }
@@ -118,51 +110,6 @@ public final class TypeScript {
 
     public static Program parse(String source, Mode mode, boolean module) {
         return OxcParse.strip(source, mode == Mode.TYPED, module, null);
-    }
-
-    @FunctionalInterface
-    interface NativeRead {
-        int call(MemorySegment code, long length, MemorySegment data, MemorySegment size) throws Throwable;
-    }
-
-    @FunctionalInterface
-    interface Decoder<T> {
-        T decode(int inputBytes, ByteBuffer buffer);
-    }
-
-    static <T> T read(String source, NativeRead read, Decoder<T> decoder) {
-        int bytes = validate(source);
-        try (var arena = Arena.ofConfined()) {
-            var storage = arena.allocate(OUTPUTS.byteSize() + bytes + 1L, OUTPUTS.byteAlignment());
-            var data = storage.asSlice(0, OUTPUTS);
-            var size = data.asSlice(ValueLayout.ADDRESS.byteSize(), ValueLayout.JAVA_LONG);
-            var code = input(storage, OUTPUTS.byteSize(), source);
-            int status;
-            try {
-                status = read.call(code, bytes, data, size);
-            } catch (Throwable ex) {
-                throw new IllegalStateException(ex);
-            }
-            var output = data.get(ValueLayout.ADDRESS, 0);
-            long length = size.get(ValueLayout.JAVA_LONG, 0);
-            if (status < 0 || output.equals(MemorySegment.NULL)) {
-                throw new IllegalStateException("Native TypeScript failure " + status);
-            }
-            try {
-                require(length >= 0 && length <= Integer.MAX_VALUE);
-                ByteBuffer buffer = output.reinterpret(length, arena, null).asByteBuffer().order(ByteOrder.LITTLE_ENDIAN);
-                if (status != 0) {
-                    throw new IllegalArgumentException(StandardCharsets.UTF_8.decode(buffer).toString());
-                }
-                return decoder.decode(bytes, buffer);
-            } finally {
-                try {
-                    OxcBindings.current().free(output, length);
-                } catch (Throwable ex) {
-                    throw new IllegalStateException(ex);
-                }
-            }
-        }
     }
 
     static void require(boolean valid) {

@@ -2,8 +2,10 @@ package com.oracle.truffle.js.typescript;
 
 import static com.oracle.truffle.js.typescript.TypeScript.require;
 
-import java.nio.ByteBuffer;
-import java.nio.charset.CharacterCodingException;
+import java.lang.foreign.Arena;
+import java.lang.foreign.MemoryLayout;
+import java.lang.foreign.MemorySegment;
+import java.lang.foreign.ValueLayout;
 import java.nio.charset.StandardCharsets;
 import java.util.ArrayList;
 import java.util.Collections;
@@ -20,6 +22,7 @@ import com.oracle.truffle.js.runtime.JSRuntime;
  * directory separately. Neither decoding this record nor constructing it opens any files.
  */
 public record TypeScriptConfig(CompilerOptions compilerOptions) {
+    private static final MemoryLayout OUTPUTS = MemoryLayout.structLayout(ValueLayout.ADDRESS, ValueLayout.JAVA_LONG);
     public static final TypeScriptConfig DEFAULT = new TypeScriptConfig(new CompilerOptions(false, null, Map.of(), List.of("")));
 
     public TypeScriptConfig {
@@ -82,7 +85,42 @@ public record TypeScriptConfig(CompilerOptions compilerOptions) {
 
     /** Parse a caller-provided tsconfig.json document using oxc_resolver, including JSONC syntax. */
     public static TypeScriptConfig parse(String jsonc) {
-        return TypeScript.read(jsonc, OxcBindings.current()::config, (length, buffer) -> decode(buffer));
+        int bytes = TypeScript.validate(jsonc);
+        var bindings = OxcBindings.current();
+        try (var arena = Arena.ofConfined()) {
+            var storage = arena.allocate(OUTPUTS.byteSize() + bytes + 1L, OUTPUTS.byteAlignment());
+            var data = storage.asSlice(0, OUTPUTS);
+            var size = data.asSlice(ValueLayout.ADDRESS.byteSize(), ValueLayout.JAVA_LONG);
+            var code = TypeScript.input(storage, OUTPUTS.byteSize(), jsonc);
+            int status;
+            try {
+                status = bindings.config(code, bytes, data, size);
+            } catch (Throwable ex) {
+                throw new IllegalStateException(ex);
+            }
+            var output = data.get(ValueLayout.ADDRESS, 0);
+            long length = size.get(ValueLayout.JAVA_LONG, 0);
+            if (status < 0 || output.equals(MemorySegment.NULL)) {
+                throw new IllegalStateException("Native TypeScript failure " + status);
+            }
+            try {
+                require(length >= 0 && length <= Integer.MAX_VALUE);
+                if (status != 0) {
+                    var diagnostic = output.reinterpret(length, arena, null).asByteBuffer();
+                    throw new IllegalArgumentException(StandardCharsets.UTF_8.decode(diagnostic).toString());
+                }
+                // The borrowed view and its cursors must not escape the native allocation.
+                return decode(bindings.borrowConfig(output, length, arena));
+            } catch (TsConfigException ex) {
+                throw new IllegalStateException("Malformed native tsconfig snapshot", ex);
+            } finally {
+                try {
+                    bindings.free(output, length);
+                } catch (Throwable ex) {
+                    throw new IllegalStateException(ex);
+                }
+            }
+        }
     }
 
     /** Options for Context.Builder.options. The directory uses the embedding context's filesystem. */
@@ -102,47 +140,22 @@ public record TypeScriptConfig(CompilerOptions compilerOptions) {
         return json.toString();
     }
 
-    static TypeScriptConfig decode(ByteBuffer buffer) {
-        int verbatim = word(buffer);
-        require(verbatim == 0 || verbatim == 1);
-        int length = word(buffer);
-        String base = length == -1 ? null : string(buffer, length);
-        int count = word(buffer);
-        require(count >= 0 && count <= buffer.remaining() / (2 * Integer.BYTES));
+    static TypeScriptConfig decode(TsConfigSnapshot snapshot) {
+        var options = snapshot.optionsCursor(snapshot.rootRow());
         var paths = new LinkedHashMap<String, List<String>>();
-        for (int i = 0; i < count; i++) {
-            String pattern = string(buffer, word(buffer));
-            require(paths.put(pattern, strings(buffer, word(buffer))) == null);
+        var mapping = snapshot.mappingCursor();
+        for (int i = 0; i < options.pathsCount(); i++) {
+            mapping.seek(options.pathsAt(i));
+            var targets = new ArrayList<String>(mapping.targetsCount());
+            for (int j = 0; j < mapping.targetsCount(); j++) {
+                targets.add(snapshot.text_value(mapping.targetsAt(j)));
+            }
+            require(paths.put(mapping.pattern(), targets) == null);
         }
-        int suffixCount = word(buffer);
-        var suffixes = suffixCount == -1 ? List.of("") : strings(buffer, suffixCount);
-        var jsxImportSource = string(buffer, word(buffer));
-        require(!jsxImportSource.isEmpty() && jsxImportSource.indexOf('\0') < 0 && !buffer.hasRemaining());
-        return new TypeScriptConfig(new CompilerOptions(verbatim == 1, base, paths, suffixes, jsxImportSource));
-    }
-
-    private static int word(ByteBuffer buffer) {
-        require(buffer.remaining() >= Integer.BYTES);
-        return buffer.getInt();
-    }
-
-    private static List<String> strings(ByteBuffer buffer, int count) {
-        require(count >= 0 && count <= buffer.remaining() / Integer.BYTES);
-        var result = new ArrayList<String>(count);
-        for (int i = 0; i < count; i++) {
-            result.add(string(buffer, word(buffer)));
+        var suffixes = new ArrayList<String>(options.suffixesCount());
+        for (int i = 0; i < options.suffixesCount(); i++) {
+            suffixes.add(snapshot.text_value(options.suffixesAt(i)));
         }
-        return result;
-    }
-
-    private static String string(ByteBuffer buffer, int length) {
-        require(length >= 0 && length <= buffer.remaining());
-        try {
-            var text = StandardCharsets.UTF_8.newDecoder().decode(buffer.slice(buffer.position(), length));
-            buffer.position(buffer.position() + length);
-            return text.toString();
-        } catch (CharacterCodingException ex) {
-            throw new IllegalStateException("Malformed native tsconfig string", ex);
-        }
+        return new TypeScriptConfig(new CompilerOptions(options.verbatim(), options.baseUrl(), paths, suffixes, options.jsxImportSource()));
     }
 }

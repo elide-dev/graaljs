@@ -10,6 +10,6 @@ trap 'rm -r -- "$tmp"' EXIT
 sdk="$JAVA_HOME/lib/svm"
 "$JAVA_HOME/bin/javac" -proc:none -Xlint:unchecked,rawtypes -Werror -d "$tmp" \
     -cp "$cp:$sdk/svm-shared.jar:$sdk/svm-guest-staging.jar:$sdk/svm-guest.jar" \
-    "$here"/generated/com/oracle/truffle/js/typescript/{TsNatives,TsNativesDirectives}.java \
+    "$here"/generated/com/oracle/truffle/js/typescript/{TsNatives,TsNativesDirectives,TsConfigNativeSnapshot}.java \
     "$here/SvmOxcMemory.java" "$here/guest/OxcImage.java"
 "$JAVA_HOME/bin/jar" --create --file "$out" -C "$tmp" com -C "$here/generated" META-INF

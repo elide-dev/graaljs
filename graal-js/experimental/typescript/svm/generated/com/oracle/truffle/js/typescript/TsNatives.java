@@ -21,24 +21,38 @@ import org.graalvm.nativeimage.c.type.WordPointer;
 import org.graalvm.word.PointerBase;
 import org.graalvm.word.WordFactory;
 
+/** Native Image C-interface bindings for seam {@code graaljs_ts}. */
 @CContext(TsNativesDirectives.class)
 public final class TsNatives {
     private TsNatives() {}
-    public static final String ABI_FINGERPRINT = "1488ca0d3beb791776b803b806f82b8f57f93e3eacb63912d139feadd61abb5b";
+    /** Canonical ABI fingerprint of the seam descriptor. */
+    public static final String ABI_FINGERPRINT = "280fff7d3d2bda28f674236faff52a5e7f24760ddd54c54b58b9f1fc59b9a050";
+    /** Binding ABI version of the generated Native Image wrappers. */
     public static final int BINDING_ABI_VERSION = 2;
     /**
      * The seam.h check. Only this generation's header defines the macro, and the image build's
      * C query resolves every @CConstant of this class, so mixing generations fails the build.
      * Never called; it costs the image nothing.
      */
-    @CConstant("GRAALJS_TS_SEAM_ABI_1488ca0d3beb791776b803b806f82b8f57f93e3eacb63912d139feadd61abb5b") static native int seamHeaderCheck();
+    @CConstant("GRAALJS_TS_SEAM_ABI_280fff7d3d2bda28f674236faff52a5e7f24760ddd54c54b58b9f1fc59b9a050") static native int seamHeaderCheck();
+    /** Direct function-pointer type for native leaf {@code graaljs_ts_compatible}. */
     public interface compatible_Leaf extends CFunctionPointer {
+        /** Invokes native leaf {@code graaljs_ts_compatible} without a thread-state transition.
+         * @param fingerprint the leaf argument
+         * @param len the leaf argument
+         * @return the leaf return value
+         */
         @AlwaysInline("Myna binding ABI 2 native leaf")
         @Uninterruptible(reason = "Bounded primitive/word native leaf; no Java reentry", mayBeInlined = true)
         @InvokeCFunctionPointer(transition = CFunction.Transition.NO_TRANSITION)
         int invoke(CCharPointer fingerprint, long len);
     }
+    /** Direct function-pointer type for native leaf {@code graaljs_ts_park}. */
     public interface park_Leaf extends CFunctionPointer {
+        /** Invokes native leaf {@code graaljs_ts_park} without a thread-state transition.
+         * @param arena the leaf argument
+         * @return the leaf return value
+         */
         @AlwaysInline("Myna binding ABI 2 native leaf")
         @Uninterruptible(reason = "Bounded primitive/word native leaf; no Java reentry", mayBeInlined = true)
         @InvokeCFunctionPointer(transition = CFunction.Transition.NO_TRANSITION)
@@ -54,31 +68,45 @@ public final class TsNatives {
         static final CGlobalData<CFunctionPointer> free = CGlobalDataFactory.forSymbol("graaljs_ts_parse_free");
         static final CGlobalData<CFunctionPointer> release = CGlobalDataFactory.forSymbol("graaljs_ts_release");
     }
-    /** The linked address of graaljs_ts_compatible, for a symbol handed to native code rather than called. */
+    /** The linked address of graaljs_ts_compatible, for a symbol handed to native code rather than called.
+     * @return the linked symbol pointer
+     */
     public static CFunctionPointer compatible_address() {
         return MynaSymbols.compatible.get();
     }
-    /** The linked address of graaljs_ts_config, for a symbol handed to native code rather than called. */
+    /** The linked address of graaljs_ts_config, for a symbol handed to native code rather than called.
+     * @return the linked symbol pointer
+     */
     public static CFunctionPointer config_address() {
         return MynaSymbols.config.get();
     }
-    /** The linked address of graaljs_ts_dispose, for a symbol handed to native code rather than called. */
+    /** The linked address of graaljs_ts_dispose, for a symbol handed to native code rather than called.
+     * @return the linked symbol pointer
+     */
     public static CFunctionPointer dispose_address() {
         return MynaSymbols.dispose.get();
     }
-    /** The linked address of graaljs_ts_open, for a symbol handed to native code rather than called. */
+    /** The linked address of graaljs_ts_open, for a symbol handed to native code rather than called.
+     * @return the linked symbol pointer
+     */
     public static CFunctionPointer open_address() {
         return MynaSymbols.open.get();
     }
-    /** The linked address of graaljs_ts_park, for a symbol handed to native code rather than called. */
+    /** The linked address of graaljs_ts_park, for a symbol handed to native code rather than called.
+     * @return the linked symbol pointer
+     */
     public static CFunctionPointer park_address() {
         return MynaSymbols.park.get();
     }
-    /** The linked address of graaljs_ts_parse_free, for a symbol handed to native code rather than called. */
+    /** The linked address of graaljs_ts_parse_free, for a symbol handed to native code rather than called.
+     * @return the linked symbol pointer
+     */
     public static CFunctionPointer free_address() {
         return MynaSymbols.free.get();
     }
-    /** The linked address of graaljs_ts_release, for a symbol handed to native code rather than called. */
+    /** The linked address of graaljs_ts_release, for a symbol handed to native code rather than called.
+     * @return the linked symbol pointer
+     */
     public static CFunctionPointer release_address() {
         return MynaSymbols.release.get();
     }
@@ -90,196 +118,567 @@ public final class TsNatives {
     private static final class park_Binding {
         static final park_Leaf ADDRESS = MynaSymbols.park.get();
     }
+    /** Opaque pointer handle for {@code ParseArena}. */
     public interface ParseArena extends PointerBase {}
+    /** Opaque pointer handle for {@code Workspace}. */
     public interface Workspace extends PointerBase {}
+    /** Native C struct interface for {@code OxcEdit}. */
     @CStruct(value = "OxcEdit", addStructKeyword = true)
     public interface OxcEdit extends PointerBase {
+        /** Byte size of {@code OxcEdit}. */
         int SIZE = 12;
+        /** Byte alignment of {@code OxcEdit}. */
         int ALIGNMENT = 4;
+        /** Reads field {@code start}.
+         * @return the field value
+         */
         @CField("start") int start();
+        /** Writes field {@code start}.
+         * @param value the value to store
+         */
         @CField("start") void start(int value);
+        /** Address of field {@code start}.
+         * @return the field pointer
+         */
         @CFieldAddress("start") CIntPointer addressOfStart();
+        /** Reads field {@code finish}.
+         * @return the field value
+         */
         @CField("finish") int finish();
+        /** Writes field {@code finish}.
+         * @param value the value to store
+         */
         @CField("finish") void finish(int value);
+        /** Address of field {@code finish}.
+         * @return the field pointer
+         */
         @CFieldAddress("finish") CIntPointer addressOfFinish();
+        /** Reads field {@code statement}.
+         * @return the field value
+         */
         @CField("statement") int statement();
+        /** Writes field {@code statement}.
+         * @param value the value to store
+         */
         @CField("statement") void statement(int value);
+        /** Address of field {@code statement}.
+         * @return the field pointer
+         */
         @CFieldAddress("statement") CIntPointer addressOfStatement();
-        /** Element {@code index} of the C array this record starts. */
+        /** Element {@code index} of the C array this record starts.
+         * @param index the element index
+         * @return the element pointer
+         */
         OxcEdit addressOf(long index);
     }
+    /** Native C struct interface for {@code OxcFact}. */
     @CStruct(value = "OxcFact", addStructKeyword = true)
     public interface OxcFact extends PointerBase {
+        /** Byte size of {@code OxcFact}. */
         int SIZE = 28;
+        /** Byte alignment of {@code OxcFact}. */
         int ALIGNMENT = 4;
+        /** Reads field {@code start}.
+         * @return the field value
+         */
         @CField("start") int start();
+        /** Writes field {@code start}.
+         * @param value the value to store
+         */
         @CField("start") void start(int value);
+        /** Address of field {@code start}.
+         * @return the field pointer
+         */
         @CFieldAddress("start") CIntPointer addressOfStart();
+        /** Reads field {@code finish}.
+         * @return the field value
+         */
         @CField("finish") int finish();
+        /** Writes field {@code finish}.
+         * @param value the value to store
+         */
         @CField("finish") void finish(int value);
+        /** Address of field {@code finish}.
+         * @return the field pointer
+         */
         @CFieldAddress("finish") CIntPointer addressOfFinish();
+        /** Reads field {@code ownerStart}.
+         * @return the field value
+         */
         @CField("ownerStart") int ownerStart();
+        /** Writes field {@code ownerStart}.
+         * @param value the value to store
+         */
         @CField("ownerStart") void ownerStart(int value);
+        /** Address of field {@code ownerStart}.
+         * @return the field pointer
+         */
         @CFieldAddress("ownerStart") CIntPointer addressOfOwnerStart();
+        /** Reads field {@code ownerFinish}.
+         * @return the field value
+         */
         @CField("ownerFinish") int ownerFinish();
+        /** Writes field {@code ownerFinish}.
+         * @param value the value to store
+         */
         @CField("ownerFinish") void ownerFinish(int value);
+        /** Address of field {@code ownerFinish}.
+         * @return the field pointer
+         */
         @CFieldAddress("ownerFinish") CIntPointer addressOfOwnerFinish();
+        /** Reads field {@code parent}.
+         * @return the field value
+         */
         @CField("parent") int parent();
+        /** Writes field {@code parent}.
+         * @param value the value to store
+         */
         @CField("parent") void parent(int value);
+        /** Address of field {@code parent}.
+         * @return the field pointer
+         */
         @CFieldAddress("parent") CIntPointer addressOfParent();
+        /** Reads field {@code kind}.
+         * @return the field value
+         */
         @CField("kind") int kind();
+        /** Writes field {@code kind}.
+         * @param value the value to store
+         */
         @CField("kind") void kind(int value);
+        /** Address of field {@code kind}.
+         * @return the field pointer
+         */
         @CFieldAddress("kind") CIntPointer addressOfKind();
+        /** Reads field {@code ownerKind}.
+         * @return the field value
+         */
         @CField("ownerKind") int ownerKind();
+        /** Writes field {@code ownerKind}.
+         * @param value the value to store
+         */
         @CField("ownerKind") void ownerKind(int value);
+        /** Address of field {@code ownerKind}.
+         * @return the field pointer
+         */
         @CFieldAddress("ownerKind") CIntPointer addressOfOwnerKind();
-        /** Element {@code index} of the C array this record starts. */
+        /** Element {@code index} of the C array this record starts.
+         * @param index the element index
+         * @return the element pointer
+         */
         OxcFact addressOf(long index);
     }
+    /** Native C struct interface for {@code OxcLink}. */
     @CStruct(value = "OxcLink", addStructKeyword = true)
     public interface OxcLink extends PointerBase {
+        /** Byte size of {@code OxcLink}. */
         int SIZE = 8;
+        /** Byte alignment of {@code OxcLink}. */
         int ALIGNMENT = 4;
+        /** Reads field {@code useStart}.
+         * @return the field value
+         */
         @CField("useStart") int useStart();
+        /** Writes field {@code useStart}.
+         * @param value the value to store
+         */
         @CField("useStart") void useStart(int value);
+        /** Address of field {@code useStart}.
+         * @return the field pointer
+         */
         @CFieldAddress("useStart") CIntPointer addressOfUseStart();
+        /** Reads field {@code bindingStart}.
+         * @return the field value
+         */
         @CField("bindingStart") int bindingStart();
+        /** Writes field {@code bindingStart}.
+         * @param value the value to store
+         */
         @CField("bindingStart") void bindingStart(int value);
+        /** Address of field {@code bindingStart}.
+         * @return the field pointer
+         */
         @CFieldAddress("bindingStart") CIntPointer addressOfBindingStart();
-        /** Element {@code index} of the C array this record starts. */
+        /** Element {@code index} of the C array this record starts.
+         * @param index the element index
+         * @return the element pointer
+         */
         OxcLink addressOf(long index);
     }
+    /** Native C struct interface for {@code OxcRegion}. */
     @CStruct(value = "OxcRegion", addStructKeyword = true)
     public interface OxcRegion extends PointerBase {
+        /** Byte size of {@code OxcRegion}. */
         int SIZE = 16;
+        /** Byte alignment of {@code OxcRegion}. */
         int ALIGNMENT = 8;
+        /** Reads field {@code base}.
+         * @return the field value
+         */
         @CField("base") CCharPointer base();
+        /** Writes field {@code base}.
+         * @param value the value to store
+         */
         @CField("base") void base(CCharPointer value);
+        /** Address of field {@code base}.
+         * @return the field pointer
+         */
         @CFieldAddress("base") CCharPointerPointer addressOfBase();
+        /** Reads field {@code bytes}.
+         * @return the field value
+         */
         @CField("bytes") long bytes();
+        /** Writes field {@code bytes}.
+         * @param value the value to store
+         */
         @CField("bytes") void bytes(long value);
+        /** Address of field {@code bytes}.
+         * @return the field pointer
+         */
         @CFieldAddress("bytes") WordPointer addressOfBytes();
-        /** Element {@code index} of the C array this record starts. */
+        /** Element {@code index} of the C array this record starts.
+         * @param index the element index
+         * @return the element pointer
+         */
         OxcRegion addressOf(long index);
     }
+    /** Native C struct interface for {@code OxcView}. */
     @CStruct(value = "OxcView", addStructKeyword = true)
     public interface OxcView extends PointerBase {
+        /** Byte size of {@code OxcView}. */
         int SIZE = 128;
+        /** Byte alignment of {@code OxcView}. */
         int ALIGNMENT = 8;
+        /** Reads field {@code layoutId}.
+         * @return the field value
+         */
         @CField("layoutId") long layoutId();
+        /** Writes field {@code layoutId}.
+         * @param value the value to store
+         */
         @CField("layoutId") void layoutId(long value);
+        /** Address of field {@code layoutId}.
+         * @return the field pointer
+         */
         @CFieldAddress("layoutId") CLongPointer addressOfLayoutId();
+        /** Reads field {@code root}.
+         * @return the field value
+         */
         @CField("root") CCharPointer root();
+        /** Writes field {@code root}.
+         * @param value the value to store
+         */
         @CField("root") void root(CCharPointer value);
+        /** Address of field {@code root}.
+         * @return the field pointer
+         */
         @CFieldAddress("root") CCharPointerPointer addressOfRoot();
+        /** Reads field {@code regions}.
+         * @return the field value
+         */
         @CField("regions") OxcRegion regions();
+        /** Writes field {@code regions}.
+         * @param value the value to store
+         */
         @CField("regions") void regions(OxcRegion value);
+        /** Address of field {@code regions}.
+         * @return the field pointer
+         */
         @CFieldAddress("regions") WordPointer addressOfRegions();
+        /** Reads field {@code regionCount}.
+         * @return the field value
+         */
         @CField("regionCount") long regionCount();
+        /** Writes field {@code regionCount}.
+         * @param value the value to store
+         */
         @CField("regionCount") void regionCount(long value);
+        /** Address of field {@code regionCount}.
+         * @return the field pointer
+         */
         @CFieldAddress("regionCount") WordPointer addressOfRegionCount();
+        /** Reads field {@code edits}.
+         * @return the field value
+         */
         @CField("edits") OxcEdit edits();
+        /** Writes field {@code edits}.
+         * @param value the value to store
+         */
         @CField("edits") void edits(OxcEdit value);
+        /** Address of field {@code edits}.
+         * @return the field pointer
+         */
         @CFieldAddress("edits") WordPointer addressOfEdits();
+        /** Reads field {@code editCount}.
+         * @return the field value
+         */
         @CField("editCount") long editCount();
+        /** Writes field {@code editCount}.
+         * @param value the value to store
+         */
         @CField("editCount") void editCount(long value);
+        /** Address of field {@code editCount}.
+         * @return the field pointer
+         */
         @CFieldAddress("editCount") WordPointer addressOfEditCount();
+        /** Reads field {@code facts}.
+         * @return the field value
+         */
         @CField("facts") OxcFact facts();
+        /** Writes field {@code facts}.
+         * @param value the value to store
+         */
         @CField("facts") void facts(OxcFact value);
+        /** Address of field {@code facts}.
+         * @return the field pointer
+         */
         @CFieldAddress("facts") WordPointer addressOfFacts();
+        /** Reads field {@code factCount}.
+         * @return the field value
+         */
         @CField("factCount") long factCount();
+        /** Writes field {@code factCount}.
+         * @param value the value to store
+         */
         @CField("factCount") void factCount(long value);
+        /** Address of field {@code factCount}.
+         * @return the field pointer
+         */
         @CFieldAddress("factCount") WordPointer addressOfFactCount();
+        /** Reads field {@code unused}.
+         * @return the field value
+         */
         @CField("unused") CIntPointer unused();
+        /** Writes field {@code unused}.
+         * @param value the value to store
+         */
         @CField("unused") void unused(CIntPointer value);
+        /** Address of field {@code unused}.
+         * @return the field pointer
+         */
         @CFieldAddress("unused") WordPointer addressOfUnused();
+        /** Reads field {@code unusedCount}.
+         * @return the field value
+         */
         @CField("unusedCount") long unusedCount();
+        /** Writes field {@code unusedCount}.
+         * @param value the value to store
+         */
         @CField("unusedCount") void unusedCount(long value);
+        /** Address of field {@code unusedCount}.
+         * @return the field pointer
+         */
         @CFieldAddress("unusedCount") WordPointer addressOfUnusedCount();
+        /** Reads field {@code diagnostic}.
+         * @return the field value
+         */
         @CField("diagnostic") CCharPointer diagnostic();
+        /** Writes field {@code diagnostic}.
+         * @param value the value to store
+         */
         @CField("diagnostic") void diagnostic(CCharPointer value);
+        /** Address of field {@code diagnostic}.
+         * @return the field pointer
+         */
         @CFieldAddress("diagnostic") CCharPointerPointer addressOfDiagnostic();
+        /** Reads field {@code diagnosticBytes}.
+         * @return the field value
+         */
         @CField("diagnosticBytes") long diagnosticBytes();
+        /** Writes field {@code diagnosticBytes}.
+         * @param value the value to store
+         */
         @CField("diagnosticBytes") void diagnosticBytes(long value);
+        /** Address of field {@code diagnosticBytes}.
+         * @return the field pointer
+         */
         @CFieldAddress("diagnosticBytes") WordPointer addressOfDiagnosticBytes();
+        /** Reads field {@code isModule}.
+         * @return the field value
+         */
         @CField("isModule") int isModule();
+        /** Writes field {@code isModule}.
+         * @param value the value to store
+         */
         @CField("isModule") void isModule(int value);
+        /** Address of field {@code isModule}.
+         * @return the field pointer
+         */
         @CFieldAddress("isModule") CIntPointer addressOfIsModule();
+        /** Reads field {@code status}.
+         * @return the field value
+         */
         @CField("status") int status();
+        /** Writes field {@code status}.
+         * @param value the value to store
+         */
         @CField("status") void status(int value);
+        /** Address of field {@code status}.
+         * @return the field pointer
+         */
         @CFieldAddress("status") CIntPointer addressOfStatus();
+        /** Reads field {@code reusable}.
+         * @return the field value
+         */
         @CField("reusable") int reusable();
+        /** Writes field {@code reusable}.
+         * @param value the value to store
+         */
         @CField("reusable") void reusable(int value);
+        /** Address of field {@code reusable}.
+         * @return the field pointer
+         */
         @CFieldAddress("reusable") CIntPointer addressOfReusable();
+        /** Reads field {@code links}.
+         * @return the field value
+         */
         @CField("links") OxcLink links();
+        /** Writes field {@code links}.
+         * @param value the value to store
+         */
         @CField("links") void links(OxcLink value);
+        /** Address of field {@code links}.
+         * @return the field pointer
+         */
         @CFieldAddress("links") WordPointer addressOfLinks();
+        /** Reads field {@code linkCount}.
+         * @return the field value
+         */
         @CField("linkCount") long linkCount();
+        /** Writes field {@code linkCount}.
+         * @param value the value to store
+         */
         @CField("linkCount") void linkCount(long value);
+        /** Address of field {@code linkCount}.
+         * @return the field pointer
+         */
         @CFieldAddress("linkCount") WordPointer addressOfLinkCount();
     }
-    /** Element i of OxcView.regions; asserts 0 <= i < regionCount. Not for {@code @Uninterruptible} code; use {@code record.regions().addressOf(i)} there. */
+    /** Element i of OxcView.regions; asserts {@code 0 <= i < regionCount}. Not for {@code @Uninterruptible} code; use {@code record.regions().addressOf(i)} there.
+     * @param record the struct pointer
+     * @param i the zero-based element index
+     * @return the element at {@code i}
+     */
     @AlwaysInline("Myna counted view element")
     public static OxcRegion OxcView_regionsAt(OxcView record, long i) {
         assert i >= 0L && Long.compareUnsigned(i, record.regionCount()) < 0 : "OxcView.regions: index out of bounds";
         return record.regions().addressOf(i);
     }
-    /** Element i of OxcView.edits; asserts 0 <= i < editCount. Not for {@code @Uninterruptible} code; use {@code record.edits().addressOf(i)} there. */
+    /** Element i of OxcView.edits; asserts {@code 0 <= i < editCount}. Not for {@code @Uninterruptible} code; use {@code record.edits().addressOf(i)} there.
+     * @param record the struct pointer
+     * @param i the zero-based element index
+     * @return the element at {@code i}
+     */
     @AlwaysInline("Myna counted view element")
     public static OxcEdit OxcView_editsAt(OxcView record, long i) {
         assert i >= 0L && Long.compareUnsigned(i, record.editCount()) < 0 : "OxcView.edits: index out of bounds";
         return record.edits().addressOf(i);
     }
-    /** Element i of OxcView.facts; asserts 0 <= i < factCount. Not for {@code @Uninterruptible} code; use {@code record.facts().addressOf(i)} there. */
+    /** Element i of OxcView.facts; asserts {@code 0 <= i < factCount}. Not for {@code @Uninterruptible} code; use {@code record.facts().addressOf(i)} there.
+     * @param record the struct pointer
+     * @param i the zero-based element index
+     * @return the element at {@code i}
+     */
     @AlwaysInline("Myna counted view element")
     public static OxcFact OxcView_factsAt(OxcView record, long i) {
         assert i >= 0L && Long.compareUnsigned(i, record.factCount()) < 0 : "OxcView.facts: index out of bounds";
         return record.facts().addressOf(i);
     }
-    /** Element i of OxcView.unused; asserts 0 <= i < unusedCount. Not for {@code @Uninterruptible} code; use {@code record.unused().read(WordFactory.signed(i))} there. */
+    /** Element i of OxcView.unused; asserts {@code 0 <= i < unusedCount}. Not for {@code @Uninterruptible} code; use {@code record.unused().read(WordFactory.signed(i))} there.
+     * @param record the struct pointer
+     * @param i the zero-based element index
+     * @return the element at {@code i}
+     */
     @AlwaysInline("Myna counted view element")
     public static int OxcView_unusedAt(OxcView record, long i) {
         assert i >= 0L && Long.compareUnsigned(i, record.unusedCount()) < 0 : "OxcView.unused: index out of bounds";
         return record.unused().read(WordFactory.signed(i));
     }
-    /** Element i of OxcView.diagnostic; asserts 0 <= i < diagnosticBytes. Not for {@code @Uninterruptible} code; use {@code record.diagnostic().read(WordFactory.signed(i))} there. */
+    /** Element i of OxcView.diagnostic; asserts {@code 0 <= i < diagnosticBytes}. Not for {@code @Uninterruptible} code; use {@code record.diagnostic().read(WordFactory.signed(i))} there.
+     * @param record the struct pointer
+     * @param i the zero-based element index
+     * @return the element at {@code i}
+     */
     @AlwaysInline("Myna counted view element")
     public static byte OxcView_diagnosticAt(OxcView record, long i) {
         assert i >= 0L && Long.compareUnsigned(i, record.diagnosticBytes()) < 0 : "OxcView.diagnostic: index out of bounds";
         return record.diagnostic().read(WordFactory.signed(i));
     }
-    /** Element i of OxcView.links; asserts 0 <= i < linkCount. Not for {@code @Uninterruptible} code; use {@code record.links().addressOf(i)} there. */
+    /** Element i of OxcView.links; asserts {@code 0 <= i < linkCount}. Not for {@code @Uninterruptible} code; use {@code record.links().addressOf(i)} there.
+     * @param record the struct pointer
+     * @param i the zero-based element index
+     * @return the element at {@code i}
+     */
     @AlwaysInline("Myna counted view element")
     public static OxcLink OxcView_linksAt(OxcView record, long i) {
         assert i >= 0L && Long.compareUnsigned(i, record.linkCount()) < 0 : "OxcView.links: index out of bounds";
         return record.links().addressOf(i);
     }
-    /** Resolve before entering an uninterruptible caller; retain the linked library. */
+    /** Resolve before entering an uninterruptible caller; retain the linked library.
+     * @return the resolved leaf function pointer
+     */
     @AlwaysInline("Myna native leaf address")
     public static compatible_Leaf compatibleLeafPointer() {
         return compatible_Binding.ADDRESS;
     }
+    /** Invokes native leaf {@code graaljs_ts_compatible}.
+     * @param fingerprint the leaf argument
+     * @param len the leaf argument
+     * @return the leaf return value
+     */
     @AlwaysInline("Myna native leaf call")
     public static int compatible(CCharPointer fingerprint, long len) {
         return MynaSymbols.compatible.get().invoke(fingerprint, len);
     }
+    /** Invokes native import {@code graaljs_ts_config}.
+     * @param code the call argument
+     * @param codeLen the call argument
+     * @param outData the call argument
+     * @param outLen the call argument
+     * @return the native return value
+     */
     @CFunction(value = "graaljs_ts_config")
     public static native int config(CCharPointer code, long codeLen, CCharPointerPointer outData, WordPointer outLen);
+    /** Invokes native import {@code graaljs_ts_dispose}.
+     * @param workspace the call argument
+     */
     @CFunction(value = "graaljs_ts_dispose")
     public static native void dispose(Workspace workspace);
+    /** Invokes native import {@code graaljs_ts_open}.
+     * @param code the call argument
+     * @param len the call argument
+     * @param flags the call argument
+     * @param workspace the call argument
+     * @param arena the call argument
+     * @param view the call argument
+     * @return the native return value
+     */
     @CFunction(value = "graaljs_ts_open")
     public static native int open(CCharPointer code, long len, int flags, Workspace workspace, PointerBase arena, OxcView view);
-    /** Resolve before entering an uninterruptible caller; retain the linked library. */
+    /** Resolve before entering an uninterruptible caller; retain the linked library.
+     * @return the resolved leaf function pointer
+     */
     @AlwaysInline("Myna native leaf address")
     public static park_Leaf parkLeafPointer() {
         return park_Binding.ADDRESS;
     }
+    /** Invokes native leaf {@code graaljs_ts_park}.
+     * @param arena the leaf argument
+     * @return the leaf return value
+     */
     @AlwaysInline("Myna native leaf call")
     public static Workspace park(ParseArena arena) {
         return MynaSymbols.park.get().invoke(arena);
     }
+    /** Invokes native import {@code graaljs_ts_parse_free}.
+     * @param data the call argument
+     * @param len the call argument
+     */
     @CFunction(value = "graaljs_ts_parse_free")
     public static native void free(CCharPointer data, long len);
+    /** Invokes native import {@code graaljs_ts_release}.
+     * @param arena the call argument
+     */
     @CFunction(value = "graaljs_ts_release")
     public static native void release(ParseArena arena);
 }

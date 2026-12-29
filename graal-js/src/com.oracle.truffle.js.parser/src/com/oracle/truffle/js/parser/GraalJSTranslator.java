@@ -208,7 +208,14 @@ final class GraalJSTranslator extends com.oracle.js.parser.ir.visitor.Translator
     public static final String ARGUMENTS = "arguments";
 
     public static final JavaScriptNode[] EMPTY_NODE_ARRAY = new JavaScriptNode[0];
+    // Only used as a type probe for NodeUtil.isReplacementSafe.
+    @SuppressWarnings("TruffleStaticContextState")
     private static final JavaScriptNode ANY_JAVA_SCRIPT_NODE = new JavaScriptNode() {
+        @Override
+        public boolean isAdoptable() {
+            return false;
+        }
+
         @Override
         public Object execute(VirtualFrame frame) {
             CompilerDirectives.transferToInterpreter();
@@ -596,11 +603,11 @@ final class GraalJSTranslator extends com.oracle.js.parser.ir.visitor.Translator
     }
 
     private static void printAST(Node functionRoot) {
-        NodeUtil.printCompactTree(System.out, functionRoot);
+        NodeUtil.printCompactTree(JavaScriptLanguage.getCurrentEnv().out(), functionRoot);
     }
 
     private static void printParse(FunctionNode functionNode) {
-        System.out.printf(new PrintVisitor(functionNode).toString());
+        JavaScriptLanguage.getCurrentJSRealm().getOutputWriter().print(new PrintVisitor(functionNode));
     }
 
     private JavaScriptNode finishDerivedConstructorBody(FunctionNode function, JavaScriptNode body) {

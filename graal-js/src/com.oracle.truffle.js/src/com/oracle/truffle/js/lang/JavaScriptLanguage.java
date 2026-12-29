@@ -409,7 +409,7 @@ public final class JavaScriptLanguage extends TruffleLanguage<JSRealm> {
         CompilerAsserts.neverPartOfCompilation();
         JSContext curContext = languageContext;
         if (curContext != null) {
-            assert curContext.getLanguageOptions().equals(JSLanguageOptions.fromOptionValues(env.getSandboxPolicy(), env.getOptions()));
+            assert curContext.getLanguageOptions().equals(JSLanguageOptions.fromOptionValues(getSandboxPolicy(), env.getOptions()));
             return curContext;
         }
         JSContext newContext = newJSContext(env);
@@ -447,8 +447,8 @@ public final class JavaScriptLanguage extends TruffleLanguage<JSRealm> {
         }
     }
 
-    private static void validateSandbox(Env env) {
-        SandboxPolicy policy = env.getSandboxPolicy();
+    private void validateSandbox(Env env) {
+        SandboxPolicy policy = getSandboxPolicy();
         OptionValues optionValues = env.getOptions();
         if (policy.isStricterThan(SandboxPolicy.TRUSTED)) {
             if (optionValues.hasBeenSet(JSContextOptions.ECMASCRIPT_VERSION)) {
@@ -606,10 +606,13 @@ public final class JavaScriptLanguage extends TruffleLanguage<JSRealm> {
         return getCurrentJSRealm().getEnv();
     }
 
+    // Host entry points used by snapshot tooling, Graal Node.js and embedders.
+    @SuppressWarnings("TruffleHostInterop")
     public static JSContext getJSContext(Context context) {
         return getJSRealm(context).getContext();
     }
 
+    @SuppressWarnings("TruffleHostInterop")
     public static JSRealm getJSRealm(Context context) {
         context.enter();
         try {

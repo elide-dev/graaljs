@@ -4,7 +4,7 @@ set -euo pipefail
 cd "$(dirname "$0")"
 source ./toolchain.sh
 : "${MX_ALT_OUTPUT_ROOT:?Use an isolated mx output root}"
-: "${MYNA_JAR:?Point MYNA_JAR at Myna 0.30.0}"
+: "${MYNA_JAR:?Point MYNA_JAR at Myna 0.31.0}"
 export CARGO_TARGET_DIR="${CARGO_TARGET_DIR:-$MX_ALT_OUTPUT_ROOT/ts-native}"
 # Share the testsuite's Bun oracle when available. An explicitly empty TS_BUN skips it.
 bun_version=1.5.0
@@ -21,9 +21,9 @@ cargo clippy --locked --all-targets -- -D warnings
 cargo test --locked
 python3 test/layout_test.py
 TS_RELEASE=0 ./run.sh
+(cd ../.. && mx build --dependencies GRAALJS_TYPESCRIPT,TRUFFLE_RUNTIME)
 ./trufflecheck.py
 TS_RELEASE=1 TS_CHECK_HINTS=1 ./run.sh
-(cd ../.. && mx build --dependencies GRAALJS_TYPESCRIPT,TRUFFLE_RUNTIME)
 ./package-test.sh "$CARGO_TARGET_DIR/$ts_target/release/libgraaljs_typescript.so"
 if [[ -n $ELIDE_TOOLCHAIN_HOME ]]; then
     python3 check-lto.py

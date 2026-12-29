@@ -1,11 +1,17 @@
 use std::{ptr, slice, str};
 
-// Myna 0.30 emits raw calls in its generated resource owner without inline
+// Myna emits raw calls in its generated resource owner without inline
 // safety comments. Keep the lint enabled for the entire handwritten seam.
 #[allow(dead_code, non_snake_case, clippy::undocumented_unsafe_blocks)]
 pub(super) mod bindings {
     include!("generated/seam.rs");
 }
+// Keep generated snapshot internals out of handwritten code and rustfmt.
+#[rustfmt::skip]
+#[allow(clippy::undocumented_unsafe_blocks)]
+#[path = "generated/snapshots.rs"]
+pub(super) mod snapshots;
+
 bindings::assert_implementations!(bindings);
 include!("generated/layout.rs");
 

@@ -628,6 +628,8 @@ public class JSRealm {
     private record RealmSources(JSClock clock, LongSupplier randomSeeds) {
     }
 
+    // One-shot handoff during build/initialize. Consumed on this thread and restored in finally.
+    @SuppressWarnings("TruffleStaticContextState")
     private static final ThreadLocal<RealmSources> INITIAL_SOURCES = new ThreadLocal<>();
     private RealmSources sources;
     private long nanoTimeOrigin;
@@ -715,7 +717,7 @@ public class JSRealm {
     @SuppressWarnings("this-escape")
     protected JSRealm(JSContext context, TruffleLanguage.Env env, JSRealm parentRealm) {
         this.context = context;
-        this.contextOptions = JSContextOptions.fromOptionValues(env.getSandboxPolicy(), env.getOptions());
+        this.contextOptions = JSContextOptions.fromOptionValues(context.getLanguage().getSandboxPolicy(), env.getOptions());
         this.truffleLanguageEnv = env;
 
         if (!env.isPreInitialization()) {
@@ -2332,7 +2334,7 @@ public class JSRealm {
         }
 
         if (context.getLanguageOptions().profileTime()) {
-            System.out.println("SetupGlobals: " + (System.nanoTime() - time) / 1000000);
+            getOutputWriter().println("SetupGlobals: " + (System.nanoTime() - time) / 1000000);
         }
     }
 
@@ -3235,8 +3237,9 @@ public class JSRealm {
 
         truffleLanguageEnv = newEnv;
         getContext().setAllocationReporter(newEnv);
-        getContextOptions().setOptionValues(newEnv.getSandboxPolicy(), newEnv.getOptions());
-        getContext().patchLanguageAndParserOptions(JSLanguageOptions.fromContextOptions(newEnv.getSandboxPolicy(), contextOptions));
+        var policy = getContext().getLanguage().getSandboxPolicy();
+        getContextOptions().setOptionValues(policy, newEnv.getOptions());
+        getContext().patchLanguageAndParserOptions(JSLanguageOptions.fromContextOptions(policy, contextOptions));
         getContext().updateStableOptions(contextOptions, StableContextOptionValue.UpdateKind.PATCH);
 
         setOutputStreamsFromEnv(newEnv);
@@ -3562,10 +3565,12 @@ public class JSRealm {
         return getEnv().getTimeZone();
     }
 
+    @SuppressWarnings("TruffleHostInterop") // Host-only factory for an embedder-supplied clock.
     public static Context createContextWithClock(Context.Builder builder, JSClock clock) {
         return createContextWithClock(builder, clock, null);
     }
 
+    @SuppressWarnings("TruffleHostInterop") // Host-only factory for an embedder-supplied clock.
     public static Context createContextWithClock(Context.Builder builder, JSClock clock, LongSupplier randomSeeds) {
         // A restored realm is patched during build(), a fresh one during initialize().
         RealmSources previous = INITIAL_SOURCES.get();

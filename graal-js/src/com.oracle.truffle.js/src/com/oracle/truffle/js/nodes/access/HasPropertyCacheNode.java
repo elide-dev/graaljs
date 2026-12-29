@@ -45,6 +45,7 @@ import com.oracle.truffle.api.HostCompilerDirectives.InliningCutoff;
 import com.oracle.truffle.api.dsl.NeverDefault;
 import com.oracle.truffle.api.interop.InteropLibrary;
 import com.oracle.truffle.api.nodes.ExplodeLoop;
+import com.oracle.truffle.api.object.DynamicObject;
 import com.oracle.truffle.api.object.Property;
 import com.oracle.truffle.api.object.Shape;
 import com.oracle.truffle.api.profiles.BranchProfile;
@@ -72,6 +73,8 @@ import com.oracle.truffle.js.runtime.util.JSClassProfile;
  */
 public class HasPropertyCacheNode extends PropertyCacheNode<HasPropertyCacheNode.HasCacheNode> {
     private final boolean hasOwnProperty;
+    // Read and updated only while specializing in the interpreter.
+    @SuppressWarnings("TruffleMutableNodeField")
     private boolean propertyAssumptionCheckEnabled = true;
     @Child protected HasCacheNode cacheNode;
 
@@ -104,7 +107,7 @@ public class HasPropertyCacheNode extends PropertyCacheNode<HasPropertyCacheNode
                 Shape shape = receiverCheck.getShape();
                 if (isDynamicObject(thisObj, shape)) {
                     JSDynamicObject jsobj = castDynamicObject(thisObj, shape);
-                    guard = shape.check(jsobj);
+                    guard = jsobj.getShape() == shape;
                     castObj = jsobj;
                     if (!shape.getValidAssumption().isValid()) {
                         continue;
@@ -140,7 +143,7 @@ public class HasPropertyCacheNode extends PropertyCacheNode<HasPropertyCacheNode
 
     @Override
     protected void setCacheNode(HasCacheNode cache) {
-        this.cacheNode = cache;
+        this.cacheNode = insert(cache);
     }
 
     public abstract static class HasCacheNode extends PropertyCacheNode.CacheNode<HasCacheNode> {
@@ -156,6 +159,8 @@ public class HasPropertyCacheNode extends PropertyCacheNode<HasPropertyCacheNode
         }
 
         @Override
+        // Build the chain off-tree. setCacheNode adopts it once all links are in place.
+        @SuppressWarnings("TruffleChildWriteWithoutInsert")
         protected final void setNext(HasCacheNode next) {
             this.next = next;
         }
@@ -239,6 +244,7 @@ public class HasPropertyCacheNode extends PropertyCacheNode<HasPropertyCacheNode
 
         private final Property property;
         @Child private ReadImportBindingNode readBindingNode;
+        @Child private DynamicObject.GetNode getBinding = DynamicObject.GetNode.create();
 
         ModuleNamespaceHasOwnPropertyNode(ReceiverCheckNode receiverCheck, Property property) {
             super(receiverCheck);
@@ -247,14 +253,13 @@ public class HasPropertyCacheNode extends PropertyCacheNode<HasPropertyCacheNode
             this.readBindingNode = ReadImportBindingNode.create();
         }
 
-        @SuppressWarnings("deprecation")
         @Override
         protected boolean hasProperty(Object thisObj, HasPropertyCacheNode root) {
             JSModuleNamespaceObject store = (JSModuleNamespaceObject) receiverCheck.getStore(thisObj);
             assert !store.isDeferred(); // guaranteed by shape check
             if (root.isOwnProperty()) {
                 // [[GetOwnProperty]] semantics: Performs a [[Get]].
-                ExportResolution.Resolved exportResolution = (ExportResolution.Resolved) property.getLocation().get(store, receiverCheck.getShape());
+                ExportResolution.Resolved exportResolution = (ExportResolution.Resolved) getBinding.execute(store, property.getKey(), null);
                 // Throws ReferenceError in case of an uninitialized binding.
                 readBindingNode.execute(exportResolution);
             }
@@ -266,6 +271,7 @@ public class HasPropertyCacheNode extends PropertyCacheNode<HasPropertyCacheNode
 
         private final Property property;
         @Child private ReadImportBindingNode readBindingNode;
+        @Child private DynamicObject.GetNode getBinding = DynamicObject.GetNode.create();
         private final BranchProfile evaluateDeferredBranch = BranchProfile.create();
 
         DeferredModuleNamespaceHasOwnPropertyNode(ReceiverCheckNode receiverCheck, Property property) {
@@ -274,7 +280,6 @@ public class HasPropertyCacheNode extends PropertyCacheNode<HasPropertyCacheNode
             this.readBindingNode = ReadImportBindingNode.create();
         }
 
-        @SuppressWarnings("deprecation")
         @Override
         protected boolean hasProperty(Object thisObj, HasPropertyCacheNode root) {
             JSModuleNamespaceObject store = (JSModuleNamespaceObject) receiverCheck.getStore(thisObj);
@@ -290,7 +295,7 @@ public class HasPropertyCacheNode extends PropertyCacheNode<HasPropertyCacheNode
             }
             if (root.isOwnProperty()) {
                 // [[GetOwnProperty]] semantics: Performs a [[Get]].
-                ExportResolution.Resolved exportResolution = (ExportResolution.Resolved) property.getLocation().get(store, receiverCheck.getShape());
+                ExportResolution.Resolved exportResolution = (ExportResolution.Resolved) getBinding.execute(store, property.getKey(), null);
                 // Throws ReferenceError in case of an uninitialized binding.
                 readBindingNode.execute(exportResolution);
             }

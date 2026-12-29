@@ -48,6 +48,7 @@ import com.oracle.truffle.api.CompilerDirectives;
 import com.oracle.truffle.api.CompilerDirectives.CompilationFinal;
 import com.oracle.truffle.api.CompilerDirectives.TruffleBoundary;
 import com.oracle.truffle.api.HostCompilerDirectives.InliningCutoff;
+import com.oracle.truffle.api.dsl.Bind;
 import com.oracle.truffle.api.dsl.Cached;
 import com.oracle.truffle.api.dsl.Idempotent;
 import com.oracle.truffle.api.dsl.NeverDefault;
@@ -67,6 +68,7 @@ import com.oracle.truffle.api.object.Location;
 import com.oracle.truffle.api.object.Property;
 import com.oracle.truffle.api.object.Shape;
 import com.oracle.truffle.api.profiles.BranchProfile;
+import com.oracle.truffle.api.profiles.InlinedBranchProfile;
 import com.oracle.truffle.api.profiles.ConditionProfile;
 import com.oracle.truffle.api.profiles.CountingConditionProfile;
 import com.oracle.truffle.api.strings.TruffleString;
@@ -132,11 +134,12 @@ import com.oracle.truffle.js.runtime.util.TRegexUtil.TRegexMaterializeResult;
  * @see PropertyNode
  * @see GlobalPropertyNode
  */
-@SuppressWarnings("deprecation")
 public class PropertyGetNode extends PropertyCacheNode<PropertyGetNode.GetCacheNode> {
     protected final boolean isGlobal;
     protected final boolean getOwnProperty;
     @CompilationFinal protected boolean isMethod;
+    // Read and updated only while specializing in the interpreter.
+    @SuppressWarnings("TruffleMutableNodeField")
     private boolean propertyAssumptionCheckEnabled = true;
     @Child protected GetCacheNode cacheNode;
 
@@ -234,7 +237,7 @@ public class PropertyGetNode extends PropertyCacheNode<PropertyGetNode.GetCacheN
                 Shape shape = receiverCheck.getShape();
                 if (isDynamicObject(thisObj, shape)) {
                     JSDynamicObject jsobj = castDynamicObject(thisObj, shape);
-                    guard = shape.check(jsobj);
+                    guard = jsobj.getShape() == shape;
                     castObj = jsobj;
                     if (!shape.getValidAssumption().isValid()) {
                         continue;
@@ -286,7 +289,7 @@ public class PropertyGetNode extends PropertyCacheNode<PropertyGetNode.GetCacheN
                 Shape shape = receiverCheck.getShape();
                 if (isDynamicObject(thisObj, shape)) {
                     JSDynamicObject jsobj = castDynamicObject(thisObj, shape);
-                    guard = shape.check(jsobj);
+                    guard = jsobj.getShape() == shape;
                     castObj = jsobj;
                     if (!shape.getValidAssumption().isValid()) {
                         continue;
@@ -338,7 +341,7 @@ public class PropertyGetNode extends PropertyCacheNode<PropertyGetNode.GetCacheN
                 Shape shape = receiverCheck.getShape();
                 if (isDynamicObject(thisObj, shape)) {
                     JSDynamicObject jsobj = castDynamicObject(thisObj, shape);
-                    guard = shape.check(jsobj);
+                    guard = jsobj.getShape() == shape;
                     castObj = jsobj;
                     if (!shape.getValidAssumption().isValid()) {
                         continue;
@@ -390,7 +393,7 @@ public class PropertyGetNode extends PropertyCacheNode<PropertyGetNode.GetCacheN
                 Shape shape = receiverCheck.getShape();
                 if (isDynamicObject(thisObj, shape)) {
                     JSDynamicObject jsobj = castDynamicObject(thisObj, shape);
-                    guard = shape.check(jsobj);
+                    guard = jsobj.getShape() == shape;
                     castObj = jsobj;
                     if (!shape.getValidAssumption().isValid()) {
                         continue;
@@ -426,7 +429,7 @@ public class PropertyGetNode extends PropertyCacheNode<PropertyGetNode.GetCacheN
 
     @Override
     protected void setCacheNode(GetCacheNode cache) {
-        this.cacheNode = cache;
+        this.cacheNode = insert(cache);
     }
 
     public abstract static class GetCacheNode extends PropertyCacheNode.CacheNode<GetCacheNode> {
@@ -446,6 +449,8 @@ public class PropertyGetNode extends PropertyCacheNode<PropertyGetNode.GetCacheN
         }
 
         @Override
+        // Build the chain off-tree. setCacheNode adopts it once all links are in place.
+        @SuppressWarnings("TruffleChildWriteWithoutInsert")
         protected final void setNext(GetCacheNode next) {
             this.next = next;
         }
@@ -492,7 +497,7 @@ public class PropertyGetNode extends PropertyCacheNode<PropertyGetNode.GetCacheN
         @Override
         protected Object getValue(Object thisObj, Object receiver, Object defaultValue, PropertyGetNode root, boolean guard) {
             JSDynamicObject store = receiverCheck.getStore(thisObj);
-            return location.get(store, guard);
+            return readLocation(location, store, guard);
         }
     }
 
@@ -509,7 +514,7 @@ public class PropertyGetNode extends PropertyCacheNode<PropertyGetNode.GetCacheN
         @Override
         protected Object getValue(Object thisObj, Object receiver, Object defaultValue, PropertyGetNode root, boolean guard) {
             JSDynamicObject store = receiverCheck.getStore(thisObj);
-            Object value = location.get(store, guard);
+            Object value = readLocation(location, store, guard);
             return ((PropertyProxy) value).get(store);
         }
     }
@@ -556,6 +561,7 @@ public class PropertyGetNode extends PropertyCacheNode<PropertyGetNode.GetCacheN
         }
 
         @Override
+        @TruffleBoundary
         protected String debugString() {
             if (isConstantObjectSpecialization()) {
                 return super.debugString() + "(expectedObj=" + getExpectedObject() + ")";
@@ -592,10 +598,12 @@ public class PropertyGetNode extends PropertyCacheNode<PropertyGetNode.GetCacheN
                 finalValueRef = null;
             }
             JSDynamicObject store = receiverCheck.getStore(thisObj);
-            return location.get(store, guard);
+            return readLocation(location, store, guard);
         }
     }
 
+    // Keep the guarded primitive read unboxed, including for shared layouts.
+    @SuppressWarnings({"deprecation", "TruffleDeprecatedApi"})
     public static final class IntPropertyGetNode extends LinkedPropertyGetNode {
 
         private final com.oracle.truffle.api.object.IntLocation location;
@@ -622,6 +630,8 @@ public class PropertyGetNode extends PropertyCacheNode<PropertyGetNode.GetCacheN
         }
     }
 
+    // Keep the guarded primitive read unboxed, including for shared layouts.
+    @SuppressWarnings({"deprecation", "TruffleDeprecatedApi"})
     public static final class FinalIntPropertyGetNode extends AbstractFinalPropertyGetNode {
 
         private final com.oracle.truffle.api.object.IntLocation location;
@@ -655,6 +665,8 @@ public class PropertyGetNode extends PropertyCacheNode<PropertyGetNode.GetCacheN
         }
     }
 
+    // Keep the guarded primitive read unboxed, including for shared layouts.
+    @SuppressWarnings({"deprecation", "TruffleDeprecatedApi"})
     public static final class DoublePropertyGetNode extends LinkedPropertyGetNode {
 
         private final com.oracle.truffle.api.object.DoubleLocation location;
@@ -676,6 +688,8 @@ public class PropertyGetNode extends PropertyCacheNode<PropertyGetNode.GetCacheN
         }
     }
 
+    // Keep the guarded primitive read unboxed, including for shared layouts.
+    @SuppressWarnings({"deprecation", "TruffleDeprecatedApi"})
     public static final class FinalDoublePropertyGetNode extends AbstractFinalPropertyGetNode {
 
         private final double finalValue;
@@ -719,7 +733,7 @@ public class PropertyGetNode extends PropertyCacheNode<PropertyGetNode.GetCacheN
         @Override
         protected Object getValue(Object thisObj, Object receiver, Object defaultValue, PropertyGetNode root, boolean guard) {
             JSDynamicObject store = receiverCheck.getStore(thisObj);
-            Accessor accessor = (Accessor) property.getLocation().get(store, guard);
+            Accessor accessor = (Accessor) readLocation(property.getLocation(), store, guard);
 
             Object getter = accessor.getGetter();
             if (getter != Undefined.instance) {
@@ -761,7 +775,7 @@ public class PropertyGetNode extends PropertyCacheNode<PropertyGetNode.GetCacheN
                 finalAccessorRef = null;
             }
             JSDynamicObject store = receiverCheck.getStore(thisObj);
-            return (Accessor) location.get(store, guard);
+            return (Accessor) readLocation(location, store, guard);
         }
 
         @Override
@@ -1010,6 +1024,7 @@ public class PropertyGetNode extends PropertyCacheNode<PropertyGetNode.GetCacheN
 
         private final Property property;
         @Child ReadImportBindingNode readBindingNode;
+        @Child private DynamicObject.GetNode getBinding = DynamicObject.GetNode.create();
 
         ModuleNamespacePropertyGetNode(Property property, ReceiverCheckNode receiverCheck) {
             super(receiverCheck);
@@ -1022,7 +1037,7 @@ public class PropertyGetNode extends PropertyCacheNode<PropertyGetNode.GetCacheN
         protected Object getValue(Object thisObj, Object receiver, Object defaultValue, PropertyGetNode root, boolean guard) {
             JSModuleNamespaceObject store = (JSModuleNamespaceObject) receiverCheck.getStore(thisObj);
             assert !store.isDeferred(); // guaranteed by shape check
-            ExportResolution.Resolved exportResolution = (ExportResolution.Resolved) property.getLocation().get(store, guard);
+            ExportResolution.Resolved exportResolution = (ExportResolution.Resolved) getBinding.execute(store, property.getKey(), null);
             return readBindingNode.execute(exportResolution);
         }
     }
@@ -1042,6 +1057,7 @@ public class PropertyGetNode extends PropertyCacheNode<PropertyGetNode.GetCacheN
 
         private final Property property;
         @Child ReadImportBindingNode readBindingNode;
+        @Child private DynamicObject.GetNode getBinding = DynamicObject.GetNode.create();
         private final BranchProfile evaluateDeferredBranch = BranchProfile.create();
 
         DeferredModuleNamespacePropertyGetNode(Property property, ReceiverCheckNode receiverCheck) {
@@ -1063,7 +1079,7 @@ public class PropertyGetNode extends PropertyCacheNode<PropertyGetNode.GetCacheN
             if (property == null) {
                 return Undefined.instance;
             }
-            ExportResolution.Resolved exportResolution = (ExportResolution.Resolved) property.getLocation().get(store, guard);
+            ExportResolution.Resolved exportResolution = (ExportResolution.Resolved) getBinding.execute(store, property.getKey(), null);
             return readBindingNode.execute(exportResolution);
         }
     }
@@ -1306,8 +1322,6 @@ public class PropertyGetNode extends PropertyCacheNode<PropertyGetNode.GetCacheN
     abstract static class GetPropertyFromJSObjectNode extends JavaScriptBaseNode {
         private final Object key;
         private final boolean isRequired;
-        private final BranchProfile nullOrUndefinedBranch = BranchProfile.create();
-        private final BranchProfile fallbackBranch = BranchProfile.create();
 
         GetPropertyFromJSObjectNode(PropertyGetNode root) {
             this.key = root.getKey();
@@ -1322,23 +1336,32 @@ public class PropertyGetNode extends PropertyCacheNode<PropertyGetNode.GetCacheN
 
         @Specialization(limit = "2", guards = {"!isGlobal()", "cachedClass == getJSClass(object)"})
         protected Object doJSObjectCached(JSDynamicObject object, Object receiver, Object defaultValue, PropertyGetNode root,
-                        @Cached("getJSClass(object)") JSClass cachedClass) {
-            return getPropertyFromJSObjectIntl(cachedClass, object, receiver, defaultValue, root);
+                        @Cached("getJSClass(object)") JSClass cachedClass,
+                        @Bind Node node,
+                        @Cached.Shared("nullOrUndefined") @Cached InlinedBranchProfile nullOrUndefinedBranch,
+                        @Cached.Shared("fallback") @Cached InlinedBranchProfile fallbackBranch) {
+            return getPropertyFromJSObjectIntl(cachedClass, object, receiver, defaultValue, root, node, nullOrUndefinedBranch, fallbackBranch);
         }
 
         @Specialization(replaces = "doJSObjectCached", guards = {"!isGlobal()"})
-        protected Object doJSObjectDirect(JSDynamicObject object, Object receiver, Object defaultValue, PropertyGetNode root) {
-            return getPropertyFromJSObjectIntl(JSObject.getJSClass(object), object, receiver, defaultValue, root);
+        protected Object doJSObjectDirect(JSDynamicObject object, Object receiver, Object defaultValue, PropertyGetNode root,
+                        @Bind Node node,
+                        @Cached.Shared("nullOrUndefined") @Cached InlinedBranchProfile nullOrUndefinedBranch,
+                        @Cached.Shared("fallback") @Cached InlinedBranchProfile fallbackBranch) {
+            return getPropertyFromJSObjectIntl(JSObject.getJSClass(object), object, receiver, defaultValue, root, node, nullOrUndefinedBranch, fallbackBranch);
         }
 
         @Specialization(guards = {"isGlobal()"})
         protected Object doRequired(JSDynamicObject object, Object receiver, Object defaultValue, PropertyGetNode root,
                         @Cached JSHasPropertyNode hasPropertyNode,
-                        @Cached JSClassProfile classProfile) {
+                        @Cached JSClassProfile classProfile,
+                        @Bind Node node,
+                        @Cached.Shared("nullOrUndefined") @Cached InlinedBranchProfile nullOrUndefinedBranch,
+                        @Cached.Shared("fallback") @Cached InlinedBranchProfile fallbackBranch) {
             if (hasPropertyNode.executeBoolean(object, key)) {
-                return getPropertyFromJSObjectIntl(classProfile.profile(JSObject.getJSClass(object)), object, receiver, defaultValue, root);
+                return getPropertyFromJSObjectIntl(classProfile.profile(JSObject.getJSClass(object)), object, receiver, defaultValue, root, node, nullOrUndefinedBranch, fallbackBranch);
             } else {
-                fallbackBranch.enter();
+                fallbackBranch.enter(node);
                 return getNoSuchProperty(object, defaultValue, root);
             }
         }
@@ -1347,12 +1370,13 @@ public class PropertyGetNode extends PropertyCacheNode<PropertyGetNode.GetCacheN
             return JSObject.getJSClass(object);
         }
 
-        private Object getPropertyFromJSObjectIntl(JSClass jsclass, JSDynamicObject object, Object receiver, Object defaultValue, PropertyGetNode root) {
+        private Object getPropertyFromJSObjectIntl(JSClass jsclass, JSDynamicObject object, Object receiver, Object defaultValue, PropertyGetNode root,
+                        Node node, InlinedBranchProfile nullOrUndefinedBranch, InlinedBranchProfile fallbackBranch) {
             final boolean isMethod = root.isMethod();
             assert !(key instanceof HiddenKey);
             // 0. check for null or undefined
             if (jsclass == Null.NULL_CLASS) {
-                nullOrUndefinedBranch.enter();
+                nullOrUndefinedBranch.enter(node);
                 throw Errors.createTypeErrorCannotGetProperty(key, object, isMethod, this);
             }
 
@@ -1363,7 +1387,7 @@ public class PropertyGetNode extends PropertyCacheNode<PropertyGetNode.GetCacheN
             }
 
             // 2. try to call fallback handler or return undefined
-            fallbackBranch.enter();
+            fallbackBranch.enter(node);
             return getNoSuchProperty(object, defaultValue, root);
         }
 
@@ -1669,7 +1693,7 @@ public class PropertyGetNode extends PropertyCacheNode<PropertyGetNode.GetCacheN
 
     public static final class LazyNamedCaptureGroupPropertyGetNode extends LinkedPropertyGetNode {
 
-        private final int[] groupIndices;
+        @CompilationFinal(dimensions = 1) private final int[] groupIndices;
         @Child TruffleString.SubstringByteIndexNode substringNode = TruffleString.SubstringByteIndexNode.create();
         @Child private InvokeGetGroupBoundariesMethodNode getStartNode = InvokeGetGroupBoundariesMethodNode.create();
         @Child private InvokeGetGroupBoundariesMethodNode getEndNode = InvokeGetGroupBoundariesMethodNode.create();
@@ -1807,9 +1831,9 @@ public class PropertyGetNode extends PropertyCacheNode<PropertyGetNode.GetCacheN
 
     private GetCacheNode createSpecializationFromDataProperty(Property property, ReceiverCheckNode receiverCheck, JSDynamicObject store) {
         assert JSProperty.isData(property);
-        if (property.getLocation() instanceof com.oracle.truffle.api.object.IntLocation) {
+        if (isIntLocation(property)) {
             return new IntPropertyGetNode(property, receiverCheck);
-        } else if (property.getLocation() instanceof com.oracle.truffle.api.object.DoubleLocation) {
+        } else if (isDoubleLocation(property)) {
             return new DoublePropertyGetNode(property, receiverCheck);
         } else if (JSProperty.isModuleNamespaceExport(property)) {
             if (((JSModuleNamespaceObject) store).isDeferred()) {
@@ -1842,6 +1866,7 @@ public class PropertyGetNode extends PropertyCacheNode<PropertyGetNode.GetCacheN
         }
     }
 
+    @TruffleBoundary
     private GetCacheNode createFinalDataPropertySpecialization(Property property, Shape cacheShape, JSDynamicObject thisObj, JSDynamicObject proto, int depth, boolean isConstantObjectFinal) {
         AbstractShapeCheckNode finalShapeCheckNode = createShapeCheckNode(cacheShape, thisObj, proto, depth, isConstantObjectFinal, false);
         finalShapeCheckNode.adoptChildren();
@@ -1849,10 +1874,10 @@ public class PropertyGetNode extends PropertyCacheNode<PropertyGetNode.GetCacheN
 
         JSDynamicObject constObjOrNull = isConstantObjectFinal ? thisObj : null;
         try {
-            if (property.getLocation() instanceof com.oracle.truffle.api.object.IntLocation) {
+            if (isIntLocation(property)) {
                 int intValue = DynamicObject.GetNode.getUncached().executeInt(store, key, null);
                 return new FinalIntPropertyGetNode(property, finalShapeCheckNode, intValue, constObjOrNull);
-            } else if (property.getLocation() instanceof com.oracle.truffle.api.object.DoubleLocation) {
+            } else if (isDoubleLocation(property)) {
                 double doubleValue = DynamicObject.GetNode.getUncached().executeDouble(store, key, null);
                 return new FinalDoublePropertyGetNode(property, finalShapeCheckNode, doubleValue, constObjOrNull);
             } else {
@@ -1864,11 +1889,12 @@ public class PropertyGetNode extends PropertyCacheNode<PropertyGetNode.GetCacheN
         }
     }
 
+    @TruffleBoundary
     private GetCacheNode createFinalAccessorSpecialization(Property property, Shape cacheShape, JSDynamicObject thisObj, JSDynamicObject proto, int depth, boolean isConstantObjectFinal) {
         AbstractShapeCheckNode finalShapeCheckNode = createShapeCheckNode(cacheShape, thisObj, proto, depth, isConstantObjectFinal, false);
         finalShapeCheckNode.adoptChildren();
         JSDynamicObject store = finalShapeCheckNode.getStore(thisObj);
-        Accessor accessor = (Accessor) property.getLocation().get(store, null);
+        Accessor accessor = (Accessor) DynamicObject.GetNode.getUncached().execute(store, key, null);
         JSDynamicObject constObjOrNull = isConstantObjectFinal ? thisObj : null;
         return new FinalAccessorPropertyGetNode(property, finalShapeCheckNode, accessor, constObjOrNull);
     }
@@ -2036,9 +2062,9 @@ public class PropertyGetNode extends PropertyCacheNode<PropertyGetNode.GetCacheN
         assert JSProperty.isData(property) && !JSProperty.isDataSpecial(property) : property;
         CombinedShapeCheckNode receiverCheck = new CombinedShapeCheckNode(parentShape, cacheShape);
 
-        if (property.getLocation() instanceof com.oracle.truffle.api.object.IntLocation) {
+        if (isIntLocation(property)) {
             return new IntPropertyGetNode(property, receiverCheck);
-        } else if (property.getLocation() instanceof com.oracle.truffle.api.object.DoubleLocation) {
+        } else if (isDoubleLocation(property)) {
             return new DoublePropertyGetNode(property, receiverCheck);
         } else {
             return new ObjectPropertyGetNode(property, receiverCheck);

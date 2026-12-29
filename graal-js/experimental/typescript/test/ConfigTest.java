@@ -1,7 +1,8 @@
 package com.oracle.truffle.js.typescript;
 
-import java.nio.ByteBuffer;
-import java.nio.ByteOrder;
+import java.lang.foreign.Arena;
+import java.lang.foreign.MemorySegment;
+import java.util.Arrays;
 import java.util.ArrayList;
 import java.util.LinkedHashMap;
 import java.util.List;
@@ -90,15 +91,32 @@ final class ConfigTest {
         for (String source : List.of("", "a\0b", "\uD800")) {
             reject(IllegalArgumentException.class, () -> new CompilerOptions(false, null, Map.of(), List.of(""), source));
         }
-        for (int[] invalid : new int[][]{{}, {2}, {0, -2}, {0, -1, Integer.MAX_VALUE}, {0, -1, 0, -2},
-                        {0, -1, 0, 1, Integer.MAX_VALUE}, {0, -1, 0, 0}, {0, -1, 0, 0, 0}, {0, -1, 0, 0, -1},
-                        {0, -1, 0, 0, Integer.MAX_VALUE}, {0, -1, 0, 0, 4, 0}, {0, 1, 255}}) {
-            var bytes = ByteBuffer.allocate(invalid.length * 4).order(ByteOrder.LITTLE_ENDIAN);
-            for (int word : invalid) {
-                bytes.putInt(word);
-            }
-            reject(IllegalStateException.class, () -> TypeScriptConfig.decode(bytes.flip()));
+        snapshot();
+    }
+
+    private static void snapshot() {
+        var writer = new TsConfigWriter();
+        int target = writer.addText(writer.string("./π/*"));
+        int path = writer.addMapping(writer.string("alias/*"), new int[]{target, target});
+        int jsx = writer.string("react");
+        int root = writer.addOptions(false, TsConfigSnapshot.NO_REF, jsx, new int[]{path}, new int[0]);
+        byte[] frame = writer.finish(root);
+        TypeScriptConfig config;
+        try (var arena = Arena.ofConfined()) {
+            var data = arena.allocateFrom(java.lang.foreign.ValueLayout.JAVA_BYTE, frame);
+            config = TypeScriptConfig.decode(OxcBindings.current().borrowConfig(data, frame.length, arena));
         }
+        check(config.compilerOptions().paths().get("alias/*").equals(List.of("./π/*", "./π/*")), config);
+        for (int length : new int[]{0, frame.length - 1, frame.length + 1}) {
+            var invalid = MemorySegment.ofArray(Arrays.copyOf(frame, length));
+            reject(TsConfigException.class, () -> TsConfigSnapshot.fromSegment(invalid));
+        }
+        frame[8] ^= 1; // Layout fingerprint.
+        reject(TsConfigException.class, () -> TsConfigSnapshot.fromSegment(MemorySegment.ofArray(frame)));
+
+        int duplicate = writer.addOptions(false, TsConfigSnapshot.NO_REF, jsx, new int[]{path, path}, new int[0]);
+        var invalid = TsConfigSnapshot.fromSegment(MemorySegment.ofArray(writer.finish(duplicate)));
+        reject(IllegalStateException.class, () -> TypeScriptConfig.decode(invalid));
     }
 
     private static void modes() {

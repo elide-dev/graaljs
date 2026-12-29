@@ -102,6 +102,7 @@ import com.oracle.truffle.api.instrumentation.StandardTags;
 import com.oracle.truffle.api.source.Source;
 import com.oracle.truffle.api.source.SourceSection;
 import com.oracle.truffle.api.strings.TruffleString;
+import com.oracle.truffle.js.lang.JavaScriptLanguage;
 import com.oracle.truffle.js.nodes.JSFrameDescriptor;
 import com.oracle.truffle.js.nodes.JSFrameSlot;
 import com.oracle.truffle.js.nodes.JavaScriptNode;
@@ -171,8 +172,6 @@ public final class BytecodeTranslator extends com.oracle.js.parser.ir.visitor.Tr
     private static final Class<?>[][] TAGS_BY_MASK = createTagsByMask();
 
     private static final InternalSlotId APPLY_CALL_ARGUMENTS = new InternalSlotId("apply-call-arguments", 0);
-
-    private static final boolean DumpBytecode = Boolean.getBoolean("truffle.js.dump");
 
     private Environment environment;
     protected final JSContext context;
@@ -735,14 +734,15 @@ public final class BytecodeTranslator extends com.oracle.js.parser.ir.visitor.Tr
     @Override
     public JavaScriptNode transformFunction(FunctionNode functionNode) {
         ParseResult.Expr functionExpr = transform(functionNode);
-        if (DumpBytecode) {
-            System.out.print(functionExpr);
+        boolean dumpBytecode = BytecodeSourceUnit.dumpBytecode();
+        if (dumpBytecode) {
+            JavaScriptLanguage.getCurrentJSRealm().getOutputWriter().print(functionExpr);
         }
         if (functionExpr instanceof ApplyTag.ApplyTagExpr wrapper) {
             functionExpr = wrapper.result();
         }
-        if (DumpBytecode) {
-            System.out.print(functionExpr);
+        if (dumpBytecode) {
+            JavaScriptLanguage.getCurrentJSRealm().getOutputWriter().print(functionExpr);
         }
         FunctionParseResult parse = (FunctionParseResult) functionExpr;
         if (!functionNode.isModule()) {
@@ -773,8 +773,8 @@ public final class BytecodeTranslator extends com.oracle.js.parser.ir.visitor.Tr
         // result.update(BytecodeConfig.WITH_SOURCE_CONTENT);
         JSBytecodeRootNode functionRootNode = result.getNode(0);
         functionRootNode.setFunctionData(functionData, internalFunctionName, activeScriptOrModule);
-        if (DumpBytecode) {
-            System.out.println(functionRootNode.dump());
+        if (BytecodeSourceUnit.dumpBytecode()) {
+            JavaScriptLanguage.getCurrentJSRealm().getOutputWriter().println(functionRootNode.dump());
         }
         return functionRootNode;
     }
@@ -1139,7 +1139,7 @@ public final class BytecodeTranslator extends com.oracle.js.parser.ir.visitor.Tr
     }
 
     private static void printParse(FunctionNode functionNode) {
-        System.out.printf(new PrintVisitor(functionNode).toString());
+        JavaScriptLanguage.getCurrentJSRealm().getOutputWriter().print(new PrintVisitor(functionNode));
     }
 
     private ParseResult.Expr finishDerivedConstructorBody(FunctionNode function, ParseResult.Expr body) {

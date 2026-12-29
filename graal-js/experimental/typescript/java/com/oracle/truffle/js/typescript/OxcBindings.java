@@ -77,6 +77,10 @@ class OxcBindings {
         return TsNativesFFM.config(code, length, data, size);
     }
 
+    TsConfigSnapshot borrowConfig(MemorySegment data, long length, Arena scope) {
+        return TsConfigSnapshot.fromSegment(data, length, scope);
+    }
+
     void free(MemorySegment data, long length) throws Throwable {
         TsNativesFFM.free(data, length);
     }

@@ -16,6 +16,7 @@ mkdir -p "$classes"
 # the application classpath and include Myna's generated image configuration.
 javac -Werror -Xlint:unchecked,rawtypes -proc:none -d "$classes" \
     -cp "$sdk/svm-shared.jar:$sdk/svm-guest-staging.jar:$sdk/svm-guest.jar" \
+    "$gen"/TsConfig{Exception,Snapshot,Writer,NativeSnapshot}.java \
     "$gen/TsNatives.java" "$gen/TsNativesDirectives.java" "$gen/OxcLayout.java" \
     java/com/oracle/truffle/js/typescript/OxcMemory.java svm/*.java
 cp -R "$gen/META-INF" "$classes"

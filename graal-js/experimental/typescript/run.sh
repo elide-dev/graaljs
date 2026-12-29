@@ -2,7 +2,7 @@
 set -euo pipefail
 cd "$(dirname "$0")"
 source ./toolchain.sh
-: "${MYNA_JAR:?Point MYNA_JAR at the Elide-pinned Myna 0.30.0 jar}"
+: "${MYNA_JAR:?Point MYNA_JAR at the Elide-pinned Myna 0.31.0 jar}"
 : "${MX_ALT_OUTPUT_ROOT:?Use an isolated mx output root}"
 export CARGO_TARGET_DIR="${CARGO_TARGET_DIR:-$MX_ALT_OUTPUT_ROOT/ts-native}"
 out="$MX_ALT_OUTPUT_ROOT/ts"
@@ -55,7 +55,7 @@ elif [[ $1 == --jit-check ]]; then
 fi
 # Drop obsolete frontend classes when a source or generated binding disappears.
 rm -rf -- "$out/com/oracle/truffle/js/typescript"
-javac -Xlint:unchecked,rawtypes -Werror -d "$out" -cp "$cp" -processorpath "$MX_ALT_OUTPUT_ROOT/truffle/dists/truffle-dsl-processor.jar" "$gen/TsNativesFFM.java" "$gen/OxcLayout.java" "${sources[@]}"
+javac -Xlint:unchecked,rawtypes -Werror -d "$out" -cp "$cp" -processorpath "$MX_ALT_OUTPUT_ROOT/truffle/dists/truffle-dsl-processor.jar" "$gen"/TsConfig{Exception,Snapshot,Writer}.java "$gen/TsNativesFFM.java" "$gen/OxcLayout.java" "${sources[@]}"
 run_typescript() {
     "${host[@]}" java "${vm_flags[@]}" --enable-native-access=ALL-UNNAMED -Djava.library.path="$CARGO_TARGET_DIR/$ts_target/$profile" -cp "$out:$cp" com.oracle.truffle.js.typescript."$main" "$@"
 }

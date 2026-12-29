@@ -4,11 +4,17 @@ import java.util.Objects;
 import com.oracle.truffle.js.typescript.TypeScript;
 import com.oracle.truffle.js.typescript.TypeScript.ModuleReference;
 import com.oracle.truffle.js.typescript.TypeScript.ReferenceKind;
+import com.oracle.truffle.js.typescript.TypeScriptConfig;
 
 /** An external tooling client. No engine, context, module loader, JSX runtime or guest execution. */
 public final class PackagedAnalysis {
     public static void main(String[] args) {
         System.load(args[0]);
+        var options = TypeScriptConfig.parse("""
+                        {"compilerOptions":{"baseUrl":"π","paths":{"alias/*":["first/*","second/*"]}}}
+                        """).compilerOptions();
+        equal("π", options.baseUrl());
+        equal(List.of("first/*", "second/*"), options.paths().get("alias/*"));
         String source = "/* 🪐 */\r\n" + """
                         import type { A } from 'types';
                         import { type B, unused } from 'missing'; // keep

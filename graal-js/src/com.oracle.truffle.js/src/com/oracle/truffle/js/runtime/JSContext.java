@@ -942,8 +942,9 @@ public class JSContext {
     }
 
     public static JSContext createContext(Evaluator evaluator, JavaScriptLanguage language, TruffleLanguage.Env env) {
-        JSContextOptions contextOptions = JSContextOptions.fromOptionValues(env.getSandboxPolicy(), env.getOptions());
-        JSLanguageOptions languageOptions = JSLanguageOptions.fromContextOptions(env.getSandboxPolicy(), contextOptions);
+        var policy = language.getSandboxPolicy();
+        JSContextOptions contextOptions = JSContextOptions.fromOptionValues(policy, env.getOptions());
+        JSLanguageOptions languageOptions = JSLanguageOptions.fromContextOptions(policy, contextOptions);
         JSContext context = new JSContext(evaluator, language, languageOptions, env);
         if (!env.isPreInitialization()) {
             context.updateStableOptions(contextOptions, StableContextOptionValue.UpdateKind.INITIALIZE);
@@ -1659,6 +1660,8 @@ public class JSContext {
         return regexValidateOptions;
     }
 
+    // The first miss installs a non-null, compilation-final result before returning.
+    @SuppressWarnings("TruffleDeoptLoop")
     public Object getTRegexEmptyResult() {
         if (tRegexEmptyResult == null) {
             CompilerDirectives.transferToInterpreterAndInvalidate();

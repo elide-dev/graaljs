@@ -27,7 +27,7 @@ if [[ -n ${TS_HOST_ARCHIVE:-} ]]; then
     archive=$(realpath -e "$TS_HOST_ARCHIVE")
     link=("-H:NativeLinkerOption=$archive")
 else
-    : "${MYNA_JAR:?Point MYNA_JAR at Myna 0.30.0 or supply TS_HOST_ARCHIVE}"
+    : "${MYNA_JAR:?Point MYNA_JAR at Myna 0.31.0 or supply TS_HOST_ARCHIVE}"
     cargo build --quiet --release --config .cargo/elide-lto.toml --locked
     libdir=$(realpath "$CARGO_TARGET_DIR/$ts_target/release")
     link=("-H:NativeLinkerOption=-L$libdir" -H:NativeLinkerOption=-lgraaljs_typescript)

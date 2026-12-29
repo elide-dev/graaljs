@@ -533,10 +533,6 @@ impl<'a> Visit<'a> for Scan<'_, '_> {
     }
 }
 
-fn word(out: &mut Vec<u8>, value: u32) {
-    out.extend(value.to_le_bytes());
-}
-
 fn declarations<'a>(arena: &'a Allocator, text: &'a str) -> Result<&'a mut [OxcFact], String> {
     let program = parse_program(arena, text, SourceType::d_ts(), false)?;
     let scan = scan(arena, &program, Output::Facts)?;
@@ -626,8 +622,9 @@ mod tests {
     fn scan_sizing_matches_oxc_for_every_projection() {
         for text in [
             "",
-            include_str!("../flow.ts"),
-            include_str!("../modules/async.mts"),
+            // Consumers vendor src/ independently of the Java integration fixtures.
+            "const ok = (n: number) => n > 0; for (let i = 0; i < 3; i++) { if (!ok(i)) continue; }",
+            "async function f(): Promise<number> { const m = await import('./m'); return m.x; } await f();",
             "import {type T, x} from 'lib'; type Alias = T; export {x};",
             "var a; var a; function f<T>(v: T) { return () => v as T; }",
             "function f({x}: {x: number}) { try { return x; } catch (e) { throw e; } }",

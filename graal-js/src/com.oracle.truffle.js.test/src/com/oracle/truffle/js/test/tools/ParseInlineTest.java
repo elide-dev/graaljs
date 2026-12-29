@@ -44,6 +44,7 @@ import static org.hamcrest.CoreMatchers.containsString;
 import static org.hamcrest.MatcherAssert.assertThat;
 import static org.junit.Assert.assertEquals;
 import static org.junit.Assert.assertNotNull;
+import static org.junit.Assert.assertSame;
 import static org.junit.Assert.assertTrue;
 
 import org.graalvm.polyglot.Context;
@@ -92,13 +93,16 @@ public class ParseInlineTest {
                             final String line = eventContext.getInstrumentedSourceSection().getCharacters().toString();
                             assertThat(line, containsString(tester.expectedContext));
                             final Source source = Source.newBuilder(info.getId(), tester.evalInContext, "eval in context").internal(true).build();
-                            ExecutableNode fragment = env.parseInline(source, eventContext.getInstrumentedNode(), frame.materialize());
+                            var location = eventContext.getInstrumentedNode();
+                            var parent = location.getParent();
+                            ExecutableNode fragment = env.parseInline(source, location, frame.materialize());
                             if (fragment != null) {
                                 insert(fragment);
                                 Object result = null;
                                 try {
                                     result = fragment.execute(frame);
                                 } finally {
+                                    assertSame(parent, location.getParent());
                                     tester.result = result;
                                 }
                             }

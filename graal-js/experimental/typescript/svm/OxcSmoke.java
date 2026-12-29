@@ -9,6 +9,7 @@ import java.util.concurrent.FutureTask;
 import org.graalvm.nativeimage.PinnedObject;
 import org.graalvm.nativeimage.UnmanagedMemory;
 import org.graalvm.nativeimage.c.function.CFunction;
+import org.graalvm.nativeimage.c.type.CCharPointerPointer;
 import org.graalvm.nativeimage.c.type.WordPointer;
 import org.graalvm.word.PointerBase;
 import org.graalvm.word.WordFactory;
@@ -44,7 +45,7 @@ final class OxcSmoke {
         });
         Thread.startVirtualThread(task);
         task.get();
-        System.out.println("Native Image Oxc script, ES module, edits and type facts passed on platform and virtual threads with Shenandoah and shared mimalloc");
+        System.out.println("Native Image Oxc script, ES module, edits, type facts and config snapshots passed on platform and virtual threads with Shenandoah and shared mimalloc");
     }
 
     private static void exercise() {
@@ -54,6 +55,7 @@ final class OxcSmoke {
         try {
             require(inMimalloc(view) != 0);
             WordPointer slot = WordFactory.pointer(view.rawValue() + TsNatives.OxcView.SIZE);
+            config(WordFactory.pointer(view.rawValue()), slot);
             reusable(view, slot);
             for (int flags : new int[]{AUTO, STRIP, TYPED}) {
                 parse("const π: number = 42; π", flags, view, slot);
@@ -63,6 +65,28 @@ final class OxcSmoke {
             parse("import { unused } from './absent'; export default async () => await 42", MODULE, view, slot);
         } finally {
             UnmanagedMemory.free(view);
+        }
+    }
+
+    private static void config(CCharPointerPointer data, WordPointer size) {
+        byte[] input = """
+                        {"compilerOptions":{"baseUrl":"π","paths":{"alias/*":["first/*","second/*"]}}}
+                        """.getBytes(StandardCharsets.UTF_8);
+        try (var pin = PinnedObject.create(input)) {
+            require(TsNatives.config(pin.addressOfArrayElement(0), input.length, data, size) == 0);
+        }
+        var address = data.read();
+        long length = size.read().rawValue();
+        try {
+            require(inMimalloc(address) != 0);
+            var snapshot = TsConfigNativeSnapshot.fromPointer(WordFactory.pointer(address.rawValue()), length);
+            var options = snapshot.optionsCursor(snapshot.rootRow());
+            require("π".equals(options.baseUrl()) && options.pathsCount() == 1);
+            var mapping = snapshot.mappingCursor(options.pathsAt(0));
+            require("alias/*".equals(mapping.pattern()) && mapping.targetsCount() == 2);
+            require("second/*".equals(snapshot.text_value(mapping.targetsAt(1))));
+        } finally {
+            TsNatives.free(address, length);
         }
     }
 

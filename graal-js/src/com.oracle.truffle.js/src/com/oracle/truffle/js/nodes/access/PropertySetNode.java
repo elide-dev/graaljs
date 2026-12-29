@@ -44,7 +44,6 @@ import com.oracle.truffle.api.CompilerDirectives;
 import com.oracle.truffle.api.CompilerDirectives.CompilationFinal;
 import com.oracle.truffle.api.CompilerDirectives.TruffleBoundary;
 import com.oracle.truffle.api.HostCompilerDirectives.InliningCutoff;
-import com.oracle.truffle.api.TruffleLanguage;
 import com.oracle.truffle.api.dsl.NeverDefault;
 import com.oracle.truffle.api.interop.ArityException;
 import com.oracle.truffle.api.interop.InteropLibrary;
@@ -100,7 +99,6 @@ import com.oracle.truffle.js.runtime.util.JSClassProfile;
 /**
  * @see WritePropertyNode
  */
-@SuppressWarnings("deprecation")
 public class PropertySetNode extends PropertyCacheNode<PropertySetNode.SetCacheNode> {
     private final boolean isGlobal;
     private final boolean isStrict;
@@ -108,6 +106,8 @@ public class PropertySetNode extends PropertyCacheNode<PropertySetNode.SetCacheN
     private final boolean declaration;
     private final boolean superProperty;
     private final byte attributeFlags;
+    // Read and updated only while specializing in the interpreter.
+    @SuppressWarnings("TruffleMutableNodeField")
     private boolean propertyAssumptionCheckEnabled;
     @Child protected SetCacheNode cacheNode;
 
@@ -182,7 +182,7 @@ public class PropertySetNode extends PropertyCacheNode<PropertySetNode.SetCacheN
                 Shape shape = receiverCheck.getShape();
                 if (isDynamicObject(thisObj, shape)) {
                     JSDynamicObject jsobj = castDynamicObject(thisObj, shape);
-                    guard = shape.check(jsobj);
+                    guard = jsobj.getShape() == shape;
                     castObj = jsobj;
                     if (!shape.getValidAssumption().isValid()) {
                         continue;
@@ -228,7 +228,7 @@ public class PropertySetNode extends PropertyCacheNode<PropertySetNode.SetCacheN
                 Shape shape = receiverCheck.getShape();
                 if (isDynamicObject(thisObj, shape)) {
                     JSDynamicObject jsobj = castDynamicObject(thisObj, shape);
-                    guard = shape.check(jsobj);
+                    guard = jsobj.getShape() == shape;
                     castObj = jsobj;
                     if (!shape.getValidAssumption().isValid()) {
                         continue;
@@ -274,7 +274,7 @@ public class PropertySetNode extends PropertyCacheNode<PropertySetNode.SetCacheN
                 Shape shape = receiverCheck.getShape();
                 if (isDynamicObject(thisObj, shape)) {
                     JSDynamicObject jsobj = castDynamicObject(thisObj, shape);
-                    guard = shape.check(jsobj);
+                    guard = jsobj.getShape() == shape;
                     castObj = jsobj;
                     if (!shape.getValidAssumption().isValid()) {
                         continue;
@@ -320,7 +320,7 @@ public class PropertySetNode extends PropertyCacheNode<PropertySetNode.SetCacheN
                 Shape shape = receiverCheck.getShape();
                 if (isDynamicObject(thisObj, shape)) {
                     JSDynamicObject jsobj = castDynamicObject(thisObj, shape);
-                    guard = shape.check(jsobj);
+                    guard = jsobj.getShape() == shape;
                     castObj = jsobj;
                     if (!shape.getValidAssumption().isValid()) {
                         continue;
@@ -358,7 +358,7 @@ public class PropertySetNode extends PropertyCacheNode<PropertySetNode.SetCacheN
 
     @Override
     protected void setCacheNode(SetCacheNode cache) {
-        this.cacheNode = cache;
+        this.cacheNode = insert(cache);
     }
 
     public abstract static class SetCacheNode extends PropertyCacheNode.CacheNode<SetCacheNode> {
@@ -374,6 +374,8 @@ public class PropertySetNode extends PropertyCacheNode<PropertySetNode.SetCacheN
         }
 
         @Override
+        // Build the chain off-tree. setCacheNode adopts it once all links are in place.
+        @SuppressWarnings("TruffleChildWriteWithoutInsert")
         protected final void setNext(SetCacheNode next) {
             this.next = next;
         }
@@ -404,6 +406,8 @@ public class PropertySetNode extends PropertyCacheNode<PropertySetNode.SetCacheN
         }
     }
 
+    // Write the guarded slot without redispatching or changing the shape on a type miss.
+    @SuppressWarnings({"deprecation", "TruffleDeprecatedApi"})
     public static final class ObjectPropertySetNode extends LinkedPropertySetNode {
         private final Location location;
 
@@ -449,7 +453,7 @@ public class PropertySetNode extends PropertyCacheNode<PropertySetNode.SetCacheN
         @Override
         protected boolean setValue(Object thisObj, Object value, Object receiver, PropertySetNode root, boolean guard) {
             JSDynamicObject store = receiverCheck.getStore(thisObj);
-            boolean ret = ((PropertyProxy) location.get(store, guard)).set(store, value);
+            boolean ret = ((PropertyProxy) readLocation(location, store, guard)).set(store, value);
             if (!ret && isStrict) {
                 errorBranch.enter();
                 throw Errors.createTypeErrorNotWritableProperty(root.getKey(), thisObj, this);
@@ -458,6 +462,8 @@ public class PropertySetNode extends PropertyCacheNode<PropertySetNode.SetCacheN
         }
     }
 
+    // Write the guarded slot without redispatching or changing the shape on a type miss.
+    @SuppressWarnings({"deprecation", "TruffleDeprecatedApi"})
     public static final class IntPropertySetNode extends LinkedPropertySetNode {
 
         private final com.oracle.truffle.api.object.IntLocation location;
@@ -501,6 +507,8 @@ public class PropertySetNode extends PropertyCacheNode<PropertySetNode.SetCacheN
         }
     }
 
+    // Write the guarded slot without redispatching or changing the shape on a type miss.
+    @SuppressWarnings({"deprecation", "TruffleDeprecatedApi"})
     public static final class DoublePropertySetNode extends LinkedPropertySetNode {
         private final com.oracle.truffle.api.object.DoubleLocation location;
 
@@ -591,7 +599,7 @@ public class PropertySetNode extends PropertyCacheNode<PropertySetNode.SetCacheN
         @Override
         protected boolean setValue(Object thisObj, Object value, Object receiver, PropertySetNode root, boolean guard) {
             JSDynamicObject store = receiverCheck.getStore(thisObj);
-            Accessor accessor = (Accessor) location.get(store, guard);
+            Accessor accessor = (Accessor) readLocation(location, store, guard);
 
             Object setter = accessor.getSetter();
             if (setter != Undefined.instance) {
@@ -949,8 +957,7 @@ public class PropertySetNode extends PropertyCacheNode<PropertySetNode.SetCacheN
         // in nashorn-compat mode, `javaObj.xyz = a` can mean `javaObj.setXyz(a)`.
         private boolean tryInvokeSetter(Object thisObj, Object value, PropertySetNode root) {
             assert context.isOptionNashornCompatibilityMode();
-            TruffleLanguage.Env env = getRealm().getEnv();
-            if (env.isHostObject(thisObj)) {
+            if (interop.isHostObject(thisObj)) {
                 TruffleString setterKey = root.getAccessorKey(Strings.SET);
                 if (setterKey == null) {
                     return false;
@@ -1086,9 +1093,9 @@ public class PropertySetNode extends PropertyCacheNode<PropertySetNode.SetCacheN
                 return createRedefinePropertyNode(key, shapeCheck, shapeCheck.getShape(), property);
             }
 
-            if (property.getLocation() instanceof com.oracle.truffle.api.object.IntLocation) {
+            if (isIntLocation(property)) {
                 return new IntPropertySetNode(property, shapeCheck);
-            } else if (property.getLocation() instanceof com.oracle.truffle.api.object.DoubleLocation) {
+            } else if (isDoubleLocation(property)) {
                 return new DoublePropertySetNode(property, shapeCheck);
             } else {
                 return new ObjectPropertySetNode(property, shapeCheck);
@@ -1235,9 +1242,9 @@ public class PropertySetNode extends PropertyCacheNode<PropertySetNode.SetCacheN
         assert JSProperty.isData(property) && !JSProperty.isDataSpecial(property) : property;
         PropertyGetNode.CombinedShapeCheckNode shapeCheck = new PropertyGetNode.CombinedShapeCheckNode(parentShape, cacheShape);
 
-        if (property.getLocation() instanceof com.oracle.truffle.api.object.IntLocation) {
+        if (isIntLocation(property)) {
             return new IntPropertySetNode(property, shapeCheck);
-        } else if (property.getLocation() instanceof com.oracle.truffle.api.object.DoubleLocation) {
+        } else if (isDoubleLocation(property)) {
             return new DoublePropertySetNode(property, shapeCheck);
         } else {
             return new ObjectPropertySetNode(property, shapeCheck);

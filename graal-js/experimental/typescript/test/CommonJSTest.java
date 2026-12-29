@@ -26,6 +26,11 @@ final class CommonJSTest {
     }
 
     private static void fixtures(Path dir) throws IOException {
+        Files.writeString(dir.resolve("broken.ts"), "const ok: number = 1;\nconst bad: = ok;\n");
+        Files.writeString(dir.resolve("catch.cts"), """
+                        try { require('./broken.ts'); }
+                        catch (e) { module.exports = e instanceof SyntaxError && e.message.includes('broken.ts:2:11 Unexpected token'); }
+                        """);
         Files.writeString(dir.resolve("entry.ts"), """
                         const privateValue: number = 2;
                         const first = require('./dep.ts');
@@ -114,6 +119,7 @@ final class CommonJSTest {
             var literal = Source.newBuilder("ts", "module.exports = " + i, "literal.cts").mimeType("application/typescript").buildLiteral();
             check(context.eval(literal).asInt() == i, "reused a different in-memory module with the same display name");
         }
+        check(context.eval(file(dir, "catch.cts")).asBoolean(), "require() syntax error");
         check(context.eval(file(dir, "read-target.cts")).asBoolean(), "required wrapper new.target");
         var target = Source.newBuilder("ts", "module.exports = new.target === undefined", "entry.cts").mimeType(OXC).buildLiteral();
         check(context.eval(target).asBoolean(), "entry wrapper new.target");

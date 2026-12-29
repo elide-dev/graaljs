@@ -20,6 +20,14 @@ mx build --dependencies GRAALJS_TYPESCRIPT,TRUFFLE_RUNTIME
 ./experimental/typescript/package-test.sh
 ```
 
+Entry parsing, TypeScript imports and CommonJS report guest `SyntaxError`
+objects. A located diagnostic normally shows the file, one-based line,
+zero-based column, source line and caret. With `js.v8-compat` the message
+contains only the parser detail. Use `PolyglotException.getSourceLocation()`
+for the original source section and its one-based line and column in either
+mode. The standalone analysis API reports `TypeScript.AnalysisException`
+without creating a realm.
+
 For the JVM, load a host library that exports the seam via `System.load` in the
 same class loader before parsing, or put `libgraaljs_typescript.so` on
 `java.library.path`. Enable native access for `org.graalvm.js.typescript` on

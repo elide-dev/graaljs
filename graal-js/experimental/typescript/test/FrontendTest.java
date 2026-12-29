@@ -67,7 +67,7 @@ public final class FrontendTest {
             context.parse(input);
             throw new AssertionError(input);
         } catch (PolyglotException e) {
-            check(e.isSyntaxError() && !e.isInternalError(), e);
+            check(e.isSyntaxError() && !e.isInternalError() && e.getMessage().startsWith("SyntaxError: "), e);
         }
     }
 
@@ -78,7 +78,10 @@ public final class FrontendTest {
             throw new AssertionError(source);
         } catch (PolyglotException error) {
             check(error.isSyntaxError() && !error.isInternalError(), error);
-            check(error.getMessage().contains("broken.ts:" + line + ":" + column + ":"), error);
+            check(error.getMessage().startsWith("SyntaxError: broken.ts:" + line + ":" + (column - 1) + " "), error);
+            if (text.startsWith("\t")) {
+                check(error.getMessage().endsWith(System.lineSeparator() + text + System.lineSeparator() + "\t      ^"), error);
+            }
             var section = error.getSourceLocation();
             check(section != null && section.getSource().equals(source), error);
             check(section.getStartLine() == line && section.getStartColumn() == column, section);
@@ -91,6 +94,8 @@ public final class FrontendTest {
             checkSyntaxLocation(context, mime, "let ok = 1;\nlet = ;\n", 2, 7, 18, ";");
             String unicode = "let π = 1;\r\n/* 🚀 */ let = ;\n";
             checkSyntaxLocation(context, mime, unicode, 2, 16, unicode.lastIndexOf(';'), ";");
+            String tab = "\tlet = ;";
+            checkSyntaxLocation(context, mime, tab, 1, 8, tab.indexOf(';'), ";");
             String unfinished = "const a =\n";
             checkSyntaxLocation(context, mime, unfinished, 2, 1, unfinished.length(), "");
         }
@@ -217,6 +222,16 @@ public final class FrontendTest {
     }
 
     private static void options(boolean bci) {
+        try (var context = Context.newBuilder("js", "ts").allowExperimentalOptions(true)
+                        .option("js.bci", Boolean.toString(bci)).option("js.v8-compat", "true").build()) {
+            try {
+                context.parse(oxc("const bad: = 1", "raw.ts"));
+                throw new AssertionError("Invalid TypeScript accepted");
+            } catch (PolyglotException error) {
+                check(error.isSyntaxError() && error.getMessage().equals("SyntaxError: Unexpected token"), error);
+                check(error.getSourceLocation().getStartColumn() == 12, error);
+            }
+        }
         for (String option : List.of("js.strict", "js.const-as-var", "js.ecmascript-version")) {
             String value = option.equals("js.ecmascript-version") ? "2020" : "true";
             try (var context = Context.newBuilder("js", "ts").allowExperimentalOptions(true)

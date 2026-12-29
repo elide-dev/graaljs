@@ -1,9 +1,14 @@
+import java.io.IOException;
 import java.nio.file.Files;
 import java.nio.file.Path;
+import java.nio.file.StandardOpenOption;
 import java.util.Map;
 
 import org.graalvm.polyglot.Context;
+import org.graalvm.polyglot.PolyglotAccess;
+import org.graalvm.polyglot.PolyglotException;
 import org.graalvm.polyglot.Source;
+import org.graalvm.polyglot.io.IOAccess;
 
 /** Run outside the frontend package with just the published JARs on the class or module path. */
 public final class PackagedFrontend {
@@ -39,6 +44,63 @@ public final class PackagedFrontend {
             for (String mime : new String[]{"application/typescript+tsx", "application/javascript+jsx"}) {
                 context.parse(Source.newBuilder("ts", "export default <div/>", "view").mimeType(mime).build());
             }
+        }
+        syntaxErrors();
+    }
+
+    private static void syntaxErrors() throws IOException {
+        String broken = "const ok: number = 1;\nconst bad: = ok;\n";
+        try (var context = Context.newBuilder("js", "ts").allowExperimentalOptions(true).option("js.esm-eval-returns-exports", "true")
+                        .allowPolyglotAccess(PolyglotAccess.newBuilder().allowEval("js", "ts").build())
+                        .allowIO(IOAccess.newBuilder().allowHostFileAccess(true).build()).build()) {
+            // Explicit TypeScript and the default stripping path must agree.
+            for (String mime : new String[]{"application/typescript", null}) {
+                var source = Source.newBuilder("ts", broken, "broken.ts").mimeType(mime).buildLiteral();
+                expectSyntaxError(source, () -> context.parse(source));
+                expectSyntaxError(source, () -> context.eval(source));
+            }
+
+            var evaluate = context.eval("js", """
+                            globalThis.checkedMessage = e => {
+                                if (!(e instanceof SyntaxError) || e.name !== 'SyntaxError') throw new Error('Wrong error: ' + e);
+                                return e.message;
+                            };
+                            source => {
+                                try { Polyglot.eval('ts', source); }
+                                catch (e) { return checkedMessage(e); }
+                                throw new Error('Invalid TypeScript accepted');
+                            }
+                            """);
+            checkDiagnostic(evaluate.execute(broken).asString(), "");
+
+            Files.writeString(Path.of("broken.ts"), broken, StandardOpenOption.CREATE_NEW);
+            var importer = Files.writeString(Path.of("catch.mts"), "export default await import('./broken.ts').catch(checkedMessage);",
+                            StandardOpenOption.CREATE_NEW);
+            var exports = context.eval(Source.newBuilder("ts", importer.toFile()).build());
+            checkDiagnostic(exports.getMember("default").asString(), "broken.ts");
+        }
+    }
+
+    private static void expectSyntaxError(Source source, Runnable action) {
+        try {
+            action.run();
+            throw new AssertionError("Invalid TypeScript accepted: " + source);
+        } catch (PolyglotException error) {
+            var location = error.getSourceLocation();
+            if (!error.isGuestException() || !error.isSyntaxError() || !error.getMessage().startsWith("SyntaxError: ") ||
+                            location == null || !source.equals(location.getSource()) || location.getStartLine() != 2 || location.getStartColumn() != 12 ||
+                            !location.getCharacters().toString().equals("=")) {
+                throw new AssertionError("Expected a SyntaxError at the assignment token, got " + location, error);
+            }
+            checkDiagnostic(error.getMessage(), source.getName());
+        }
+    }
+
+    // Displayed columns are zero-based. Prefixes can include an absolute path or a synthetic eval name.
+    private static void checkDiagnostic(String message, String file) {
+        String diagnostic = String.join(System.lineSeparator(), file + ":2:11 Unexpected token", "const bad: = ok;", "           ^");
+        if (!message.stripTrailing().endsWith(diagnostic)) {
+            throw new AssertionError(message);
         }
     }
 }

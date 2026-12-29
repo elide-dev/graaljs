@@ -98,7 +98,7 @@ final class OxcEnums {
         for (int i = 0; i < count; i++) {
             var member = memberName(script, scope, first + (long) i * TSEnumMember.SIZE + TSEnumMember.id, depth);
             if (names.put(member.getName(), member) != null) {
-                throw new TypeScriptSyntaxError("Duplicate enum member " + member.getName());
+                throw new TypeScriptSyntaxError("Duplicate enum member " + member.getName(), member.getStart());
             }
         }
         // The bindings are visible throughout the initializer list, including

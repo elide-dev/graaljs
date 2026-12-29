@@ -1,60 +1,49 @@
 package com.oracle.truffle.js.typescript;
 
-import com.oracle.truffle.api.exception.AbstractTruffleException;
-import com.oracle.truffle.api.interop.ExceptionType;
-import com.oracle.truffle.api.interop.InteropLibrary;
-import com.oracle.truffle.api.interop.UnsupportedMessageException;
-import com.oracle.truffle.api.library.ExportLibrary;
-import com.oracle.truffle.api.library.ExportMessage;
+import com.oracle.js.parser.ErrorManager;
+import com.oracle.js.parser.Token;
+import com.oracle.js.parser.TokenType;
 import com.oracle.truffle.api.source.Source;
-import com.oracle.truffle.api.source.SourceSection;
+import com.oracle.truffle.js.lang.JavaScriptLanguage;
+import com.oracle.truffle.js.runtime.Errors;
+import com.oracle.truffle.js.runtime.JSException;
 
-@ExportLibrary(InteropLibrary.class)
-final class TypeScriptSyntaxError extends AbstractTruffleException {
+/** A parser failure can occur without a JS realm. Only guest entry points create the JS error. */
+final class TypeScriptSyntaxError extends RuntimeException {
     private static final long serialVersionUID = 1L;
-    private final SourceSection section;
+    private final int offset;
 
     TypeScriptSyntaxError(String message) {
-        this(message, null);
+        this(message, -1);
     }
 
-    private TypeScriptSyntaxError(String message, SourceSection section) {
-        super(message);
-        this.section = section;
+    TypeScriptSyntaxError(String message, int offset) {
+        super(message, null, false, false);
+        this.offset = offset;
     }
 
     static TypeScriptSyntaxError fromDiagnostic(Source input, String detail) {
-        CharSequence text = input.getCharacters();
-        var diagnostic = OxcDiagnostic.decode(text, detail);
-        int index = diagnostic.offset();
-        if (index < 0) {
+        var diagnostic = OxcDiagnostic.decode(input.getCharacters(), detail);
+        if (diagnostic.offset() < 0) {
             return new TypeScriptSyntaxError(input.getName() + " " + detail);
         }
-        int length = index == text.length() ? 0 : Character.charCount(Character.codePointAt(text, index));
-        var section = input.createSection(index, length);
-        String message = input.getName() + ":" + section.getStartLine() + ":" + section.getStartColumn() + ": " + diagnostic.message();
-        return new TypeScriptSyntaxError(message, section);
+        return new TypeScriptSyntaxError(diagnostic.message(), diagnostic.offset());
     }
 
-    SourceSection section() {
-        return section;
-    }
-
-    @ExportMessage
-    boolean hasSourceLocation() {
-        return section != null;
-    }
-
-    @ExportMessage
-    SourceSection getSourceLocation() throws UnsupportedMessageException {
-        if (section == null) {
-            throw UnsupportedMessageException.create();
+    JSException asJSException(Source input) {
+        if (offset < 0) {
+            return Errors.createSyntaxError(getMessage());
         }
-        return section;
-    }
-
-    @ExportMessage
-    ExceptionType getExceptionType() {
-        return ExceptionType.PARSE_ERROR;
+        CharSequence text = input.getCharacters();
+        int length = offset == text.length() ? 0 : Character.charCount(Character.codePointAt(text, offset));
+        var section = input.createSection(offset, length);
+        String message = getMessage();
+        // Truffle reports one-based columns. GraalJS formats zero-based columns and preserves tabs.
+        if (!JavaScriptLanguage.getCurrentLanguage().getJSContext().isOptionV8CompatibilityMode() && offset <= Token.LENGTH_MASK) {
+            var source = com.oracle.js.parser.Source.sourceFor(input.getName(), text, false);
+            long token = Token.toDesc(TokenType.ERROR, offset, length);
+            message = ErrorManager.format(message, source, section.getStartLine(), section.getStartColumn() - 1, token);
+        }
+        return Errors.createSyntaxError(message, this, section, false);
     }
 }

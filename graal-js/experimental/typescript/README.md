@@ -35,6 +35,18 @@ directory. A host crate can import the parser directly with a path dependency.
 graaljs-typescript = { path = "../graaljs/graal-js/experimental/typescript" }
 ```
 
+Use the same GraalJS tag for the JARs and native crate. For example, JSX
+requires a parser flag that earlier builds of ABI 12 do not recognize.
+
+If the host also uses Oxc for tooling, build both in one Cargo graph. Match
+the Git URL and exact `rev` in [Cargo.toml](Cargo.toml) across the host's
+Oxc dependencies and any workspace `[patch.crates-io]` entries. Cargo combines
+the requested features for each shared target dependency. The frontend can
+keep its minimal parser features even when the host enables code generation.
+Check `cargo tree --locked -e normal -i oxc_parser` with the host's target and
+features enabled. Both paths should reach one package. Link that host library
+once and omit a separate parser library.
+
 Include `extern crate graaljs_typescript as _;` in the host library to retain the
 exported C functions. The checked-in Rust bindings and layout assertions support
 dependency builds without running Java, Python or nested Cargo. The embedding
@@ -124,8 +136,9 @@ TS_HOST_ARCHIVE=/absolute/path/libhost.a TS_PREINIT_LIBRARY=/absolute/path/libho
 
 Use Linux x86-64 with Haswell features, a JDK 25, mx, rustup, Python 3 and a sibling
 Graal checkout at the suite pin. The frontend uses Elide's Myna 0.30.0
-and [elide-tools/oxc 0.165.1](https://github.com/elide-tools/oxc/commit/45f05d2d878349733d089394a0dc902b89fa4830).
-The tsconfig parser uses `oxc_resolver` 11.25.0, pinned to Elide's Rolldown integration.
+and [elide-tools/oxc 0.165.1](https://github.com/elide-tools/oxc/commit/07d542310e4275517b47d8117343a5b052ec76a8).
+The standalone lockfile selects `oxc_resolver` 11.25.1. The manifest accepts
+the same compatible versions as Elide's Rolldown integration.
 Set MYNA_JAR to the absolute path of the generator from Elide's toolchain.
 From the graal-js suite directory run the following.
 
@@ -208,7 +221,7 @@ TS_RELEASE=1 ./run.sh --corpus --translate < valid-files.txt
 TS_RELEASE=1 ./run.sh --corpus --reject < invalid-files.txt
 ```
 
-The Oxc fork at `45f05d2` includes focused grammar fixtures under
+The Oxc fork at `07d5423` includes focused grammar fixtures under
 `tasks/coverage/misc`. The four configurations reject all 207 TypeScript
 files in `fail`. Of the 102 files in `pass`, 96 are supported. Four use
 legacy parameter decorators. The remaining two exercise a generic named

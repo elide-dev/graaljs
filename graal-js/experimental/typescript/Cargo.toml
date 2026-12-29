@@ -13,15 +13,15 @@ crate-type = ["cdylib", "rlib"]
 [dependencies]
 # Only collect syntax, type spans and semantic references. GraalJS handles
 # regex execution. Neither a regex AST nor transform/codegen is needed.
-oxc_allocator = { git = "https://github.com/elide-tools/oxc.git", rev = "45f05d2d878349733d089394a0dc902b89fa4830" }
-oxc_parser = { default-features = false, git = "https://github.com/elide-tools/oxc.git", rev = "45f05d2d878349733d089394a0dc902b89fa4830" }
-oxc_ast = { git = "https://github.com/elide-tools/oxc.git", rev = "45f05d2d878349733d089394a0dc902b89fa4830" }
-oxc_ast_visit = { git = "https://github.com/elide-tools/oxc.git", rev = "45f05d2d878349733d089394a0dc902b89fa4830" }
-oxc_span = { git = "https://github.com/elide-tools/oxc.git", rev = "45f05d2d878349733d089394a0dc902b89fa4830" }
-oxc_str = { git = "https://github.com/elide-tools/oxc.git", rev = "45f05d2d878349733d089394a0dc902b89fa4830" }
-oxc_semantic = { git = "https://github.com/elide-tools/oxc.git", rev = "45f05d2d878349733d089394a0dc902b89fa4830" }
+oxc_allocator = { git = "https://github.com/elide-tools/oxc.git", rev = "07d542310e4275517b47d8117343a5b052ec76a8" }
+oxc_parser = { default-features = false, git = "https://github.com/elide-tools/oxc.git", rev = "07d542310e4275517b47d8117343a5b052ec76a8" }
+oxc_ast = { git = "https://github.com/elide-tools/oxc.git", rev = "07d542310e4275517b47d8117343a5b052ec76a8" }
+oxc_ast_visit = { git = "https://github.com/elide-tools/oxc.git", rev = "07d542310e4275517b47d8117343a5b052ec76a8" }
+oxc_span = { git = "https://github.com/elide-tools/oxc.git", rev = "07d542310e4275517b47d8117343a5b052ec76a8" }
+oxc_str = { git = "https://github.com/elide-tools/oxc.git", rev = "07d542310e4275517b47d8117343a5b052ec76a8" }
+oxc_semantic = { git = "https://github.com/elide-tools/oxc.git", rev = "07d542310e4275517b47d8117343a5b052ec76a8" }
 # Keep the compiler option model aligned with Elide's Rolldown integration.
-oxc_resolver = "=11.25.0"
+oxc_resolver = "11.25"
 
 [profile.dev]
 incremental = false

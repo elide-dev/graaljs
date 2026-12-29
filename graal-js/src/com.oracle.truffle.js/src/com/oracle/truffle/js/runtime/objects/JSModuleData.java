@@ -49,7 +49,7 @@ import com.oracle.truffle.js.runtime.builtins.JSFunctionData;
 /**
  * ES module data that can be shared across contexts.
  */
-public final class JSModuleData extends ScriptOrModule {
+public class JSModuleData extends ScriptOrModule {
 
     /** Module parse node. */
     private final Module module;
@@ -61,15 +61,15 @@ public final class JSModuleData extends ScriptOrModule {
         this.module = module;
     }
 
-    public Module getModule() {
+    public final Module getModule() {
         return module;
     }
 
-    public JSFunctionData getFunctionData() {
+    public final JSFunctionData getFunctionData() {
         return functionData;
     }
 
-    public void setFunctionData(JSFunctionData functionData) {
+    public final void setFunctionData(JSFunctionData functionData) {
         assert this.functionData == null;
         this.functionData = functionData;
     }

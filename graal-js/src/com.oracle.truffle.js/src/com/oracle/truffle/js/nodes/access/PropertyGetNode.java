@@ -100,6 +100,7 @@ import com.oracle.truffle.js.runtime.builtins.JSClass;
 import com.oracle.truffle.js.runtime.builtins.JSFunction;
 import com.oracle.truffle.js.runtime.builtins.JSFunctionData;
 import com.oracle.truffle.js.runtime.builtins.JSFunctionObject;
+import com.oracle.truffle.js.runtime.builtins.JSModuleNamespace;
 import com.oracle.truffle.js.runtime.builtins.JSModuleNamespaceObject;
 import com.oracle.truffle.js.runtime.builtins.JSOrdinary;
 import com.oracle.truffle.js.runtime.builtins.JSProxy;
@@ -1026,6 +1027,17 @@ public class PropertyGetNode extends PropertyCacheNode<PropertyGetNode.GetCacheN
         }
     }
 
+    static final class CommonJSMarkerPropertyGetNode extends LinkedPropertyGetNode {
+        CommonJSMarkerPropertyGetNode(ReceiverCheckNode receiverCheck) {
+            super(receiverCheck);
+        }
+
+        @Override
+        protected Object getValue(Object thisObj, Object receiver, Object defaultValue, PropertyGetNode root, boolean guard) {
+            return true;
+        }
+    }
+
     static final class DeferredModuleNamespacePropertyGetNode extends LinkedPropertyGetNode {
 
         private final Property property;
@@ -1901,6 +1913,8 @@ public class PropertyGetNode extends PropertyCacheNode<PropertyGetNode.GetCacheN
                     // we can stop the property lookup here and return undefined.
                     assert ns.getPrototypeOf() == Null.instance && !isRequired();
                     return new DeferredModuleNamespacePropertyGetNode(null, shapeCheckNode);
+                } else if (store instanceof JSModuleNamespaceObject ns && !isOwnProperty() && JSModuleNamespace.hasCommonJSMarker(ns, key)) {
+                    return new CommonJSMarkerPropertyGetNode(shapeCheckNode);
                 } else {
                     return createUndefinedJSObjectPropertyNode(jsobject, shapeCheckNode);
                 }

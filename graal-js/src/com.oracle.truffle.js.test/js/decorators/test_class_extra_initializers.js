@@ -28,7 +28,7 @@ function extraClassInit(name, value, ...rest) {
         assertSame('class', context.kind);
         assertSame(classDef.name, context.name);
         assertSame('function', typeof context.addInitializer);
-        assertSameContent(['kind', 'name', 'addInitializer'], Object.getOwnPropertyNames(context));
+        assertSameContent(['kind', 'name', 'addInitializer', 'metadata'], Object.getOwnPropertyNames(context));
 
         assertTrue('staticMethod' in classDef);
         assertThrows(() => classDef.staticMethod(), ReferenceError); // classBinding has not been initialized yet!

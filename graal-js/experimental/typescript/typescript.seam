@@ -1,0 +1,104 @@
+module graaljs_ts abi=12 target=x86_64-unknown-linux-gnu java_package=com.oracle.truffle.js.typescript java_class=TsNatives
+
+# Stable bootstrap. Compare Myna fingerprints before calling any data-bearing API.
+# Only the fixed-size comparison and ownership handoff are leaves. Parser
+# work is unbounded and actual deallocation can enter the host allocator.
+# Bump the module ABI for changes to descriptor semantics, even with unchanged widths.
+import compatible symbol=graaljs_ts_compatible return=i32 error=no_failure nounwind=true@explicit_contract native_leaf=true@explicit_contract
+  param fingerprint type=ptr<u8> nullable=false ownership=borrowed access=read
+  param len type=usize
+end
+
+# Config takes embedder-supplied JSONC. Free either result with free.
+# LE u32 verbatim, nullable baseUrl, path count, (pattern, list of targets)*,
+# nullable moduleSuffixes, jsxImportSource. UTF-8 strings and lists are u32 length-prefixed.
+# A nullable length of 0xffffffff means absent. Path order is significant.
+import config symbol=graaljs_ts_config return=i32 error=no_failure nounwind=true@explicit_contract native_leaf=false@explicit_contract
+  param code type=ptr<u8> nullable=false ownership=borrowed access=read nocapture=true@explicit_contract readonly=true@explicit_contract
+  param codeLen type=usize
+  param outData type=ptr<ptr<u8>> nullable=false ownership=borrowed access=write
+  param outLen type=ptr<usize> nullable=false ownership=borrowed access=write
+end
+import free symbol=graaljs_ts_parse_free return=void error=no_failure nounwind=true@explicit_contract native_leaf=false@explicit_contract
+  param data type=ptr<u8> nullable=true ownership=transferred_to_callee access=read_write
+  param len type=usize
+end
+
+# Oxc's native Program borrows UTF-8 source until release or park.
+# An optional idle workspace is consumed by open, even on failure.
+# Declaration grammar (128) returns facts alone. No runtime root, edits or module resolution.
+# Strip (16) and typed (32) use the same owner for edits and type facts.
+# Native goals are auto (0), module (1), script (2). Add 4 to auto/script for CommonJS,
+# 8 for verbatimModuleSyntax or 64 to enable JSX with the module goal. Bit 0 forces module grammar for strip/typed.
+opaque ParseArena
+opaque Workspace
+struct OxcRegion size=16 align=8
+  field base type=ptr<u8> offset=0
+  field bytes type=usize offset=8
+end
+struct OxcEdit size=12 align=4
+  field start type=u32 offset=0
+  field finish type=u32 offset=4
+  field statement type=u32 offset=8
+end
+struct OxcFact size=28 align=4
+  field start type=u32 offset=0
+  field finish type=u32 offset=4
+  field ownerStart type=u32 offset=8
+  field ownerFinish type=u32 offset=12
+  field parent type=u32 offset=16
+  field kind type=u32 offset=20
+  field ownerKind type=u32 offset=24
+end
+# Regions bound the used arena chunks. Cooked JSStr may also borrow code.
+# Unused holds sorted UTF-8 offsets for elided imports, aliases and type-only local exports.
+# Explicit verbatimModuleSyntax retains value imports, including unused ones.
+# Status is 0 on success, 1 for invalid syntax, 2 for unsupported inputs.
+# A guest error exposes a UTF-8 diagnostic instead of a partial result.
+# Sorted namespace value uses paired with the lexical namespace receiver identifier span.
+struct OxcLink size=8 align=4
+  field useStart type=u32 offset=0
+  field bindingStart type=u32 offset=4
+end
+struct OxcView size=128 align=8
+  field layoutId type=u64 offset=0
+  field root type=ptr<u8> offset=8
+  field regions type=ptr<OxcRegion> offset=16 count=regionCount
+  field regionCount type=usize offset=24
+  field edits type=ptr<OxcEdit> offset=32 count=editCount
+  field editCount type=usize offset=40
+  field facts type=ptr<OxcFact> offset=48 count=factCount
+  field factCount type=usize offset=56
+  field unused type=ptr<u32> offset=64 count=unusedCount
+  field unusedCount type=usize offset=72
+  field diagnostic type=ptr<u8> offset=80 count=diagnosticBytes
+  field diagnosticBytes type=usize offset=88
+  field isModule type=u32 offset=96
+  field status type=u32 offset=100
+  field reusable type=u32 offset=104
+  field links type=ptr<OxcLink> offset=112 count=linkCount
+  field linkCount type=usize offset=120
+end
+resource ParseArena representation=native threading=confined create=open destroy=release handle=arena success=0
+borrow open code length=len lifetime=resource:ParseArena
+import open symbol=graaljs_ts_open return=i32 error=no_failure nounwind=true@explicit_contract native_leaf=false@explicit_contract
+  param code type=ptr<u8> nullable=false ownership=borrowed access=read readonly=true@explicit_contract
+  param len type=usize
+  param flags type=u32
+  param workspace type=ptr<Workspace> nullable=true ownership=transferred_to_callee access=read_write
+  param arena type=ptr<ptr<ParseArena>> nullable=false ownership=borrowed access=write
+  param view type=ptr<OxcView> nullable=false ownership=borrowed access=write
+end
+import release symbol=graaljs_ts_release return=void error=no_failure nounwind=true@explicit_contract native_leaf=false@explicit_contract
+  param arena type=ptr<ParseArena> nullable=false ownership=transferred_to_callee access=read_write
+end
+
+# After the last read, reusable=1 permits park INSTEAD of release. The returned
+# idle workspace has no live borrows. Transfer it once to open or dispose.
+resource Workspace representation=native threading=shared create=park destroy=dispose
+import park symbol=graaljs_ts_park return=ptr<Workspace> error=no_failure nounwind=true@explicit_contract native_leaf=true@explicit_contract
+  param arena type=ptr<ParseArena> nullable=false ownership=transferred_to_callee access=read_write
+end
+import dispose symbol=graaljs_ts_dispose return=void error=no_failure nounwind=true@explicit_contract native_leaf=false@explicit_contract
+  param workspace type=ptr<Workspace> nullable=false ownership=transferred_to_callee access=read_write
+end

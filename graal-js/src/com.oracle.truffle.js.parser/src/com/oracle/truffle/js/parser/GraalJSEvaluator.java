@@ -51,13 +51,12 @@ import java.util.ArrayDeque;
 import java.util.Collection;
 import java.util.Comparator;
 import java.util.Deque;
-import java.util.HashMap;
 import java.util.HashSet;
 import java.util.LinkedHashSet;
 import java.util.List;
-import java.util.Map;
 import java.util.Set;
 import java.util.TreeSet;
+import java.util.function.BiFunction;
 import java.util.function.Supplier;
 
 import com.oracle.js.parser.ir.Expression;
@@ -124,6 +123,7 @@ import com.oracle.truffle.js.runtime.objects.AbstractModuleRecord;
 import com.oracle.truffle.js.runtime.objects.Completion;
 import com.oracle.truffle.js.runtime.objects.CyclicModuleRecord;
 import com.oracle.truffle.js.runtime.objects.CyclicModuleRecord.Status;
+import com.oracle.truffle.js.runtime.objects.DefaultESModuleLoader;
 import com.oracle.truffle.js.runtime.objects.JSDynamicObject;
 import com.oracle.truffle.js.runtime.objects.JSModuleData;
 import com.oracle.truffle.js.runtime.objects.JSModuleLoader;
@@ -255,8 +255,13 @@ public final class GraalJSEvaluator implements JSParser {
     }
 
     private ScriptNode fakeScriptForModule(JSContext context, Source source) {
-        JSModuleData parsedModule = parseModule(context, source);
-        RootNode rootNode = new ModuleScriptRoot(context, parsedModule, source);
+        return createModuleScript(parseModule(context, source), JSModuleRecord::new);
+    }
+
+    /** Wrap a translated module as an executable program, creating its record in the executing realm. */
+    public static ScriptNode createModuleScript(JSModuleData parsedModule, BiFunction<JSModuleData, JSModuleLoader, JSModuleRecord> recordFactory) {
+        JSContext context = parsedModule.getContext();
+        RootNode rootNode = new ModuleScriptRoot(context, parsedModule, recordFactory);
         JSFunctionData functionData = JSFunctionData.createCallOnly(context, rootNode.getCallTarget(), 0, Strings.EMPTY_STRING);
         return ScriptNode.fromFunctionData(functionData);
     }
@@ -267,11 +272,14 @@ public final class GraalJSEvaluator implements JSParser {
         private final Source source;
         @Child private PerformPromiseThenNode performPromiseThenNode;
 
-        private ModuleScriptRoot(JSContext context, JSModuleData parsedModule, Source source) {
+        private final BiFunction<JSModuleData, JSModuleLoader, JSModuleRecord> recordFactory;
+
+        private ModuleScriptRoot(JSContext context, JSModuleData parsedModule, BiFunction<JSModuleData, JSModuleLoader, JSModuleRecord> recordFactory) {
             super(context.getLanguage(), JSBuiltin.createSourceSection(), null);
             this.context = context;
             this.parsedModule = parsedModule;
-            this.source = source;
+            this.source = parsedModule.getSource();
+            this.recordFactory = recordFactory;
             this.performPromiseThenNode = PerformPromiseThenNode.create();
         }
 
@@ -283,7 +291,7 @@ public final class GraalJSEvaluator implements JSParser {
 
         @TruffleBoundary
         private Object evalModule(JSRealm realm) {
-            JSModuleRecord moduleRecord = new JSModuleRecord(parsedModule, realm.getModuleLoader());
+            JSModuleRecord moduleRecord = recordFactory.apply(parsedModule, realm.getModuleLoader());
             ModuleRequest moduleRequest = ModuleRequest.create(Strings.fromJavaString(source.getName()));
             if (source.isCached()) {
                 realm.getModuleLoader().addLoadedModule(moduleRequest, moduleRecord);
@@ -462,22 +470,7 @@ public final class GraalJSEvaluator implements JSParser {
     @TruffleBoundary
     private static AbstractModuleRecord hostResolveImportedModule(JSRealm realm, ScriptOrModule referrer, ModuleRequest moduleRequest) {
         JSModuleLoader moduleLoader = referrer instanceof JSModuleRecord ? ((JSModuleRecord) referrer).getModuleLoader() : realm.getModuleLoader();
-        return moduleLoader.resolveImportedModule(referrer, filterSupportedImportAttributes(realm.getContext(), moduleRequest));
-    }
-
-    private static ModuleRequest filterSupportedImportAttributes(JSContext context, ModuleRequest moduleRequest) {
-        if (moduleRequest.attributes().isEmpty() || context.getSupportedImportAttributes().containsAll(moduleRequest.attributes().keySet())) {
-            return moduleRequest;
-        }
-        Map<TruffleString, TruffleString> supportedAttributes = new HashMap<>();
-        for (Map.Entry<TruffleString, TruffleString> attributes : moduleRequest.attributes().entrySet()) {
-            TruffleString key = attributes.getKey();
-            TruffleString value = attributes.getValue();
-            if (context.getSupportedImportAttributes().contains(key)) {
-                supportedAttributes.put(key, value);
-            }
-        }
-        return moduleRequest.withAttributes(supportedAttributes);
+        return moduleLoader.resolveImportedModule(referrer, DefaultESModuleLoader.filterSupportedImportAttributes(realm.getContext(), moduleRequest));
     }
 
     private static class GraphLoadingState {

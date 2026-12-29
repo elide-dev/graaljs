@@ -66,7 +66,23 @@ public final class IdentNode extends Expression implements PropertyKey, Function
     private static final int PRIVATE_IDENT     = 1 << 13;
     private static final int PRIVATE_IN_CHECK  = 1 << 14;
     private static final int IGNORED_PARAMETER = 1 << 15;
+    private static final int HINT_SHIFT        = 16;
+    private static final int HINT_MASK         = 7 << HINT_SHIFT;
     //@formatter:on
+
+    /** Applies only to the initial argument or initializer, never to subsequent reads or writes. */
+    public TypeHint getTypeHint() {
+        return TypeHint.decode((flags & HINT_MASK) >>> HINT_SHIFT);
+    }
+
+    public IdentNode withTypeHint(TypeHint hint) {
+        int bits = hint.ordinal() << HINT_SHIFT;
+        assert (bits & ~HINT_MASK) == 0;
+        if ((flags & HINT_MASK) == bits) {
+            return this;
+        }
+        return new IdentNode(this, name, nameTS, (flags & ~HINT_MASK) | bits);
+    }
 
     /** Identifier. */
     private final String name;

@@ -48,9 +48,11 @@ import static com.oracle.truffle.js.builtins.commonjs.CommonJSResolution.NODE_EX
 import static com.oracle.truffle.js.builtins.commonjs.CommonJSResolution.getCoreModuleReplacement;
 import static com.oracle.truffle.js.runtime.JSContextOptions.ModuleLoaderFactoryMode.HANDLER;
 
+import java.io.IOException;
+import java.util.ArrayDeque;
+import java.util.List;
 import java.util.Map;
 import java.util.Objects;
-import java.util.Stack;
 
 import com.oracle.truffle.api.CallTarget;
 import com.oracle.truffle.api.CompilerDirectives.TruffleBoundary;
@@ -58,11 +60,13 @@ import com.oracle.truffle.api.TruffleFile;
 import com.oracle.truffle.api.TruffleLanguage;
 import com.oracle.truffle.api.dsl.Fallback;
 import com.oracle.truffle.api.dsl.Specialization;
+import com.oracle.truffle.api.frame.VirtualFrame;
 import com.oracle.truffle.api.object.HiddenKey;
 import com.oracle.truffle.api.source.Source;
 import com.oracle.truffle.api.strings.TruffleString;
 import com.oracle.truffle.js.builtins.GlobalBuiltins;
 import com.oracle.truffle.js.lang.JavaScriptLanguage;
+import com.oracle.truffle.js.nodes.ScriptNode;
 import com.oracle.truffle.js.nodes.function.EvalNode;
 import com.oracle.truffle.js.nodes.function.JSBuiltin;
 import com.oracle.truffle.js.runtime.Errors;
@@ -71,7 +75,9 @@ import com.oracle.truffle.js.runtime.JSContext;
 import com.oracle.truffle.js.runtime.JSEngine;
 import com.oracle.truffle.js.runtime.JSErrorType;
 import com.oracle.truffle.js.runtime.JSException;
+import com.oracle.truffle.js.runtime.JSFrameUtil;
 import com.oracle.truffle.js.runtime.JSRealm;
+import com.oracle.truffle.js.runtime.JavaScriptRootNode;
 import com.oracle.truffle.js.runtime.Strings;
 import com.oracle.truffle.js.runtime.builtins.JSFunction;
 import com.oracle.truffle.js.runtime.builtins.JSFunctionData;
@@ -79,6 +85,7 @@ import com.oracle.truffle.js.runtime.builtins.JSFunctionObject;
 import com.oracle.truffle.js.runtime.builtins.JSOrdinary;
 import com.oracle.truffle.js.runtime.objects.JSAttributes;
 import com.oracle.truffle.js.runtime.objects.JSDynamicObject;
+import com.oracle.truffle.js.runtime.objects.JSModuleRecord;
 import com.oracle.truffle.js.runtime.objects.JSObject;
 import com.oracle.truffle.js.runtime.objects.JSObjectUtil;
 import com.oracle.truffle.js.runtime.objects.ScriptOrModule;
@@ -87,15 +94,16 @@ import com.oracle.truffle.js.runtime.objects.Undefined;
 public abstract class CommonJSRequireBuiltin extends GlobalBuiltins.JSFileLoadingOperation {
 
     private static final boolean LOG_REQUIRE_PATH_RESOLUTION = false;
-    private static final Stack<String> requireDebugStack;
+    private static final ArrayDeque<String> requireDebugStack;
 
     private static final String MODULE_PREAMBLE_PREFIX = "(function (";
     private static final String MODULE_PREAMBLE_POST = ") {";
     private static final String MODULE_END = "\n});";
-    private static final String MODULE_FUNCTION_ARGS = "exports, require, module, __filename, __dirname";
+    /** Wrapper parameters in the same order as the arguments supplied by evalJavaScriptFile. */
+    public static final List<String> MODULE_FUNCTION_ARGS = List.of("exports", "require", "module", "__filename", "__dirname");
     private static final String[] MODULE_PARSE_ARGS = {
                     JavaScriptLanguage.NODE_ENV_PARSE_TOKEN,
-                    MODULE_PREAMBLE_PREFIX + MODULE_FUNCTION_ARGS + MODULE_PREAMBLE_POST,
+                    MODULE_PREAMBLE_PREFIX + String.join(", ", MODULE_FUNCTION_ARGS) + MODULE_PREAMBLE_POST,
                     MODULE_END,
                     String.valueOf(false)
     };
@@ -104,11 +112,93 @@ public abstract class CommonJSRequireBuiltin extends GlobalBuiltins.JSFileLoadin
 
     /** Used to store the {@link Source} of a CJS module in its module object. */
     public static final HiddenKey MODULE_SOURCE_KEY = new HiddenKey("Source");
+    private static final HiddenKey MODULE_PARSER_KEY = new HiddenKey("ModuleParser");
+    private static final HiddenKey RESOLVE_REQUIRE_KEY = new HiddenKey("Require");
 
-    static {
-        requireDebugStack = LOG_REQUIRE_PATH_RESOLUTION ? new Stack<>() : null;
+    /** An optional frontend for modules reached through a particular CommonJS require function. */
+    @FunctionalInterface
+    public interface ModuleParser {
+        /** Return a CommonJS wrapper or an ES module, or null for the standard JS wrapper. */
+        ParsedModule parse(JSRealm realm, Source source);
+
+        /** Optionally map a bare specifier before package lookup. An unmapped name returns null. */
+        default TruffleFile resolveBareSpecifier(String specifier) {
+            return null;
+        }
+
+        /** Select a candidate for an explicit relative or absolute path before regular resolution. */
+        default TruffleFile resolveSourceFile(TruffleFile literal, String specifier) {
+            return literal;
+        }
     }
 
+    public record ParsedModule(ScriptNode wrapper, JSModuleRecord module) {
+        public ParsedModule {
+            if ((wrapper == null) == (module == null)) {
+                throw new IllegalArgumentException("Expected exactly one module format");
+            }
+        }
+
+        public static ParsedModule commonJS(ScriptNode wrapper) {
+            return new ParsedModule(wrapper, null);
+        }
+
+        public static ParsedModule esm(JSModuleRecord module) {
+            return new ParsedModule(null, module);
+        }
+    }
+
+    /** Execute an already translated CommonJS wrapper using the executing realm's loader and cache. */
+    public static ScriptNode createModuleScript(JSContext context, Source source, ScriptNode wrapper, ModuleParser parser) {
+        var root = new ModuleScriptRoot(context, source, wrapper, parser);
+        return ScriptNode.fromFunctionData(JSFunctionData.createCallOnly(context, root.getCallTarget(), 0, Strings.EMPTY_STRING));
+    }
+
+    private static final class ModuleScriptRoot extends JavaScriptRootNode {
+        private final Source source;
+        private final ScriptNode wrapper;
+        private final ModuleParser parser;
+
+        ModuleScriptRoot(JSContext context, Source source, ScriptNode wrapper, ModuleParser parser) {
+            super(context.getLanguage(), JSBuiltin.createSourceSection());
+            this.source = source;
+            this.wrapper = Objects.requireNonNull(wrapper);
+            this.parser = Objects.requireNonNull(parser);
+        }
+
+        @Override
+        public Object execute(VirtualFrame frame) {
+            return executeModule(JSFunction.getRealm(JSFrameUtil.getFunctionObject(frame)));
+        }
+
+        @TruffleBoundary
+        private Object executeModule(JSRealm realm) {
+            if (!realm.getContextOptions().isCommonJSRequire()) {
+                throw fail(source.getName(), "CommonJS requires js.commonjs-require");
+            }
+            TruffleLanguage.Env env = realm.getEnv();
+            TruffleFile file;
+            try {
+                if (source.getPath() != null) {
+                    file = moduleFile(env.getPublicTruffleFile(source.getPath()), realm);
+                } else if (env.isFileIOAllowed()) {
+                    file = CommonJSResolution.joinPaths(getRequireCwd(realm, env), source.getName());
+                } else {
+                    file = env.getPublicTruffleFile(source.getName()).normalize();
+                }
+            } catch (SecurityException | UnsupportedOperationException | IllegalArgumentException e) {
+                throw fail(source.getName(), e.getMessage());
+            }
+            JSObject module = evalJavaScriptFile(file, source.getName(), realm, null, parser, source, wrapper);
+            return JSObject.get(module, Strings.EXPORTS_PROPERTY_NAME);
+        }
+    }
+
+    static {
+        requireDebugStack = LOG_REQUIRE_PATH_RESOLUTION ? new ArrayDeque<>() : null;
+    }
+
+    @TruffleBoundary
     public static void log(Object... message) {
         if (LOG_REQUIRE_PATH_RESOLUTION) {
             StringBuilder s = new StringBuilder("['.'");
@@ -127,19 +217,19 @@ public abstract class CommonJSRequireBuiltin extends GlobalBuiltins.JSFileLoadin
                 }
                 s.append(desc);
             }
-            System.err.println(s.toString());
+            JSRealm.get(null).getErrorWriter().println(s.toString());
         }
     }
 
     private static void debugStackPush(String moduleIdentifier) {
         if (LOG_REQUIRE_PATH_RESOLUTION) {
-            requireDebugStack.push(moduleIdentifier);
+            requireDebugStack.addLast(moduleIdentifier);
         }
     }
 
     private static void debugStackPop() {
         if (LOG_REQUIRE_PATH_RESOLUTION) {
-            requireDebugStack.pop();
+            requireDebugStack.removeLast();
         }
     }
 
@@ -175,9 +265,13 @@ public abstract class CommonJSRequireBuiltin extends GlobalBuiltins.JSFileLoadin
         JSRealm realm = getRealm();
         String moduleIdentifierJavaString = moduleIdentifier.toJavaStringUncached();
         try {
-            TruffleFile resolutionEntryPath = getModuleResolutionEntryPath(currentRequire, realm);
+            ModuleParser parser = (ModuleParser) JSObjectUtil.getHiddenProperty(currentRequire, MODULE_PARSER_KEY);
             ScriptOrModule activeScriptOrModule = EvalNode.findActiveScriptOrModule(EvalNode.findCallNode(realm));
-            JSObject module = requireImpl(moduleIdentifierJavaString, resolutionEntryPath, realm, activeScriptOrModule);
+            if (parser == null && currentRequire == realm.getCommonJSRequireFunctionObject() && activeScriptOrModule instanceof NpmCompatibleESModuleLoader.ModuleFormatResolver resolver) {
+                parser = resolver.requireParser();
+            }
+            TruffleFile resolutionEntryPath = getModuleResolutionEntryPath(currentRequire, realm, parser);
+            JSObject module = requireImpl(moduleIdentifierJavaString, resolutionEntryPath, realm, activeScriptOrModule, parser);
             return JSObject.get(module, Strings.EXPORTS_PROPERTY_NAME);
         } catch (SecurityException | UnsupportedOperationException | IllegalArgumentException e) {
             throw fail(moduleIdentifierJavaString, e.getMessage());
@@ -189,8 +283,12 @@ public abstract class CommonJSRequireBuiltin extends GlobalBuiltins.JSFileLoadin
         throw Errors.createTypeErrorNotAString(moduleIdentifier);
     }
 
-    @TruffleBoundary
     static JSObject requireImpl(String moduleIdentifier, TruffleFile entryPath, JSRealm realm, ScriptOrModule activeScriptOrModule) {
+        return requireImpl(moduleIdentifier, entryPath, realm, activeScriptOrModule, null);
+    }
+
+    @TruffleBoundary
+    static JSObject requireImpl(String moduleIdentifier, TruffleFile entryPath, JSRealm realm, ScriptOrModule activeScriptOrModule, ModuleParser parser) {
         log("required module '", moduleIdentifier, "' from path ", entryPath);
         // 1.1 (Non-spec): If a module resolver hook has been installed, give it a chance to resolve the module, but
         // only if `handler` mode is enabled for JS module resolution.
@@ -210,11 +308,11 @@ public abstract class CommonJSRequireBuiltin extends GlobalBuiltins.JSFileLoadin
         String moduleReplacementName = getCoreModuleReplacement(realm, moduleIdentifier);
         if (moduleReplacementName != null) {
             log("using module replacement for module '", moduleIdentifier, "' with ", moduleReplacementName);
-            return requireImpl(moduleReplacementName, getRequireCwd(realm, realm.getEnv()), realm, activeScriptOrModule);
+            return requireImpl(moduleReplacementName, getRequireCwd(realm, realm.getEnv()), realm, activeScriptOrModule, parser);
         } // no core module replacement alias was found: continue and search in the FS.
         TruffleFile maybeModule;
         try {
-            maybeModule = CommonJSResolution.resolve(realm, moduleIdentifier, entryPath);
+            maybeModule = resolveFile(realm, moduleIdentifier, entryPath, parser);
         } catch (SecurityException | IllegalArgumentException | UnsupportedOperationException e) {
             // Module resolution does not execute JS code. Therefore, an exception at this stage is
             // either IO-related (e.g., file not found) or was raised in a custom Truffle FS.
@@ -233,51 +331,131 @@ public abstract class CommonJSRequireBuiltin extends GlobalBuiltins.JSFileLoadin
             }
         }
         if (isJsFile(maybeModule) || isCjsFile(maybeModule)) {
-            return evalJavaScriptFile(maybeModule, moduleIdentifier, realm, activeScriptOrModule);
+            return evalJavaScriptFile(maybeModule, moduleIdentifier, realm, activeScriptOrModule, parser, null, null);
         } else if (isJsonFile(maybeModule)) {
             return evalJsonFile(maybeModule, realm);
         } else if (isNodeBinFile(maybeModule)) {
             throw fail(UNSUPPORTED_NODE_FILE, moduleIdentifier);
-        } else if (maybeModule.exists() && !isMjsFile(maybeModule)) {
+        } else if (maybeModule.exists() && (parser != null || !isMjsFile(maybeModule))) {
             // No extension matched: still try loading as a CJS file
-            return evalJavaScriptFile(maybeModule, moduleIdentifier, realm, activeScriptOrModule);
+            return evalJavaScriptFile(maybeModule, moduleIdentifier, realm, activeScriptOrModule, parser, null, null);
         } else {
             throw fail(moduleIdentifier);
         }
     }
 
-    private static JSObject evalJavaScriptFile(TruffleFile modulePath, String moduleIdentifier, JSRealm realm, ScriptOrModule activeScriptOrModule) {
+    /** Keep resolve() on the same frontend and base directory as its bound require(). */
+    static TruffleFile resolveFile(JSRealm realm, JSDynamicObject resolve, String identifier) {
+        if (JSObjectUtil.getHiddenProperty(resolve, RESOLVE_REQUIRE_KEY) instanceof JSDynamicObject require) {
+            var parser = (ModuleParser) JSObjectUtil.getHiddenProperty(require, MODULE_PARSER_KEY);
+            return resolveFile(realm, identifier, getModuleResolutionEntryPath(require, realm, parser), parser);
+        }
+        var caller = EvalNode.findActiveScriptOrModule(EvalNode.findCallNode(realm));
+        var parser = caller instanceof NpmCompatibleESModuleLoader.ModuleFormatResolver resolver ? resolver.requireParser() : null;
+        return resolveFile(realm, identifier, getModuleResolveCurrentWorkingDirectory(realm), parser);
+    }
+
+    private static TruffleFile resolveFile(JSRealm realm, String identifier, TruffleFile entryPath, ModuleParser parser) {
+        if (parser != null && realm.getEnv().isFileIOAllowed()) {
+            boolean isPath = identifier.startsWith("./") || identifier.startsWith("../") || identifier.startsWith("/");
+            TruffleFile candidate = isPath ? parser.resolveSourceFile(CommonJSResolution.joinPaths(entryPath, identifier), identifier)
+                            : parser.resolveBareSpecifier(identifier);
+            if (candidate != null && candidate.isRegularFile()) {
+                return candidate;
+            }
+        }
+        return CommonJSResolution.resolve(realm, identifier, entryPath);
+    }
+
+    private static TruffleFile moduleFile(TruffleFile file, JSRealm realm) {
+        try {
+            if (realm.getEnv().isFileIOAllowed() && file.exists()) {
+                return file.getCanonicalFile();
+            }
+            return file.normalize();
+        } catch (IOException e) {
+            throw Errors.createErrorFromException(e);
+        }
+    }
+
+    static Source moduleSource(TruffleFile file) {
+        return sourceFromTruffleFile(file);
+    }
+
+    @TruffleBoundary
+    static JSObject evalJavaScriptFile(TruffleFile modulePath, String moduleIdentifier, JSRealm realm, ScriptOrModule activeScriptOrModule, ModuleParser parser,
+                    Source preparedSource, ScriptNode wrapper) {
         JSContext context = realm.getContext();
-        TruffleFile normalizedPath = modulePath.normalize();
+        TruffleFile file = parser != null && preparedSource == null ? moduleFile(modulePath, realm) : modulePath;
+        TruffleFile normalizedPath = file.normalize();
         // If cached, return from cache. This is by design to avoid infinite require loops.
         Map<TruffleFile, JSObject> commonJSCache = realm.getCommonJSRequireCache();
-        if (commonJSCache.containsKey(normalizedPath)) {
+        // In-memory entry names are for relative resolution only. Distinct literals can share a name.
+        boolean literal = preparedSource != null && preparedSource.getPath() == null;
+        if (!literal && commonJSCache.containsKey(normalizedPath)) {
             JSObject moduleBuiltin = commonJSCache.get(normalizedPath);
             log("returning cached ", modulePath);
             return moduleBuiltin;
         }
-        // Read the file.
-        Source source = sourceFromPath(modulePath.toString(), realm);
         TruffleString filenameBuiltin = Strings.fromJavaString(normalizedPath.toString());
-        if (modulePath.getParent() == null && !modulePath.exists()) {
+        if (preparedSource == null && modulePath.getParent() == null && !modulePath.exists()) {
             throw fail(moduleIdentifier);
         }
+        Source source = preparedSource;
+        if (source == null && parser != null) {
+            var loader = realm.getModuleLoader() instanceof NpmCompatibleESModuleLoader npm ? npm : null;
+            JSModuleRecord esm = loader == null ? null : loader.lookupRequiredModule(normalizedPath);
+            if (esm == null) {
+                source = sourceFromTruffleFile(file);
+                ParsedModule parsed = parser.parse(realm, source);
+                if (parsed != null) {
+                    wrapper = parsed.wrapper();
+                    esm = parsed.module();
+                }
+            }
+            if (esm != null) {
+                if (loader == null) {
+                    throw fail(moduleIdentifier, "The configured module loader does not support require(esm)");
+                }
+                if (activeScriptOrModule != null) {
+                    activeScriptOrModule.rememberImportedModuleSource(filenameBuiltin, esm.getSource());
+                }
+                Object exports = loader.requireModule(normalizedPath, esm);
+                // Publish only successful loads. A rejected require must leave import() usable.
+                var module = createModuleBuiltin(realm, exports, true, esm.getSource());
+                addJSModuleProperties(module, filenameBuiltin);
+                commonJSCache.put(normalizedPath, module);
+                return module;
+            }
+            if (isMjsFile(file)) {
+                throw fail(moduleIdentifier);
+            }
+        }
+        if (source == null) {
+            source = sourceFromPath(file.toString(), realm);
+        }
         // Create `require` and other builtins for this module.
-        String dirnameBuiltin = modulePath.getParent() == null ? "." : modulePath.getParent().getAbsoluteFile().normalize().toString();
+        TruffleFile parent = file.getParent();
+        if (parent != null && parser == null) {
+            parent = parent.getAbsoluteFile().normalize();
+        }
+        String dirnameBuiltin = parent == null ? "." : parent.toString();
         JSObject exportsBuiltin = createExportsBuiltin(realm);
         JSObject moduleBuiltin = createModuleBuiltin(realm, exportsBuiltin, false, source);
         addJSModuleProperties(moduleBuiltin, filenameBuiltin);
-        JSObject requireBuiltin = createRequireBuiltin(realm, moduleBuiltin, filenameBuiltin);
+        JSObject requireBuiltin = createRequireBuiltin(realm, moduleBuiltin, filenameBuiltin, parser);
         JSObject env = createEnvObject(realm, context);
         // Parse the module
-        Object moduleExecutableFunction = parseModule(realm, source);
+        Object moduleExecutableFunction = wrapper == null ? parseModule(realm, source) : wrapper.run(realm);
         if (activeScriptOrModule != null) {
             activeScriptOrModule.rememberImportedModuleSource(filenameBuiltin, source);
         }
         // Execute the module.
         if (JSFunction.isJSFunction(moduleExecutableFunction)) {
             log("adding to cache ", normalizedPath);
-            commonJSCache.put(normalizedPath, moduleBuiltin);
+            if (!literal) {
+                commonJSCache.put(normalizedPath, moduleBuiltin);
+            }
             try {
                 debugStackPush(moduleIdentifier);
                 log("executing '", filenameBuiltin, "' for '", moduleIdentifier, "'");
@@ -286,7 +464,10 @@ public abstract class CommonJSRequireBuiltin extends GlobalBuiltins.JSFileLoadin
                 JSObject.set(moduleBuiltin, Strings.LOADED_PROPERTY_NAME, true);
                 log("done '", moduleIdentifier, "'");
                 return moduleBuiltin;
-            } catch (Exception e) {
+            } catch (Exception | Error e) {
+                if (parser != null && !literal) {
+                    commonJSCache.remove(normalizedPath, moduleBuiltin);
+                }
                 log("EXCEPTION: '", moduleIdentifier, "': ", e);
                 throw e;
             } finally {
@@ -296,6 +477,7 @@ public abstract class CommonJSRequireBuiltin extends GlobalBuiltins.JSFileLoadin
         throw fail(moduleIdentifier);
     }
 
+    @TruffleBoundary
     private static Object parseModule(JSRealm realm, Source source) {
         // The wrapper moves the hashbang away from offset zero. Keep all source offsets intact.
         CharSequence code = source.getCharacters();
@@ -306,6 +488,7 @@ public abstract class CommonJSRequireBuiltin extends GlobalBuiltins.JSFileLoadin
         return moduleCallTarget.call();
     }
 
+    @TruffleBoundary
     private static JSObject evalJsonFile(TruffleFile jsonFile, JSRealm realm) {
         TruffleFile normalizedPath = jsonFile.normalize();
         // If cached, return from cache. This is by design to avoid infinite require loops.
@@ -340,10 +523,12 @@ public abstract class CommonJSRequireBuiltin extends GlobalBuiltins.JSFileLoadin
         }
     }
 
+    @TruffleBoundary
     static JSException fail(String moduleIdentifier) {
         return JSException.create(JSErrorType.TypeError, "Cannot load module: '" + moduleIdentifier + "'");
     }
 
+    @TruffleBoundary
     private static JSException fail(String moduleIdentifier, String extraMessage) {
         return JSException.create(JSErrorType.TypeError, "Cannot load module: '" + moduleIdentifier + "': " + extraMessage);
     }
@@ -361,11 +546,19 @@ public abstract class CommonJSRequireBuiltin extends GlobalBuiltins.JSFileLoadin
         JSObjectUtil.putDataProperty(module, Strings.FILENAME_PROPERTY_NAME, filename, JSAttributes.getDefault());
     }
 
-    private static JSObject createRequireBuiltin(JSRealm realm, JSObject moduleBuiltin, TruffleString fileNameBuiltin) {
+    private static JSObject createRequireBuiltin(JSRealm realm, JSObject moduleBuiltin, TruffleString fileNameBuiltin, ModuleParser parser) {
         JSFunctionObject mainRequire = (JSFunctionObject) realm.getCommonJSRequireFunctionObject();
         Object mainResolve = JSObject.get(mainRequire, Strings.RESOLVE_PROPERTY_NAME);
         JSFunctionData functionData = JSFunction.getFunctionData(mainRequire);
         JSObject newRequire = JSFunction.create(realm, functionData);
+        if (parser != null) {
+            JSObjectUtil.putHiddenProperty(newRequire, MODULE_PARSER_KEY, parser);
+            if (mainResolve instanceof JSFunctionObject resolve && JSFunction.getFunctionData(resolve).isBuiltin()) {
+                var boundResolve = JSFunction.create(realm, JSFunction.getFunctionData(resolve));
+                JSObjectUtil.putHiddenProperty(boundResolve, RESOLVE_REQUIRE_KEY, newRequire);
+                mainResolve = boundResolve;
+            }
+        }
         JSObjectUtil.putDataProperty(newRequire, Strings.MODULE_PROPERTY_NAME, moduleBuiltin, JSAttributes.getDefault());
         JSObjectUtil.putDataProperty(newRequire, Strings.RESOLVE_PROPERTY_NAME, mainResolve, JSAttributes.getDefault());
         // XXX(db) Here, we store the current filename in the (new) require builtin.
@@ -409,13 +602,13 @@ public abstract class CommonJSRequireBuiltin extends GlobalBuiltins.JSFileLoadin
         return modulePath.isRegularFile();
     }
 
-    private static TruffleFile getModuleResolutionEntryPath(JSDynamicObject currentRequire, JSRealm realm) {
+    private static TruffleFile getModuleResolutionEntryPath(JSDynamicObject currentRequire, JSRealm realm, ModuleParser parser) {
         TruffleLanguage.Env env = realm.getEnv();
         if (JSDynamicObject.isJSDynamicObject(currentRequire)) {
             Object maybeFilename = JSObject.get(currentRequire, Strings.FILENAME_VAR_NAME);
             if (maybeFilename instanceof TruffleString str) {
                 String fileName = Strings.toJavaString(str);
-                if (isFile(env, fileName)) {
+                if (parser != null || isFile(env, fileName)) {
                     TruffleFile maybeParent = getParent(env, fileName);
                     if (maybeParent != null) {
                         return maybeParent;

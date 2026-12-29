@@ -216,6 +216,11 @@ public final class JavaScriptLanguage extends TruffleLanguage<JSRealm> {
             program = parseScript(context, source, "", "", context.getParserOptions().strict(), argumentNames);
         }
 
+        return createParsedProgram(context, program);
+    }
+
+    /** Wrap an already translated script with the standard interop boundary. */
+    public CallTarget createParsedProgram(JSContext context, ScriptNode program) {
         if (context.isOptionParseOnly()) {
             return createEmptyScript(context).getCallTarget();
         }

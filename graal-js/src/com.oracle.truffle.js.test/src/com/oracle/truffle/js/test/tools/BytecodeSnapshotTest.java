@@ -381,6 +381,33 @@ public class BytecodeSnapshotTest extends JSTest {
     }
 
     @Test
+    public void testDecoratorMetadataAcrossSnapshotAndReparse() throws IOException {
+        try (var staging = new TestHelper(newContextBuilder().option(JSContextOptions.USE_BCI_NAME, "true").option("js.ecmascript-version", "staging"))) {
+            staging.enterContext();
+            try {
+                JSContext context = staging.getJSContext();
+                String code = """
+                                (() => {
+                                    function field(_, ctx) { ctx.metadata.value = 41; }
+                                    function tag(_, ctx) { ctx.metadata.value++; }
+                                    @tag class Example { @field x; }
+                                    return Example[Symbol.metadata].value;
+                                })()
+                                """;
+                Source source = Source.newBuilder(JavaScriptLanguage.ID, code, "decorators.js").build();
+                ScriptNode script = JavaScriptTranslator.translateScript(NodeFactory.getInstance(context), context, source, false, "", "");
+                byte[] snapshot = BytecodeSnapshot.serialize(script, source);
+                ScriptNode restored = BytecodeSnapshot.deserialize(context, source, ByteBuffer.wrap(snapshot));
+                assertEquals(42, restored.run(staging.getRealm()));
+                ((JSBytecodeRootNode) restored.getRootNode()).getRootNodes().update(BytecodeConfig.COMPLETE);
+                assertEquals(42, restored.run(staging.getRealm()));
+            } finally {
+                staging.leaveContext();
+            }
+        }
+    }
+
+    @Test
     public void rejectInvalidPayloadMagic() throws IOException {
         Snapshot snapshot = createSnapshot();
         byte[] corrupted = snapshot.bytes.clone();

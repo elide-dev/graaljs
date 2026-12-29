@@ -1,0 +1,5 @@
+[toolchain]
+# Match the Elide runtime. This nightly and the 2026.12.3 bundle use LLVM 23.1.6.
+channel = "nightly-2026-11-28"
+profile = "minimal"
+components = ["clippy", "rustfmt", "rust-src", "llvm-tools-preview"]

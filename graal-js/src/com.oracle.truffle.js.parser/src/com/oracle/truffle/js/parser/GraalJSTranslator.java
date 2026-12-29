@@ -1003,13 +1003,13 @@ final class GraalJSTranslator extends com.oracle.js.parser.ir.visitor.Translator
         boolean hasRestParameter = currentFunction.hasRestParameter();
         boolean hasMappedArguments = function.needsArguments() && !function.isStrict() && function.hasSimpleParameterList();
         for (int argIndex = currentFunction.getLeadingArgumentCount(); i < parameterCount; i++, argIndex++) {
+            IdentNode param = function.getParameters().get(i);
             final JavaScriptNode valueNode;
             if (hasRestParameter && i == parameterCount - 1) {
                 valueNode = tagHiddenExpression(factory.createAccessRestArgument(context, argIndex));
             } else {
-                valueNode = tagHiddenExpression(factory.createAccessArgument(argIndex));
+                valueNode = tagHiddenExpression(factory.createAccessArgument(argIndex, param.getTypeHint()));
             }
-            IdentNode param = function.getParameters().get(i);
             if (param.isIgnoredParameter()) {
                 // Duplicate parameter names are allowed in non-strict mode but have no binding.
                 assert !currentFunction.isStrictMode();
@@ -1349,7 +1349,7 @@ final class GraalJSTranslator extends com.oracle.js.parser.ir.visitor.Translator
     public JavaScriptNode enterReturnNode(com.oracle.js.parser.ir.ReturnNode returnNode) {
         JavaScriptNode expression;
         if (returnNode.getExpression() != null) {
-            expression = transform(returnNode.getExpression());
+            expression = factory.createTypeHint(transform(returnNode.getExpression()), returnNode.getTypeHint());
             if (currentFunction().isAsyncGeneratorFunction()) {
                 expression = createAwaitNode(expression);
             }
@@ -2057,7 +2057,7 @@ final class GraalJSTranslator extends com.oracle.js.parser.ir.visitor.Translator
             }
         }
         if (assignment == null) {
-            JavaScriptNode rhs = transform(varNode.getAssignmentSource());
+            JavaScriptNode rhs = factory.createTypeHint(transform(varNode.getAssignmentSource()), varNode.getName().getTypeHint());
             assignment = findScopeVar(varName, false).createWriteNode(rhs);
         }
 

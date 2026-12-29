@@ -97,6 +97,10 @@ final class BytecodeSourceUnit implements BytecodeParser<JSBytecodeRootNodeGen.B
         ScriptRecipe recipe = new ScriptRecipe(factory, context, parseSource, source, context.getParserOptions().withStrict(isParentStrict), isParentStrict, isEval,
                         evalInFunction, directEval != null, parentEnvironment, parentScope, enclosingClass, prologue, epilogue,
                         argumentNames == null ? null : List.copyOf(argumentNames), initialTree.getSource().getExplicitURL(), script);
+        return createScript(recipe, initialTree);
+    }
+
+    static ScriptNode createScript(TranslationRecipe recipe, FunctionNode initialTree) {
         BytecodeSourceUnit sourceUnit = new BytecodeSourceUnit(recipe, initialTree);
         JSFunctionData entryFunctionData = sourceUnit.create();
         // fromFunctionData eagerly initializes the entry call target, after create() has
@@ -105,8 +109,8 @@ final class BytecodeSourceUnit implements BytecodeParser<JSBytecodeRootNodeGen.B
         return ScriptNode.fromFunctionData(entryFunctionData);
     }
 
-    static JSFunctionData createModule(NodeFactory factory, JSContext context, Source source, JSModuleData moduleData, FunctionNode initialTree) {
-        ModuleRecipe recipe = new ModuleRecipe(factory, context, source, context.getParserOptions().withStrict(true), moduleData);
+    static JSFunctionData createModule(NodeFactory factory, JSContext context, Source source, JSModuleData moduleData, FunctionNode initialTree, Supplier<FunctionNode> reparse) {
+        ModuleRecipe recipe = new ModuleRecipe(factory, context, source, context.getParserOptions().withStrict(true), moduleData, reparse);
         BytecodeSourceUnit sourceUnit = new BytecodeSourceUnit(recipe, initialTree);
         JSFunctionData entryFunctionData = sourceUnit.create();
         moduleData.setFunctionData(entryFunctionData);
@@ -217,11 +221,26 @@ final class BytecodeSourceUnit implements BytecodeParser<JSBytecodeRootNodeGen.B
         }
     }
 
-    record ModuleRecipe(NodeFactory factory, JSContext context, Source source, JSParserOptions parserOptions, JSModuleData scriptOrModule) implements TranslationRecipe {
+    record ParsedScriptRecipe(NodeFactory factory, JSContext context, Source source, boolean parentStrict, ScriptOrModule scriptOrModule,
+                    Supplier<FunctionNode> reparse) implements TranslationRecipe {
 
         @Override
         public FunctionNode parse() {
-            return GraalJSParserHelper.reparseModule(context, source, parserOptions);
+            return reparse.get();
+        }
+
+        @Override
+        public BytecodeTranslator newTranslator(TranslationPass pass) {
+            return new BytecodeTranslator(factory, context, source, 0, null, parentStrict, scriptOrModule, pass);
+        }
+    }
+
+    record ModuleRecipe(NodeFactory factory, JSContext context, Source source, JSParserOptions parserOptions, JSModuleData scriptOrModule,
+                    Supplier<FunctionNode> reparse) implements TranslationRecipe {
+
+        @Override
+        public FunctionNode parse() {
+            return reparse == null ? GraalJSParserHelper.reparseModule(context, source, parserOptions) : reparse.get();
         }
 
         @Override

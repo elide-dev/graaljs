@@ -82,7 +82,7 @@ public class GlobalCommonJSRequireBuiltins extends JSBuiltinsContainer.SwitchEnu
             case require:
                 return CommonJSRequireBuiltinNodeGen.create(context, builtin, args().function().fixedArgs(1).createArgumentNodes(context));
             case resolve:
-                return CommonJSResolveBuiltinNodeGen.create(context, builtin, args().fixedArgs(1).createArgumentNodes(context));
+                return CommonJSResolveBuiltinNodeGen.create(context, builtin, args().function().fixedArgs(1).createArgumentNodes(context));
             case dirnameGetter, filenameGetter, globalExportsGetter, globalModuleGetter:
                 return CommonJSModuleGetterBuiltinNodeGen.create(context, builtin, builtinEnum, args().fixedArgs(0).createArgumentNodes(context));
         }

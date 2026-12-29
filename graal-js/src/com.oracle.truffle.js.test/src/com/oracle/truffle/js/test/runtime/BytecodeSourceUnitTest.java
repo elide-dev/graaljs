@@ -49,6 +49,7 @@ import static org.junit.Assert.assertTrue;
 import static org.junit.Assert.fail;
 
 import java.util.List;
+import java.util.concurrent.atomic.AtomicInteger;
 import java.util.concurrent.atomic.AtomicReference;
 import java.util.function.Predicate;
 
@@ -67,6 +68,8 @@ import com.oracle.truffle.js.nodes.NodeFactory;
 import com.oracle.truffle.js.nodes.ScriptNode;
 import com.oracle.truffle.js.nodes.bytecode.JSBytecodeRootNode;
 import com.oracle.truffle.js.nodes.function.EvalNode;
+import com.oracle.truffle.js.parser.GraalJSEvaluator;
+import com.oracle.truffle.js.parser.GraalJSParserHelper;
 import com.oracle.truffle.js.parser.JavaScriptTranslator;
 import com.oracle.truffle.js.runtime.JSArguments;
 import com.oracle.truffle.js.runtime.JSConfig;
@@ -81,11 +84,83 @@ import com.oracle.truffle.js.runtime.objects.JSDynamicObject;
 import com.oracle.truffle.js.runtime.objects.JSModuleData;
 import com.oracle.truffle.js.runtime.objects.JSModuleRecord;
 import com.oracle.truffle.js.runtime.objects.JSObject;
+import com.oracle.truffle.js.runtime.objects.ScriptOrModule;
 import com.oracle.truffle.js.runtime.objects.Undefined;
 import com.oracle.truffle.js.test.JSTest;
 import com.oracle.truffle.js.test.TestHelper;
 
 public class BytecodeSourceUnitTest extends JSTest {
+
+    @Test
+    public void testParsedScriptUsesSuppliedReparse() {
+        try (TestHelper helper = new TestHelper(newContextBuilder().option(JSContextOptions.USE_BCI_NAME, "default"))) {
+            helper.enterContext();
+            try {
+                JSContext context = helper.getJSContext();
+                Source input = Source.newBuilder(JavaScriptLanguage.ID, "function answer() { return 42; } answer()", "input.js").build();
+                // The source used for locations need not be parseable as JavaScript.
+                Source display = Source.newBuilder(JavaScriptLanguage.ID, "@".repeat(input.getLength()), "display").build();
+                var tree = GraalJSParserHelper.parseScript(context, input, context.getParserOptions());
+                AtomicInteger updates = new AtomicInteger();
+                ScriptOrModule referrer = new ScriptOrModule(context, display);
+                ScriptNode script = JavaScriptTranslator.translateParsedScript(NodeFactory.getInstance(context), referrer, tree, () -> {
+                    updates.incrementAndGet();
+                    return GraalJSParserHelper.parseScript(context, input, context.getParserOptions());
+                });
+                var roots = ((JSBytecodeRootNode) script.getRootNode()).getRootNodes();
+                assertEquals(2, roots.count());
+                assertSame(referrer, ((JSBytecodeRootNode) script.getRootNode()).getActiveScriptOrModule());
+                assertEquals(42, script.run(helper.getRealm()));
+                assertEquals(0, updates.get());
+                roots.update(BytecodeConfig.COMPLETE);
+                assertEquals(1, updates.get());
+                assertEquals(2, roots.count());
+                assertSame(referrer, ((JSBytecodeRootNode) script.getRootNode()).getActiveScriptOrModule());
+                assertEquals(42, script.run(helper.getRealm()));
+            } finally {
+                helper.leaveContext();
+            }
+        }
+    }
+
+    @Test
+    public void testParsedModuleUsesSuppliedReparse() {
+        try (TestHelper helper = new TestHelper(newContextBuilder().option(JSContextOptions.USE_BCI_NAME, "default").option(JSContextOptions.ESM_EVAL_RETURNS_EXPORTS_NAME, "true"))) {
+            helper.enterContext();
+            try {
+                JSContext context = helper.getJSContext();
+                Source input = Source.newBuilder(JavaScriptLanguage.ID, "export let value = 40; export function next() { return ++value; }", "input.mjs").build();
+                // Rebuilding bytecode must never pass the frontend's display source to the JS parser.
+                Source display = Source.newBuilder(JavaScriptLanguage.ID, "@".repeat(input.getLength()), "display").build();
+                var options = context.getParserOptions().withStrict(true);
+                var tree = GraalJSParserHelper.parseModule(context, input, options);
+                AtomicInteger updates = new AtomicInteger();
+                var referrer = new JSModuleData(tree.getModule(), context, display);
+                JSModuleData module = JavaScriptTranslator.translateParsedModule(NodeFactory.getInstance(context), referrer, tree, () -> {
+                    updates.incrementAndGet();
+                    return GraalJSParserHelper.parseModule(context, input, options);
+                });
+                assertSame(referrer, module);
+                var roots = ((JSBytecodeRootNode) module.getFunctionData().getRootNode()).getRootNodes();
+                ScriptNode script = GraalJSEvaluator.createModuleScript(module, JSModuleRecord::new);
+                JSDynamicObject namespace = (JSDynamicObject) script.run(helper.getRealm());
+                Object next = JSObject.get(namespace, Strings.NEXT);
+                assertEquals(41, JSFunction.call(JSArguments.createZeroArg(Undefined.instance, next)));
+                assertEquals(0, updates.get());
+
+                roots.update(BytecodeConfig.COMPLETE);
+
+                assertEquals(1, updates.get());
+                assertEquals(3, roots.count());
+                assertModuleRootMetadata(roots, module);
+                assertSame(next, JSObject.get(namespace, Strings.NEXT));
+                assertEquals(42, JSFunction.call(JSArguments.createZeroArg(Undefined.instance, next)));
+                assertEquals(42, JSObject.get(namespace, Strings.VALUE));
+            } finally {
+                helper.leaveContext();
+            }
+        }
+    }
 
     @Test
     public void testOptionalCallLoweringIsLinear() {

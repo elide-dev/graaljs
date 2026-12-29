@@ -1298,13 +1298,13 @@ public final class BytecodeTranslator extends com.oracle.js.parser.ir.visitor.Tr
         boolean hasRestParameter = currentFunction.hasRestParameter();
         boolean hasMappedArguments = function.needsArguments() && !function.isStrict() && function.hasSimpleParameterList();
         for (int argIndex = currentFunction.getLeadingArgumentCount(); i < parameterCount; i++, argIndex++) {
+            IdentNode param = function.getParameters().get(i);
             final ParseResult.Expr valueNode;
             if (hasRestParameter && i == parameterCount - 1) {
                 valueNode = loadArgument(argIndex, true);
             } else {
-                valueNode = loadArgument(argIndex, false);
+                valueNode = factory.createTypeHint(factory.createAccessArgument(argIndex), param.getTypeHint());
             }
-            IdentNode param = function.getParameters().get(i);
             if (param.isIgnoredParameter()) {
                 // Duplicate parameter names are allowed in non-strict mode but have no binding.
                 assert !currentFunction.isStrictMode();
@@ -1488,7 +1488,7 @@ public final class BytecodeTranslator extends com.oracle.js.parser.ir.visitor.Tr
     public ParseResult.Expr enterReturnNode(com.oracle.js.parser.ir.ReturnNode returnNode) {
         ParseResult.Expr expression;
         if (returnNode.getExpression() != null) {
-            expression = transform(returnNode.getExpression());
+            expression = factory.createTypeHint(transform(returnNode.getExpression()), returnNode.getTypeHint());
             if (currentFunction().isAsyncGeneratorFunction()) {
                 expression = createAwaitNode(expression);
             }
@@ -2291,7 +2291,7 @@ public final class BytecodeTranslator extends com.oracle.js.parser.ir.visitor.Tr
             }
         }
         if (assignment == null) {
-            ParseResult.Expr rhs = transform(varNode.getAssignmentSource());
+            ParseResult.Expr rhs = factory.createTypeHint(transform(varNode.getAssignmentSource()), varNode.getName().getTypeHint());
             assignment = findScopeVar(varName, false).emitWrite(rhs);
         }
 
@@ -3932,9 +3932,10 @@ public final class BytecodeTranslator extends com.oracle.js.parser.ir.visitor.Tr
     }
 
     private ParseResult.Expr transformClassElementDefinitionList(ClassNode classNode, List<? extends ClassElement> properties, ParseResult.Expr proto, ParseResult.Expr constructor,
-                    Symbol classNameSymbol, ParseResult.Expr instanceFields, ParseResult.Expr staticElements, ParseResult.Expr staticExtraInitializers, ParseResult.Expr instanceExtraInitializers) {
+                    Symbol classNameSymbol, ParseResult.Expr instanceFields, ParseResult.Expr staticElements, ParseResult.Expr staticExtraInitializers, ParseResult.Expr instanceExtraInitializers,
+                    ParseResult.Void initMetadata, ParseResult.Expr metadata) {
         if (properties.isEmpty()) {
-            return constructor;
+            return initMetadata.andThen(constructor);
         }
 
         ScopedValue readObject = ScopedValue.create("(class constructor)");
@@ -3963,7 +3964,7 @@ public final class BytecodeTranslator extends com.oracle.js.parser.ir.visitor.Tr
                             ? factory.createDecoratorListEvaluation(transformClassDecorators(property.getDecorators()))
                             : factory.createConstantNull();
             VarRef privateVar = property.isPrivate() ? environment.findLocalVar(property.getPrivateNameTS()) : null;
-            ParseResult.Void applyElementDecorators = createApplyElementDecorators(property, currentElementIndex, instanceFields, staticElements, proto, constructor,
+            ParseResult.Void applyElementDecorators = createApplyElementDecorators(property, currentElementIndex, instanceFields, staticElements, metadata, constructor,
                             instanceExtraInitializers, staticExtraInitializers);
 
             if (property.getValue() != null || property.isClassFieldOrAutoAccessor()) {
@@ -4262,6 +4263,7 @@ public final class BytecodeTranslator extends com.oracle.js.parser.ir.visitor.Tr
             for (ParseResult.Void member : members) {
                 member.acceptVoid(b);
             }
+            initMetadata.acceptVoid(b);
             for (ParseResult.Void defineStatic : staticDefinitions) {
                 defineStatic.acceptVoid(b);
             }
@@ -4281,18 +4283,17 @@ public final class BytecodeTranslator extends com.oracle.js.parser.ir.visitor.Tr
     }
 
     private ParseResult.Void createApplyElementDecorators(ClassElement property, int index, ParseResult.Expr instanceElements, ParseResult.Expr staticElements,
-                    ParseResult.Expr proto, ParseResult.Expr constructor, ParseResult.Expr instanceExtraInitializers, ParseResult.Expr staticExtraInitializers) {
+                    ParseResult.Expr metadata, ParseResult.Expr constructor, ParseResult.Expr instanceExtraInitializers, ParseResult.Expr staticExtraInitializers) {
         if (property.getDecorators() == null) {
             return ParseResult.empty();
         }
         ParseResult.Expr elements = property.isStatic() ? staticElements : instanceElements;
-        ParseResult.Expr homeObject = property.isStatic() ? constructor : proto;
         ParseResult.Expr extraInitializers = property.isStatic() ? staticExtraInitializers : instanceExtraInitializers;
         if (!property.isPrivate()) {
-            return factory.createApplyElementDecorators(index, property.isStatic(), elements, homeObject, extraInitializers);
+            return factory.createApplyElementDecorators(index, property.isStatic(), elements, metadata, extraInitializers);
         }
         ParseResult.Expr privateBrand = property.isStatic() ? constructor : factory.createGetPrivateBrand(constructor);
-        return factory.createApplyPrivateElementDecorators(index, property.isStatic(), elements, homeObject, privateBrand, extraInitializers);
+        return factory.createApplyPrivateElementDecorators(index, property.isStatic(), elements, metadata, privateBrand, extraInitializers);
     }
 
     private ParseResult.Void definePrivateClassElement(VarRef privateVar, ClassElement property, int index, ParseResult.Expr elements) {
@@ -4896,8 +4897,14 @@ public final class BytecodeTranslator extends com.oracle.js.parser.ir.visitor.Tr
                 ParseResult.Expr instanceExtraInitializers = hasInstanceElementDecorators ? instanceExtraInitializersVar.emitRead() : null;
                 ParseResult.Expr classExtraInitializers = hasClassDecorators ? classExtraInitializersVar.emitRead() : null;
 
+                boolean hasDecorators = hasClassDecorators || hasStaticElementDecorators || hasInstanceElementDecorators;
+                VarRef metadataVar = hasDecorators ? environment.createTempVar("decoratorMetadata") : null;
+                ParseResult.Expr metadata = hasDecorators ? metadataVar.emitRead() : null;
+                ParseResult.Void initMetadata = hasDecorators
+                                ? metadataVar.emitWrite(factory.createDecoratorMetadata(classHeritage == null ? factory.createConstantNull() : ctorParent))
+                                : ParseResult.empty();
                 ParseResult.Expr classElements = transformClassElementDefinitionList(classNode, classNode.getClassElements(), classProto, classFunction,
-                                classNameSymbol, instanceFields, staticElements, staticExtraInitializers, instanceExtraInitializers);
+                                classNameSymbol, instanceFields, staticElements, staticExtraInitializers, instanceExtraInitializers, initMetadata, metadata);
 
                 ParseResult.Void setElements = classNode.hasInstanceFieldsOrAccessors()
                                 ? factory.createSetHiddenProperty(classFunction, JSFunction.CLASS_ELEMENTS_ID, instanceFields)
@@ -4926,8 +4933,9 @@ public final class BytecodeTranslator extends com.oracle.js.parser.ir.visitor.Tr
                                 ? factory.createSetHiddenProperty(classFunction, JSFunction.PRIVATE_BRAND_ID, factory.createNewPrivateName(Strings.constant("Brand")))
                                 : ParseResult.empty();
                 ParseResult.Void applyClassDecorators = hasClassDecorators
-                                ? ctorVar.emitWrite(factory.createApplyClassDecorators(className, classFunction, classDecorators, classExtraInitializers))
+                                ? ctorVar.emitWrite(factory.createApplyClassDecorators(className, classFunction, classDecorators, classExtraInitializers, metadata))
                                 : ParseResult.empty();
+                ParseResult.Void defineMetadata = hasDecorators ? factory.createDefineDecoratorMetadata(classFunction, metadata) : ParseResult.empty();
                 ParseResult.Void runStaticExtraInitializers = hasStaticElementDecorators
                                 ? factory.createRunInitializers(classFunction, staticExtraInitializers)
                                 : ParseResult.empty();
@@ -4938,7 +4946,7 @@ public final class BytecodeTranslator extends com.oracle.js.parser.ir.visitor.Tr
 
                 classDefinition = createVoidBlock(initClassDecorators, initCtorParentAndProto, initCtor, initCtorPrototype, setInferredClassName, initInstanceFields, initStaticElements,
                                 initStaticExtraInitializers, initInstanceExtraInitializers, setPrivateBrand, classElements, setElements, setInitializersNode,
-                                writeInternalConstructorBrand, initClassExtraInitializers, applyClassDecorators, writeClassBinding,
+                                writeInternalConstructorBrand, initClassExtraInitializers, applyClassDecorators, defineMetadata, writeClassBinding,
                                 runStaticExtraInitializers, initializeStaticElements, runClassExtraInitializers);
                 classDefinition = privateEnv.wrapBlockScope(classDefinition);
             }

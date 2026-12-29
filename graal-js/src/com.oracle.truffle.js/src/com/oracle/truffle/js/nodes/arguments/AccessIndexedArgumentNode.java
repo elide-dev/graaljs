@@ -42,12 +42,14 @@ package com.oracle.truffle.js.nodes.arguments;
 
 import java.util.Set;
 
+import com.oracle.js.parser.ir.TypeHint;
 import com.oracle.truffle.api.CompilerDirectives;
 import com.oracle.truffle.api.CompilerDirectives.CompilationFinal;
 import com.oracle.truffle.api.frame.VirtualFrame;
 import com.oracle.truffle.api.instrumentation.Tag;
 import com.oracle.truffle.js.nodes.JavaScriptNode;
 import com.oracle.truffle.js.nodes.RepeatableNode;
+import com.oracle.truffle.js.nodes.unary.TypeHintNode;
 import com.oracle.truffle.js.runtime.JSArguments;
 import com.oracle.truffle.js.runtime.objects.Undefined;
 
@@ -101,5 +103,32 @@ public class AccessIndexedArgumentNode extends JavaScriptNode implements Repeata
 
     public int getIndex() {
         return index;
+    }
+
+    /** The guard refines the original value only on the successful path. Never convert an argument. */
+    public static final class Hinted extends AccessIndexedArgumentNode {
+        private final TypeHint hint;
+        @CompilationFinal private boolean disabled;
+
+        public Hinted(int index, TypeHint hint) {
+            super(index);
+            assert hint != TypeHint.NONE;
+            this.hint = hint;
+        }
+
+        @Override
+        public Object execute(VirtualFrame frame) {
+            Object value = super.execute(frame);
+            if (!disabled && !TypeHintNode.matches(hint.ordinal(), value)) {
+                CompilerDirectives.transferToInterpreterAndInvalidate();
+                disabled = true;
+            }
+            return value;
+        }
+
+        @Override
+        protected JavaScriptNode copyUninitialized(Set<Class<? extends Tag>> materializedTags) {
+            return new Hinted(index, hint);
+        }
     }
 }

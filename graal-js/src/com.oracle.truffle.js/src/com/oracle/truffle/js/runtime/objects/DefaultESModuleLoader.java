@@ -66,11 +66,25 @@ import com.oracle.truffle.api.strings.TruffleString;
 import com.oracle.truffle.js.lang.JavaScriptLanguage;
 import com.oracle.truffle.js.runtime.Errors;
 import com.oracle.truffle.js.runtime.JSException;
+import com.oracle.truffle.js.runtime.JSContext;
 import com.oracle.truffle.js.runtime.JSRealm;
 import com.oracle.truffle.js.runtime.Strings;
 import com.oracle.truffle.js.runtime.builtins.JSURLDecoder;
 
 public class DefaultESModuleLoader implements JSModuleLoader {
+
+    /**
+     * A referring module may supply a parser for its graph's source-text dependencies. File and
+     * URL access, module type checks, canonicalization and caching remain with this loader.
+     */
+    public interface SourceTextModuleFactory {
+        /** Optionally locate a source file for a path that names a missing build output. */
+        default TruffleFile resolveSourceFile(TruffleFile file, ModuleRequest request) {
+            return file;
+        }
+
+        JSModuleRecord createImportedModule(JSRealm realm, JSModuleLoader loader, Source source, String moduleURL);
+    }
 
     public static final String DOT = ".";
     public static final String SLASH = "/";
@@ -275,7 +289,11 @@ public class DefaultESModuleLoader implements JSModuleLoader {
              * We can only canonicalize the path if I/O is allowed and the file exists; otherwise,
              * the lookup may still succeed if the module was loaded already (as literal source).
              */
-            canonicalFile = getCanonicalFileIfExists(moduleFile, env);
+            TruffleFile file = moduleFile;
+            if (referrer instanceof SourceTextModuleFactory factory && env.isFileIOAllowed()) {
+                file = factory.resolveSourceFile(moduleFile, moduleRequest);
+            }
+            canonicalFile = getCanonicalFileIfExists(file, env);
             canonicalPath = canonicalFile.getPath();
         } else {
             canonicalFile = moduleFile;
@@ -321,6 +339,9 @@ public class DefaultESModuleLoader implements JSModuleLoader {
                     }
                 }
                 default -> {
+                    if (referrer instanceof SourceTextModuleFactory factory) {
+                        yield factory.createImportedModule(realm, this, source, moduleURL);
+                    }
                     JSModuleData parsedModule = realm.getContext().getEvaluator().envParseModule(realm, source);
                     yield new JSModuleRecord(parsedModule, this, null, moduleURL);
                 }
@@ -707,6 +728,21 @@ public class DefaultESModuleLoader implements JSModuleLoader {
             return URI.create(refURI.getScheme() + ":" + schemeSpecificPart.substring(0, pathStart) + newPath);
         }
         return refURI.resolve(uri);
+    }
+
+    public static ModuleRequest filterSupportedImportAttributes(JSContext context, ModuleRequest moduleRequest) {
+        if (moduleRequest.attributes().isEmpty() || context.getSupportedImportAttributes().containsAll(moduleRequest.attributes().keySet())) {
+            return moduleRequest;
+        }
+        Map<TruffleString, TruffleString> supportedAttributes = new HashMap<>();
+        for (Map.Entry<TruffleString, TruffleString> attributes : moduleRequest.attributes().entrySet()) {
+            TruffleString key = attributes.getKey();
+            TruffleString value = attributes.getValue();
+            if (context.getSupportedImportAttributes().contains(key)) {
+                supportedAttributes.put(key, value);
+            }
+        }
+        return moduleRequest.withAttributes(supportedAttributes);
     }
 
     protected final AbstractModuleRecord lookupLoadedModule(CanonicalModuleKey moduleKey) {

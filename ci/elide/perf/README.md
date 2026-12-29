@@ -43,7 +43,9 @@ python3 "$P/bench.py" compare "$B/base" push push-single push-object --native --
 python3 "$P/bench.py" compare "$B/base" push utc intl --native --candidate "$B/change" --cold --rounds 7 --json "$B/cold.json"
 ```
 
-With no `--source` or `--candidate`, JVM comparisons build the working tree. Snapshots and images require fresh output names. Reuse both native executables across cases, rebuilding when the probe or dependencies change. Native images use `-O2 -march=native`. Run them on the build host.
+With no `--source` or `--candidate`, JVM comparisons build the working tree. Snapshots and images require fresh output names. Reuse both native executables across cases, rebuilding when the probe or dependencies change. Native images use `-O2 -march=haswell` on x86-64, matching Elide and the TypeScript library. Other architectures retain `-march=native`.
+
+On Linux x86-64, [native-toolchain](../bin/native-toolchain) looks for `ELIDE_TOOLCHAIN_HOME_LOCAL`, `ELIDE_TOOLCHAIN_HOME`, Elide's pinned 2026.12.5 mise install and then `elide-toolchain` on PATH. With a bundle, the image uses its GNU Clang driver and LLD with ThinLTO. Without one it uses Native Image's normal tool selection. An explicitly selected incomplete bundle fails the build. Build both sides with the same toolchain and CPU target.
 
 * Every round runs a fresh process per side, alternating order. Tables compare medians. Positive savings mean less time, memory or work. JSON includes each sample and SHA-256 hashes for the engine artifacts, workloads and any source overlays.
 * Warm runs execute one unmeasured batch, then one measured batch of the same size. Hardware instructions cover user-space work across process threads during the perf control window. Wall time and calling-thread allocations cover the measured batch. Peak RSS always covers the whole process, including startup, warmup and compilation.

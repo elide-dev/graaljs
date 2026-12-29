@@ -49,6 +49,7 @@ import java.util.stream.IntStream;
 
 import com.oracle.js.parser.ir.Module.ImportPhase;
 import com.oracle.js.parser.ir.Module.ModuleRequest;
+import com.oracle.js.parser.ir.TypeHint;
 import com.oracle.truffle.api.bytecode.BytecodeLabel;
 import com.oracle.truffle.api.bytecode.BytecodeLocal;
 import com.oracle.truffle.api.frame.FrameDescriptor;
@@ -1469,6 +1470,17 @@ public final class BytecodeFactory {
 
     public ParseResult.RepeatableExpr createAccessArgument(int index) {
         return b -> b.emitLoadArgumentOptional(index);
+    }
+
+    public ParseResult.Expr createTypeHint(ParseResult.Expr operand, TypeHint hint) {
+        if (hint == TypeHint.NONE) {
+            return operand;
+        }
+        return b -> {
+            b.beginGuardType(hint.ordinal());
+            operand.accept(b);
+            b.endGuardType();
+        };
     }
 
     public ParseResult.Expr createAccessRestArgument(int index) {
@@ -3324,22 +3336,39 @@ public final class BytecodeFactory {
         };
     }
 
-    public ParseResult.Void createApplyElementDecorators(int index, boolean isStatic, ParseResult.Expr elements, ParseResult.Expr homeObject, ParseResult.Expr extraInitializers) {
+    public ParseResult.Expr createDecoratorMetadata(ParseResult.Expr parent) {
+        return b -> {
+            b.beginCreateDecoratorMetadata();
+            parent.accept(b);
+            b.endCreateDecoratorMetadata();
+        };
+    }
+
+    public ParseResult.Void createDefineDecoratorMetadata(ParseResult.Expr constructor, ParseResult.Expr metadata) {
+        return b -> {
+            b.beginDefineDecoratorMetadata();
+            constructor.accept(b);
+            metadata.accept(b);
+            b.endDefineDecoratorMetadata();
+        };
+    }
+
+    public ParseResult.Void createApplyElementDecorators(int index, boolean isStatic, ParseResult.Expr elements, ParseResult.Expr metadata, ParseResult.Expr extraInitializers) {
         return b -> {
             b.beginApplyElementDecorators(index, isStatic);
             elements.accept(b);
-            homeObject.accept(b);
+            metadata.accept(b);
             extraInitializers.accept(b);
             b.endApplyElementDecorators();
         };
     }
 
-    public ParseResult.Void createApplyPrivateElementDecorators(int index, boolean isStatic, ParseResult.Expr elements, ParseResult.Expr homeObject, ParseResult.Expr privateBrand,
+    public ParseResult.Void createApplyPrivateElementDecorators(int index, boolean isStatic, ParseResult.Expr elements, ParseResult.Expr metadata, ParseResult.Expr privateBrand,
                     ParseResult.Expr extraInitializers) {
         return b -> {
             b.beginApplyPrivateElementDecorators(index, isStatic);
             elements.accept(b);
-            homeObject.accept(b);
+            metadata.accept(b);
             privateBrand.accept(b);
             extraInitializers.accept(b);
             b.endApplyPrivateElementDecorators();
@@ -3363,13 +3392,15 @@ public final class BytecodeFactory {
         };
     }
 
-    public ParseResult.Expr createApplyClassDecorators(TruffleString className, ParseResult.Expr constructor, ParseResult.Expr decorators, ParseResult.Expr extraInitializers) {
+    public ParseResult.Expr createApplyClassDecorators(TruffleString className, ParseResult.Expr constructor, ParseResult.Expr decorators, ParseResult.Expr extraInitializers,
+                    ParseResult.Expr metadata) {
         return b -> {
             b.beginApplyClassDecorators();
             b.emitLoadConstant(className != null ? className : Strings.EMPTY_STRING);
             constructor.accept(b);
             decorators.accept(b);
             extraInitializers.accept(b);
+            metadata.accept(b);
             b.endApplyClassDecorators();
         };
     }

@@ -46,6 +46,7 @@ import java.util.List;
 
 import com.oracle.js.parser.ir.Module.ImportPhase;
 import com.oracle.js.parser.ir.Module.ModuleRequest;
+import com.oracle.js.parser.ir.TypeHint;
 import com.oracle.truffle.api.CallTarget;
 import com.oracle.truffle.api.RootCallTarget;
 import com.oracle.truffle.api.Truffle;
@@ -236,6 +237,7 @@ import com.oracle.truffle.js.nodes.unary.JSComplementNode;
 import com.oracle.truffle.js.nodes.unary.JSNotNode;
 import com.oracle.truffle.js.nodes.unary.JSUnaryMinusNode;
 import com.oracle.truffle.js.nodes.unary.JSUnaryPlusNode;
+import com.oracle.truffle.js.nodes.unary.TypeHintNode;
 import com.oracle.truffle.js.nodes.unary.TypeOfNode;
 import com.oracle.truffle.js.nodes.unary.VoidNode;
 import com.oracle.truffle.js.runtime.Errors;
@@ -817,6 +819,14 @@ public class NodeFactory {
 
     public JavaScriptNode createAccessArgument(int index) {
         return AccessIndexedArgumentNode.create(index);
+    }
+
+    public JavaScriptNode createAccessArgument(int index, TypeHint hint) {
+        return hint == TypeHint.NONE ? createAccessArgument(index) : new AccessIndexedArgumentNode.Hinted(index, hint);
+    }
+
+    public JavaScriptNode createTypeHint(JavaScriptNode operand, TypeHint hint) {
+        return hint == TypeHint.NONE ? operand : new TypeHintNode(operand, hint);
     }
 
     public JavaScriptNode createAccessVarArgs(int startIndex) {

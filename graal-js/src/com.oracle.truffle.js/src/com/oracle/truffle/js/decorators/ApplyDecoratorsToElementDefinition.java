@@ -65,7 +65,6 @@ import com.oracle.truffle.js.runtime.JSArguments;
 import com.oracle.truffle.js.runtime.JSContext;
 import com.oracle.truffle.js.runtime.JSRealm;
 import com.oracle.truffle.js.runtime.Strings;
-import com.oracle.truffle.js.runtime.objects.JSDynamicObject;
 import com.oracle.truffle.js.runtime.objects.JSObject;
 import com.oracle.truffle.js.runtime.objects.Undefined;
 import com.oracle.truffle.js.runtime.util.SimpleArrayList;
@@ -82,7 +81,7 @@ public abstract class ApplyDecoratorsToElementDefinition extends JavaScriptBaseN
     }
 
     public abstract void executeDecorator(VirtualFrame frame,
-                    JSDynamicObject proto,
+                    JSObject metadata,
                     ClassElementDefinitionRecord record,
                     SimpleArrayList<Object> extraInitializers);
 
@@ -104,19 +103,19 @@ public abstract class ApplyDecoratorsToElementDefinition extends JavaScriptBaseN
 
     @SuppressWarnings("unused")
     @Specialization(guards = "!record.hasDecorators()")
-    protected static void noDecorators(VirtualFrame frame, JSDynamicObject proto, ClassElementDefinitionRecord record, SimpleArrayList<Object> extraInitializers) {
+    protected static void noDecorators(VirtualFrame frame, JSObject metadata, ClassElementDefinitionRecord record, SimpleArrayList<Object> extraInitializers) {
         // NOP
     }
 
     @Specialization(guards = {"record.isField()", "record.hasDecorators()"})
-    protected void decorateField(VirtualFrame frame, @SuppressWarnings("unused") JSDynamicObject proto, ClassElementDefinitionRecord record, SimpleArrayList<Object> extraInitializers,
+    protected void decorateField(VirtualFrame frame, JSObject metadata, ClassElementDefinitionRecord record, SimpleArrayList<Object> extraInitializers,
                     @Shared @Cached("createCall()") JSFunctionCallNode callNode,
                     @Shared @Cached IsCallableNode isCallableNode,
                     @Shared @Cached InlinedBranchProfile errorBranch) {
         JSRealm realm = getRealm();
         for (Object decorator : record.getDecorators()) {
             Object value = Undefined.instance;
-            Object newValue = executeDecoratorWithContext(frame, realm, record, value, extraInitializers, decorator, createDecoratorContextNode, callNode);
+            Object newValue = executeDecoratorWithContext(frame, realm, record, value, extraInitializers, decorator, metadata, createDecoratorContextNode, callNode);
             if (isCallableNode.executeBoolean(newValue)) {
                 record.addInitializer(newValue);
             } else {
@@ -127,7 +126,7 @@ public abstract class ApplyDecoratorsToElementDefinition extends JavaScriptBaseN
     }
 
     @Specialization(guards = {"record.isMethod()", "record.hasDecorators()"})
-    protected void decorateMethod(VirtualFrame frame, @SuppressWarnings("unused") JSDynamicObject proto, ClassElementDefinitionRecord record, SimpleArrayList<Object> extraInitializers,
+    protected void decorateMethod(VirtualFrame frame, JSObject metadata, ClassElementDefinitionRecord record, SimpleArrayList<Object> extraInitializers,
                     @Shared @Cached("createCall()") JSFunctionCallNode callNode,
                     @Shared @Cached IsCallableNode isCallableNode,
                     @Shared @Cached InlinedBranchProfile errorBranch,
@@ -135,7 +134,7 @@ public abstract class ApplyDecoratorsToElementDefinition extends JavaScriptBaseN
         JSRealm realm = getRealm();
         for (Object decorator : record.getDecorators()) {
             Object value = record.getValue();
-            Object newValue = executeDecoratorWithContext(frame, realm, record, value, extraInitializers, decorator, createDecoratorContextNode, callNode);
+            Object newValue = executeDecoratorWithContext(frame, realm, record, value, extraInitializers, decorator, metadata, createDecoratorContextNode, callNode);
             if (isCallableNode.executeBoolean(newValue)) {
                 setFunctionName.execute(newValue, record.getKey());
                 record.setValue(newValue);
@@ -148,7 +147,7 @@ public abstract class ApplyDecoratorsToElementDefinition extends JavaScriptBaseN
 
     @SuppressWarnings("truffle-static-method")
     @Specialization(guards = {"record.isGetter() || record.isSetter()", "record.hasDecorators()"})
-    protected void decorateGetterSetter(VirtualFrame frame, @SuppressWarnings("unused") JSDynamicObject proto, ClassElementDefinitionRecord record, SimpleArrayList<Object> extraInitializers,
+    protected void decorateGetterSetter(VirtualFrame frame, JSObject metadata, ClassElementDefinitionRecord record, SimpleArrayList<Object> extraInitializers,
                     @Bind Node node,
                     @Shared @Cached("createCall()") JSFunctionCallNode callNode,
                     @Shared @Cached IsCallableNode isCallableNode,
@@ -158,7 +157,7 @@ public abstract class ApplyDecoratorsToElementDefinition extends JavaScriptBaseN
         for (Object decorator : record.getDecorators()) {
             boolean isGetter = record.isGetter();
             Object value = isGetter ? record.getGetter() : record.getSetter();
-            Object newValue = executeDecoratorWithContext(frame, realm, record, value, extraInitializers, decorator, createDecoratorContextNode, callNode);
+            Object newValue = executeDecoratorWithContext(frame, realm, record, value, extraInitializers, decorator, metadata, createDecoratorContextNode, callNode);
             if (isCallableNode.executeBoolean(newValue)) {
                 setFunctionName.execute(newValue, record.getKey(), isGetter ? Strings.GET : Strings.SET);
                 if (isGetter) {
@@ -175,7 +174,7 @@ public abstract class ApplyDecoratorsToElementDefinition extends JavaScriptBaseN
 
     @SuppressWarnings("truffle-static-method")
     @Specialization(guards = {"record.isAutoAccessor()", "record.hasDecorators()"})
-    protected void decorateAuto(VirtualFrame frame, @SuppressWarnings("unused") JSDynamicObject proto, ClassElementDefinitionRecord record, SimpleArrayList<Object> extraInitializers,
+    protected void decorateAuto(VirtualFrame frame, JSObject metadata, ClassElementDefinitionRecord record, SimpleArrayList<Object> extraInitializers,
                     @Bind Node node,
                     @Shared @Cached("createCall()") JSFunctionCallNode callNode,
                     @Shared @Cached IsCallableNode isCallableNode,
@@ -192,7 +191,7 @@ public abstract class ApplyDecoratorsToElementDefinition extends JavaScriptBaseN
             JSObject value = createObjectNode.execute(realm);
             createGetDataPropertyNode.executeVoid(value, Strings.GET, record.getGetter());
             createSetDataPropertyNode.executeVoid(value, Strings.SET, record.getSetter());
-            Object newValue = executeDecoratorWithContext(frame, realm, record, value, extraInitializers, decorator, createDecoratorContextNode, callNode);
+            Object newValue = executeDecoratorWithContext(frame, realm, record, value, extraInitializers, decorator, metadata, createDecoratorContextNode, callNode);
             if (isObjectNode.executeBoolean(newValue)) {
                 Object newGetter = getGetterNode.getValue(newValue);
                 if (isCallableNode.executeBoolean(newGetter)) {
@@ -220,9 +219,9 @@ public abstract class ApplyDecoratorsToElementDefinition extends JavaScriptBaseN
     }
 
     private static Object executeDecoratorWithContext(VirtualFrame frame, JSRealm realm, ClassElementDefinitionRecord record, Object value, SimpleArrayList<Object> extraInitializers, Object decorator,
-                    CreateDecoratorContextObjectNode createDecoratorContextNode, JSFunctionCallNode callNode) {
+                    JSObject metadata, CreateDecoratorContextObjectNode createDecoratorContextNode, JSFunctionCallNode callNode) {
         DecorationState state = new DecorationState();
-        JSObject decoratorContext = createDecoratorContextNode.executeContext(frame, realm, record, extraInitializers, state);
+        JSObject decoratorContext = createDecoratorContextNode.evaluateElement(frame, realm, record, extraInitializers, state, metadata);
         Object newValue = callNode.executeCall(JSArguments.create(Undefined.instance, decorator, value, decoratorContext));
         state.finished = true;
         return newValue;

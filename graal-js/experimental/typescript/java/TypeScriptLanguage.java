@@ -1,0 +1,138 @@
+package com.oracle.truffle.js.typescript;
+
+import java.util.List;
+
+import org.graalvm.options.OptionCategory;
+import org.graalvm.options.OptionDescriptors;
+import org.graalvm.options.OptionKey;
+import org.graalvm.options.OptionStability;
+import org.graalvm.options.OptionType;
+
+import com.oracle.truffle.api.CallTarget;
+import com.oracle.truffle.api.Option;
+import com.oracle.truffle.api.TruffleLanguage;
+import com.oracle.truffle.api.frame.VirtualFrame;
+import com.oracle.truffle.api.nodes.DirectCallNode;
+import com.oracle.truffle.api.nodes.RootNode;
+import com.oracle.truffle.api.source.Source;
+import com.oracle.truffle.js.lang.JavaScriptLanguage;
+
+/** Optional adapter. Only explicit "ts" inputs cross the native seam. */
+@TruffleLanguage.Registration(id = "ts", name = "TypeScript", dependentLanguages = "js",
+                characterMimeTypes = {"application/typescript", "application/typescript+typed", "application/typescript+strip", "application/typescript+module"},
+                defaultMimeType = "application/typescript")
+public final class TypeScriptLanguage extends TruffleLanguage<TypeScriptLanguage.State> {
+    record State(Env env, TypeScriptPaths paths, OxcWorkspace workspace) {
+    }
+
+    private static final ContextReference<State> STATE = ContextReference.create(TypeScriptLanguage.class);
+
+    @Option(name = "config", category = OptionCategory.USER, stability = OptionStability.STABLE,
+                    help = "Effective tsconfig.json contents for TypeScript sources. No configuration files are read.")
+    static final OptionKey<TypeScriptConfig> CONFIG = new OptionKey<>(TypeScriptConfig.DEFAULT, new OptionType<>("TSConfig", TypeScriptConfig::parse));
+
+    @Option(name = "config-directory", category = OptionCategory.USER, stability = OptionStability.STABLE,
+                    help = "Base directory for tsconfig paths in the context filesystem.")
+    static final OptionKey<String> DIRECTORY = new OptionKey<>(".");
+
+    @Option(name = "type-hints", category = OptionCategory.EXPERT, stability = OptionStability.EXPERIMENTAL,
+                    help = "Guard primitive annotations on parameters, initializers and return expressions in compiled TypeScript.")
+    static final OptionKey<Boolean> TYPE_HINTS = new OptionKey<>(false);
+
+    @Option(name = "mode", category = OptionCategory.USER, stability = OptionStability.STABLE,
+                    help = "Erasure for TypeScript sources without an explicit MIME type. One of strip or typed.")
+    static final OptionKey<String> MODE = new OptionKey<>("strip", new OptionType<>("TypeScript mode", value -> switch (value) {
+        case "strip", "typed" -> value;
+        default -> throw new IllegalArgumentException("Expected strip or typed");
+    }));
+
+    @Override
+    protected OptionDescriptors getOptionDescriptors() {
+        return new TypeScriptLanguageOptionDescriptors();
+    }
+
+    static Env environment() {
+        State state = STATE.get(null);
+        return state == null ? null : state.env();
+    }
+
+    static TypeScriptPaths paths() {
+        // Low-level embedders can translate an OxcProgram inside a JS-only context.
+        State state = STATE.get(null);
+        return state == null ? TypeScriptPaths.DEFAULT : state.paths();
+    }
+
+    static OxcWorkspace workspace() {
+        State state = STATE.get(null);
+        return state == null ? null : state.workspace();
+    }
+
+    @Override
+    protected void disposeContext(State state) {
+        state.workspace().close();
+    }
+
+    @Override
+    protected State createContext(Env env) {
+        var options = env.getOptions();
+        return new State(env, new TypeScriptPaths(options.get(CONFIG).compilerOptions(), options.get(DIRECTORY)), new OxcWorkspace());
+    }
+
+    @Override
+    protected CallTarget parse(ParsingRequest request) throws Exception {
+        Source input = request.getSource();
+        String selected = input.getMimeType() == null ? environment().getOptions().get(MODE) : null;
+        if ("application/typescript".equals(input.getMimeType()) || "application/typescript+module".equals(input.getMimeType()) ||
+                        input.getMimeType() == null && OxcProgram.fileName(input).endsWith(".tsx")) {
+            if (!request.getArgumentNames().isEmpty()) {
+                throw new TypeScriptSyntaxError("The TypeScript frontend does not support named arguments");
+            }
+            Env env = environment();
+            env.initializeLanguage(env.getInternalLanguages().get("js"));
+            // Hosts may supply content and only a file URI. Keep that file as the base for
+            // relative imports and the canonical entry key, without reading it a second time.
+            var uri = input.getURI();
+            if (input.getPath() == null && "file".equalsIgnoreCase(uri.getScheme()) && !uri.isOpaque() && env.isFileIOAllowed()) {
+                input = Source.newBuilder("ts", env.getPublicTruffleFile(uri)).content(input.getCharacters())
+                                .name(input.getName()).uri(uri).mimeType(input.getMimeType()).cached(input.isCached()).internal(input.isInternal()).build();
+            }
+            boolean commonJS = JavaScriptLanguage.getCurrentLanguage().getJSContext().getLanguageOptions().commonJSRequire();
+            var result = OxcProgram.parse(input, commonJS, paths().options().verbatimModuleSyntax());
+            return new ScriptRoot(this, result.translate(input), input, result.types()).getCallTarget();
+        }
+        boolean module = input.getName().endsWith(".mts");
+        var mode = "typed".equals(selected) || "application/typescript+typed".equals(input.getMimeType()) ? TypeScript.Mode.TYPED : TypeScript.Mode.STRIP;
+        TypeScript.Program program;
+        try {
+            program = OxcParse.strip(input.getCharacters().toString(), mode == TypeScript.Mode.TYPED, module, workspace());
+        } catch (IllegalArgumentException error) {
+            throw new TypeScriptSyntaxError(input.getName() + " " + error.getMessage());
+        }
+        if (program.module() && input.getName().endsWith(".cts")) {
+            throw new TypeScriptSyntaxError("ES module syntax in " + input.getName());
+        }
+        Source js = Source.newBuilder("js", program.javascript(), input.getName()).uri(input.getURI())
+                        .mimeType(program.module() ? "application/javascript+module" : "application/javascript")
+                        .cached(input.isCached()).internal(input.isInternal()).build();
+        var target = environment().parseInternal(js, request.getArgumentNames().toArray(String[]::new));
+        return new ScriptRoot(this, target, input, program.types()).getCallTarget();
+    }
+
+    static final class ScriptRoot extends RootNode {
+        @Child private DirectCallNode script;
+        final List<TypeScript.TypeNode> types;
+        final Source original;
+
+        ScriptRoot(TypeScriptLanguage language, CallTarget target, Source original, List<TypeScript.TypeNode> types) {
+            super(language);
+            this.script = DirectCallNode.create(target);
+            this.original = original;
+            this.types = types;
+        }
+
+        @Override
+        public Object execute(VirtualFrame frame) {
+            return script.call(frame.getArguments());
+        }
+    }
+}

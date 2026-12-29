@@ -53,6 +53,7 @@ import com.oracle.truffle.js.runtime.JSErrorType;
 import com.oracle.truffle.js.runtime.JSException;
 import com.oracle.truffle.js.runtime.JSRealm;
 import com.oracle.truffle.js.runtime.Strings;
+import com.oracle.truffle.js.runtime.objects.JSDynamicObject;
 
 public abstract class CommonJSResolveBuiltin extends GlobalBuiltins.JSFileLoadingOperation {
 
@@ -62,11 +63,10 @@ public abstract class CommonJSResolveBuiltin extends GlobalBuiltins.JSFileLoadin
 
     @TruffleBoundary
     @Specialization
-    protected TruffleString resolve(TruffleString moduleIdentifier) {
+    protected TruffleString resolve(JSDynamicObject currentResolve, TruffleString moduleIdentifier) {
         JSRealm realm = getRealm();
         try {
-            TruffleFile cwd = CommonJSRequireBuiltin.getModuleResolveCurrentWorkingDirectory(realm);
-            TruffleFile maybeModule = CommonJSResolution.resolve(realm, moduleIdentifier.toJavaStringUncached(), cwd);
+            TruffleFile maybeModule = CommonJSRequireBuiltin.resolveFile(realm, currentResolve, moduleIdentifier.toJavaStringUncached());
             if (maybeModule == null) {
                 throw fail(moduleIdentifier);
             } else {
@@ -83,7 +83,7 @@ public abstract class CommonJSResolveBuiltin extends GlobalBuiltins.JSFileLoadin
     }
 
     @Fallback
-    protected static Object fallback(Object moduleIdentifier) {
+    protected static Object fallback(@SuppressWarnings("unused") Object function, Object moduleIdentifier) {
         throw Errors.createTypeErrorNotAString(moduleIdentifier);
     }
 

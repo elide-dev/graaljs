@@ -75,12 +75,12 @@ public class ApplyDecoratorsToClassDefinitionNode extends JavaScriptBaseNode {
     }
 
     @ExplodeLoop
-    public Object executeDecorators(Object className, JSObject constructor, Object[] decorators, SimpleArrayList<Object> extraInitializers) {
+    public Object executeDecorators(Object className, JSObject constructor, Object[] decorators, SimpleArrayList<Object> extraInitializers, JSObject metadata) {
         Object classDef = constructor;
         JSRealm realm = getRealm();
         for (Object decorator : decorators) {
             DecorationState state = new DecorationState();
-            JSObject contextObj = createDecoratorContextObject.evaluateClass(realm, className, extraInitializers, state);
+            JSObject contextObj = createDecoratorContextObject.evaluateClass(realm, className, extraInitializers, state, metadata);
             Object newDef = callNode.executeCall(JSArguments.create(Undefined.instance, decorator, classDef, contextObj));
             state.finished = true;
             if (isCallableNode.executeBoolean(newDef)) {

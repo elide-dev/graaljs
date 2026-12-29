@@ -1,9 +1,8 @@
 package com.oracle.truffle.js.typescript;
 
 import java.lang.foreign.Arena;
+import java.lang.foreign.MemorySegment;
 import java.lang.foreign.ValueLayout;
-import java.nio.ByteBuffer;
-import java.nio.ByteOrder;
 import java.util.ArrayList;
 import java.util.concurrent.Executors;
 import java.util.concurrent.Future;
@@ -11,7 +10,7 @@ import java.util.concurrent.Future;
 import com.oracle.truffle.api.source.Source;
 
 final class BoundaryTest {
-    private static void rejects(Class<? extends Throwable> expected, Runnable action) {
+    static void rejects(Class<? extends Throwable> expected, Runnable action) {
         try {
             action.run();
         } catch (Throwable failure) {
@@ -23,12 +22,27 @@ final class BoundaryTest {
         throw new AssertionError("Expected " + expected.getName());
     }
 
-    private static void malformed(int... words) {
-        var data = ByteBuffer.allocate(words.length * 4).order(ByteOrder.LITTLE_ENDIAN);
-        for (int word : words) {
-            data.putInt(word);
-        }
-        rejects(IllegalStateException.class, () -> TypeScript.decode("π", 2, data.flip()));
+    private static void malformedEdits(int... words) {
+        rejects(IllegalStateException.class, () -> OxcStrip.decode("π", 2, false, MemorySegment.ofArray(words), MemorySegment.NULL));
+    }
+
+    private static void malformedFacts(int... words) {
+        rejects(IllegalStateException.class, () -> OxcStrip.decode("π", 2, false, MemorySegment.NULL, MemorySegment.ofArray(words)));
+    }
+
+    private static void strip() {
+        malformedEdits(0, 2); // Truncated edit.
+        malformedEdits(0, 2, 2); // Invalid statement flag.
+        malformedEdits(0, 1, 0); // Inside a UTF-8 character.
+        malformedEdits(2, 0, 0);
+        malformedEdits(0, 3, 0);
+        malformedEdits(0, 0, 1);
+        malformedFacts(0, 2, 0, 2, -1, 1); // Truncated fact.
+        malformedFacts(0, 2, 0, 2, 0, 1, 1); // Self-parent.
+        malformedFacts(0, 2, 0, 2, -1, Integer.MAX_VALUE, 1);
+        malformedFacts(0, 2, 0, 2, -1, 1, -1);
+        malformedFacts(0, 2, 0, 0, -1, 1, 1); // Outside owner.
+        malformedFacts(0, 2, 0, 2, -1, 1, 1, 0, 2, 0, 2, 0, 1, 2); // Inconsistent subtree owner.
     }
 
     private static void records() {
@@ -231,15 +245,8 @@ final class BoundaryTest {
         TypeScript.Native.load();
         rejects(LinkageError.class, () -> TypeScript.Native.verifyAbi("0".repeat(64)));
         rejects(IllegalArgumentException.class, () -> TypeScript.parse("\uD800", TypeScript.Mode.TYPED, false));
-        malformed(0, 0);
-        malformed(2, 0, 0);
-        malformed(0, -1, 0);
-        malformed(0, 0, Integer.MAX_VALUE);
-        malformed(0, 1, 0, 1, 0, 0); // Inside a UTF-8 character.
-        malformed(0, 1, 2, 0, 0, 0);
-        malformed(0, 1, 0, 3, 0, 0);
-        malformed(0, 0, 1, 0, 2, 0, 2, 0, 1, 1); // Self-parent.
-        malformed(0, 0, 1, 0, 2, 0, 2, -1, Integer.MAX_VALUE, 1);
+        strip();
+        OxcArenaTest.run();
         records();
         malformedScopes();
         malformedAsync();

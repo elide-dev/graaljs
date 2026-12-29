@@ -69,8 +69,11 @@ final class GenericsTest {
             metadata(text, "generics.ts");
         }
         metadata(MODULE, "generics.mts");
+        String importedType = "type Imported<T> = import('./absent').Value<T>; 42";
+        metadata(importedType, "import-type.ts");
         try (var ts = Context.newBuilder("js", "ts").allowExperimentalOptions(true)
                         .option("js.bci", Boolean.toString(bci)).option("js.esm-eval-returns-exports", "true").build()) {
+            check(ts.eval(direct(importedType, "import-type.ts")).asInt() == 42, "type import performed a runtime load");
             check(ts.eval(direct(IDENTITY, "identity.ts")).asInt() == 42, "type arguments changed the runtime value");
             check(ts.eval("js", "identity.length === 1 && copy.length === 1 && copy.name === 'copy'").asBoolean(), "callable shape");
             check(ts.eval(direct(TYPES, "types.ts")).asInt() == 42, "nested generic values");
@@ -87,7 +90,7 @@ final class GenericsTest {
                             """, "receiver.ts")).asBoolean(), "lost receiver or argument order");
             var exports = ts.eval(direct(MODULE, "generics.mts"));
             check(exports.getMember("answer").asInt() == 42 && !exports.hasMember("Result") && !exports.hasMember("Response"), exports);
-            for (String text : List.of("namespace N { export const value = 1; }", "type Bad<T> = import('./types').Bad<T>;",
+            for (String text : List.of("namespace N { export const value = 1; }", "type Bad<T> = import('./types').Bad<;",
                             "const unresolved = identity<number>;", "const broken = <T extends>(x:T) => x;",
                             "let deep: " + "A<".repeat(64) + "string" + ">".repeat(64) + ";")) {
                 reject(ts, text);

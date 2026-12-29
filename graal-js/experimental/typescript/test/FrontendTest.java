@@ -97,6 +97,17 @@ public final class FrontendTest {
             double actual = context.eval(direct(expr, "expr.ts")).asDouble();
             check(Double.compare(expected, actual) == 0, expr);
         }
+        // These operators use Oxc discriminants and the original token spans.
+        for (String expr : List.of("2 ** 3 ** 2", "1 << 7", "-20 >> 2", "-20 >>> 2", "42 | 3", "45 ^ 7", "31 & 15",
+                        "1 /* + */ + 41", "40 // +\n+ 2", "40\u00a0+ 2", "41 + /* 🚀 */ 1", "40 + +2", "40 - -2")) {
+            double expected = context.eval("js", expr).asDouble();
+            check(Double.compare(expected, context.eval(direct(expr, "operators.ts")).asDouble()) == 0, expr);
+        }
+        for (String expr : List.of("typeof absent === 'undefined'", "typeof 42 === 'number'", "void(42) === undefined",
+                        "'value' in {value: 42}", "[] instanceof Array")) {
+            check(context.eval(direct(expr, "operators.ts")).asBoolean(), expr);
+        }
+        check(context.eval(direct("typeof (42 as number) === 'number'", "typeof.ts")).asBoolean(), "erased typeof");
         for (String bad : List.of("const let = 1; let", "const a = 1; const a = 2;", "const a: = 1;", "var a;", "function f(...x) {}",
                         "const x: number | = 1;", "'use strict'; 2", "42 as")) {
             expectSyntaxError(context, direct(bad, "unsupported.ts"));

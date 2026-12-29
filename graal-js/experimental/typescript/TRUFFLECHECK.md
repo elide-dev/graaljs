@@ -5,7 +5,7 @@ between the debug and optimized integration tests. To repeat just the static che
 after an edit, run `./trufflecheck.py` with the same environment. Run `./run.sh`
 first when the Myna seam changes so the generated FFM classes are current.
 
-The check recompiles 14 TypeScript implementation files under `java/` and
+The check recompiles 20 TypeScript implementation files under `java/` and
 13 GraalJS integration files with Error Prone 2.51.0. It enables all 38 Truffle rules in
 0.2.0, including the two opt-in rules, with `com.oracle.truffle.js` as the
 language scope. The host CLI, benchmark, tests, generated bindings and unrelated

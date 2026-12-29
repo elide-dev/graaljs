@@ -35,6 +35,16 @@ final class IRExpressions {
         return value;
     }
 
+    static Expression number(int start, int end, double value) {
+        Number number;
+        if (value == (int) value) {
+            number = Integer.valueOf((int) value);
+        } else {
+            number = Double.valueOf(value);
+        }
+        return LiteralNode.newInstance(Token.toDesc(TokenType.DECIMAL, start, end - start), end, number);
+    }
+
     static Expression literal(String text, int start, int end, int kind) {
         if (kind == 3) {
             char quote = text.charAt(start);
@@ -114,9 +124,14 @@ final class IRExpressions {
         TokenType type = TokenLookup.lookupOperator((char) first, length > 1 ? text.charAt(start + 1) : 0,
                         length > 2 ? text.charAt(start + 2) : 0, (char) 0, JSConfig.ECMAScript2021);
         require(type != null && type.getLength() == length);
-        long token = Token.toDesc(type, start, length);
+        return binary(type, start, left, right);
+    }
+
+    static Expression binary(TokenType type, int start, Expression left, Expression right) {
+        long token = Token.toDesc(type, start, type.getLength());
         return switch (type) {
-            case ADD, SUB, MUL, DIV, MOD, LT, LE, GT, GE, EQ, NE, EQ_STRICT, NE_STRICT -> new BinaryNode(token, left, right);
+            case ADD, SUB, MUL, DIV, MOD, EXP, LT, LE, GT, GE, EQ, NE, EQ_STRICT, NE_STRICT, SHL, SAR, SHR, BIT_AND, BIT_XOR, BIT_OR, IN, INSTANCEOF ->
+                new BinaryNode(token, left, right);
             case AND, OR, NULLISHCOALESC -> new BinaryNode(token, new JoinPredecessorExpression(left), new JoinPredecessorExpression(right));
             case ASSIGN -> {
                 require(!left.isParenthesized() && (left instanceof IdentNode || left instanceof AccessNode || left instanceof IndexNode));

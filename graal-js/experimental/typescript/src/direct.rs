@@ -1,5 +1,5 @@
-//! Narrow, fail-closed script and module lowering. The only native data that Java sees is
-//! a contiguous record stream allocated alongside the Oxc AST.
+//! Expose checked script ASTs directly. Keep scoped records for module
+//! linking, CommonJS and syntax the Java AST reader does not yet handle.
 mod annotations;
 mod async_goal;
 mod flow;
@@ -7,13 +7,13 @@ mod module;
 mod templates;
 use super::seam::bindings::IrOp;
 use oxc_allocator::{Allocator, ArenaVec};
+use oxc_ast::ast::Program;
 use oxc_ast::ast::{
     Argument, ArrowFunctionBody, ArrowFunctionExpression, AssignmentTarget, BindingPattern,
     Expression, FormalParameters, Function, ObjectPropertyKind, PropertyKey,
     SimpleAssignmentTarget, Statement, TSType, TSTypeAnnotation, TSTypeParameterInstantiation,
     VariableDeclaration, VariableDeclarationKind,
 };
-use oxc_parser::Parser;
 use oxc_span::{GetSpan, SourceType, Span};
 
 // Wire tags shared with IRDecoder.java. See typescript.seam.
@@ -67,7 +67,7 @@ const LET_OBJECT: u32 = 65;
 const OBJECT_BINDING: u32 = 66;
 const FUNCTION_EXPRESSION: u32 = 69;
 const ASYNC_FUNCTION_EXPRESSION: u32 = 70;
-const MAX_DEPTH: usize = 128;
+pub(super) const MAX_DEPTH: usize = 128;
 
 fn packed(span: Span) -> u64 {
     u64::from(span.start) << 32 | u64::from(span.end)
@@ -605,12 +605,51 @@ fn lower<'a>(arena: &'a Allocator, text: &'a str, goal: Goal) -> Result<&'a mut 
     lower_configured(arena, text, goal, false)
 }
 
-pub(super) fn lower_configured<'a>(
+#[cfg(test)]
+fn lower_configured<'a>(
     arena: &'a Allocator,
     text: &'a str,
     goal: Goal,
     verbatim: bool,
 ) -> Result<&'a mut [IrOp], i32> {
+    match parse(arena, text, goal, verbatim)? {
+        Output::Ast(program, _) => project(arena, program),
+        Output::Records(records) => Ok(records),
+    }
+}
+
+pub(super) enum Output<'a> {
+    Ast(&'a Program<'a>, &'a mut [super::seam::bindings::OxcFact]),
+    Records(&'a mut [IrOp]),
+}
+
+pub(super) fn project<'a>(
+    arena: &'a Allocator,
+    program: &Program<'a>,
+) -> Result<&'a mut [IrOp], i32> {
+    let mut lower = Lower {
+        text: program.source_text,
+        ops: ArenaVec::with_capacity_in(program.body.len() * 8, &arena),
+    };
+    lower
+        .statements(
+            &program.body,
+            Context {
+                depth: 0,
+                allow_return: false,
+                in_block: false,
+            },
+        )
+        .ok_or(2)?;
+    Ok(lower.ops.into_arena_slice_mut())
+}
+
+pub(super) fn parse<'a>(
+    arena: &'a Allocator,
+    text: &'a str,
+    goal: Goal,
+    verbatim: bool,
+) -> Result<Output<'a>, i32> {
     // Oxc's auto goal parses await(42) as a call unless a later static import
     // commits to a module. Start with module grammar where it could matter.
     // A script-only binding named await or a top-level CommonJS return can
@@ -630,7 +669,7 @@ fn lower_once<'a>(
     goal: Goal,
     probe_await: bool,
     verbatim: bool,
-) -> Result<&'a mut [IrOp], i32> {
+) -> Result<Output<'a>, i32> {
     let grammar = match goal {
         _ if probe_await => SourceType::ts().with_module(true),
         Goal::Auto | Goal::AutoCommonJs => SourceType::ts(),
@@ -642,9 +681,7 @@ fn lower_once<'a>(
     // forced script or a provisional await probe needs the independent syntax
     // bit (including import.meta and erased module declarations).
     let track_syntax = probe_await || matches!(goal, Goal::Script | Goal::CommonJs);
-    let parsed = Parser::new(arena, text, grammar)
-        .with_options(crate::parser_options(commonjs, track_syntax))
-        .parse();
+    let parsed = crate::parse_program(arena, text, grammar, commonjs, track_syntax);
     if !parsed.diagnostics.is_empty() {
         return Err(1);
     }
@@ -652,6 +689,26 @@ fn lower_once<'a>(
     // Oxc records a leading hashbang separately. Leave the source and spans intact.
     if !program.directives.is_empty() {
         return Err(2);
+    }
+    let has_module_syntax = parsed.module_record.is_some_and(|r| r.has_module_syntax);
+    // Route top-level control flow straight to its existing translator, before
+    // collecting metadata or partially constructing a Java script.
+    if !program.source_type.is_module()
+        && !has_module_syntax
+        && !commonjs
+        && !probe_await
+        && program.body.iter().all(|stmt| {
+            stmt.as_declaration().is_some() || matches!(stmt, Statement::ExpressionStatement(_))
+        })
+    {
+        // Pin the root itself with the nodes, before exposing any pointers.
+        let root = arena.alloc(program);
+        let facts = crate::direct_facts(arena, root).map_err(|_| 2)?;
+        let semantic = crate::check_program(root).map_err(|_| 1)?;
+        if async_goal::unresolved_await(semantic.scoping()) {
+            return Err(1);
+        }
+        return Ok(Output::Ast(root, facts));
     }
     let mut lower = Lower {
         text,
@@ -663,7 +720,6 @@ fn lower_once<'a>(
         allow_return: commonjs && !module,
         in_block: false,
     };
-    let has_module_syntax = parsed.module_record.is_some_and(|r| r.has_module_syntax);
     let header_len = if module || has_module_syntax {
         lower.module(&program.body, module, top)?
     } else {
@@ -685,20 +741,17 @@ fn lower_once<'a>(
         }
     }
     // Oxc defers early errors to its semantic pass. Never translate unchecked IR.
-    let checked = oxc_semantic::SemanticBuilder::new_compiler().build(&program);
-    if !checked.diagnostics.is_empty() {
-        return Err(1);
-    }
-    let scope = checked.semantic.scoping();
+    let checked = crate::check_program(&program).map_err(|_| 1)?;
+    let scope = checked.scoping();
     if !program.source_type.is_module() && async_goal::unresolved_await(scope) {
         return Err(1);
     }
     // The existing wire header already identifies binding imports. A script
     // or a module with only its leading marker has no bindings to prune.
     if header_len <= 1 {
-        return Ok(ops);
+        return Ok(Output::Records(ops));
     }
-    module::prune_imports(ops, header_len, text, scope, verbatim)
+    module::prune_imports(ops, header_len, text, scope, verbatim).map(Output::Records)
 }
 
 #[cfg(test)]

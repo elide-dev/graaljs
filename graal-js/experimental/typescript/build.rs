@@ -12,8 +12,18 @@ fn main() {
     assert_eq!(String::from_utf8_lossy(&version.stdout).trim(), "0.30.0");
     let status = Command::new("java")
         .args(["-jar", &jar, "generate", "typescript.seam", "--out"])
-        .arg(out)
+        .arg(&out)
         .status()
         .unwrap();
     assert!(status.success());
+
+    // Consume the pinned fork's generated schema from Cargo's actual checkout.
+    println!("cargo:rerun-if-changed=generate-layout.py");
+    println!("cargo:rerun-if-changed=Cargo.lock");
+    let layout = Command::new("python3")
+        .args(["generate-layout.py", "--from-cargo"])
+        .arg(&out)
+        .status()
+        .unwrap();
+    assert!(layout.success(), "Oxc layout generation failed");
 }

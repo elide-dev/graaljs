@@ -349,7 +349,7 @@ final class IRDecoder {
     }
 
     /** GraalJS expects declarations first, with a marker on the last hoisted function. */
-    private static final class Statements {
+    static final class Statements {
         final ArrayList<Statement> items = new ArrayList<>();
         private ArrayList<VarNode> hoisted;
 
@@ -610,7 +610,7 @@ final class IRDecoder {
         return new IdentNode(Token.toDesc(TokenType.IDENT, begin, finish - begin), finish, name(begin, finish));
     }
 
-    private static void declare(Scope scope, IdentNode id, int flags) {
+    static void declare(Scope scope, IdentNode id, int flags) {
         if (scope.hasSymbol(id.getName())) {
             throw new TypeScriptSyntaxError("Duplicate declaration of " + id.getName());
         }
@@ -931,16 +931,7 @@ final class IRDecoder {
     private boolean operand(Scope scope, int depth) {
         var stack = frame.stack;
         switch (tag) {
-            case NUMBER -> {
-                double value = Double.longBitsToDouble(bits);
-                Number number;
-                if (value == (int) value) {
-                    number = Integer.valueOf((int) value);
-                } else {
-                    number = Double.valueOf(value);
-                }
-                stack.push(LiteralNode.newInstance(Token.toDesc(TokenType.DECIMAL, start, end - start), end, number));
-            }
+            case NUMBER -> stack.push(IRExpressions.number(start, end, Double.longBitsToDouble(bits)));
             case REFERENCE -> {
                 var id = identifier(start, end);
                 scope.addIdentifierReference(id.getName());

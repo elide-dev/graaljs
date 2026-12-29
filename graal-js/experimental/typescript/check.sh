@@ -19,6 +19,7 @@ fi
 cargo fmt --check
 cargo clippy --locked --all-targets -- -D warnings
 cargo test --locked
+python3 test/layout_test.py
 TS_RELEASE=0 ./run.sh
 ./trufflecheck.py
 TS_RELEASE=1 ./run.sh

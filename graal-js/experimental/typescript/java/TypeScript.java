@@ -58,10 +58,7 @@ public final class TypeScript {
     }
 
     public static Program parse(String source, Mode mode, boolean module) {
-        int flags = (mode == Mode.TYPED ? 1 : 0) | (module ? 2 : 0);
-
-        return read(source, (code, len, data, size) -> TsNativesFFM.parse(code, len, flags, data, size),
-                        (bytes, buffer) -> decode(source, bytes, buffer));
+        return OxcParse.strip(source, mode == Mode.TYPED, module);
     }
 
     @FunctionalInterface
@@ -106,66 +103,10 @@ public final class TypeScript {
         }
     }
 
-    static Program decode(String source, int bytes, ByteBuffer buffer) {
-        require(buffer.remaining() >= 12);
-        boolean module = flag(buffer);
-        int edits = buffer.getInt();
-        require(edits >= 0 && edits <= (buffer.remaining() - 4) / 12);
-        if (edits == 0 && buffer.remaining() == 4 && buffer.getInt(buffer.position()) == 0) {
-            return new Program(source, List.of(), module);
-        }
-        var offsets = new Offsets(source, bytes);
-        char[] js = source.toCharArray();
-        for (int i = 0; i < edits; ++i) {
-            var range = offsets.range(buffer);
-            require(range.start < range.end);
-            for (int j = range.start; j < range.end; j++) {
-                char c = js[j];
-                if (c != '\n' && c != '\r' && c != 0x2028 && c != 0x2029) {
-                    js[j] = ' ';
-                }
-            }
-            if (flag(buffer)) {
-                js[range.start] = ';';
-            }
-        }
-        int count = buffer.getInt();
-        // Minimum node size is five words and two length prefixes.
-        require(count >= 0 && count <= buffer.remaining() / 28);
-        var types = new ArrayList<TypeNode>(count);
-        for (int i = 0; i < count; ++i) {
-            require(buffer.remaining() >= 28);
-            var span = offsets.range(buffer);
-            var owner = offsets.range(buffer);
-            int parent = buffer.getInt();
-            require(parent >= -1 && parent < i);
-            types.add(new TypeNode(name(buffer), span, name(buffer), owner, parent));
-        }
-        if (buffer.hasRemaining()) {
-            throw new IllegalStateException("Unexpected TypeScript metadata");
-        }
-        return new Program(new String(js), List.copyOf(types), module);
-    }
-
-    private static String name(ByteBuffer buffer) {
-        require(buffer.remaining() >= Integer.BYTES);
-        int length = buffer.getInt();
-        require(length > 0 && length <= buffer.remaining());
-        byte[] bytes = new byte[length];
-        buffer.get(bytes);
-        return new String(bytes, StandardCharsets.US_ASCII);
-    }
-
     static void require(boolean valid) {
         if (!valid) {
             throw new IllegalStateException("Malformed native TypeScript result");
         }
-    }
-
-    private static boolean flag(ByteBuffer buffer) {
-        int value = buffer.getInt();
-        require(value == 0 || value == 1);
-        return value == 1;
     }
 
     static void validate(String source) {
@@ -207,13 +148,6 @@ public final class TypeScript {
             int index = utf16 == null ? offset : utf16[offset];
             require(index >= 0);
             return index;
-        }
-
-        Range range(ByteBuffer b) {
-            int start = b.getInt();
-            int end = b.getInt();
-            require(start <= end);
-            return new Range(index(start), index(end));
         }
     }
 

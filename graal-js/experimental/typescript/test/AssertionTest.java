@@ -86,6 +86,7 @@ final class AssertionTest {
             compare(ts, js, "(42 as unknown as string) + 1", "42 + 1");
             compare(ts, js, "null! ?? 42", "null ?? 42");
             compare(ts, js, "42 satisfies string", "42");
+            compare(ts, js, "42 as import('./absent').Value", "42");
             compare(ts, js, "<string><unknown>42", "42");
             compare(ts, js, "const n: number = <number>(41 as unknown); n! + 1", "const n = 41; n + 1");
             compare(ts, js, "((x: number) => <number>(x as unknown))(42)", "(x => x)(42)");
@@ -109,7 +110,7 @@ final class AssertionTest {
             check(module.getMember("default").asInt() == 42, module);
             runtimeError(ts, "null!.value", "TypeError");
             runtimeError(ts, "missing! as number", "ReferenceError");
-            for (String text : List.of("1 as", "1 satisfies", "<number>", "value as import('./types').Value",
+            for (String text : List.of("1 as", "1 satisfies", "<number>", "value as import('./types').",
                             "obj?.value!", "obj!.value?.()", "x! = 1", "++x!", "x as const satisfies")) {
                 try {
                     ts.parse(direct(text));

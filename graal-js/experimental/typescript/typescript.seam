@@ -1,6 +1,4 @@
-# For parse, bit 0 retains the type tree. Bit 1 selects module grammar. Inputs are UTF-8.
-# Owned output holds a binary edit plan (0) or UTF-8 diagnostic (1). Free once.
-module graaljs_ts abi=8 target=x86_64-unknown-linux-gnu java_package=com.oracle.truffle.js.typescript java_class=TsNatives
+module graaljs_ts abi=9 target=x86_64-unknown-linux-gnu java_package=com.oracle.truffle.js.typescript java_class=TsNatives
 
 # Stable bootstrap. Compare Myna fingerprints before calling any data-bearing API.
 # Bump the module ABI for changes to record semantics, even with unchanged widths.
@@ -9,14 +7,7 @@ import compatible symbol=graaljs_ts_compatible return=i32 error=no_failure nounw
   param len type=usize
 end
 
-import parse symbol=graaljs_ts_parse return=i32 error=no_failure nounwind=true@explicit_contract native_leaf=false@explicit_contract
-  param code type=ptr<u8> nullable=false ownership=borrowed access=read nocapture=true@explicit_contract readonly=true@explicit_contract
-  param codeLen type=usize
-  param flags type=u32
-  param outData type=ptr<ptr<u8>> nullable=false ownership=borrowed access=write
-  param outLen type=ptr<usize> nullable=false ownership=borrowed access=write
-end
-# Config takes embedder-supplied JSONC. Free either result with free, just like parse.
+# Config takes embedder-supplied JSONC. Free either result with free.
 # LE u32 verbatim, nullable baseUrl, path count, (pattern, list of targets)*,
 # nullable moduleSuffixes. UTF-8 strings and lists are u32 length-prefixed.
 # A nullable length of 0xffffffff means absent. Path order is significant.
@@ -27,7 +18,7 @@ import config symbol=graaljs_ts_config return=i32 error=no_failure nounwind=true
   param outLen type=ptr<usize> nullable=false ownership=borrowed access=write
 end
 import free symbol=graaljs_ts_parse_free return=void error=no_failure nounwind=true@explicit_contract native_leaf=false@explicit_contract
-  param data type=ptr<u8> nullable=true ownership=transferred_to_callee
+  param data type=ptr<u8> nullable=true ownership=transferred_to_callee access=read_write
   param len type=usize
 end
 
@@ -124,21 +115,60 @@ struct IrOp size=24 align=8
   field aux type=u32 offset=12
   field bits type=u64 offset=16
 end
-# For lower, flags=0 auto, 1 force module, 2 script unless promoted by
-# top-level await. A non-module goal can be promoted to a strict module when
-# the program contains an actual top-level await expression.
-# Add 4 to goal 0 or 2 for a CommonJS wrapper permitting top-level returns
-# when the resulting program is a script. A hashbang never changes spans.
-# Add 8 to any valid goal for verbatimModuleSyntax. Keep value bindings
-# even if unused. Explicit type-only imports never enter the runtime header.
-import lower symbol=graaljs_ts_lower return=i32 error=no_failure nounwind=true@explicit_contract native_leaf=false@explicit_contract
-  param code type=ptr<u8> nullable=false ownership=borrowed access=read
+# Oxc's native Program borrows UTF-8 source until the lease is destroyed.
+# Strip (16) and typed (32) use the same owner for edits and type facts.
+# Direct goals are auto (0), module (1), script (2). Add 4 for CommonJS,
+# 8 for verbatimModuleSyntax. Bit 0 forces module grammar for strip/typed.
+opaque ParseArena
+struct OxcRegion size=16 align=8
+  field base type=ptr<u8> offset=0
+  field bytes type=usize offset=8
+end
+struct OxcEdit size=12 align=4
+  field start type=u32 offset=0
+  field finish type=u32 offset=4
+  field statement type=u32 offset=8
+end
+struct OxcFact size=28 align=4
+  field start type=u32 offset=0
+  field finish type=u32 offset=4
+  field ownerStart type=u32 offset=8
+  field ownerFinish type=u32 offset=12
+  field parent type=u32 offset=16
+  field kind type=u32 offset=20
+  field ownerKind type=u32 offset=24
+end
+struct OxcView size=104 align=8
+  field layoutId type=u64 offset=0
+  field root type=ptr<u8> offset=8
+  field regions type=ptr<OxcRegion> offset=16 count=regionCount
+  field regionCount type=usize offset=24
+  field edits type=ptr<OxcEdit> offset=32 count=editCount
+  field editCount type=usize offset=40
+  field facts type=ptr<OxcFact> offset=48 count=factCount
+  field factCount type=usize offset=56
+  field records type=ptr<IrOp> offset=64 count=recordCount
+  field recordCount type=usize offset=72
+  field diagnostic type=ptr<u8> offset=80 count=diagnosticBytes
+  field diagnosticBytes type=usize offset=88
+  field isModule type=u32 offset=96
+  field status type=u32 offset=100
+end
+resource ParseArena representation=native threading=confined create=open destroy=release handle=arena success=0
+borrow open code length=len lifetime=resource:ParseArena
+import open symbol=graaljs_ts_open return=i32 error=no_failure nounwind=true@explicit_contract native_leaf=false@explicit_contract
+  param code type=ptr<u8> nullable=false ownership=borrowed access=read readonly=true@explicit_contract
   param len type=usize
   param flags type=u32
-  param arena type=ptr<ptr<u8>> nullable=false ownership=borrowed access=write
-  param records type=ptr<ptr<IrOp>> nullable=false ownership=borrowed access=write
-  param count type=ptr<usize> nullable=false ownership=borrowed access=write
+  param arena type=ptr<ptr<ParseArena>> nullable=false ownership=borrowed access=write
+  param view type=ptr<OxcView> nullable=false ownership=borrowed access=write
+end
+# Compatibility path for syntax still requiring scoped records. Reuse the
+# already checked script, never reparse or let a record outlive the owner.
+import project symbol=graaljs_ts_project return=i32 error=no_failure nounwind=true@explicit_contract native_leaf=false@explicit_contract
+  param arena type=ptr<ParseArena> nullable=false ownership=borrowed access=read
+  param view type=ptr<OxcView> nullable=false ownership=borrowed access=write
 end
 import release symbol=graaljs_ts_release return=void error=no_failure nounwind=true@explicit_contract native_leaf=false@explicit_contract
-  param arena type=ptr<u8> nullable=false ownership=transferred_to_callee
+  param arena type=ptr<ParseArena> nullable=false ownership=transferred_to_callee access=read_write
 end

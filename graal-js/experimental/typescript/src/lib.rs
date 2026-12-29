@@ -9,55 +9,73 @@ mod config;
 mod direct;
 #[allow(unsafe_code)] // All raw pointers and exported ABI functions live here.
 mod seam;
-use oxc_allocator::Allocator;
+use crate::seam::bindings::{OxcEdit, OxcFact};
+use oxc_allocator::{Allocator, ArenaVec};
 use oxc_ast::{
     AstKind, AstType,
-    ast::{Comment, ExportSpecifier, Expression, ImportDeclarationSpecifier},
+    ast::{Comment, ExportSpecifier, Expression, ImportDeclarationSpecifier, Program},
 };
 use oxc_ast_visit::Visit;
-use oxc_parser::{ParseOptions, Parser};
+use oxc_parser::{ParseOptions, Parser, ParserReturn};
+use oxc_semantic::{Semantic, SemanticBuilder};
 use oxc_span::{GetSpan, SourceType, Span};
 
 // Both frontends need parenthesized source ranges and identifier hashes
 // for semantic checks. Keep the defaults for intrinsics and optional regex
 // parsing even if another embedder dependency enables that Cargo feature.
-fn parser_options(commonjs: bool, module_record: bool) -> ParseOptions {
-    ParseOptions {
+pub(crate) fn parse_program<'a>(
+    arena: &'a Allocator,
+    text: &'a str,
+    grammar: SourceType,
+    commonjs: bool,
+    track_syntax: bool,
+) -> ParserReturn<'a> {
+    let options = ParseOptions {
         allow_return_outside_function: commonjs,
         preserve_parens: true,
         enable_ident_hashes: true,
-        build_module_record: module_record,
+        build_module_record: track_syntax,
         ..ParseOptions::default()
-    }
+    };
+    Parser::new(arena, text, grammar)
+        .with_options(options)
+        .parse()
 }
 
-struct Fact {
-    kind: AstType,
-    owner_kind: AstType,
-    span: Span,
-    owner: Span,
-    parent: Option<u32>,
+pub(crate) fn check_program<'a>(program: &'a Program<'a>) -> Result<Semantic<'a>, String> {
+    let checked = SemanticBuilder::new_compiler().build(program);
+    if let Some(error) = checked.diagnostics.first() {
+        let offset = error.labels.first().map_or(0, |label| label.offset());
+        return Err(format!("{error} at byte {offset}"));
+    }
+    Ok(checked.semantic)
 }
 
 #[derive(Clone, Copy)]
 struct Frame {
     span: Span,
     kind: AstType,
-    in_type: bool,
+    type_depth: usize,
     parent: Option<u32>,
     assertion: Option<Span>,
 }
 
-#[derive(Default)]
-struct Scan<'s> {
+#[derive(Clone, Copy, PartialEq, Eq)]
+enum Projection {
+    Edits,
+    EditsAndFacts,
+    Facts,
+}
+
+struct Scan<'s, 'a> {
     source: &'s str,
     comments: &'s [Comment],
-    typed: bool,
+    projection: Projection,
     runtime_module: bool,
-    edits: Vec<(Span, bool)>,
-    facts: Vec<Fact>,
+    edits: ArenaVec<'a, OxcEdit>,
+    facts: ArenaVec<'a, OxcFact>,
     // Each entry carries the nearest type node and its executable owner.
-    stack: Vec<Frame>,
+    stack: ArenaVec<'a, Frame>,
     error: Option<String>,
 }
 
@@ -74,7 +92,15 @@ fn only_type_exports(specs: &[ExportSpecifier<'_>]) -> bool {
     !specs.is_empty() && specs.iter().all(|s| s.export_kind.is_type())
 }
 
-impl<'s> Scan<'s> {
+impl<'s> Scan<'s, '_> {
+    fn erase(&mut self, span: Span, statement: bool) {
+        self.edits.push(OxcEdit {
+            start: span.start,
+            finish: span.end,
+            statement: u32::from(statement),
+        });
+    }
+
     fn comments_from(&self, offset: u32) -> &'s [Comment] {
         &self.comments[self.comments.partition_point(|c| c.span.start < offset)..]
     }
@@ -105,7 +131,7 @@ impl<'s> Scan<'s> {
     fn erase_separator(&mut self, offset: u32, limit: u32, close: u8) {
         let next = self.next_token(offset, limit);
         match self.source.as_bytes().get(next as usize) {
-            Some(b',') if next < limit => self.edits.push((Span::new(next, next + 1), false)),
+            Some(b',') if next < limit => self.erase(Span::new(next, next + 1), false),
             Some(&b) if b == close && next < limit => {}
             _ => {
                 self.error
@@ -123,18 +149,52 @@ impl<'s> Scan<'s> {
                 break;
             }
             if start < c.span.start {
-                self.edits.push((Span::new(start, c.span.start), false));
+                self.erase(Span::new(start, c.span.start), false);
             }
             start = c.span.end;
         }
         if start < span.end {
-            self.edits.push((Span::new(start, span.end), false));
+            self.erase(Span::new(start, span.end), false);
         }
         self.erase_separator(span.end, limit, b'}');
     }
 }
 
-impl<'a> Visit<'a> for Scan<'_> {
+// Bound recursive edges before Oxc's semantic traversal. A sequence such as
+// a+b+c+... is shallow input to the parser but a deep left spine in the AST.
+// Include room for a type subtree inside a nested executable expression.
+const MAX_SCAN_DEPTH: usize = 2 * direct::MAX_DEPTH + 8;
+
+macro_rules! bounded_walk {
+    ($visit:ident, $walk:ident, $ty:ident) => {
+        fn $visit(&mut self, node: &oxc_ast::ast::$ty<'a>) {
+            if self.stack.len() > MAX_SCAN_DEPTH {
+                self.error
+                    .get_or_insert_with(|| "TypeScript syntax nesting limit exceeded".into());
+            } else if self.error.is_none() {
+                oxc_ast_visit::walk::$walk(self, node);
+            }
+        }
+    };
+}
+
+impl<'a> Visit<'a> for Scan<'_, '_> {
+    bounded_walk!(visit_expression, walk_expression, Expression);
+    bounded_walk!(visit_statement, walk_statement, Statement);
+    bounded_walk!(visit_binding_pattern, walk_binding_pattern, BindingPattern);
+    bounded_walk!(
+        visit_assignment_target,
+        walk_assignment_target,
+        AssignmentTarget
+    );
+    bounded_walk!(visit_ts_type, walk_ts_type, TSType);
+    bounded_walk!(visit_ts_type_name, walk_ts_type_name, TSTypeName);
+    bounded_walk!(
+        visit_ts_tuple_element,
+        walk_ts_tuple_element,
+        TSTupleElement
+    );
+
     fn enter_node(&mut self, node: AstKind<'a>) {
         use AstKind::*;
         let span = node.span();
@@ -142,22 +202,24 @@ impl<'a> Visit<'a> for Scan<'_> {
             span,
             kind: node.ty(),
             parent: None,
-            in_type: false,
+            type_depth: 0,
             assertion: None,
         });
         let mut edit = None;
         let mut assertion = None;
-        if !enclosing.in_type {
+        if enclosing.type_depth == 0 {
             match node {
                 // A bare string after erasure could start a directive prologue.
                 ExpressionStatement(s)
-                    if matches!(
-                        s.expression.get_inner_expression(),
-                        Expression::StringLiteral(_)
-                    ) && !matches!(
-                        s.expression,
-                        Expression::StringLiteral(_) | Expression::ParenthesizedExpression(_)
-                    ) =>
+                    if self.projection != Projection::Facts
+                        && matches!(
+                            s.expression.get_inner_expression(),
+                            Expression::StringLiteral(_)
+                        )
+                        && !matches!(
+                            s.expression,
+                            Expression::StringLiteral(_) | Expression::ParenthesizedExpression(_)
+                        ) =>
                 {
                     self.error.get_or_insert_with(|| {
                         format!("erasure could create a directive at byte {}", span.start)
@@ -179,16 +241,16 @@ impl<'a> Visit<'a> for Scan<'_> {
                         format!("parameter property at byte {}", span.start)
                     });
                 }
-                TSThisParameter(p) => {
+                TSThisParameter(p) if self.projection != Projection::Facts => {
                     // Erase the keyword and separator separately so the
                     // annotation still belongs to the TSThisParameter.
-                    self.edits.push((p.this_span, false));
+                    self.erase(p.this_span, false);
                     self.erase_separator(p.span.end, enclosing.span.end, b')');
                 }
-                FormalParameter(p) if p.optional => {
+                FormalParameter(p) if p.optional && self.projection != Projection::Facts => {
                     let start = self.next_token(p.pattern.span().end, span.end);
                     if self.source.as_bytes().get(start as usize) == Some(&b'?') {
-                        self.edits.push((Span::new(start, start + 1), false));
+                        self.erase(Span::new(start, start + 1), false);
                     } else {
                         self.error
                             .get_or_insert_with(|| "unsupported optional parameter trivia".into());
@@ -237,12 +299,13 @@ impl<'a> Visit<'a> for Scan<'_> {
                 // Prefix removal can turn an object result into a block or a
                 // function expression into a declaration. Require grouping.
                 TSTypeAssertion(e)
-                    if !matches!(
-                        e.expression,
-                        Expression::NumericLiteral(_)
-                            | Expression::Identifier(_)
-                            | Expression::ParenthesizedExpression(_)
-                    ) =>
+                    if self.projection != Projection::Facts
+                        && !matches!(
+                            e.expression,
+                            Expression::NumericLiteral(_)
+                                | Expression::Identifier(_)
+                                | Expression::ParenthesizedExpression(_)
+                        ) =>
                 {
                     self.error.get_or_insert_with(|| {
                         format!("group the asserted expression at byte {}", span.start)
@@ -252,9 +315,10 @@ impl<'a> Visit<'a> for Scan<'_> {
                     assertion = Some(e.type_annotation.span());
                     let prefix = Span::new(span.start, e.expression.span().start);
                     // "return <T>\nx" would become a bare return.
-                    if prefix
-                        .source_text(self.source)
-                        .contains(['\n', '\r', '\u{2028}', '\u{2029}'])
+                    if self.projection != Projection::Facts
+                        && prefix
+                            .source_text(self.source)
+                            .contains(['\n', '\r', '\u{2028}', '\u{2029}'])
                     {
                         self.error
                             .get_or_insert_with(|| "multiline angle assertion".into());
@@ -264,34 +328,46 @@ impl<'a> Visit<'a> for Scan<'_> {
                 _ => {}
             }
         }
-        if let Some(range) = edit {
+        if let Some(range) = edit
+            && self.projection != Projection::Facts
+        {
             // Keep a statement boundary so an adjacent call cannot attach to a previous expression.
             let statement = node.as_module_declaration_kind().is_some()
                 || matches!(node, TSTypeAliasDeclaration(_) | TSInterfaceDeclaration(_));
             if matches!(node, ImportSpecifier(_) | ExportSpecifier(_)) {
                 self.erase_specifier(range, enclosing.span.end);
             } else {
-                self.edits.push((range, statement));
+                self.erase(range, statement);
             }
-        } else if !enclosing.in_type && node.as_module_declaration_kind().is_some() {
+        } else if edit.is_none()
+            && enclosing.type_depth == 0
+            && node.as_module_declaration_kind().is_some()
+        {
             self.runtime_module = true;
         }
         // Assertions wrap runtime expressions. Keep traversing the executable child.
-        let in_type = enclosing.in_type || edit == Some(span) || enclosing.assertion == Some(span);
+        let in_type =
+            enclosing.type_depth > 0 || edit == Some(span) || enclosing.assertion == Some(span);
         if in_type {
+            if self.projection == Projection::Facts && enclosing.type_depth > direct::MAX_DEPTH {
+                self.error
+                    .get_or_insert_with(|| "type annotation exceeds direct parser depth".into());
+            }
             let mut frame = Frame {
-                in_type: true,
+                type_depth: enclosing.type_depth + 1,
                 assertion: None,
                 ..enclosing
             };
-            if self.typed {
+            if self.projection != Projection::Edits {
                 frame.parent = Some(self.facts.len() as u32);
-                self.facts.push(Fact {
-                    kind: node.ty(),
-                    span,
-                    owner: enclosing.span,
-                    owner_kind: enclosing.kind,
-                    parent: enclosing.parent,
+                self.facts.push(OxcFact {
+                    start: span.start,
+                    finish: span.end,
+                    ownerStart: enclosing.span.start,
+                    ownerFinish: enclosing.span.end,
+                    parent: enclosing.parent.unwrap_or(u32::MAX),
+                    kind: node.ty() as u32,
+                    ownerKind: enclosing.kind as u32,
                 });
             }
             self.stack.push(frame);
@@ -299,7 +375,7 @@ impl<'a> Visit<'a> for Scan<'_> {
             self.stack.push(Frame {
                 span,
                 kind: node.ty(),
-                in_type: false,
+                type_depth: 0,
                 parent: None,
                 assertion,
             });
@@ -314,62 +390,72 @@ impl<'a> Visit<'a> for Scan<'_> {
 fn word(out: &mut Vec<u8>, value: u32) {
     out.extend(value.to_le_bytes());
 }
-fn bounds(out: &mut Vec<u8>, span: Span) {
-    word(out, span.start);
-    word(out, span.end);
-}
 
-fn parse(text: &str, typed: bool, module: bool) -> Result<Vec<u8>, String> {
-    let arena = Allocator::default();
+type StripProjection<'a> = (&'a mut [OxcEdit], &'a mut [OxcFact], bool);
+
+fn parse_strip<'a>(
+    arena: &'a Allocator,
+    text: &str,
+    typed: bool,
+    module: bool,
+) -> Result<StripProjection<'a>, String> {
     let grammar = if module {
         SourceType::ts().with_module(true)
     } else {
         SourceType::ts()
     };
-    let result = Parser::new(&arena, text, grammar)
-        .with_options(parser_options(false, false))
-        .parse();
+    let result = parse_program(arena, text, grammar, false, false);
     if let Some(error) = result.diagnostics.first() {
         let offset = error.labels.first().map_or(0, |label| label.offset());
         return Err(format!("{error} at byte {offset}"));
     }
-    if let Some(error) = oxc_semantic::SemanticBuilder::new_compiler()
-        .build(&result.program)
-        .diagnostics
-        .first()
-    {
-        let offset = error.labels.first().map_or(0, |label| label.offset());
-        return Err(format!("{error} at byte {offset}"));
-    }
-    let mut scan = Scan {
-        source: text,
-        comments: &result.program.comments,
-        typed,
-        ..Default::default()
+    let projection = if typed {
+        Projection::EditsAndFacts
+    } else {
+        Projection::Edits
     };
-    scan.visit_program(&result.program);
+    let output = project(arena, &result.program, projection, module)?;
+    check_program(&result.program)?;
+    Ok(output)
+}
+
+fn direct_facts<'a>(
+    arena: &'a Allocator,
+    program: &Program<'_>,
+) -> Result<&'a mut [OxcFact], String> {
+    let (edits, facts, _) = project(arena, program, Projection::Facts, false)?;
+    debug_assert!(edits.is_empty());
+    Ok(facts)
+}
+
+// Collect fixed-width arrays in the parser arena. Callers must complete
+// semantic validation before publishing either the AST or its projections.
+// The records contain offsets and AstType discriminants, never source pointers.
+fn project<'a>(
+    arena: &'a Allocator,
+    program: &Program<'_>,
+    projection: Projection,
+    module: bool,
+) -> Result<StripProjection<'a>, String> {
+    let mut scan = Scan {
+        source: program.source_text,
+        comments: &program.comments,
+        projection,
+        runtime_module: module,
+        edits: ArenaVec::new_in(&arena),
+        facts: ArenaVec::new_in(&arena),
+        stack: ArenaVec::new_in(&arena),
+        error: None,
+    };
+    scan.visit_program(program);
     if let Some(message) = scan.error {
         return Err(message);
     }
-    let mut out = Vec::new();
-    word(&mut out, u32::from(module || scan.runtime_module));
-    word(&mut out, scan.edits.len() as u32);
-    for (span, statement) in scan.edits {
-        bounds(&mut out, span);
-        word(&mut out, u32::from(statement));
-    }
-    word(&mut out, scan.facts.len() as u32);
-    for fact in scan.facts {
-        bounds(&mut out, fact.span);
-        bounds(&mut out, fact.owner);
-        word(&mut out, fact.parent.unwrap_or(u32::MAX));
-        for kind in [fact.kind, fact.owner_kind] {
-            let name = format!("{kind:?}");
-            word(&mut out, name.len() as u32);
-            out.extend(name.as_bytes());
-        }
-    }
-    Ok(out)
+    Ok((
+        scan.edits.into_arena_slice_mut(),
+        scan.facts.into_arena_slice_mut(),
+        scan.runtime_module,
+    ))
 }
 
 #[cfg(test)]
@@ -378,26 +464,29 @@ mod tests {
 
     #[test]
     fn empty_script_has_no_edits_or_facts() {
-        assert_eq!(parse("", true, false).unwrap(), [0; 12]);
+        let arena = Allocator::default();
+        let (edits, facts, module) = parse_strip(&arena, "", true, false).unwrap();
+        assert!(edits.is_empty() && facts.is_empty() && !module);
     }
 
     #[test]
     fn module_detection_ignores_type_only_exports() {
         for (source, module) in [
-            ("export type X = number;", 0),
-            ("import { type T, type U as V } from 'm';", 0),
-            ("type X = number; export { type X };", 0),
-            ("export { type X, type Y } from 'm';", 0),
-            ("import {} from 'm';", 1),
-            ("export {} from 'm';", 1),
-            ("import x, { type X } from 'm';", 1),
-            ("import { type as value, type X } from 'm';", 1),
-            ("export { type X, x as y } from 'm';", 1),
-            ("export const x: number = 42;", 1),
-            ("export {};", 1),
+            ("export type X = number;", false),
+            ("import { type T, type U as V } from 'm';", false),
+            ("type X = number; export { type X };", false),
+            ("export { type X, type Y } from 'm';", false),
+            ("import {} from 'm';", true),
+            ("export {} from 'm';", true),
+            ("import x, { type X } from 'm';", true),
+            ("import { type as value, type X } from 'm';", true),
+            ("export { type X, x as y } from 'm';", true),
+            ("export const x: number = 42;", true),
+            ("export {};", true),
         ] {
-            assert_eq!(parse(source, false, false).unwrap()[0], module);
-            assert_eq!(parse(source, false, true).unwrap()[0], 1);
+            let arena = Allocator::default();
+            assert_eq!(parse_strip(&arena, source, false, false).unwrap().2, module);
+            assert!(parse_strip(&arena, source, false, true).unwrap().2);
         }
     }
 
@@ -405,33 +494,98 @@ mod tests {
     fn mixed_specifiers_preserve_comments_and_statement_boundaries() {
         let source = "import { type /*,*/ T /*,*/, value, type X //,\r\n, } from 'm';";
         let arena = Allocator::default();
-        let parsed = Parser::new(&arena, source, SourceType::ts()).parse();
-        assert!(parsed.diagnostics.is_empty());
-        let mut scan = Scan {
-            source,
-            comments: &parsed.program.comments,
-            typed: true,
-            ..Default::default()
-        };
-        scan.visit_program(&parsed.program);
-        assert!(scan.error.is_none());
-        let edits = scan
-            .edits
+        let (edits, facts, module) = parse_strip(&arena, source, true, false).unwrap();
+        assert!(module);
+        let edits = edits
             .iter()
-            .map(|(span, statement)| (span.source_text(source), *statement))
+            .map(|edit| {
+                (
+                    Span::new(edit.start, edit.finish).source_text(source),
+                    edit.statement,
+                )
+            })
             .collect::<Vec<_>>();
         assert_eq!(
             edits,
-            [
-                ("type ", false),
-                (" T", false),
-                (",", false),
-                ("type X", false),
-                (",", false)
-            ]
+            [("type ", 0), (" T", 0), (",", 0), ("type X", 0), (",", 0)]
         );
-        assert_eq!(scan.facts[0].span.source_text(source), "type /*,*/ T");
-        assert_eq!(scan.facts[0].owner_kind, AstType::ImportDeclaration);
+        let first = facts[0];
+        assert_eq!(
+            Span::new(first.start, first.finish).source_text(source),
+            "type /*,*/ T"
+        );
+        assert_eq!(first.ownerKind, AstType::ImportDeclaration as u32);
+    }
+
+    #[test]
+    fn type_projection_borrows_only_the_parse_arena() {
+        let arena = Allocator::default();
+        let text = String::from("const π: number = 42;");
+        let (edits, facts, _) = parse_strip(&arena, &text, true, false).unwrap();
+        let (plain, empty, _) = parse_strip(&arena, &text, false, false).unwrap();
+        drop(text);
+        assert!(empty.is_empty());
+        assert_eq!((plain.len(), edits.len(), facts.len()), (1, 1, 2));
+        for edit in [plain[0], edits[0]] {
+            assert_eq!((edit.start, edit.finish, edit.statement), (8, 16, 0));
+        }
+        assert_eq!(facts[0].kind, AstType::TSTypeAnnotation as u32);
+        assert_eq!(facts[0].parent, u32::MAX);
+        assert_eq!(facts[1].kind, AstType::TSNumberKeyword as u32);
+        assert_eq!(facts[1].parent, 0);
+        let ranges = arena.used_ranges();
+        assert!(ranges.iter().any(|r| r.contains(&edits.as_ptr().cast())));
+        assert!(ranges.iter().any(|r| r.contains(&facts.as_ptr().cast())));
+    }
+
+    #[test]
+    fn direct_and_typed_share_the_checked_program_and_type_projection() {
+        fn fields(fact: &OxcFact) -> [u32; 7] {
+            [
+                fact.start,
+                fact.finish,
+                fact.ownerStart,
+                fact.ownerFinish,
+                fact.parent,
+                fact.kind,
+                fact.ownerKind,
+            ]
+        }
+        for text in [
+            "const π: number = 42;",
+            "type Pair<T> = [T, T]; const x: Pair<string> = ['a','b'];",
+            "import { type T, value } from 'm'; function f(this: T, x?: T) { return value(x!); }",
+        ] {
+            let arena = Allocator::default();
+            let parsed = parse_program(&arena, text, SourceType::ts(), false, false);
+            assert!(parsed.diagnostics.is_empty());
+            let program = &parsed.program;
+            check_program(program).unwrap();
+            let (edits, typed, _) =
+                project(&arena, program, Projection::EditsAndFacts, false).unwrap();
+            let direct = direct_facts(&arena, program).unwrap();
+            assert!(!edits.is_empty() && !typed.is_empty());
+            assert!(direct.iter().map(fields).eq(typed.iter().map(fields)));
+        }
+    }
+
+    #[test]
+    fn long_flat_expressions_stop_before_recursive_semantic_analysis() {
+        let text = "1+".repeat(4096) + "1";
+        for typed in [false, true] {
+            let arena = Allocator::default();
+            assert!(
+                parse_strip(&arena, &text, typed, false)
+                    .err()
+                    .unwrap()
+                    .contains("nesting limit")
+            );
+        }
+        let arena = Allocator::default();
+        assert_eq!(
+            direct::parse(&arena, &text, direct::Goal::Auto, false).err(),
+            Some(2)
+        );
     }
 
     #[test]
@@ -441,7 +595,10 @@ mod tests {
             "class Foo { constructor(private x: number) {} }",
             "enum Mode { First }",
         ] {
-            assert!(parse(source, true, false).is_err(), "{source}");
+            assert!(
+                parse_strip(&Allocator::default(), source, true, false).is_err(),
+                "{source}"
+            );
         }
     }
 }

@@ -28,6 +28,9 @@ for line in open(sys.argv[1]):
         print(msg["out_dir"] + "/myna")
 PY
 )
+if [[ ${1:-} == --svm-check ]]; then
+    exec ./svm/check.sh "$gen" "$CARGO_TARGET_DIR/$ts_target/$profile"
+fi
 cp=$(cd ../.. && mx classpath GRAALJS TRUFFLE_RUNTIME)
 main=Spike
 vm_flags=()
@@ -37,5 +40,5 @@ if [[ $# == 0 ]]; then
     vm_flags+=(-ea)
     sources+=(test/*.java)
 fi
-javac -Xlint:unchecked,rawtypes -Werror -d "$out" -cp "$cp" -processorpath "$MX_ALT_OUTPUT_ROOT/truffle/dists/truffle-dsl-processor.jar" "$gen/TsNativesFFM.java" "${sources[@]}"
+javac -Xlint:unchecked,rawtypes -Werror -d "$out" -cp "$cp" -processorpath "$MX_ALT_OUTPUT_ROOT/truffle/dists/truffle-dsl-processor.jar" "$gen/TsNativesFFM.java" "$gen/OxcLayout.java" "${sources[@]}"
 java "${vm_flags[@]}" --enable-native-access=ALL-UNNAMED -Djava.library.path="$CARGO_TARGET_DIR/$ts_target/$profile" -cp "$out:$cp" com.oracle.truffle.js.typescript."$main" "$@"

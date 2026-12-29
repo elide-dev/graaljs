@@ -66,7 +66,10 @@ mod tests {
         ] {
             for goal in [Goal::Auto, Goal::AutoCommonJs, Goal::Script, Goal::CommonJs] {
                 // The preferred grammar must succeed without a second Oxc parse.
-                let ops = lower_once(&arena, source, goal, true, false).unwrap();
+                let Output::Records(ops) = lower_once(&arena, source, goal, true, false).unwrap()
+                else {
+                    panic!("expected module records")
+                };
                 assert_eq!(ops[0].tag, 38, "{source}");
                 assert!(contains_top_level_await(ops), "{source}");
             }

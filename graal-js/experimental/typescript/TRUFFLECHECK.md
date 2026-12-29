@@ -6,7 +6,7 @@ after an edit, run `./trufflecheck.py` with the same environment. Run `./run.sh`
 first when the Myna seam changes so the generated FFM classes are current.
 
 The check recompiles 31 TypeScript implementation files under `java/` and
-30 GraalJS integration files with Error Prone 2.51.0. It enables all 38 Truffle rules in
+33 GraalJS integration files with Error Prone 2.51.0. It enables all 38 Truffle rules in
 0.2.0, including the two opt-in rules, with `com.oracle.truffle.js` as the
 language scope. The host CLI, benchmark, tests, generated bindings and unrelated
 engine files are outside this scope. The preceding build runs the Truffle DSL
@@ -56,6 +56,8 @@ tracks the deprecated property access APIs.
 Decorator metadata and parameter hints add 15 engine files to the check.
 The same 28 diagnostics appeared in their unchanged sources at `865836b3a9d`.
 [Issue #171](https://github.com/elide-dev/graaljs/issues/171) tracks their review.
+Extending guards to initializers and returns adds `TypeHint.java`,
+`ReturnNode.java` and `TypeHintNode.java` with no additional diagnostics.
 
 | File | Existing diagnostics |
 | --- | ---: |

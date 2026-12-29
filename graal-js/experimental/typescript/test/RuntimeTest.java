@@ -60,12 +60,12 @@ public final class RuntimeTest {
 
     // Isolate the annotation from Truffle's own argument and return speculation. Both the
     // string and the guest object use object slots and the identity function has no operations
-    // that could specialize on the value. Only the parameter guard should force a recompile.
-    private static void guardRetirement(boolean bci, boolean hints) {
+    // that could specialize on the value. Only the selected guard should force a recompile.
+    private static void guardRetirement(boolean bci, boolean hints, String definition) {
         var log = new ByteArrayOutputStream();
         try (var context = compiler(bci, hints, "probeTs", log)
                         .option("engine.ArgumentTypeSpeculation", "false").option("engine.ReturnTypeSpeculation", "false").build()) {
-            var source = Source.newBuilder("ts", "function probeTs(x: string) { return x; } probeTs", "probe.ts").mimeType("application/typescript").buildLiteral();
+            var source = Source.newBuilder("ts", "function probeTs" + definition + " probeTs", "probe.ts").mimeType("application/typescript").buildLiteral();
             var identity = context.eval(source);
             var object = context.eval("js", "({})");
             for (int i = 0; i < 2_000; i++) {
@@ -74,7 +74,7 @@ public final class RuntimeTest {
                 }
             }
             if (compilations(log, "probeTs") == 0) {
-                throw new AssertionError("Uncompiled guard probe\n" + log);
+                throw new AssertionError("Uncompiled guard probe " + definition + "\n" + log);
             }
             log.reset();
             for (int i = 0; i < 2_000; i++) {
@@ -83,7 +83,7 @@ public final class RuntimeTest {
                 }
             }
             if (compilations(log, "probeTs") != (hints ? 1 : 0)) {
-                throw new AssertionError("Unexpected recompilation after mismatch, bci=" + bci + ", hints=" + hints + "\n" + log);
+                throw new AssertionError("Unexpected recompilation after mismatch in " + definition + ", bci=" + bci + ", hints=" + hints + "\n" + log);
             }
         }
     }
@@ -92,8 +92,11 @@ public final class RuntimeTest {
         var log = new ByteArrayOutputStream();
         try (var context = compiler(bci, hints, "addTs", log).build()) {
             var source = Source.newBuilder("ts", """
-                            function addTs(n: number, label: string, on: boolean, delta: bigint) {
-                                return on && label.length === 1 && delta === 1n ? n + 1 : n;
+                            let calls = 0;
+                            function count(value) { calls++; return value; }
+                            function addTs(n: number, label: string, on: boolean, delta: bigint): number {
+                                const result: number = count(on && label.length === 1 && delta === 1n ? n + 1 : n);
+                                return result;
                             }
                             addTs
                             """, "jit.ts").mimeType("application/typescript").buildLiteral();
@@ -119,8 +122,14 @@ public final class RuntimeTest {
                     throw new AssertionError("Lost generic argument behavior after a miss");
                 }
             }
+            if (context.eval("js", "calls").asInt() != 2_000 + 4 + 2 * 2_000) {
+                throw new AssertionError("A guard skipped or replayed a side effect");
+            }
         }
-        guardRetirement(bci, hints);
+        guardRetirement(bci, hints, "(x: string) { return x; }");
+        guardRetirement(bci, hints, "(x: string = 'default') { return x; }");
+        guardRetirement(bci, hints, "(x) { const value: string = x; return value; }");
+        guardRetirement(bci, hints, "(x): string { return x; }");
         System.out.println("PASS Oxc guest Tier 2 compilation, guard retirement, virtual thread and shared mimalloc, js.bci=" + bci + ", ts.type-hints=" + hints);
     }
 

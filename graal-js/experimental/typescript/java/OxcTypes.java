@@ -10,6 +10,9 @@ import java.util.List;
 import java.util.Objects;
 import java.util.RandomAccess;
 
+import com.oracle.js.parser.ir.TypeHint;
+import com.oracle.truffle.js.typescript.OxcLayout.TSType;
+import com.oracle.truffle.js.typescript.OxcLayout.TSTypeAnnotation;
 import com.oracle.truffle.js.typescript.TypeScript.Offsets;
 import com.oracle.truffle.js.typescript.TypeScript.Range;
 import com.oracle.truffle.js.typescript.TypeScript.TypeNode;
@@ -32,6 +35,23 @@ final class OxcTypes extends AbstractList<TypeNode> implements RandomAccess {
 
     private OxcTypes(int[] data) {
         this.data = data;
+    }
+
+    // Read just the direct annotation's discriminant while the arena is live. No type tree,
+    // identifiers or native pointers need to escape into the compiled function.
+    static TypeHint hint(OxcMemory memory, long field) {
+        long annotation = memory.i64(field);
+        if (annotation == 0) {
+            return TypeHint.NONE;
+        }
+        memory.check(annotation, TSTypeAnnotation.SIZE, TSTypeAnnotation.ALIGN);
+        return switch (memory.u8(annotation + TSTypeAnnotation.type_annotation)) {
+            case TSType.TSNumberKeyword -> TypeHint.NUMBER;
+            case TSType.TSStringKeyword -> TypeHint.STRING;
+            case TSType.TSBooleanKeyword -> TypeHint.BOOLEAN;
+            case TSType.TSBigIntKeyword -> TypeHint.BIGINT;
+            default -> TypeHint.NONE;
+        };
     }
 
     static List<TypeNode> detach(Offsets offsets, MemorySegment facts) {

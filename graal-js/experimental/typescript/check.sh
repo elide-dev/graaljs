@@ -22,7 +22,7 @@ cargo test --locked
 python3 test/layout_test.py
 TS_RELEASE=0 ./run.sh
 ./trufflecheck.py
-TS_RELEASE=1 ./run.sh
+TS_RELEASE=1 TS_CHECK_HINTS=1 ./run.sh
 if [[ -n $ELIDE_TOOLCHAIN_HOME ]]; then
     python3 check-lto.py
     TS_RELEASE=1 ./run.sh --jit-check

@@ -65,7 +65,7 @@ public final class OxcGuest {
                         .option("engine.CompileOnly", "addTs").option("engine.MultiTier", "false")
                         .option("engine.TraceCompilation", "true").option("engine.BackgroundCompilation", "false")
                         .option("engine.SingleTierCompilationThreshold", "100").option("engine.CompilationFailureAction", "Throw").build()) {
-            var source = Source.newBuilder("ts", "function addTs(n: number): number { return n + 1; } addTs", "jit.ts")
+            var source = Source.newBuilder("ts", "function addTs(n: number = 41): number { const sum: number = n + 1; return sum; } addTs", "jit.ts")
                             .mimeType("application/typescript").buildLiteral();
             var function = guest.eval(source);
             if (TypeScript.declarations("export const answer: number;").isEmpty()) {
@@ -111,8 +111,8 @@ public final class OxcGuest {
                     throw new AssertionError("Invalid guest result");
                 }
             }
-            if (!function.execute("a").asString().equals("a1") || function.execute(41).asInt() != 42) {
-                throw new AssertionError("Incorrect guest parameter guard fallback");
+            if (function.execute().asInt() != 42 || !function.execute("a").asString().equals("a1") || function.execute(41).asInt() != 42) {
+                throw new AssertionError("Incorrect guest guard fallback");
             }
         }
         String output = trace.toString(StandardCharsets.UTF_8);

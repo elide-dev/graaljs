@@ -196,8 +196,10 @@ example is a host decision. It is unnecessary for in-memory scripts.
 
 `./check.sh` checks Rust formatting, Clippy with warnings as errors, native
 tests, layout generator tests and the Java integration suite against debug and optimized native
-libraries. It also runs [Trufflecheck](TRUFFLECHECK.md) on 31 frontend and
-30 engine integration files. Changes to the 79 reviewed engine diagnostics
+libraries. The optimized run repeats the frontend suite with type hints
+enabled. Use `TS_RELEASE=1 TS_CHECK_HINTS=1 ./run.sh` to repeat both settings
+without rebuilding the debug library. `./check.sh` also runs [Trufflecheck](TRUFFLECHECK.md)
+on 31 frontend and 33 engine integration files. Changes to the 79 reviewed engine diagnostics
 or any new findings fail the check. The script runs locally after the mx
 build. It is independent of the default JS build and CI. For rapid iteration,
 `./run.sh` runs just the Java suite against one build. Test sources are separate from the runner.
@@ -215,7 +217,7 @@ build. It is independent of the default JS build and CI. For rapid iteration,
 | Control flow and property operations preserve JS behavior | FlowTest compares 163 programs per eager AST, lazy AST and bytecode configuration. Cases include per-iteration captures, lexical `this`, short-circuit evaluation, receiver binding, evaluation order, Unicode strings and arrow name inference. It also checks thrown values, error classes and retained type spans. |
 | Bytecode updates use the right parser | FunctionTest upgrades three live roots to complete instrumentation and calls the existing closure again. BytecodeSourceUnitTest exercises the generic handoff with a display source that cannot be parsed as JS. |
 | Type information cannot change execution | GenericsTest compares detached metadata against typed erasure and checks that erasure preserves values, arity, receivers and evaluation order. FunctionTest passes a string to a number-annotated function and checks JS concatenation. |
-| Parameter hints are optional and guarded | TypeHintTest counts guards in translated functions, checks context isolation and reparses bytecode with instrumentation. RuntimeTest checks mismatches after Tier 2 compilation. |
+| Primitive annotations are optional and guarded | TypeHintTest and ValueHintTest count guards, check isolation and reparse bytecode with instrumentation. RuntimeTest checks mismatches and side effects after Tier 2 compilation. |
 | Decorator metadata belongs to one class evaluation | DecoratorMetadataTest checks inheritance across JS and TS, replacement constructors, initializer order and reentrant evaluations. |
 | Type codes agree across the seam | Both paths use the generated Oxc AstType table. Rust asserts the discriminants and Java validates every ID before the lease expires. |
 | Module graphs preserve identity and ordering | ModuleTest compares paired JS and TS graphs, cycles, live exports, strictness, import.meta, errors, and denied I/O. ResolutionTest checks actual file paths, URI-only entries, source fallbacks, mixed JS graphs and unused imports. |
@@ -355,7 +357,7 @@ does not emit `design:type` annotations.
 Regenerate GraalJS bytecode snapshots made with format version 1. The new
 decorator operations and operands require snapshot format version 2.
 
-### Experimental parameter hints
+### Experimental type hints
 
 Enable `ts.type-hints` on the context and select Oxc AST execution.
 
@@ -364,26 +366,32 @@ try (var context = Context.newBuilder("js", "ts")
         .allowExperimentalOptions(true)
         .option("ts.type-hints", "true")
         .build()) {
-    var source = Source.newBuilder("ts", "function inc(n: number) { return n + 1 } inc", "inc.ts")
+    var source = Source.newBuilder("ts", "function inc(n: number = 41): number { const y: number = n + 1; return y } inc", "inc.ts")
         .mimeType("application/typescript").buildLiteral();
     var inc = context.eval(source);
-    assert inc.execute(41).asInt() == 42;
+    assert inc.execute().asInt() == 42;
     assert inc.execute("x").asString().equals("x1");
 }
 ```
 
 The frontend reads direct `number`, `string`, `boolean` and `bigint` annotations
-from Oxc while the source arena is live. Both interpreters expose the
-prediction to the compiler through a guard on the incoming argument.
-The first mismatch retires that guard and the function receives the original
-value. A later assignment can change the parameter's type freely.
+from Oxc while the source arena is live. Both interpreters guard the
+evaluated value at each eligible site. The compiler can use the prediction
+on the successful path. The first mismatch retires that guard and preserves
+the original value. No expression is replayed. Later writes are unrestricted.
 
-Only required named parameters qualify. Optional and rest parameters,
-aliases, unions, generic references and signatures with defaults or
-destructuring are excluded. There are no predictions for locals or return
-values. The option defaults to false. Strip and typed erasure always use
-ordinary JS argument loads. Instrumentation reparses keep the original
-settings without retaining the context or native arena.
+| Annotation site | Guarded value |
+| --- | --- |
+| Named parameter | Incoming argument, after evaluating any default. A pattern elsewhere in the parameter list does not suppress this guard. |
+| Initialized `let`, `const` or `var` identifier | Initializer result, before the binding is written. |
+| Synchronous function, method or arrow result | Each explicit return expression, including concise arrow bodies. |
+
+Optional parameters, rest and destructured bindings, aliases, unions,
+generic references and assertions produce no predictions. Bare returns,
+fallthrough, constructors, async functions and generators have no return
+guards. The option defaults to false. Strip and typed erasure never emit
+guards. Instrumentation reparses keep the original settings without
+retaining the context or native arena.
 
 ### TSX runtime
 
@@ -584,7 +592,7 @@ native interface and parser selection.
    GraalJS parses the resulting JavaScript through Truffle's internal parser.
    The TS root retains the original source and detached type data. There is no
    process-wide transpilation cache.
-5. `Program.hints()` selects direct number, string and boolean annotations.
+5. `Program.hints()` selects direct number, string, boolean and bigint annotations.
    The side table records syntax only. Aliases are unresolved and assertions
    and union members produce no hints. A future consumer must check actual
    values and fall back to ordinary JS behavior. No compiler specialization
@@ -624,11 +632,13 @@ The smoke test links the Rust shared library and excludes the GraalJS engine.
 
 With the Elide toolchain, `./check.sh` runs `TS_RELEASE=1 ./run.sh --jit-check`.
 This verifies Tier 2 guest compilation on both interpreters on a virtual thread
-with parameter hints enabled and disabled. The probe exercises all four
+with type hints enabled and disabled. The probe exercises all four
 primitive annotations, then supplies mismatched and missing arguments after
-compilation. A separate identity function runs with Truffle's argument and
-return speculation disabled. Alternating a string and an object must cause
-one recompilation with hints enabled and none with hints disabled.
+compilation and verifies the number of side effects. Separate identity
+functions isolate a parameter, a defaulted parameter, an initializer and
+a return annotation. With Truffle's argument and return speculation disabled,
+alternating a string and an object must cause one recompilation per function
+with hints enabled and none with hints disabled.
 
 The JVM uses Shenandoah and compact object headers. The harness links one shared mimalloc from the toolchain
 and preloads it only into the test host. It verifies ownership of the FFM

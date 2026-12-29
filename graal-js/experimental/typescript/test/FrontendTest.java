@@ -55,6 +55,8 @@ public final class FrontendTest {
         var mixed = TypeScript.parse("let x: number | string = 2; x as number;", TypeScript.Mode.TYPED, false);
         check(mixed.hints().isEmpty(), mixed);
         check(mixed.types().stream().anyMatch(t -> t.ownerKind().equals("TSAsExpression")), mixed);
+        var big = TypeScript.parse("function id(i: bigint): bigint { const x: bigint = i; return x; }", TypeScript.Mode.TYPED, false);
+        check(big.hints().size() == 3 && big.hints().stream().allMatch(h -> h.candidate() == TypeScript.Candidate.BIGINT), big);
         var sample = TypeScript.parse(SAMPLE, TypeScript.Mode.TYPED, false);
         check(sample.hints().size() == 3, sample);
         System.out.println("Candidate guards " + sample.hints());
@@ -219,6 +221,7 @@ public final class FrontendTest {
             ClassTest.run(bci);
             DecoratorMetadataTest.run(bci);
             TypeHintTest.run(bci);
+            ValueHintTest.run(bci);
             JsxTest.run(bci);
             AliasTest.run(bci);
             TypeExportTest.run(bci);

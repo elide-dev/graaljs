@@ -14,7 +14,6 @@ import com.oracle.js.parser.ir.Expression;
 import com.oracle.js.parser.ir.ExpressionStatement;
 import com.oracle.js.parser.ir.FunctionNode;
 import com.oracle.js.parser.ir.IdentNode;
-import com.oracle.js.parser.ir.IdentNode.ParameterHint;
 import com.oracle.js.parser.ir.LiteralNode;
 import com.oracle.js.parser.ir.ParameterNode;
 import com.oracle.js.parser.ir.Scope;
@@ -30,8 +29,6 @@ import com.oracle.truffle.js.typescript.OxcLayout.FormalParameterKind;
 import com.oracle.truffle.js.typescript.OxcLayout.FormalParameterRest;
 import com.oracle.truffle.js.typescript.OxcLayout.FormalParameters;
 import com.oracle.truffle.js.typescript.OxcLayout.TSAccessibility;
-import com.oracle.truffle.js.typescript.OxcLayout.TSType;
-import com.oracle.truffle.js.typescript.OxcLayout.TSTypeAnnotation;
 
 /** Use GraalJS's parameter block convention for defaults and binding patterns. */
 record OxcParameters(Scope bodyScope, int length, int count, List<IdentNode> names, List<Statement> initializers) {
@@ -99,8 +96,9 @@ record OxcParameters(Scope bodyScope, int length, int count, List<IdentNode> nam
                 require(start <= id.getStart() && id.getFinish() <= end);
                 if (isRest) {
                     id = id.setIsRestParameter();
-                } else if (!hasExpressions && script.options.typeHints() && memory.u8(item + FormalParameter.optional) == 0) {
-                    id = hint(memory, item, id);
+                } else if (script.options.typeHints() && memory.u8(item + FormalParameter.optional) == 0) {
+                    // With a parameter block, the guard belongs on the result of default evaluation.
+                    id = id.withTypeHint(OxcTypes.hint(memory, item + FormalParameter.type_annotation));
                 }
                 if (hasExpressions) {
                     OxcScript.declare(scope, id, Symbol.IS_PARAM | Symbol.IS_LET | (i < firstExpression ? Symbol.HAS_BEEN_DECLARED : 0));
@@ -127,23 +125,6 @@ record OxcParameters(Scope bodyScope, int length, int count, List<IdentNode> nam
         }
         var body = hasExpressions ? Scope.createFunctionBody(scope, script.frame.flags, false) : scope;
         return new OxcParameters(body, length, count, names, initializers);
-    }
-
-    // Only literal primitive keywords on required parameters predict an argument's representation.
-    // Use Oxc's checked discriminant directly while its arena is live. No type tree or strings escape.
-    private static IdentNode hint(OxcMemory memory, long item, IdentNode id) {
-        long annotation = memory.i64(item + FormalParameter.type_annotation);
-        if (annotation == 0) {
-            return id;
-        }
-        memory.check(annotation, TSTypeAnnotation.SIZE, TSTypeAnnotation.ALIGN);
-        return switch (memory.u8(annotation + TSTypeAnnotation.type_annotation)) {
-            case TSType.TSNumberKeyword -> id.withParameterHint(ParameterHint.NUMBER);
-            case TSType.TSStringKeyword -> id.withParameterHint(ParameterHint.STRING);
-            case TSType.TSBooleanKeyword -> id.withParameterHint(ParameterHint.BOOLEAN);
-            case TSType.TSBigIntKeyword -> id.withParameterHint(ParameterHint.BIGINT);
-            default -> id;
-        };
     }
 
     private static Expression value(OxcScript script, Scope scope, long token, int end, int index, boolean rest, long initializer, IdentNode id, int depth) {

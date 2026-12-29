@@ -148,7 +148,6 @@ import com.oracle.truffle.js.nodes.access.RequireObjectCoercibleNode;
 import com.oracle.truffle.js.nodes.access.ScopeFrameNode;
 import com.oracle.truffle.js.nodes.access.WithTargetNode;
 import com.oracle.truffle.js.nodes.access.WriteElementNode;
-import com.oracle.truffle.js.nodes.arguments.AccessIndexedArgumentNode;
 import com.oracle.truffle.js.nodes.arguments.ArgumentsObjectNode;
 import com.oracle.truffle.js.nodes.binary.InNode;
 import com.oracle.truffle.js.nodes.binary.InstanceofNode;
@@ -222,6 +221,7 @@ import com.oracle.truffle.js.nodes.unary.JSNotNode;
 import com.oracle.truffle.js.nodes.unary.JSOverloadedUnaryNode;
 import com.oracle.truffle.js.nodes.unary.JSUnaryMinusNode;
 import com.oracle.truffle.js.nodes.unary.JSUnaryPlusNode;
+import com.oracle.truffle.js.nodes.unary.TypeHintNode;
 import com.oracle.truffle.js.nodes.unary.TypeOfNode;
 import com.oracle.truffle.js.runtime.BigInt;
 import com.oracle.truffle.js.runtime.Errors;
@@ -4679,12 +4679,12 @@ public abstract class JSBytecodeRootNode extends JavaScriptRootNode implements B
 
     @Operation
     @ConstantOperand(type = int.class, name = "prediction")
-    public static final class GuardParameter {
+    public static final class GuardType {
         @Specialization
         public static Object perform(int prediction, Object value,
                         @Bind Node node,
                         @Cached InlinedBranchProfile mismatch) {
-            if (!mismatch.wasEntered(node) && !AccessIndexedArgumentNode.Hinted.matches(prediction, value)) {
+            if (!mismatch.wasEntered(node) && !TypeHintNode.matches(prediction, value)) {
                 // The first miss invalidates compiled code. Further calls use the generic path.
                 mismatch.enter(node);
             }

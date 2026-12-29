@@ -47,9 +47,9 @@ import java.util.function.BiConsumer;
 import java.util.function.Function;
 import java.util.stream.IntStream;
 
-import com.oracle.js.parser.ir.IdentNode.ParameterHint;
 import com.oracle.js.parser.ir.Module.ImportPhase;
 import com.oracle.js.parser.ir.Module.ModuleRequest;
+import com.oracle.js.parser.ir.TypeHint;
 import com.oracle.truffle.api.bytecode.BytecodeLabel;
 import com.oracle.truffle.api.bytecode.BytecodeLocal;
 import com.oracle.truffle.api.frame.FrameDescriptor;
@@ -1472,14 +1472,14 @@ public final class BytecodeFactory {
         return b -> b.emitLoadArgumentOptional(index);
     }
 
-    public ParseResult.RepeatableExpr createAccessArgument(int index, ParameterHint hint) {
-        if (hint == ParameterHint.NONE) {
-            return createAccessArgument(index);
+    public ParseResult.Expr createTypeHint(ParseResult.Expr operand, TypeHint hint) {
+        if (hint == TypeHint.NONE) {
+            return operand;
         }
         return b -> {
-            b.beginGuardParameter(hint.ordinal());
-            b.emitLoadArgumentOptional(index);
-            b.endGuardParameter();
+            b.beginGuardType(hint.ordinal());
+            operand.accept(b);
+            b.endGuardType();
         };
     }
 

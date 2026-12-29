@@ -1303,7 +1303,7 @@ public final class BytecodeTranslator extends com.oracle.js.parser.ir.visitor.Tr
             if (hasRestParameter && i == parameterCount - 1) {
                 valueNode = loadArgument(argIndex, true);
             } else {
-                valueNode = factory.createAccessArgument(argIndex, param.getParameterHint());
+                valueNode = factory.createTypeHint(factory.createAccessArgument(argIndex), param.getTypeHint());
             }
             if (param.isIgnoredParameter()) {
                 // Duplicate parameter names are allowed in non-strict mode but have no binding.
@@ -1488,7 +1488,7 @@ public final class BytecodeTranslator extends com.oracle.js.parser.ir.visitor.Tr
     public ParseResult.Expr enterReturnNode(com.oracle.js.parser.ir.ReturnNode returnNode) {
         ParseResult.Expr expression;
         if (returnNode.getExpression() != null) {
-            expression = transform(returnNode.getExpression());
+            expression = factory.createTypeHint(transform(returnNode.getExpression()), returnNode.getTypeHint());
             if (currentFunction().isAsyncGeneratorFunction()) {
                 expression = createAwaitNode(expression);
             }
@@ -2291,7 +2291,7 @@ public final class BytecodeTranslator extends com.oracle.js.parser.ir.visitor.Tr
             }
         }
         if (assignment == null) {
-            ParseResult.Expr rhs = transform(varNode.getAssignmentSource());
+            ParseResult.Expr rhs = factory.createTypeHint(transform(varNode.getAssignmentSource()), varNode.getName().getTypeHint());
             assignment = findScopeVar(varName, false).emitWrite(rhs);
         }
 

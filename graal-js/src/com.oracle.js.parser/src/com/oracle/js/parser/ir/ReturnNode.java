@@ -51,7 +51,9 @@ public class ReturnNode extends Statement {
     /** Optional expression. */
     private final Expression expression;
 
-    private boolean inTerminalPosition;
+    // Share the existing terminal-position byte with the optional expression prediction.
+    private static final int TERMINAL_POSITION = 1;
+    private byte flags;
 
     /**
      * Constructor
@@ -62,13 +64,23 @@ public class ReturnNode extends Statement {
      * @param expression expression to return
      */
     public ReturnNode(final int lineNumber, final long token, final int finish, final Expression expression) {
+        this(lineNumber, token, finish, expression, TypeHint.NONE);
+    }
+
+    public ReturnNode(int lineNumber, long token, int finish, Expression expression, TypeHint hint) {
         super(lineNumber, token, finish);
         this.expression = expression;
+        this.flags = (byte) (hint.ordinal() << 1);
+    }
+
+    public TypeHint getTypeHint() {
+        return TypeHint.decode(flags >>> 1);
     }
 
     private ReturnNode(final ReturnNode returnNode, final Expression expression) {
         super(returnNode);
         this.expression = expression;
+        this.flags = (byte) (returnNode.flags & ~TERMINAL_POSITION);
     }
 
     @Override
@@ -125,11 +137,11 @@ public class ReturnNode extends Statement {
     }
 
     public boolean isInTerminalPosition() {
-        return inTerminalPosition;
+        return (flags & TERMINAL_POSITION) != 0;
     }
 
     public void setInTerminalPosition(boolean inTerminalPosition) {
-        this.inTerminalPosition = inTerminalPosition;
+        flags = (byte) (inTerminalPosition ? flags | TERMINAL_POSITION : flags & ~TERMINAL_POSITION);
     }
 
     @Override

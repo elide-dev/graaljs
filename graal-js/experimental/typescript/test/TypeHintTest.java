@@ -12,13 +12,14 @@ import org.graalvm.polyglot.io.IOAccess;
 
 import com.oracle.js.parser.ir.FunctionNode;
 import com.oracle.js.parser.ir.IdentNode;
-import com.oracle.js.parser.ir.IdentNode.ParameterHint;
+import com.oracle.js.parser.ir.TypeHint;
 import com.oracle.js.parser.ir.VarNode;
 import com.oracle.truffle.api.bytecode.BytecodeConfig;
 import com.oracle.truffle.api.nodes.NodeUtil;
 import com.oracle.truffle.api.nodes.RootNode;
 import com.oracle.truffle.js.nodes.arguments.AccessIndexedArgumentNode;
 import com.oracle.truffle.js.nodes.bytecode.JSBytecodeRootNode;
+import com.oracle.truffle.js.nodes.unary.TypeHintNode;
 import com.oracle.truffle.js.runtime.JSRealm;
 import com.oracle.truffle.js.runtime.Strings;
 import com.oracle.truffle.js.runtime.builtins.JSFunctionObject;
@@ -75,21 +76,22 @@ final class TypeHintTest {
     }
 
     // Inspect live translated functions. A passing value test alone could mean all hints were dropped.
-    private static RootNode guards(String name, boolean bci, int expected) {
+    static RootNode guards(String name, boolean bci, int expected) {
         var fn = (JSFunctionObject) JSObject.get(JSRealm.get(null).getGlobalObject(), Strings.fromJavaString(name));
         var root = fn.getFunctionData().getRootNode();
         check(root != null && (root instanceof JSBytecodeRootNode) == bci, name);
         int count = 0;
         if (root instanceof JSBytecodeRootNode bytecode) {
             for (var instruction : bytecode.getBytecodeNode().getInstructions()) {
-                if (instruction.getDescriptor().getOperationClass() == JSBytecodeRootNode.GuardParameter.class) {
+                if (instruction.getDescriptor().getOperationClass() == JSBytecodeRootNode.GuardType.class) {
                     count++;
                 }
             }
         } else {
             count = NodeUtil.findAllNodeInstances(root, AccessIndexedArgumentNode.Hinted.class).size();
+            count += NodeUtil.findAllNodeInstances(root, TypeHintNode.class).size();
         }
-        check(count == expected, name + " expected " + expected + " parameter guards, found " + count);
+        check(count == expected, name + " expected " + expected + " guards, found " + count);
         return root;
     }
 
@@ -98,9 +100,9 @@ final class TypeHintTest {
         var program = OxcProgram.parse(input, false, false);
         var declaration = (VarNode) program.root().getBody().getStatements().getFirst();
         var fn = (FunctionNode) declaration.getInit();
-        var hints = fn.getParameters().stream().map(IdentNode::getParameterHint).toList();
-        check(hints.equals(enabled ? List.of(ParameterHint.NUMBER, ParameterHint.STRING, ParameterHint.BOOLEAN, ParameterHint.BIGINT)
-                        : List.of(ParameterHint.NONE, ParameterHint.NONE, ParameterHint.NONE, ParameterHint.NONE)), hints);
+        var hints = fn.getParameters().stream().map(IdentNode::getTypeHint).toList();
+        check(hints.equals(enabled ? List.of(TypeHint.NUMBER, TypeHint.STRING, TypeHint.BOOLEAN, TypeHint.BIGINT)
+                        : List.of(TypeHint.NONE, TypeHint.NONE, TypeHint.NONE, TypeHint.NONE)), hints);
         check(program.types().equals(OxcProgram.parse(input).types()), "guards changed detached facts");
     }
 
@@ -114,7 +116,9 @@ final class TypeHintTest {
             guards("mixed", bci, enabled ? 1 : 0);
             guards("outer", bci, enabled ? 1 : 0);
             guards("arrow", bci, enabled ? 1 : 0);
-            for (String name : List.of("excluded", "defaults", "patterns", "rest", "inner")) {
+            guards("defaults", bci, enabled ? 2 : 0);
+            guards("patterns", bci, enabled ? 1 : 0);
+            for (String name : List.of("excluded", "rest", "inner")) {
                 guards(name, bci, 0);
             }
             for (String mode : List.of("strip", "typed")) {
@@ -166,7 +170,8 @@ final class TypeHintTest {
         Path dir = Files.createTempDirectory("graaljs-ts-hints-");
         Path module = dir.resolve("dependency.mts");
         Path main = dir.resolve("main.mts");
-        try (var engine = Engine.create("js", "ts");
+        // Keep the default-off assertion independent of the suite-wide hints-on run.
+        try (var engine = Engine.newBuilder("js", "ts").useSystemProperties(false).build();
                         var enabled = context(engine, bci).option("ts.type-hints", "true").build();
                         var defaults = context(engine, bci).build()) {
             Files.writeString(module, "export function inc(x: number) { return x + 1; }");

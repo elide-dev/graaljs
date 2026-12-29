@@ -28,6 +28,7 @@ import com.oracle.js.parser.ir.PropertyNode;
 import com.oracle.js.parser.ir.ReturnNode;
 import com.oracle.js.parser.ir.Scope;
 import com.oracle.js.parser.ir.Symbol;
+import com.oracle.js.parser.ir.TypeHint;
 import com.oracle.js.parser.ir.UnaryNode;
 import com.oracle.js.parser.ir.VarNode;
 import com.oracle.truffle.api.source.Source;
@@ -50,6 +51,7 @@ final class OxcScript {
         int loopDepth;
         int switchDepth;
         Frame nonArrow = this;
+        TypeHint returnHint = TypeHint.NONE;
         OxcClasses.ParameterProperties properties;
         IdentNode self;
         ArrayList<OxcFunctions.BlockFunction> blockFunctions;
@@ -380,7 +382,7 @@ final class OxcScript {
                 long argument = node + ReturnStatement.argument;
                 int start = start(node);
                 var value = memory.u8(argument) == OxcLayout.Expression.NONE ? null : expression(scope, argument, depth);
-                body.items.add(new ReturnNode(input.getLineNumber(start), Token.toDesc(TokenType.RETURN, start, 6), end(node), value));
+                body.items.add(new ReturnNode(input.getLineNumber(start), Token.toDesc(TokenType.RETURN, start, 6), end(node), value, frame.returnHint));
             }
             default -> {
                 if (namespace != null && scope == namespace.scope && tag == Statement.ExportDeclaration) {
@@ -460,6 +462,9 @@ final class OxcScript {
                     long usingToken = Token.recast(name.getToken(), TokenType.USING);
                     body.items.add(new VarNode(input.getLineNumber(name.getStart()), usingToken, -1, start, finish, name.setIsDeclaredHere(), initial, usingFlags));
                 } else {
+                    if (initial != null && options.typeHints()) {
+                        name = name.withTypeHint(OxcTypes.hint(memory, declaration + VariableDeclarator.type_annotation));
+                    }
                     body.items.add(new VarNode(line, token, finish, name.setIsDeclaredHere(), initial, flags));
                 }
             } else {

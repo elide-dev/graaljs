@@ -159,6 +159,10 @@ final class OxcFunctions {
         if (arrow) {
             frame.nonArrow = outer.nonArrow;
         }
+        // Async and generator annotations describe the promise or iterator returned to the caller.
+        if (script.options.typeHints() && (frame.flags & (FunctionNode.IS_ASYNC | FunctionNode.IS_GENERATOR | FunctionNode.IS_CLASS_CONSTRUCTOR)) == 0) {
+            frame.returnHint = OxcTypes.hint(memory, node + (arrow ? ArrowFunctionExpression.return_type : Function.return_type));
+        }
         frame.self = (frame.flags & FunctionNode.NO_FUNCTION_SELF) == 0 ? name : null;
         // Oxc stores TypeScript's erased 'this' receiver separately from the runtime parameters.
         int lower = name == null ? begin : name.getFinish();
@@ -178,7 +182,7 @@ final class OxcFunctions {
                 var value = script.expression(scope, body, depth + 1);
                 require(value.getStart() > begin && value.getFinish() == finish);
                 scope.close();
-                var ret = new ReturnNode(line, value.getToken(), finish, value);
+                var ret = new ReturnNode(line, value.getToken(), finish, value, frame.returnHint);
                 block = new Block(Token.toDesc(TokenType.ARROW, value.getStart(), finish - value.getStart()), finish, Block.IS_BODY, scope, List.of(ret));
                 last = Token.toDesc(TokenType.EOF, finish, 0);
             } else {

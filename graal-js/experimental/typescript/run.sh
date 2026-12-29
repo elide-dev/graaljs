@@ -56,4 +56,12 @@ fi
 # Drop obsolete frontend classes when a source or generated binding disappears.
 rm -rf -- "$out/com/oracle/truffle/js/typescript"
 javac -Xlint:unchecked,rawtypes -Werror -d "$out" -cp "$cp" -processorpath "$MX_ALT_OUTPUT_ROOT/truffle/dists/truffle-dsl-processor.jar" "$gen/TsNativesFFM.java" "$gen/OxcLayout.java" "${sources[@]}"
-"${host[@]}" java "${vm_flags[@]}" --enable-native-access=ALL-UNNAMED -Djava.library.path="$CARGO_TARGET_DIR/$ts_target/$profile" -cp "$out:$cp" com.oracle.truffle.js.typescript."$main" "$@"
+run_typescript() {
+    "${host[@]}" java "${vm_flags[@]}" --enable-native-access=ALL-UNNAMED -Djava.library.path="$CARGO_TARGET_DIR/$ts_target/$profile" -cp "$out:$cp" com.oracle.truffle.js.typescript."$main" "$@"
+}
+run_typescript "$@"
+if [[ $main == FrontendTest && ${TS_CHECK_HINTS:-0} == 1 ]]; then
+    echo "Repeating frontend suite with ts.type-hints=true"
+    vm_flags+=(-Dpolyglot.engine.AllowExperimentalOptions=true -Dpolyglot.ts.type-hints=true)
+    run_typescript
+fi

@@ -42,18 +42,15 @@ package com.oracle.truffle.js.nodes.arguments;
 
 import java.util.Set;
 
-import com.oracle.js.parser.ir.IdentNode.ParameterHint;
-import com.oracle.truffle.api.CompilerAsserts;
+import com.oracle.js.parser.ir.TypeHint;
 import com.oracle.truffle.api.CompilerDirectives;
 import com.oracle.truffle.api.CompilerDirectives.CompilationFinal;
 import com.oracle.truffle.api.frame.VirtualFrame;
 import com.oracle.truffle.api.instrumentation.Tag;
-import com.oracle.truffle.api.strings.TruffleString;
 import com.oracle.truffle.js.nodes.JavaScriptNode;
 import com.oracle.truffle.js.nodes.RepeatableNode;
-import com.oracle.truffle.js.runtime.BigInt;
+import com.oracle.truffle.js.nodes.unary.TypeHintNode;
 import com.oracle.truffle.js.runtime.JSArguments;
-import com.oracle.truffle.js.runtime.JSRuntime;
 import com.oracle.truffle.js.runtime.objects.Undefined;
 
 public class AccessIndexedArgumentNode extends JavaScriptNode implements RepeatableNode {
@@ -110,38 +107,23 @@ public class AccessIndexedArgumentNode extends JavaScriptNode implements Repeata
 
     /** The guard refines the original value only on the successful path. Never convert an argument. */
     public static final class Hinted extends AccessIndexedArgumentNode {
-        private final ParameterHint hint;
+        private final TypeHint hint;
         @CompilationFinal private boolean disabled;
 
-        public Hinted(int index, ParameterHint hint) {
+        public Hinted(int index, TypeHint hint) {
             super(index);
-            assert hint != ParameterHint.NONE;
+            assert hint != TypeHint.NONE;
             this.hint = hint;
         }
 
         @Override
         public Object execute(VirtualFrame frame) {
             Object value = super.execute(frame);
-            if (!disabled && !matches(hint.ordinal(), value)) {
+            if (!disabled && !TypeHintNode.matches(hint.ordinal(), value)) {
                 CompilerDirectives.transferToInterpreterAndInvalidate();
                 disabled = true;
             }
             return value;
-        }
-
-        // The bytecode interpreter encodes the same prediction as an integer constant operand.
-        public static boolean matches(int prediction, Object value) {
-            CompilerAsserts.partialEvaluationConstant(prediction);
-            if (prediction == ParameterHint.NUMBER.ordinal()) {
-                return JSRuntime.isNumber(value);
-            } else if (prediction == ParameterHint.STRING.ordinal()) {
-                return value instanceof TruffleString;
-            } else if (prediction == ParameterHint.BOOLEAN.ordinal()) {
-                return value instanceof Boolean;
-            } else {
-                assert prediction == ParameterHint.BIGINT.ordinal();
-                return value instanceof BigInt;
-            }
         }
 
         @Override

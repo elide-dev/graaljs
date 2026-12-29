@@ -30,7 +30,7 @@ public final class TypeScript {
     public record TypeNode(String kind, Range span, String ownerKind, Range owner, int parent) {}
 
     /** Candidates require runtime guards. A number annotation cannot prove int32. */
-    public enum Candidate { NUMBER, STRING, BOOLEAN }
+    public enum Candidate { NUMBER, STRING, BOOLEAN, BIGINT }
 
     public record Hint(Candidate candidate, String ownerKind, Range owner) {}
 
@@ -52,6 +52,7 @@ public final class TypeScript {
                 case "TSNumberKeyword" -> Candidate.NUMBER;
                 case "TSStringKeyword" -> Candidate.STRING;
                 case "TSBooleanKeyword" -> Candidate.BOOLEAN;
+                case "TSBigIntKeyword" -> Candidate.BIGINT;
                 default -> null;
             };
             if (candidate != null) {

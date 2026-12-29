@@ -36,7 +36,7 @@ public final class TypeScriptLanguage extends TruffleLanguage<TypeScriptLanguage
     static final OptionKey<String> DIRECTORY = new OptionKey<>(".");
 
     @Option(name = "type-hints", category = OptionCategory.EXPERT, stability = OptionStability.EXPERIMENTAL,
-                    help = "Use guarded primitive parameter annotations in compiled TypeScript functions.")
+                    help = "Guard primitive annotations on parameters, initializers and return expressions in compiled TypeScript.")
     static final OptionKey<Boolean> TYPE_HINTS = new OptionKey<>(false);
 
     @Option(name = "mode", category = OptionCategory.USER, stability = OptionStability.STABLE,

@@ -82,7 +82,7 @@ REALM = JS / "runtime/JSRealm.java"
 BCI_TRANSLATOR = PARSER / "BytecodeTranslator.java"
 AST_TRANSLATOR = PARSER / "GraalJSTranslator.java"
 PARAMETERS_AND_DECORATORS = [
-    ARGUMENTS, CLASS_DEFINITION, APPLY_CLASS, ROOT_NODE, REALM, BCI_TRANSLATOR, AST_TRANSLATOR,
+    ARGUMENTS, JS / "nodes/unary/TypeHintNode.java", CLASS_DEFINITION, APPLY_CLASS, ROOT_NODE, REALM, BCI_TRANSLATOR, AST_TRANSLATOR,
     PARSER / "BytecodeFactory.java", PARSER / "BytecodeSnapshot.java", JS / "nodes/NodeFactory.java",
     JS / "runtime/Symbol.java", JS / "runtime/Strings.java", JS / "decorators/ApplyDecoratorsToElementDefinition.java",
     JS / "decorators/CreateDecoratorContextObjectNode.java", JS / "decorators/CreateDecoratorMetadataNode.java",
@@ -199,6 +199,6 @@ if __name__ == "__main__":
         sys.exit("Missing TypeScript language sources")
     analyze(root, cache, [*sources, *PARAMETERS_AND_DECORATORS, ENGINE, BYTECODE, PARSER / "JavaScriptTranslator.java", EVALUATOR, LOADER, LOADER.with_name("JSModuleData.java"),
                           ENGINE.parents[1] / "runtime/builtins/JSModuleNamespace.java",
-                          GET, HAS, PARSER_IR / "IdentNode.java", PARSER_IR / "Symbol.java",
+                          GET, HAS, PARSER_IR / "IdentNode.java", PARSER_IR / "ReturnNode.java", PARSER_IR / "TypeHint.java", PARSER_IR / "Symbol.java",
                           COMMON_JS / "CommonJSRequireBuiltin.java", COMMON_JS / "NpmCompatibleESModuleLoader.java",
                           COMMON_JS / "CommonJSResolveBuiltin.java", COMMON_JS / "GlobalCommonJSRequireBuiltins.java"])

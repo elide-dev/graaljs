@@ -1804,6 +1804,12 @@ public final class BytecodeFactory {
         };
     }
 
+    public ParseResult.Expr createDictionaryObject() {
+        return (b) -> {
+            b.emitCreateDictionaryObject();
+        };
+    }
+
     public ParseResult.Expr createObjectWithPrototype(ParseResult.Expr prototype) {
         return (b) -> {
             b.beginCreateObjectWithPrototype();

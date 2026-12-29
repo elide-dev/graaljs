@@ -1147,9 +1147,8 @@ public abstract class PropertyCacheNode<T extends PropertyCacheNode.CacheNode<T>
         assert currentHead == this.getCacheNode();
         // insert specialization at the front
         invalidateCache();
-        insert(specialized);
         specialized.setNext(currentHead);
-        this.setCacheNode(specialized);
+        this.setCacheNode(insert(specialized));
 
         if (cachedCount > 0) {
             polymorphicCount.inc();
@@ -1184,7 +1183,8 @@ public abstract class PropertyCacheNode<T extends PropertyCacheNode.CacheNode<T>
     protected T rewriteCached(T currentHead, T newHead) {
         assert currentHead == this.getCacheNode();
         invalidateCache();
-        this.setCacheNode(newHead);
+        // Pruning can promote a tail or shallow-copy entries whose children need reparenting.
+        this.setCacheNode(insert(newHead));
         return newHead;
     }
 

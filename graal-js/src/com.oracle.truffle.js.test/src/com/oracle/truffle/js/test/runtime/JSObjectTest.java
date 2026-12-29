@@ -46,7 +46,11 @@ import static org.junit.Assert.assertTrue;
 
 import org.junit.Test;
 
+import com.oracle.truffle.api.nodes.NodeUtil;
 import com.oracle.truffle.api.strings.TruffleString;
+import com.oracle.truffle.js.nodes.access.HasPropertyCacheNode;
+import com.oracle.truffle.js.nodes.access.PropertyGetNode;
+import com.oracle.truffle.js.nodes.access.PropertySetNode;
 import com.oracle.truffle.js.runtime.JSErrorType;
 import com.oracle.truffle.js.runtime.JSException;
 import com.oracle.truffle.js.runtime.Strings;
@@ -86,6 +90,41 @@ public class JSObjectTest extends JSTest {
         JSObject.set(obj, Y, 20);
         assertEquals(10, JSObject.get(obj, X));
         assertEquals(20, JSObject.get(obj, Y));
+    }
+
+    @Test
+    public void testPropertyCacheParents() {
+        var context = testHelper.getJSContext();
+        var get = PropertyGetNode.create(X, context);
+        var has = HasPropertyCacheNode.create(X, context);
+        var set = PropertySetNode.create(X, false, context, false);
+        JSObject a = createOrdinaryObject();
+        JSObject b = createOrdinaryObject();
+        // Give X distinct locations and invalidate the assumed-final values.
+        JSObject.set(b, Y, 0);
+        JSObject.set(a, X, 0);
+        JSObject.set(a, X, 41);
+        JSObject.set(b, X, 0);
+        JSObject.set(b, X, 42);
+        checkCaches(get, has, set, a, 41, 43);
+        checkCaches(get, has, set, b, 42, 44);
+
+        // Invalidate the tail so pruning must copy the retained head and adopt its children.
+        var oldShape = a.getShape();
+        JSObject.set(a, X, Z);
+        assertFalse(oldShape.isValid());
+        checkCaches(get, has, set, a, Z, Y);
+        checkCaches(get, has, set, b, 44, 46);
+    }
+
+    private static void checkCaches(PropertyGetNode get, HasPropertyCacheNode has, PropertySetNode set, JSObject obj, Object expected, Object replacement) {
+        assertTrue(has.hasProperty(obj));
+        assertTrue(NodeUtil.verify(has));
+        assertEquals(expected, get.getValue(obj));
+        assertTrue(NodeUtil.verify(get));
+        set.setValue(obj, replacement);
+        assertTrue(NodeUtil.verify(set));
+        assertEquals(replacement, JSObject.get(obj, X));
     }
 
     @Test

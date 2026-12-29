@@ -42,6 +42,8 @@ package com.oracle.truffle.js.nodes.module;
 
 import java.util.Set;
 
+import org.jspecify.annotations.Nullable;
+
 import com.oracle.truffle.api.bytecode.OperationProxy;
 import com.oracle.truffle.api.dsl.Bind;
 import com.oracle.truffle.api.dsl.Cached;
@@ -84,7 +86,7 @@ public abstract class ImportMetaNode extends JavaScriptNode {
     }
 
     @Override
-    protected JavaScriptNode copyUninitialized(Set<Class<? extends Tag>> materializedTags) {
+    protected JavaScriptNode copyUninitialized(@Nullable Set<Class<? extends Tag>> materializedTags) {
         return create(cloneUninitialized(moduleNode, materializedTags));
     }
 

@@ -65,6 +65,7 @@ public abstract class PromiseLibrary extends Library {
     /**
      * Returns the uncached automatically dispatched version of the promise library.
      */
+    @SuppressWarnings("TruffleUncachedOnFastPath") // Explicit uncached accessor for library clients.
     public static PromiseLibrary getUncached() {
         return FACTORY.getUncached();
     }

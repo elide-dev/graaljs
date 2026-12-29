@@ -40,7 +40,10 @@
  */
 package com.oracle.truffle.js.decorators;
 
+import java.util.Objects;
 import java.util.Set;
+
+import org.jspecify.annotations.Nullable;
 
 import com.oracle.truffle.api.CallTarget;
 import com.oracle.truffle.api.CompilerAsserts;
@@ -127,12 +130,14 @@ public abstract class CreateDecoratorContextObjectNode extends JavaScriptBaseNod
     @Child private CreateDataPropertyNode defineName;
     @Child private CreateDataPropertyNode defineAddInitializer;
     @Child private CreateDataPropertyNode defineMetadata;
-    @Child private CreateDataPropertyNode defineAccess;
-    @Child private CreateDataPropertyNode defineStatic;
-    @Child private CreateDataPropertyNode definePrivate;
-    @Child private CreateDataPropertyNode defineGet;
-    @Child private CreateDataPropertyNode defineSet;
-    @Child private CreateDataPropertyNode defineHas;
+
+    // Only element decorators have context.access, context.static and context.private.
+    @Child private @Nullable CreateDataPropertyNode defineAccess;
+    @Child private @Nullable CreateDataPropertyNode defineStatic;
+    @Child private @Nullable CreateDataPropertyNode definePrivate;
+    @Child private @Nullable CreateDataPropertyNode defineGet;
+    @Child private @Nullable CreateDataPropertyNode defineSet;
+    @Child private @Nullable CreateDataPropertyNode defineHas;
 
     protected final boolean isStatic;
     protected final boolean isPrivate;
@@ -185,7 +190,7 @@ public abstract class CreateDecoratorContextObjectNode extends JavaScriptBaseNod
     }
 
     public final JSObject evaluateClass(JSRealm realm, Object className, Object initializers, DecorationState state, JSObject metadata) {
-        JSObject contextObj = createContextObject(realm, CLASS_KIND, className, initializers, state, null, null, null, true);
+        JSObject contextObj = createContextObject(realm, CLASS_KIND, className, initializers, state, null, null, null);
         defineMetadata.executeVoid(contextObj, Strings.METADATA, metadata);
         return contextObj;
     }
@@ -418,7 +423,7 @@ public abstract class CreateDecoratorContextObjectNode extends JavaScriptBaseNod
         }
 
         @Override
-        protected JavaScriptNode copyUninitialized(Set<Class<? extends Tag>> materializedTags) {
+        protected JavaScriptNode copyUninitialized(@Nullable Set<Class<? extends Tag>> materializedTags) {
             return new DecoratorPrivateMemberNode(getJSContext());
         }
     }
@@ -437,7 +442,7 @@ public abstract class CreateDecoratorContextObjectNode extends JavaScriptBaseNod
         }
 
         @Override
-        protected JavaScriptNode copyUninitialized(Set<Class<? extends Tag>> materializedTags) {
+        protected JavaScriptNode copyUninitialized(@Nullable Set<Class<? extends Tag>> materializedTags) {
             return new DecoratorPrivateBrandNode(getJSContext());
         }
     }
@@ -486,29 +491,29 @@ public abstract class CreateDecoratorContextObjectNode extends JavaScriptBaseNod
 
     public JSObject createContextObject(JSRealm realm, Object name, Object initializers,
                     DecorationState state,
-                    JSObject getter,
-                    JSObject setter,
+                    @Nullable JSObject getter,
+                    @Nullable JSObject setter,
                     JSObject has,
                     TruffleString kindName) {
-        return createContextObject(realm, kindName, name, initializers, state, getter, setter, has, false);
+        return createContextObject(realm, kindName, name, initializers, state, getter, setter, has);
     }
 
     private JSObject createContextObject(JSRealm realm, TruffleString kindName, Object name, Object initializers, DecorationState state,
-                    JSObject getter, JSObject setter, JSObject has, boolean isClass) {
+                    @Nullable JSObject getter, @Nullable JSObject setter, @Nullable JSObject has) {
         JSObject contextObj = createObjectNode.execute(realm);
         defineKind.executeVoid(contextObj, KIND, kindName);
-        if (!isClass) {
+        if (has != null) {
             JSObject accessObject = createObjectNode.execute(realm);
             if (getter != null) {
-                defineGet.executeVoid(accessObject, Strings.GET, getter);
+                Objects.requireNonNull(defineGet).executeVoid(accessObject, Strings.GET, getter);
             }
             if (setter != null) {
-                defineSet.executeVoid(accessObject, Strings.SET, setter);
+                Objects.requireNonNull(defineSet).executeVoid(accessObject, Strings.SET, setter);
             }
-            defineHas.executeVoid(accessObject, Strings.HAS, has);
-            defineAccess.executeVoid(contextObj, ACCESS, accessObject);
-            defineStatic.executeVoid(contextObj, Strings.STATIC, isStatic);
-            definePrivate.executeVoid(contextObj, Strings.PRIVATE, isPrivate);
+            Objects.requireNonNull(defineHas).executeVoid(accessObject, Strings.HAS, has);
+            Objects.requireNonNull(defineAccess).executeVoid(contextObj, ACCESS, accessObject);
+            Objects.requireNonNull(defineStatic).executeVoid(contextObj, Strings.STATIC, isStatic);
+            Objects.requireNonNull(definePrivate).executeVoid(contextObj, Strings.PRIVATE, isPrivate);
         }
         defineName.executeVoid(contextObj, NAME, name);
         defineAddInitializer.executeVoid(contextObj, ADD_INITIALIZER, createAddInitializerFunction(initializers, state));

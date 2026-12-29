@@ -64,6 +64,7 @@ public interface JSClock {
      * preinitialized context. The caller owns the returned context. Child realms share the clock
      * and establish their own performance origins. The builder retains no reference to the clock.
      */
+    @SuppressWarnings("TruffleHostInterop") // Host API for creating a context with an embedder clock.
     default Context createContext(Context.Builder builder) {
         return JSRealm.createContextWithClock(builder, this);
     }
@@ -74,6 +75,7 @@ public interface JSClock {
      * initializes and draws from its own generator thereafter. The supplier must be thread-safe
      * and must not reenter JavaScript. Cryptographic randomness is unaffected.
      */
+    @SuppressWarnings("TruffleHostInterop") // Host API for creating a context with an embedder clock.
     default Context createContext(Context.Builder builder, LongSupplier randomSeeds) {
         return JSRealm.createContextWithClock(builder, this, Objects.requireNonNull(randomSeeds));
     }

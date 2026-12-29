@@ -42,6 +42,8 @@ package com.oracle.truffle.js.nodes.module;
 
 import java.util.Set;
 
+import org.jspecify.annotations.Nullable;
+
 import com.oracle.js.parser.ir.Module.ImportPhase;
 import com.oracle.truffle.api.CompilerDirectives;
 import com.oracle.truffle.api.CompilerDirectives.TruffleBoundary;
@@ -77,9 +79,10 @@ import com.oracle.truffle.js.runtime.objects.ExportResolution;
 @ImportStatic(Strings.class)
 public abstract class ReadImportBindingNode extends JavaScriptNode {
 
-    @Child @Executed JavaScriptNode resolutionNode;
+    // A direct execute(resolution) invocation does not need an expression child.
+    @Child @Executed @Nullable JavaScriptNode resolutionNode;
 
-    ReadImportBindingNode(JavaScriptNode resolutionNode) {
+    ReadImportBindingNode(@Nullable JavaScriptNode resolutionNode) {
         this.resolutionNode = resolutionNode;
     }
 
@@ -160,14 +163,14 @@ public abstract class ReadImportBindingNode extends JavaScriptNode {
     }
 
     @Fallback
-    public static Object doUnresolved(@SuppressWarnings("unused") Object uninitialized) {
+    public static Object doUnresolved(@SuppressWarnings("unused") @Nullable Object uninitialized) {
         // Note: Should not reach here normally; this is just a safeguard in case the scope is
         // intercepted before all imports are resolved and the environment is fully initialized.
         throw Errors.createReferenceError("Unresolved import");
     }
 
     @Override
-    protected JavaScriptNode copyUninitialized(Set<Class<? extends Tag>> materializedTags) {
+    protected JavaScriptNode copyUninitialized(@Nullable Set<Class<? extends Tag>> materializedTags) {
         return create(cloneUninitialized(resolutionNode, materializedTags));
     }
 

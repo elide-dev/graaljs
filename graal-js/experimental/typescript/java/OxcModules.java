@@ -7,6 +7,7 @@ import static java.lang.foreign.ValueLayout.JAVA_INT;
 
 import java.lang.foreign.MemorySegment;
 import java.util.LinkedHashMap;
+import java.util.List;
 
 import com.oracle.js.parser.Token;
 import com.oracle.js.parser.TokenType;
@@ -18,14 +19,16 @@ import com.oracle.js.parser.ir.Scope;
 import com.oracle.js.parser.ir.Symbol;
 import com.oracle.js.parser.ir.VarNode;
 import com.oracle.truffle.api.strings.TruffleString;
-import com.oracle.truffle.js.runtime.Strings;
 
 /** Read static module entries before translating references, then execute declarations in source order. */
 final class OxcModules {
+    // A module may have only dynamic imports or top-level await. Its static entry lists are immutable.
+    private static final Module EMPTY = new Module(List.of(), List.of(), List.of(), List.of(), List.of(), List.of(), List.of());
+
     private final OxcScript script;
     private final OxcMemory memory;
     private final MemorySegment unused;
-    private final ModuleEntries entries = new ModuleEntries();
+    private ModuleEntries entries;
     private long cursor;
 
     OxcModules(OxcScript script, MemorySegment unused) {
@@ -35,9 +38,7 @@ final class OxcModules {
         require(unused.byteSize() % JAVA_INT.byteSize() == 0);
     }
 
-    void header(Scope scope, long body) {
-        int length = memory.length(body);
-        long stmt = memory.elements(body, Statement.SIZE, Statement.ALIGN);
+    void header(Scope scope, long stmt, int length) {
         for (int i = 0; i < length; i++, stmt += Statement.SIZE) {
             int tag = memory.u8(stmt);
             if (tag < Statement.ImportDeclaration) {
@@ -46,6 +47,9 @@ final class OxcModules {
             long node = memory.i64(stmt + Statement.PAYLOAD);
             if (erased(script, tag, node)) {
                 continue;
+            }
+            if (entries == null) {
+                entries = new ModuleEntries();
             }
             switch (tag) {
                 case Statement.ImportDeclaration -> imports(scope, node);
@@ -74,7 +78,7 @@ final class OxcModules {
     }
 
     Module finish(Scope scope) {
-        return entries.finish(scope);
+        return entries == null ? EMPTY : entries.finish(scope);
     }
 
     // A script can also contain type-only imports and exports. Empty lists still request evaluation.
@@ -102,7 +106,7 @@ final class OxcModules {
             return false;
         }
         int count = memory.length(specs);
-        long entry = memory.elements(specs, ImportDeclarationSpecifier.SIZE, ImportDeclarationSpecifier.ALIGN);
+        long entry = memory.elements(specs, count, ImportDeclarationSpecifier.SIZE, ImportDeclarationSpecifier.ALIGN);
         for (int i = 0; i < count; i++, entry += ImportDeclarationSpecifier.SIZE) {
             if (memory.u8(entry) != ImportDeclarationSpecifier.ImportSpecifier ||
                             memory.u8(memory.i64(entry + ImportDeclarationSpecifier.PAYLOAD) + ImportSpecifier.import_kind) != ImportOrExportKind.Type) {
@@ -114,7 +118,7 @@ final class OxcModules {
 
     private static boolean typeExports(OxcMemory memory, long specs) {
         int count = memory.length(specs);
-        long entry = memory.elements(specs, ExportSpecifier.SIZE, ExportSpecifier.ALIGN);
+        long entry = memory.elements(specs, count, ExportSpecifier.SIZE, ExportSpecifier.ALIGN);
         for (int i = 0; i < count; i++, entry += ExportSpecifier.SIZE) {
             if (memory.u8(entry + ExportSpecifier.export_kind) != ImportOrExportKind.Type) {
                 return false;
@@ -130,12 +134,12 @@ final class OxcModules {
         // Check the attributes even if Oxc found no value uses for any local binding.
         var request = request(node + ImportDeclaration.source, memory.i64(node + ImportDeclaration.with_clause));
         long specs = node + ImportDeclaration.specifiers;
-        if (memory.i64(specs + Vec.ptr) == 0 || memory.length(specs) == 0) {
+        int count = memory.i64(specs + Vec.ptr) == 0 ? 0 : memory.length(specs);
+        if (count == 0) {
             entries.request(request);
             return;
         }
-        int count = memory.length(specs);
-        long entry = memory.elements(specs, ImportDeclarationSpecifier.SIZE, ImportDeclarationSpecifier.ALIGN);
+        long entry = memory.elements(specs, count, ImportDeclarationSpecifier.SIZE, ImportDeclarationSpecifier.ALIGN);
         boolean retained = false;
         for (int i = 0; i < count; i++, entry += ImportDeclarationSpecifier.SIZE) {
             long spec = memory.i64(entry + ImportDeclarationSpecifier.PAYLOAD);
@@ -175,7 +179,7 @@ final class OxcModules {
 
     private void exports(long specs, ModuleRequest request) {
         int count = memory.length(specs);
-        long spec = memory.elements(specs, ExportSpecifier.SIZE, ExportSpecifier.ALIGN);
+        long spec = memory.elements(specs, count, ExportSpecifier.SIZE, ExportSpecifier.ALIGN);
         for (int i = 0; i < count; i++, spec += ExportSpecifier.SIZE) {
             if (memory.u8(spec + ExportSpecifier.export_kind) == ImportOrExportKind.Type) {
                 continue;
@@ -207,7 +211,7 @@ final class OxcModules {
         if (count == 0) {
             return ModuleRequest.create(specifier);
         }
-        long entry = memory.elements(attributes, ImportAttribute.SIZE, ImportAttribute.ALIGN);
+        long entry = memory.elements(attributes, count, ImportAttribute.SIZE, ImportAttribute.ALIGN);
         var values = new LinkedHashMap<TruffleString, TruffleString>();
         for (int i = 0; i < count; i++, entry += ImportAttribute.SIZE) {
             long key = entry + ImportAttribute.key;
@@ -239,7 +243,7 @@ final class OxcModules {
     }
 
     private TruffleString name(long node) {
-        return script.name(script.start(node), script.end(node));
+        return script.name(node);
     }
 
     private TruffleString string(long node) {
@@ -251,7 +255,7 @@ final class OxcModules {
         if (script.text.indexOf('\\', start, end) >= 0) {
             return OxcLiterals.cooked(script, node + StringLiteral.value, end - start - 2);
         }
-        return Strings.fromJavaString(script.text.substring(start + 1, end - 1));
+        return OxcLiterals.slice(script.text, start + 1, end - 1);
     }
 
     private TruffleString functionName(long function, boolean allowAnonymous) {
@@ -273,14 +277,14 @@ final class OxcModules {
             case Declaration.VariableDeclaration -> {
                 long declarations = node + VariableDeclaration.declarations;
                 int count = memory.length(declarations);
-                long item = memory.elements(declarations, VariableDeclarator.SIZE, VariableDeclarator.ALIGN);
+                long item = memory.elements(declarations, count, VariableDeclarator.SIZE, VariableDeclarator.ALIGN);
                 for (int i = 0; i < count; i++, item += VariableDeclarator.SIZE) {
                     long pattern = item + VariableDeclarator.id;
                     if (memory.u8(pattern) == BindingPattern.ObjectPattern) {
                         // The body pass validates the pattern. Only export local names, never property keys.
                         long properties = memory.i64(pattern + BindingPattern.PAYLOAD) + ObjectPattern.properties;
                         int size = memory.length(properties);
-                        long property = memory.elements(properties, BindingProperty.SIZE, BindingProperty.ALIGN);
+                        long property = memory.elements(properties, size, BindingProperty.SIZE, BindingProperty.ALIGN);
                         for (int j = 0; j < size; j++, property += BindingProperty.SIZE) {
                             exportBinding(property + BindingProperty.value);
                         }

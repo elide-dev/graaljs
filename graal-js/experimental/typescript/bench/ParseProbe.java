@@ -77,8 +77,15 @@ public final class ParseProbe {
                         .option("engine.Compilation", args[2]).option("js.bci", args[3]).build();
                         var control = new PrintStream(Files.newOutputStream(Path.of(args[5])), true);
                         var ack = Files.newBufferedReader(Path.of(args[6]))) {
-            parse(context, input, count);
-            parse(context, input, count);
+            var compiler = ManagementFactory.getCompilationMXBean();
+            if (compiler == null || !compiler.isCompilationTimeMonitoringSupported()) {
+                throw new IllegalStateException("Compilation time monitoring unavailable");
+            }
+            int warmup = Integer.getInteger("ts.bench.warmup", 2);
+            for (int i = 0; i < warmup; i++) {
+                parse(context, input, count);
+            }
+            long beforeTiming = compiler.getTotalCompilationTime();
             // Time independent batches while counters are disabled. Avoid sampling or profiling
             // the timed work. RSS covers the whole JVM, including both sets of batches.
             var ns = new long[5];
@@ -90,9 +97,15 @@ public final class ParseProbe {
                 ns[i] = System.nanoTime() - start;
                 bytes[i] = allocated(bean) - allocated;
             }
+            long beforeCounting = compiler.getTotalCompilationTime();
             counter(control, ack, "enable");
             parse(context, input, count);
             counter(control, ack, "disable");
+            long afterCounting = compiler.getTotalCompilationTime();
+            // Report process-wide compiler activity separately. Never subtract it
+            // from the counters or throw away trials in which compilation ran.
+            Files.writeString(Path.of(args[5]).resolveSibling("compilation-ms"),
+                            (beforeCounting - beforeTiming) + " " + (afterCounting - beforeCounting));
             Arrays.sort(ns);
             Arrays.sort(bytes);
             System.out.println("RESULT " + text.hashCode() + " " + ns[ns.length / 2] + " " + bytes[bytes.length / 2]);

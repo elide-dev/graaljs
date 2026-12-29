@@ -46,7 +46,7 @@ uses `await(42)` to select ES module execution even with CommonJS enabled.
 trusted programs. `--inspect` prints the type tree and three numeric guard
 candidates for `example.ts` without executing it. After frontend changes,
 rerun just the command of interest. Cargo generates Rust ABI checks and Java
-FFM bindings from [typescript.seam](typescript.seam) (ABI 10).
+FFM bindings from [typescript.seam](typescript.seam) (ABI 11).
 [generate-layout.py](generate-layout.py) uses offline Cargo metadata to find the
 exact Oxc Git dependency. It reads the fork's `ast_tools` layout assertions,
 enum definitions, arena vector layout and raw-transfer discriminants. A source
@@ -111,7 +111,9 @@ unwinding for the FFM boundary. The GNU build keeps glibc's dispatched
 memory routines. If no bundle is installed, Cargo handles standalone
 ThinLTO with the system linker. When the bundle is available, `./check.sh`
 checks the LLVM summaries in the actual release archives and the linker
-identity in the shared library.
+identity in the shared library. The same check verifies the Myna transition
+policy and inspects the optimized Haswell leaf functions for calls, loops
+and jumps outside their bodies.
 
 Oxc's parser needs syntax, spans and identifier hashes for semantic analysis.
 The standalone build disables its optional regular expression AST. GraalJS
@@ -189,7 +191,8 @@ build. It is independent of the default JS build and CI. For rapid iteration,
 | Only the Rust seam handles raw pointers | Crate lint policy and Clippy require explicit, documented unsafe blocks. |
 | Native and JVM bindings agree | Myna layout assertions, startup fingerprint comparison and a mismatch test. The Native Image smoke checks the same ABI through Myna’s C bindings. |
 | Parse views expire before their input | OxcArenaTest checks stale and wrong-thread reads, release on exceptions, bounds across chunks and detached Unicode metadata. Four JVM workers compare 400 independent parses per build. |
-| AST layouts agree | The Rust build checks generated offsets, sizes, alignments and optional discriminants. A second fingerprint covers Oxc source and layout changes. Layout tests perturb the Oxc schema, including the vector and JSStr representations. |
+| Interning preserves spelling | OxcNamesTest forces hash collisions, Unicode distinctions, evictions and workspace reuse. TemplateTest invokes a closure holding literals from an earlier parse after the arena has been recycled. |
+| AST layouts agree | The Rust build checks generated offsets, sizes, alignments and optional discriminants. A second fingerprint covers Oxc source and layout changes. Layout tests perturb the Oxc schema, including the vector, Ident and JSStr representations. |
 | Borrowed data is bounded | OxcArenaTest checks invalid roots, out-of-range pointers, overflowing vectors, invalid WTF-8 and expired views. BoundaryTest checks truncated edits, bad spans, owner mismatches and parent indices. |
 | JS behavior agrees on the tested subset | FrontendTest compares 320 arithmetic programs with ordinary GraalJS on each interpreter, including NaN, infinity and signed zero. It also checks lexical scope, option guards, invalid syntax and source offsets. |
 | Functions preserve lexical state | FunctionTest compares with a separate JS realm using eager and lazy AST translation and bytecode execution. It covers shadowing, hoisting, mutable captures, argument order, missing arguments, temporal dead zones and writes to constants. |
@@ -219,8 +222,50 @@ borrow for the entire `ParseArena` lifetime because Oxc strings may point
 into it. `OxcParse` calls the raw generated binding to avoid the owning
 factory's extra input copy. A successful open transfers one lease, even
 when the descriptor reports a syntax diagnostic. The reader detaches
-Java results, releases the lease in a finally block and closes the input
-arena. Configuration parsing still transfers its own boxed byte slice.
+the GraalJS tree and type facts, ends the lease in a finally block, then
+closes the input arena. Configuration parsing still transfers its own boxed byte slice.
+
+Each Truffle context can retain one idle Oxc bump arena with at most 64 KiB
+of chunk capacity. A normal parse makes one transitioning Myna call to
+`open`. It consumes the idle workspace, resets the allocator and checks the
+new program. The separate `park` leaf ends the borrow by transferring the
+storage back to the context. Only idle storage can change threads. Nested
+parses get independent leases. A full cache, native diagnostic, oversized
+arena or standalone read leads to a normal destructor call. Context disposal
+frees the idle workspace. No native owner is captured by a guest call target.
+
+The fixed-size ABI comparison and the ownership handoff use critical FFM
+calls on the JVM and no-transition imports in Native Image. Oxc parsing
+is input-dependent. Reset can return spill chunks to mimalloc. Both happen
+inside `open`, where the runtime can still reach a safepoint. Deallocation
+and config parsing also use normal transitions.
+
+The approach takes two ideas from Bun 1.5.0, [scoped AST storage](https://github.com/oven-sh/bun/blob/bun-v1.5.0/src/bun_alloc/ast_alloc.rs)
+and [bounded retention](https://github.com/oven-sh/bun/blob/bun-v1.5.0/src/bun_alloc/MimallocArena.rs#L510-L574).
+Here Truffle owns the workspace because a virtual thread can change carriers.
+Oxc manages the chunks using the host's allocator.
+
+### Strings and lifetimes
+
+The frontend encodes UTF-16 source as UTF-8 once in the same native allocation
+as the output descriptor. Oxc borrows that input. Where possible, literals,
+module specifiers and unmodified template parts share the original immutable
+source via a Truffle string slice. A slice smaller than one eighth of a source
+over 64 Ki UTF-16 units requests a copy so that a small escaped value need not
+retain a large file. Cooked WTF-8 values that live in the bump arena decode
+directly into a Truffle string builder, including escaped lone surrogates.
+
+The identifier table uses Oxc's packed hash to choose two candidate slots.
+It rejects full hash and length mismatches before comparing the exact UTF-16
+source range. A hit reuses both name forms required by GraalJS without
+creating a Java substring. A miss stores the hash, spelling and Truffle
+string. Each context keeps at most 64 identifiers
+of up to 64 UTF-16 units each. Longer names leave the table at the end of
+the parse. Eviction only affects reuse. Each occurrence builds its own
+GraalJS node with independent scope and source positions.
+
+### Diagnostics and limits
+
 Negative statuses indicate bridge failures. They must not be
 reported as guest syntax errors. Rust catches unwinding parser panics at the
 boundary. This does not protect against stack exhaustion, process aborts,
@@ -359,7 +404,9 @@ enable `js.esm-eval-returns-exports`. CommonJS evaluation returns
 ### Execution and lifetime
 
 1. `OxcParse` lends one UTF-8 source to Myna. Oxc owns the TypeScript
-   grammar, AST layout and semantic checks. When the source contains
+   grammar, AST layout and semantic checks. The shared bounded visitor also
+   gathers Oxc semantic sizing statistics, avoiding another AST traversal.
+   Debug builds compare the counts with Oxc. When the source contains
    `await`, the frontend can probe module grammar so that top-level
    `await(42)` selects a module. A property name or a nested await alone
    cannot promote a script. A script binding named `await` or a CommonJS
@@ -382,7 +429,7 @@ enable `js.esm-eval-returns-exports`. CommonJS evaluation returns
    a new parse from the original TypeScript source with the same import
    policy. No original native pointer or parser tree is retained for it.
 
-Myna's generated bindings handle the parse-time open and release. A Truffle
+Myna's generated bindings handle the parse-time open, handoff and release. A Truffle
 cell calls those bindings from guest code. This frontend has no guest-time
 native parser operation and no `@TruffleBoundary` around the AST reader.
 A cell per AST access would add work at a point where a bounded load suffices.

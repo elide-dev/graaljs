@@ -76,6 +76,14 @@ final class TemplateTest {
         check(context.eval(oxc("('\\uDC00').charCodeAt(0)")).asInt() == 0xdc00, "escaped low surrogate");
         check(context.eval(oxc("('\\z')")).asString().equals("z"), "identity escape borrowed from source");
         check(context.eval(oxc("((s: string) => `Hello, ${s}!`)('world')")).asString().equals("Hello, world!"), "typed arrow");
+        var stable = context.eval(oxc("() => ['source π🚀', 'cooked\\nπ', `plain template`]"));
+        for (int i = 0; i < 16; i++) {
+            context.eval(oxc("('overwrite\\t" + i + "')"));
+        }
+        var values = stable.execute();
+        check(values.getArrayElement(0).asString().equals("source π🚀"), "borrowed literal expired");
+        check(values.getArrayElement(1).asString().equals("cooked\nπ"), "cooked literal expired");
+        check(values.getArrayElement(2).asString().equals("plain template"), "template expired");
         coercion(context);
         for (String invalid : List.of("String.raw`x`", "tag`x${1}`", "`\\8`", "`\\xGG`", "`\\u{110000}`", "`${`", "('\\xGG')", "('\\u{110000}')")) {
             try {

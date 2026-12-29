@@ -159,6 +159,24 @@ def generate(root, output):
                 "    // SAFETY: Oxc's optional repr(u8) discriminant occupies byte zero.",
                 f"    assert!(unsafe {{ std::ptr::from_ref(&absent).cast::<u8>().read() }} == {value});",
             ])
+    # All three identifier nodes have a Span and an Ident in the same positions.
+    # Check the packed hash before using it as a lookup hint in the JVM reader.
+    ident = read(root / "crates/oxc_str/src/ident.rs")
+    if not re.search(r"#\[repr\(C\)\]\s*pub struct Ident<'a> \{\s*ptr: NonNull<u8>,\s*len_and_hash: LenAndHash,", ident):
+        raise ValueError("Unexpected Oxc Ident layout")
+    for node in ("IdentifierName", "IdentifierReference", "BindingIdentifier"):
+        if records[node]["span"] != 0 or records[node]["name"] != records["IdentifierName"]["name"]:
+            raise ValueError(f"Incompatible Oxc identifier fields in {node}")
+    digest.update(ident.encode())
+    records["Ident"] = {"hash": 12}
+    rust.extend([
+        "    assert!(std::mem::size_of::<oxc_str::Ident>() == 16);",
+        '    let name = oxc_str::static_ident!("Oxc");',
+        "    let ptr = std::ptr::from_ref(&name).cast::<u8>();",
+        "    // SAFETY: repr(C) Ident contains a pointer and packed length/hash word.",
+        "    let word = unsafe { ptr.add(8).cast::<u64>().read() };",
+        "    assert!(word as u32 == 3 && word >> 32 != 0);",
+    ])
     # Option<identifier>, Option<Vec> and Option<JSStr> use the null pointer niche.
     # Ask rustc to evaluate each assumption at compile time, including in release.
     js_str = read(root / "crates/oxc_str/src/js_str.rs")

@@ -1,6 +1,7 @@
 package com.oracle.truffle.js.typescript;
 
 import java.lang.foreign.MemorySegment;
+import java.nio.charset.StandardCharsets;
 import java.util.ArrayList;
 import java.util.concurrent.Executors;
 import java.util.concurrent.Future;
@@ -74,8 +75,20 @@ final class BoundaryTest {
         TypeScript.Native.load();
         rejects(LinkageError.class, () -> TypeScript.Native.verifyAbi("0".repeat(64)));
         rejects(IllegalArgumentException.class, () -> TypeScript.parse("\uD800", TypeScript.Mode.TYPED, false));
+        rejects(IllegalArgumentException.class, () -> TypeScript.validate("after π\uDFFF"));
+        for (String text : new String[]{"", "123", "/*\0*/42", "/*\u007f\u0080\u07ff\u0800π🚀*/42"}) {
+            OxcParse.read(text, 16, (scope, bytes, code, view) -> {
+                byte[] utf8 = text.getBytes(StandardCharsets.UTF_8);
+                if (bytes != utf8.length || !code.isReadOnly() || code.byteSize() != bytes + 1L ||
+                                code.asSlice(0, bytes).mismatch(MemorySegment.ofArray(utf8)) != -1) {
+                    throw new AssertionError("Incorrect UTF-8 parse buffer");
+                }
+                return null;
+            });
+        }
         strip();
         OxcArenaTest.run();
+        OxcNamesTest.run();
         independentArenas();
         System.out.println("PASS ABI, malformed results and 400 concurrent arena comparisons");
     }

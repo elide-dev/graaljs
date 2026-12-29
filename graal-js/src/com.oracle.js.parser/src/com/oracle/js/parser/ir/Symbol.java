@@ -136,8 +136,17 @@ public final class Symbol implements Comparable<Symbol> {
      * @param flags symbol flags
      */
     public Symbol(final TruffleString name, final int flags) {
-        this.nameTS = name;
-        this.name = name.toJavaStringUncached();
+        this(name.toJavaStringUncached(), name, flags);
+    }
+
+    /** Create a symbol using the identifier's existing Java and Truffle names. */
+    public static Symbol forIdentifier(final IdentNode identifier, final int flags) {
+        return new Symbol(identifier.getName(), identifier.getNameTS(), flags);
+    }
+
+    private Symbol(final String name, final TruffleString nameTS, final int flags) {
+        this.nameTS = nameTS;
+        this.name = name;
         this.flags = flags;
         assert (flags & KINDMASK) != 0;
     }

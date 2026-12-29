@@ -58,7 +58,7 @@ public final class TypeScript {
     }
 
     public static Program parse(String source, Mode mode, boolean module) {
-        return OxcParse.strip(source, mode == Mode.TYPED, module);
+        return OxcParse.strip(source, mode == Mode.TYPED, module, null);
     }
 
     @FunctionalInterface
@@ -72,13 +72,13 @@ public final class TypeScript {
     }
 
     static <T> T read(String source, NativeRead read, Decoder<T> decoder) {
-        validate(source);
+        int bytes = validate(source);
         Native.load();
         try (var arena = Arena.ofConfined()) {
-            var data = arena.allocate(OUTPUTS);
+            var storage = arena.allocate(OUTPUTS.byteSize() + bytes + 1L, OUTPUTS.byteAlignment());
+            var data = storage.asSlice(0, OUTPUTS);
             var size = data.asSlice(ValueLayout.ADDRESS.byteSize(), ValueLayout.JAVA_LONG);
-            var code = arena.allocateFrom(source);
-            int bytes = Math.toIntExact(code.byteSize() - 1);
+            var code = input(storage, OUTPUTS.byteSize(), source);
             int status;
             try {
                 status = read.call(code, bytes, data, size);
@@ -109,16 +109,30 @@ public final class TypeScript {
         }
     }
 
-    static void validate(String source) {
-        // UTF-8 encoding replaces an unpaired surrogate with '?'. Reject lossy input.
+    // Count UTF-8 bytes during validation, reserving one extra byte for setString's
+    // terminator in the caller. Oxc consumes an explicit length, including embedded NULs.
+    static int validate(String source) {
+        long bytes = source.length();
         for (int i = 0; i < source.length(); i++) {
-            if (Character.isSurrogate(source.charAt(i))) {
-                if (Character.charCount(source.codePointAt(i)) != 2) {
-                    throw new IllegalArgumentException("Unpaired surrogate in TS source");
+            char c = source.charAt(i);
+            if (c >= 0x80) {
+                if (Character.isSurrogate(c)) {
+                    // UTF-8 encoding would silently replace an unpaired surrogate with '?'.
+                    if (Character.charCount(source.codePointAt(i)) != 2) {
+                        throw new IllegalArgumentException("Unpaired surrogate in TS source");
+                    }
+                    i++;
                 }
-                i++;
+                bytes += c < 0x800 ? 1 : 2;
             }
         }
+        return Math.toIntExact(bytes);
+    }
+
+    static MemorySegment input(MemorySegment storage, long offset, String source) {
+        var code = storage.asSlice(offset);
+        code.setString(0, source);
+        return code.asReadOnly();
     }
 
     static final class Offsets {

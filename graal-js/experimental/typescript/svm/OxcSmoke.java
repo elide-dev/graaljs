@@ -52,6 +52,7 @@ final class OxcSmoke {
         try {
             require(inMimalloc(view) != 0);
             WordPointer slot = WordFactory.pointer(view.rawValue() + TsNatives.OxcView.SIZE);
+            reusable(view, slot);
             for (int flags : new int[]{AUTO, STRIP, TYPED}) {
                 parse("const π: number = 42; π", flags, view, slot);
             }
@@ -61,12 +62,40 @@ final class OxcSmoke {
         }
     }
 
+    private static void reusable(TsNatives.OxcView view, WordPointer slot) {
+        TsNatives.Workspace idle = WordFactory.nullPointer();
+        long previousRoot = 0;
+        for (int flags : new int[]{AUTO, STRIP, TYPED, AUTO}) {
+            byte[] input = "const π: number = 42; π".getBytes(StandardCharsets.UTF_8);
+            try (var pin = PinnedObject.create(input)) {
+                require(TsNatives.open(pin.addressOfArrayElement(0), input.length, flags, idle, slot, view) == 0);
+                TsNatives.ParseArena active = slot.read();
+                try {
+                    require(view.status() == 0 && view.reusable() == 1);
+                    if (flags == AUTO) {
+                        long root = view.root().rawValue();
+                        require(previousRoot == 0 || previousRoot == root);
+                        previousRoot = root;
+                        try (var memory = SvmOxcMemory.borrow(view)) {
+                            checkProgram(memory, root);
+                        }
+                    }
+                } catch (Throwable error) {
+                    TsNatives.release(active);
+                    throw error;
+                }
+                idle = TsNatives.park(active);
+            }
+        }
+        TsNatives.dispose(idle);
+    }
+
     private static void parse(String text, int flags, TsNatives.OxcView view, WordPointer slot) {
         byte[] source = text.getBytes(StandardCharsets.UTF_8);
         // Oxc may borrow source slices until the arena is destroyed. Keep the
         // byte array pinned across all reads and release the native lease first.
         try (var pin = PinnedObject.create(source)) {
-            require(TsNatives.open(pin.addressOfArrayElement(0), source.length, flags, slot, view) == 0);
+            require(TsNatives.open(pin.addressOfArrayElement(0), source.length, flags, WordFactory.nullPointer(), slot, view) == 0);
             TsNatives.ParseArena arena = slot.read();
             require(arena.isNonNull());
             try {
@@ -81,7 +110,7 @@ final class OxcSmoke {
                     try (var memory = SvmOxcMemory.borrow(view)) {
                         long body = view.root().rawValue() + Program.body;
                         require(memory.length(body) == 2);
-                        long first = memory.elements(body, Statement.SIZE, Statement.ALIGN);
+                        long first = memory.elements(body, 2, Statement.SIZE, Statement.ALIGN);
                         require(memory.u8(first) == Statement.ImportDeclaration);
                         long second = first + Statement.SIZE;
                         require(memory.u8(second) == Statement.ExportDefaultDeclaration);
@@ -129,13 +158,13 @@ final class OxcSmoke {
     private static void checkProgram(OxcMemory memory, long root) {
         long body = root + Program.body;
         require(memory.length(body) == 2);
-        long first = memory.elements(body, Statement.SIZE, Statement.ALIGN);
+        long first = memory.elements(body, 2, Statement.SIZE, Statement.ALIGN);
         require(memory.u8(first) == Statement.VariableDeclaration);
         long declaration = memory.check(memory.i64(first + Statement.PAYLOAD), VariableDeclaration.SIZE, VariableDeclaration.ALIGN);
         require(memory.u8(declaration + VariableDeclaration.kind) == VariableDeclarationKind.Const);
         long list = declaration + VariableDeclaration.declarations;
         require(memory.length(list) == 1);
-        long binding = memory.elements(list, VariableDeclarator.SIZE, VariableDeclarator.ALIGN);
+        long binding = memory.elements(list, 1, VariableDeclarator.SIZE, VariableDeclarator.ALIGN);
         long annotation = memory.check(memory.i64(binding + VariableDeclarator.type_annotation), TSTypeAnnotation.SIZE, TSTypeAnnotation.ALIGN);
         require(memory.u8(annotation + TSTypeAnnotation.type_annotation) == TSType.TSNumberKeyword);
         long init = binding + VariableDeclarator.init;

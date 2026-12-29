@@ -6,21 +6,36 @@ package com.oracle.truffle.js.typescript;
  * when the allocator has added multiple chunks. Cooked strings can borrow the input source region.
  */
 abstract class OxcMemory implements AutoCloseable {
-    private final long[] starts;
-    private final long[] sizes;
+    // Most parses use one bump chunk. Keep the active bounds inline and
+    // allocate a directory only when Oxc has actually grown the arena.
+    private long base;
+    private long bytes;
     private int current;
+    private final long[] ranges;
 
-    OxcMemory(long[] starts, long[] sizes) {
-        if (starts.length == 0 || starts.length != sizes.length || starts.length > 64) {
+    OxcMemory(long base, long bytes) {
+        validate(base, bytes);
+        this.base = base;
+        this.bytes = bytes;
+        this.ranges = null;
+    }
+
+    OxcMemory(long[] ranges) {
+        if (ranges.length == 0 || (ranges.length & 1) != 0 || ranges.length > 128) {
             throw malformed();
         }
-        for (int i = 0; i < starts.length; i++) {
-            if (starts[i] <= 0 || sizes[i] <= 0 || sizes[i] > Long.MAX_VALUE - starts[i]) {
-                throw malformed();
-            }
+        for (int i = 0; i < ranges.length; i += 2) {
+            validate(ranges[i], ranges[i + 1]);
         }
-        this.starts = starts;
-        this.sizes = sizes;
+        this.base = ranges[0];
+        this.bytes = ranges[1];
+        this.ranges = ranges;
+    }
+
+    private static void validate(long start, long size) {
+        if (start <= 0 || size <= 0 || size > Long.MAX_VALUE - start) {
+            throw malformed();
+        }
     }
 
     static IllegalStateException malformed() {
@@ -36,14 +51,21 @@ abstract class OxcMemory implements AutoCloseable {
         if (address <= 0 || size <= 0 || alignment <= 0 || (alignment & (alignment - 1)) != 0 || (address & (alignment - 1)) != 0) {
             throw malformed();
         }
-        int index = current;
-        if (address >= starts[index] && address - starts[index] <= sizes[index] - size) {
-            return index;
+        if (address >= base && address - base <= bytes - size) {
+            return current;
         }
-        for (int i = 0; i < starts.length; i++) {
-            if (address >= starts[i] && address - starts[i] <= sizes[i] - size) {
-                current = i;
-                return i;
+        return findRegion(address, size);
+    }
+
+    private int findRegion(long address, long size) {
+        if (ranges != null) {
+            for (int i = 0; i < ranges.length; i += 2) {
+                if (address >= ranges[i] && address - ranges[i] <= ranges[i + 1] - size) {
+                    base = ranges[i];
+                    bytes = ranges[i + 1];
+                    current = i / 2;
+                    return current;
+                }
             }
         }
         throw malformed();
@@ -67,8 +89,9 @@ abstract class OxcMemory implements AutoCloseable {
         return n;
     }
 
-    final long elements(long vec, int stride, int alignment) {
-        int count = length(vec);
+    /** Pass the checked length of this immutable vector so iteration only needs one length load. */
+    final long elements(long vec, int count, int stride, int alignment) {
+        assert count == length(vec);
         // An empty Oxc Vec may carry a dangling sentinel.
         return count == 0 ? 0 : check(i64(vec + OxcLayout.Vec.ptr), (long) count * stride, alignment);
     }

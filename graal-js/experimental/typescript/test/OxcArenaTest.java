@@ -65,12 +65,16 @@ final class OxcArenaTest {
             rejects(IllegalStateException.class, () -> memory.check(base, Long.MAX_VALUE, 8));
             rejects(IllegalStateException.class, () -> memory.check(base, 8, 3));
             data.set(JAVA_LONG, OxcLayout.Vec.ptr, 1); // Empty Vec with a dangling sentinel.
-            check(memory.elements(base, 8, 8) == 0, "empty Vec");
+            check(memory.elements(base, memory.length(base), 8, 8) == 0, "empty Vec");
             data.set(JAVA_INT, OxcLayout.Vec.len, -1);
             rejects(IllegalStateException.class, () -> memory.length(base));
             data.set(JAVA_LONG, OxcLayout.Vec.ptr, base + 24);
+            data.set(JAVA_INT, OxcLayout.Vec.len, 3);
+            check(memory.elements(base, memory.length(base), 8, 8) == base + 24, "Vec ending at the region boundary");
+            data.set(JAVA_INT, OxcLayout.Vec.len, 4);
+            rejects(IllegalStateException.class, () -> memory.elements(base, memory.length(base), 8, 8));
             data.set(JAVA_INT, OxcLayout.Vec.len, Integer.MAX_VALUE);
-            rejects(IllegalStateException.class, () -> memory.elements(base, 8, 8));
+            rejects(IllegalStateException.class, () -> memory.elements(base, memory.length(base), 8, 8));
         }
     }
 
@@ -163,6 +167,79 @@ final class OxcArenaTest {
         }
     }
 
+    private static void checkIdle(OxcWorkspace pool, boolean expected) {
+        var idle = pool.take();
+        boolean present = !idle.equals(MemorySegment.NULL);
+        if (present) {
+            // Return ownership before asserting so that close() also works on a failing test.
+            try {
+                pool.put(idle);
+            } catch (Throwable ex) {
+                throw new AssertionError(ex);
+            }
+        }
+        check(present == expected, "expected idle workspace " + expected);
+    }
+
+    private static MemorySegment smallParse(OxcWorkspace pool) {
+        return OxcParse.read("const π: number = 42", 0, pool, (scope, bytes, code, view) -> {
+            checkIdle(pool, false);
+            check(view.get(JAVA_INT, OxcView_status_OFFSET) == 0 && view.get(JAVA_INT, OxcView_reusable_OFFSET) == 1, "small parse");
+            check(OxcView_facts_count(view) == 2, "type facts");
+            return OxcView_facts(view, scope);
+        });
+    }
+
+    private static void workspace() throws Exception {
+        var pool = new OxcWorkspace();
+        try (pool; var tasks = Executors.newVirtualThreadPerTaskExecutor()) {
+            var first = smallParse(pool);
+            checkIdle(pool, true);
+            var second = tasks.submit(() -> smallParse(pool)).get();
+            checkIdle(pool, true);
+            OxcParse.read("42; 43;", 0, pool, (scope, bytes, code, view) -> {
+                // Reusing the native owner must never revive an earlier borrow.
+                rejects(IllegalStateException.class, () -> first.get(JAVA_INT, OxcFact_kind_OFFSET));
+                check(!second.scope().isAlive(), "virtual thread borrow remained live");
+                var memory = SegmentOxcMemory.borrow(view, scope);
+                long root = view.get(JAVA_LONG, OxcView_root_OFFSET);
+                OxcParse.read("1;", 0, pool, (innerScope, innerBytes, innerCode, innerView) -> {
+                    long other = innerView.get(JAVA_LONG, OxcView_root_OFFSET);
+                    check(other != root, "nested parse reused the active root");
+                    check(SegmentOxcMemory.borrow(innerView, innerScope).length(other + OxcLayout.Program.body) == 1, "nested statements");
+                    return null;
+                });
+                checkIdle(pool, true);
+                check(memory.length(root + OxcLayout.Program.body) == 2, "outer statements changed");
+                return null;
+            });
+            checkIdle(pool, true);
+            rejects(IllegalArgumentException.class, () -> OxcParse.read("42;", 0, pool, (scope, bytes, code, view) -> {
+                throw new IllegalArgumentException("failed reader");
+            }));
+            checkIdle(pool, true);
+            smallParse(pool);
+            // A large first allocation can leave the previous warm chunk completely empty.
+            String large = "'" + "a".repeat(20_000) + "\\n';";
+            OxcParse.read(large, 0, pool, (scope, bytes, code, view) -> {
+                check(view.get(JAVA_INT, OxcView_status_OFFSET) == 0, "long cooked literal");
+                var memory = SegmentOxcMemory.borrow(view, scope);
+                memory.check(view.get(JAVA_LONG, OxcView_root_OFFSET), OxcLayout.Program.SIZE, OxcLayout.Program.ALIGN);
+                return null;
+            });
+            OxcParse.read("x;".repeat(4096), 0, pool, (scope, bytes, code, view) -> {
+                check(view.get(JAVA_INT, OxcView_status_OFFSET) == 0 && view.get(JAVA_INT, OxcView_reusable_OFFSET) == 0, "oversized arena");
+                return null;
+            });
+            checkIdle(pool, false);
+            smallParse(pool);
+            checkIdle(pool, true);
+        }
+        rejects(IllegalStateException.class, () -> OxcParse.read("42;", 0, pool, (scope, bytes, code, view) -> {
+            throw new AssertionError("read from a closed workspace");
+        }));
+    }
+
     private static void diagnosticLifetime() {
         // Guest errors also own a lease. The decoder must detach their text before returning.
         MemorySegment diagnostic = OxcParse.read("const x: = 0", 16, (scope, bytes, code, view) -> {
@@ -181,7 +258,7 @@ final class OxcArenaTest {
             var memory = SegmentOxcMemory.borrow(view, scope);
             long body = view.get(JAVA_LONG, OxcView_root_OFFSET) + OxcLayout.Program.body;
             check(memory.length(body) == 1024, "statement count");
-            long first = memory.elements(body, OxcLayout.Statement.SIZE, OxcLayout.Statement.ALIGN);
+            long first = memory.elements(body, 1024, OxcLayout.Statement.SIZE, OxcLayout.Statement.ALIGN);
             for (int i = 0; i < 1024; i++) {
                 long statement = first + i * OxcLayout.Statement.SIZE;
                 check(memory.u8(statement) == OxcLayout.Statement.ExpressionStatement, i);
@@ -229,13 +306,14 @@ final class OxcArenaTest {
         rejects(TypeScriptSyntaxError.class, () -> OxcProgram.parse(input));
     }
 
-    static void run() {
+    static void run() throws Exception {
         descriptors();
         cookedValues();
         detachedTypes();
         unsupportedAndDeep();
         lifetime(false);
         lifetime(true);
+        workspace();
         diagnosticLifetime();
         multipleChunks();
         parity();

@@ -63,6 +63,13 @@ class LayoutTest(unittest.TestCase):
         with self.assertRaisesRegex(ValueError, "JSStr layout"):
             self.generate(changed)
 
+    def test_identifier_layout(self):
+        def changed(path, text):
+            return text.replace("len_and_hash: LenAndHash,", "len_and_hash: usize,") if path.name == "ident.rs" else text
+
+        with self.assertRaisesRegex(ValueError, "Ident layout"):
+            self.generate(changed)
+
     def test_option_layout_guards(self):
         _, java, rust = self.generate()
         self.assertIn("class JSStr", java)

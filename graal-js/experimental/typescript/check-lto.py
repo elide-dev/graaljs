@@ -3,16 +3,48 @@
 import json
 import os
 from pathlib import Path
+import re
 import subprocess
 import sys
+
+
+def verify_leaves(seam, tools, library):
+    # A native leaf may delay a safepoint. Check both Myna's contract and
+    # the optimized machine code for this pinned Linux x86-64 build.
+    schema = json.loads(seam.read_text())
+    leaves = {"compatible", "park"}
+    policies = {fn["logicalName"]: fn["nativeCallPolicy"] for fn in schema["functions"]}
+    if (schema["bindingAbiVersion"] != 2 or
+            {name for name, policy in policies.items() if policy == "INLINE_LEAF"} != leaves or
+            any(policy != "TRANSITION" for name, policy in policies.items() if name not in leaves)):
+        sys.exit(f"Unexpected Myna native call policies {policies}")
+    for name in sorted(leaves):
+        symbol = "graaljs_ts_" + name
+        asm = subprocess.check_output([tools / "llvm-objdump", "--no-show-raw-insn",
+                                       "--disassemble-symbols=" + symbol, library], text=True)
+        instructions = re.findall(r"^\s*([0-9a-f]+):\s+(\w+)(.*)$", asm, re.M)
+        addresses = {int(pc, 16) for pc, _, _ in instructions}
+        if len(instructions) > 64 or not any(op.startswith("ret") for _, op, _ in instructions):
+            sys.exit(f"Review the size and return of {symbol}\n{asm}")
+        for pc, op, args in instructions:
+            if op == "int" or op.startswith(("call", "loop", "rep", "sys")):
+                sys.exit(f"Unexpected work in {symbol}\n{asm}")
+            if op.startswith("j"):
+                target = re.match(r"\s*0x([0-9a-f]+)", args)
+                if not target or int(target[1], 16) not in addresses or int(target[1], 16) <= int(pc, 16):
+                    sys.exit(f"Unexpected control flow in {symbol}\n{asm}")
+    print("PASS Myna inline leaves and Haswell code for compatible and park")
 
 
 def verify(build, tools):
     required = {"oxc_parser", "graaljs_typescript", "std"}
     artifacts = {}
+    seam = None
     with build.open() as messages:
         for line in messages:
             msg = json.loads(line)
+            if msg["reason"] == "build-script-executed" and "graaljs-typescript" in msg["package_id"]:
+                seam = Path(msg["out_dir"]) / "myna" / "seam.json"
             if msg["reason"] == "compiler-artifact" and msg["target"]["name"] in required:
                 artifacts[msg["target"]["name"]] = msg
 
@@ -33,6 +65,9 @@ def verify(build, tools):
             sys.exit(f"Missing ThinLTO module summary in {archive.name}")
 
     library = next(p for p in artifacts["graaljs_typescript"]["filenames"] if p.endswith(".so"))
+    if seam is None:
+        sys.exit("Missing Myna code generation output")
+    verify_leaves(seam, tools, library)
     comments = subprocess.check_output([tools / "llvm-readelf", "-p", ".comment", library], text=True)
     linker = subprocess.check_output([tools / "ld.lld", "--version"], text=True).split()[:2]
     if "Linker: " + " ".join(linker) not in comments:

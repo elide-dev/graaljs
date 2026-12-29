@@ -84,9 +84,18 @@ public final class IdentNode extends Expression implements PropertyKey, Function
      * @param name name of identifier
      */
     public IdentNode(final long token, final int finish, final TruffleString name) {
+        this(token, finish, name.toJavaStringUncached(), name);
+    }
+
+    /**
+     * Use both existing representations of an identifier without converting the name again.
+     * The caller must supply the same identifier in both encodings.
+     */
+    public IdentNode(final long token, final int finish, final String name, final TruffleString nameTS) {
         super(token, finish);
-        this.name = name.toJavaStringUncached();
-        this.nameTS = name;
+        assert name.equals(nameTS.toJavaStringUncached());
+        this.name = name;
+        this.nameTS = nameTS;
         this.flags = 0;
     }
 

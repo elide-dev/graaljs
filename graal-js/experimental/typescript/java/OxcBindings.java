@@ -19,12 +19,20 @@ class OxcBindings {
         return TsNativesFFM.compatible(bytes, length);
     }
 
-    int open(MemorySegment code, long length, int flags, MemorySegment handle, MemorySegment view) throws Throwable {
-        return TsNativesFFM.open(code, length, flags, handle, view);
+    int open(MemorySegment code, long length, int flags, MemorySegment workspace, MemorySegment handle, MemorySegment view) throws Throwable {
+        return TsNativesFFM.open(code, length, flags, workspace, handle, view);
     }
 
     OxcMemory borrow(MemorySegment view, Arena scope) {
         return SegmentOxcMemory.borrow(view, scope);
+    }
+
+    MemorySegment park(MemorySegment handle) throws Throwable {
+        return TsNativesFFM.park(handle);
+    }
+
+    void dispose(MemorySegment workspace) throws Throwable {
+        TsNativesFFM.dispose(workspace);
     }
 
     void release(MemorySegment handle) throws Throwable {

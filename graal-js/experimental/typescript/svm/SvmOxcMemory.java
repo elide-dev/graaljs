@@ -7,8 +7,12 @@ import org.graalvm.word.WordFactory;
 final class SvmOxcMemory extends OxcMemory implements AutoCloseable {
     private Thread owner = Thread.currentThread();
 
-    private SvmOxcMemory(long[] starts, long[] sizes) {
-        super(starts, sizes);
+    private SvmOxcMemory(long base, long bytes) {
+        super(base, bytes);
+    }
+
+    private SvmOxcMemory(long[] ranges) {
+        super(ranges);
     }
 
     static SvmOxcMemory borrow(TsNatives.OxcView view) {
@@ -18,14 +22,19 @@ final class SvmOxcMemory extends OxcMemory implements AutoCloseable {
                         address <= 0 || address % TsNatives.OxcRegion.ALIGNMENT != 0 || address > Long.MAX_VALUE - count * TsNatives.OxcRegion.SIZE) {
             throw new IllegalStateException("Invalid Oxc arena descriptor");
         }
-        var starts = new long[(int) count];
-        var sizes = new long[(int) count];
-        for (int i = 0; i < count; i++) {
-            var region = TsNatives.OxcView_regionsAt(view, i);
-            starts[i] = region.base().rawValue();
-            sizes[i] = region.bytes();
+        SvmOxcMemory memory;
+        if (count == 1) {
+            var region = TsNatives.OxcView_regionsAt(view, 0);
+            memory = new SvmOxcMemory(region.base().rawValue(), region.bytes());
+        } else {
+            var ranges = new long[2 * (int) count];
+            for (int i = 0; i < count; i++) {
+                var region = TsNatives.OxcView_regionsAt(view, i);
+                ranges[2 * i] = region.base().rawValue();
+                ranges[2 * i + 1] = region.bytes();
+            }
+            memory = new SvmOxcMemory(ranges);
         }
-        var memory = new SvmOxcMemory(starts, sizes);
         memory.check(view.root().rawValue(), OxcLayout.Program.SIZE, OxcLayout.Program.ALIGN);
         return memory;
     }

@@ -17,8 +17,9 @@ use oxc_ast::{
 };
 use oxc_ast_visit::Visit;
 use oxc_parser::{ParseOptions, Parser};
-use oxc_semantic::{Semantic, SemanticBuilder};
+use oxc_semantic::{ScopeFlags, ScopeId, Semantic, SemanticBuilder, Stats};
 use oxc_span::{GetSpan, SourceType, Span};
+use std::cell::Cell;
 
 // Both frontends need parenthesized source ranges and identifier hashes
 // for semantic checks. Keep the defaults for intrinsics and optional regex
@@ -46,8 +47,19 @@ pub(crate) fn parse_program<'a>(
     Ok(result.program)
 }
 
-pub(crate) fn check_program<'a>(program: &'a Program<'a>) -> Result<Semantic<'a>, String> {
-    let checked = SemanticBuilder::new_compiler().build(program);
+pub(crate) fn check_program<'a>(
+    program: &'a Program<'a>,
+    stats: Stats,
+) -> Result<Semantic<'a>, String> {
+    // Reuse the bounded visitor's sizing counts instead of having Oxc
+    // traverse the whole AST again before checking semantics.
+    #[cfg(debug_assertions)]
+    stats.assert_accurate(Stats::count(program));
+    let checked = SemanticBuilder::new_compiler()
+        .with_stats(stats)
+        .build(program);
+    #[cfg(debug_assertions)]
+    stats.assert_accurate(checked.semantic.stats());
     if let Some(error) = checked.diagnostics.first() {
         let offset = error.labels.first().map_or(0, |label| label.offset());
         return Err(format!("{error} at byte {offset}"));
@@ -76,6 +88,7 @@ struct Scan<'s, 'a> {
     source: &'s str,
     comments: &'s [Comment],
     output: Output,
+    stats: Stats,
     runtime_module: bool,
     module_syntax: bool,
     top_level_await: bool,
@@ -207,8 +220,20 @@ impl<'a> Visit<'a> for Scan<'_, '_> {
         TSTupleElement
     );
 
+    fn enter_scope(&mut self, _: ScopeFlags, _: &Cell<Option<ScopeId>>) {
+        self.stats.scopes += 1;
+    }
+
     fn enter_node(&mut self, node: AstKind<'a>) {
         use AstKind::*;
+        // Match oxc_semantic::Stats::count, including identifiers inside types.
+        // Non-erasable enum declarations fail the scan before semantic analysis.
+        self.stats.nodes += 1;
+        match node {
+            BindingIdentifier(_) => self.stats.symbols += 1,
+            IdentifierReference(_) => self.stats.references += 1,
+            _ => {}
+        }
         let span = node.span();
         let enclosing = self.stack.last().copied().unwrap_or(Frame {
             span,
@@ -445,7 +470,7 @@ fn parse_strip<'a>(
         Output::Edits
     };
     let scan = scan(arena, &program, output)?;
-    check_program(&program)?;
+    check_program(&program, scan.stats)?;
     Ok((
         scan.edits.into_arena_slice_mut(),
         scan.facts.into_arena_slice_mut(),
@@ -464,6 +489,7 @@ fn scan<'s, 'a>(
         source: program.source_text,
         comments: &program.comments,
         output,
+        stats: Stats::default(),
         runtime_module: false,
         module_syntax: false,
         top_level_await: false,
@@ -472,7 +498,9 @@ fn scan<'s, 'a>(
         has_value_imports: false,
         edits: ArenaVec::new_in(&arena),
         facts: ArenaVec::new_in(&arena),
-        stack: ArenaVec::new_in(&arena),
+        // The stack grows before the first type fact. Reserve a shallow
+        // traversal so those interleaved allocations rarely force a copy.
+        stack: ArenaVec::with_capacity_in(16, &arena),
         error: None,
     };
     scan.visit_program(program);
@@ -485,6 +513,27 @@ fn scan<'s, 'a>(
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn scan_sizing_matches_oxc_for_every_projection() {
+        for text in [
+            "",
+            include_str!("../flow.ts"),
+            include_str!("../modules/async.mts"),
+            "import {type T, x} from 'lib'; type Alias = T; export {x};",
+            "var a; var a; function f<T>(v: T) { return () => v as T; }",
+            "function f({x}: {x: number}) { try { return x; } catch (e) { throw e; } }",
+        ] {
+            let arena = Allocator::default();
+            let program = parse_program(&arena, text, SourceType::ts(), false).unwrap();
+            let expected = Stats::count(&program);
+            for output in [Output::Facts, Output::Edits, Output::EditsAndFacts] {
+                let actual = scan(&arena, &program, output).unwrap().stats;
+                actual.assert_accurate(expected);
+                assert_eq!(actual.symbols, expected.symbols, "{text}");
+            }
+        }
+    }
 
     #[test]
     fn empty_script_has_no_edits_or_facts() {

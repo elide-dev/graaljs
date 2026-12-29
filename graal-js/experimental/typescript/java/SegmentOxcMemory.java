@@ -11,18 +11,19 @@ final class SegmentOxcMemory extends OxcMemory {
     private final MemorySegment first;
     private final MemorySegment[] chunks;
 
-    private SegmentOxcMemory(long[] starts, long[] sizes, Arena scope) {
-        super(starts, sizes);
-        first = chunk(starts[0], sizes[0], scope);
-        if (starts.length == 1) {
-            chunks = null;
-        } else {
-            chunks = new MemorySegment[starts.length];
-            chunks[0] = first;
-            for (int i = 1; i < starts.length; i++) {
-                chunks[i] = chunk(starts[i], sizes[i], scope);
-            }
+    private SegmentOxcMemory(long base, long bytes, Arena scope) {
+        super(base, bytes);
+        first = chunk(base, bytes, scope);
+        chunks = null;
+    }
+
+    private SegmentOxcMemory(long[] ranges, Arena scope) {
+        super(ranges);
+        chunks = new MemorySegment[ranges.length / 2];
+        for (int i = 0; i < chunks.length; i++) {
+            chunks[i] = chunk(ranges[2 * i], ranges[2 * i + 1], scope);
         }
+        first = chunks[0];
     }
 
     private static MemorySegment chunk(long base, long size, Arena scope) {
@@ -35,14 +36,16 @@ final class SegmentOxcMemory extends OxcMemory {
             throw malformed();
         }
         var regions = OxcView_regions(view, scope);
-        var starts = new long[(int) count];
-        var sizes = new long[(int) count];
+        if (count == 1) {
+            return new SegmentOxcMemory(regions.get(JAVA_LONG, OxcRegion_base_OFFSET), regions.get(JAVA_LONG, OxcRegion_bytes_OFFSET), scope);
+        }
+        var ranges = new long[2 * (int) count];
         for (int i = 0; i < count; i++) {
             long offset = i * OxcRegion_LAYOUT.byteSize();
-            starts[i] = regions.get(JAVA_LONG, offset + OxcRegion_base_OFFSET);
-            sizes[i] = regions.get(JAVA_LONG, offset + OxcRegion_bytes_OFFSET);
+            ranges[2 * i] = regions.get(JAVA_LONG, offset + OxcRegion_base_OFFSET);
+            ranges[2 * i + 1] = regions.get(JAVA_LONG, offset + OxcRegion_bytes_OFFSET);
         }
-        return new SegmentOxcMemory(starts, sizes, scope);
+        return new SegmentOxcMemory(ranges, scope);
     }
 
     // FFM checks extent, alignment and lifetime on each load. In the

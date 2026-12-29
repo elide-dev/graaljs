@@ -10,13 +10,16 @@ bindings::assert_implementations!(bindings);
 include!(concat!(env!("OUT_DIR"), "/myna/layout.rs"));
 
 use crate::native::Goal;
-use bindings::{OxcRegion, OxcView, ParseArena};
+use bindings::{OxcRegion, OxcView, ParseArena, Workspace};
 use oxc_allocator::Allocator;
 
 // Negative statuses are bridge failures. Positive statuses are guest errors.
 // Never unwind a parser panic through the C ABI into the JVM.
 const INVALID: i32 = -1;
 const PANIC: i32 = -2;
+// One idle arena per live TypeScript context. Never retain a large input's
+// high-water mark or a guest diagnostic between parses.
+const MAX_WARM_BYTES: usize = 64 * 1024;
 
 #[unsafe(no_mangle)]
 unsafe extern "C" fn graaljs_ts_compatible(fingerprint: *const u8, len: usize) -> i32 {
@@ -157,6 +160,9 @@ fn prepare(lease: &mut Lease, text: &str, flags: u32) -> Result<OxcView, i32> {
         .arena
         .used_ranges()
         .into_iter()
+        // A first allocation larger than the warm chunk can leave that
+        // entire chunk unused. Never advertise an empty readable range.
+        .filter(|range| !range.is_empty())
         .map(|range| OxcRegion {
             base: range.start.cast_mut(),
             bytes: range.end.addr() - range.start.addr(),
@@ -174,9 +180,13 @@ unsafe extern "C" fn graaljs_ts_open(
     code: *const u8,
     len: usize,
     flags: u32,
+    workspace: *mut Workspace,
     arena: *mut *mut ParseArena,
     view: *mut OxcView,
 ) -> i32 {
+    // SAFETY: park transfers unique ownership of an idle Lease to the caller.
+    // Take it before validating the request so every error path consumes it.
+    let idle = (!workspace.is_null()).then(|| unsafe { Box::from_raw(workspace.cast::<Lease>()) });
     if arena.is_null() || view.is_null() {
         return INVALID;
     }
@@ -192,17 +202,25 @@ unsafe extern "C" fn graaljs_ts_open(
     let Ok(text) = str::from_utf8(unsafe { slice::from_raw_parts(code, len) }) else {
         return INVALID;
     };
-    match std::panic::catch_unwind(|| {
+    // The closure owns the workspace. A panic drops it before any view is published.
+    match std::panic::catch_unwind(std::panic::AssertUnwindSafe(move || {
         // Keep ordinary scripts in one chunk. Long comments/string literals
         // should not cause a reservation proportional to an entire large file.
-        let capacity = (4096 + len * 16).min(256 * 1024);
-        let mut lease = Box::new(Lease {
-            arena: Allocator::with_capacity(capacity),
-            ..Lease::default()
-        });
-        let result = prepare(&mut lease, text, flags)?;
+        let mut lease = if let Some(mut lease) = idle {
+            // Reset belongs on the transitioning call. Oxc rewinds the bump
+            // cursor and may return earlier chunks to the process allocator.
+            lease.arena.reset();
+            lease
+        } else {
+            Box::new(Lease {
+                arena: Allocator::with_capacity((4096 + len * 16).min(256 * 1024)),
+                ..Lease::default()
+            })
+        };
+        let mut result = prepare(&mut lease, text, flags)?;
+        result.reusable = u32::from(result.status == 0 && lease.arena.capacity() <= MAX_WARM_BYTES);
         Ok((lease, result))
-    }) {
+    })) {
         Ok(Ok((lease, result))) => {
             // SAFETY: the two caller-owned output cells are still exclusively borrowed.
             unsafe {
@@ -214,6 +232,23 @@ unsafe extern "C" fn graaljs_ts_open(
         Ok(Err(status)) => status,
         Err(_) => PANIC,
     }
+}
+
+// A leaf only hands off ownership. In particular, no TLS, allocator,
+// atomics, callbacks or chunk walks are needed on the virtual thread.
+#[unsafe(no_mangle)]
+unsafe extern "C" fn graaljs_ts_park(arena: *mut ParseArena) -> *mut Workspace {
+    // SAFETY: the caller ends every borrow before transferring the live lease.
+    // The arena holds untyped storage. No old AST or input pointer is followed again.
+    let lease = unsafe { &mut *arena.cast::<Lease>() };
+    lease.regions.clear();
+    arena.cast()
+}
+
+#[unsafe(no_mangle)]
+unsafe extern "C" fn graaljs_ts_dispose(workspace: *mut Workspace) {
+    // SAFETY: the idle workspace came from park and is transferred exactly once.
+    unsafe { drop(Box::from_raw(workspace.cast::<Lease>())) };
 }
 
 #[unsafe(no_mangle)]
@@ -257,6 +292,63 @@ mod tests {
     }
 
     #[test]
+    fn warm_lease_rewinds_and_does_not_retain_errors_or_large_arenas() {
+        let mut view = empty_view();
+        let mut active = ptr::null_mut();
+        let mut idle = ptr::null_mut();
+        let mut first = ptr::null_mut::<u8>();
+        // SAFETY: each new input lives until park or release. The next open
+        // consumes only the idle workspace, never an active handle.
+        unsafe {
+            for flags in [0, 16, 32, 1, 0] {
+                let code = String::from("const x: number = 42");
+                assert_eq!(
+                    graaljs_ts_open(
+                        code.as_ptr(),
+                        code.len(),
+                        flags,
+                        idle,
+                        &mut active,
+                        &mut view
+                    ),
+                    0
+                );
+                assert_eq!((view.status, view.reusable), (0, 1));
+                if flags == 0 {
+                    if first.is_null() {
+                        first = view.root;
+                    } else {
+                        assert_eq!(first, view.root, "bump cursor must rewind");
+                    }
+                }
+                assert_eq!(view.factCount, if flags == 16 { 0 } else { 2 });
+                idle = graaljs_ts_park(active);
+            }
+            let bad = b"const x: = ;";
+            assert_eq!(
+                graaljs_ts_open(bad.as_ptr(), bad.len(), 0, idle, &mut active, &mut view),
+                0
+            );
+            assert_eq!((view.status, view.reusable), (1, 0));
+            graaljs_ts_release(active);
+            let big = "x;".repeat(4096);
+            assert_eq!(
+                graaljs_ts_open(
+                    big.as_ptr(),
+                    big.len(),
+                    0,
+                    ptr::null_mut(),
+                    &mut active,
+                    &mut view
+                ),
+                0
+            );
+            assert_eq!((view.status, view.reusable), (0, 0));
+            graaljs_ts_release(active);
+        }
+    }
+
+    #[test]
     fn failed_open_clears_outputs() {
         for (code, flags) in [
             (&b"\xff"[..], 0),
@@ -271,8 +363,16 @@ mod tests {
             let mut view = empty_view();
             view.root = ptr::dangling_mut();
             // SAFETY: invalid requests supply live inputs and two writable outputs.
-            let status =
-                unsafe { graaljs_ts_open(code.as_ptr(), code.len(), flags, &mut arena, &mut view) };
+            let status = unsafe {
+                graaljs_ts_open(
+                    code.as_ptr(),
+                    code.len(),
+                    flags,
+                    ptr::null_mut(),
+                    &mut arena,
+                    &mut view,
+                )
+            };
             assert_eq!(status, INVALID);
             assert!(arena.is_null() && view.root.is_null() && view.unusedCount == 0);
         }
@@ -285,23 +385,29 @@ mod tests {
         let mut view = empty_view();
         // SAFETY: the Myna scope holds input and the descriptor through the last inspection.
         unsafe {
-            bindings::ownership::ParseArena::with_create(code.as_bytes(), 0, &mut view, |_| {
-                assert_eq!(view.status, 0);
-                assert_eq!(view.isModule, 1);
-                for address in [view.root.addr(), view.facts.addr(), view.unused.addr()] {
-                    assert!(
-                        view.regions()
-                            .iter()
-                            .any(|r| (r.base.addr()..r.base.addr() + r.bytes).contains(&address))
-                    );
-                }
-                assert_eq!(view.facts().len(), 2);
-                assert_eq!(view.unused(), [code.find('y').unwrap() as u32]);
-                let program = &*view.root.cast::<Program<'_>>();
-                assert_eq!(program.source_text.as_ptr(), code.as_ptr());
-                assert!(program.source_type.is_module());
-                assert_eq!(program.body.len(), 3);
-            })
+            bindings::ownership::ParseArena::with_create(
+                code.as_bytes(),
+                0,
+                ptr::null_mut(),
+                &mut view,
+                |_| {
+                    assert_eq!(view.status, 0);
+                    assert_eq!(view.isModule, 1);
+                    for address in [view.root.addr(), view.facts.addr(), view.unused.addr()] {
+                        assert!(
+                            view.regions().iter().any(
+                                |r| (r.base.addr()..r.base.addr() + r.bytes).contains(&address)
+                            )
+                        );
+                    }
+                    assert_eq!(view.facts().len(), 2);
+                    assert_eq!(view.unused(), [code.find('y').unwrap() as u32]);
+                    let program = &*view.root.cast::<Program<'_>>();
+                    assert_eq!(program.source_text.as_ptr(), code.as_ptr());
+                    assert!(program.source_type.is_module());
+                    assert_eq!(program.body.len(), 3);
+                },
+            )
             .unwrap();
         }
     }
@@ -315,34 +421,38 @@ mod tests {
         let mut view = empty_view();
         // SAFETY: the scope holds all regions live until the closure returns.
         unsafe {
-            bindings::ownership::ParseArena::with_create(code.as_bytes(), 0, &mut view, |_| {
-                assert_eq!(view.status, 0);
-                let program = &*view.root.cast::<Program<'_>>();
-                let regions = view.regions();
-                let source = code.as_ptr().addr();
-                assert_eq!(regions.len(), 1);
-                assert_ne!(regions[0].base.cast_const(), code.as_ptr());
-                for expr in &program.body[1..] {
-                    let Statement::ExpressionStatement(stmt) = expr else {
-                        panic!()
-                    };
-                    let Expression::StringLiteral(literal) = &stmt.expression else {
-                        panic!()
-                    };
-                    let bytes = literal.value.as_bytes();
-                    if !bytes.is_empty() {
-                        let start = bytes.as_ptr().addr();
-                        let end = start + bytes.len();
-                        assert!(
-                            (source <= start && end <= source + code.len())
-                                || regions
-                                    .iter()
-                                    .any(|r| r.base.addr() <= start
+            bindings::ownership::ParseArena::with_create(
+                code.as_bytes(),
+                0,
+                ptr::null_mut(),
+                &mut view,
+                |_| {
+                    assert_eq!(view.status, 0);
+                    let program = &*view.root.cast::<Program<'_>>();
+                    let regions = view.regions();
+                    let source = code.as_ptr().addr();
+                    assert_eq!(regions.len(), 1);
+                    assert_ne!(regions[0].base.cast_const(), code.as_ptr());
+                    for expr in &program.body[1..] {
+                        let Statement::ExpressionStatement(stmt) = expr else {
+                            panic!()
+                        };
+                        let Expression::StringLiteral(literal) = &stmt.expression else {
+                            panic!()
+                        };
+                        let bytes = literal.value.as_bytes();
+                        if !bytes.is_empty() {
+                            let start = bytes.as_ptr().addr();
+                            let end = start + bytes.len();
+                            assert!(
+                                (source <= start && end <= source + code.len())
+                                    || regions.iter().any(|r| r.base.addr() <= start
                                         && end <= r.base.addr() + r.bytes)
-                        );
+                            );
+                        }
                     }
-                }
-            })
+                },
+            )
             .unwrap();
         }
     }
@@ -366,6 +476,7 @@ mod tests {
                 bindings::ownership::ParseArena::with_create(
                     code.as_bytes(),
                     flags,
+                    ptr::null_mut(),
                     &mut view,
                     |_| {
                         assert_eq!(view.status, expected, "{code}");

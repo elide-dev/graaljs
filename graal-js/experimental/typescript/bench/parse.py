@@ -36,6 +36,7 @@ def run(opts, work):
     current = work / "current"
     snapshot(current, language, classes, native)
     flags = ["-Xbatch", "-XX:ActiveProcessorCount=4", "-Xms64m", "-Xmx256m", "--enable-native-access=ALL-UNNAMED"]
+    flags.append(f"-Dts.bench.warmup={opts.warmup}")
     allocator = None
     if opts.jit:
         allocator = Path(subprocess.check_output([HERE / "mimalloc.sh"], text=True).strip())
@@ -61,7 +62,7 @@ def run(opts, work):
             controls[source] = control
     variants = [(name, mode) for name in builds for mode in (["module", "js"] if controls else opts.modes)]
     report = dict(flags=flags, jit=opts.jit, allocator=bench.identity(allocator) if allocator else None,
-                  base_mime=opts.base_mime, bci=opts.bci, batch=opts.batch, rounds=opts.rounds, samples=[],
+                  base_mime=opts.base_mime, bci=opts.bci, batch=opts.batch, warmup=opts.warmup, rounds=opts.rounds, samples=[],
                   builds={name: [bench.identity(path / filename) for filename in
                                  ("frontend.jar", "graaljs.jar", native.name)] for name, path in builds.items()})
     print("| Input | Build | Mode | µs/parse | Instructions/parse | JVM peak MiB | Java bytes/parse |")
@@ -79,7 +80,11 @@ def run(opts, work):
                 cmd = [bench.java_tool("java"), *flags, *properties, "-cp", jars, "ParseProbe", mode]
                 if allocator:
                     cmd = ["env", f"LD_PRELOAD={allocator}", *cmd]
+                compilation = work / "compilation-ms"
+                compilation.unlink(missing_ok=True)
                 row = bench.measure(cmd, controls[source] if mode == "js" else source, opts, work)
+                timing, counting = map(int, compilation.read_text().split())
+                row.update(timing_compilation_ms=timing, counting_compilation_ms=counting)
                 samples.append(dict(source=str(source), trial=trial, build=name, mode=mode, **row))
         if any(len({r["checksum"] for r in samples if (r["mode"] == "js") == js}) > 1 for js in (True, False)):
             raise ValueError(f"Input changed during measurement: {source}")
@@ -99,6 +104,7 @@ def main():
     parser.add_argument("files", type=Path, nargs="*")
     parser.add_argument("--modes", nargs="+", choices=["typed", "strip", "oxc"], default=["typed", "oxc"])
     parser.add_argument("--rounds", type=int, default=3)
+    parser.add_argument("--warmup", type=int, default=2, help="untimed batches before measurement")
     parser.add_argument("--batch", type=int, default=2000)
     parser.add_argument("--bci", action="store_true")
     parser.add_argument("--json", type=Path)
@@ -114,7 +120,7 @@ def main():
         parser.error("--base-mime requires --base and --modes oxc without --smoke")
     if opts.smoke and (opts.files or opts.snapshot):
         parser.error("Use --smoke without files or --snapshot")
-    if opts.rounds < 1 or opts.batch < 1 or (not opts.files and not opts.snapshot and not opts.smoke):
+    if opts.warmup < 0 or opts.rounds < 1 or opts.batch < 1 or (not opts.files and not opts.snapshot and not opts.smoke):
         parser.error("Supply input files and positive trial and batch sizes")
     if opts.json and opts.json.resolve() in {source.resolve() for source in opts.files}:
         parser.error("Choose a JSON destination other than the input files")

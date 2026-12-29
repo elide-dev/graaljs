@@ -150,9 +150,9 @@ final class OxcFunctions {
         if (count == 0) {
             return List.of();
         }
-        long item = memory.elements(items, FormalParameter.SIZE, FormalParameter.ALIGN);
+        long item = memory.elements(items, count, FormalParameter.SIZE, FormalParameter.ALIGN);
         require(count <= upper - lower);
-        var parameters = new ArrayList<IdentNode>(count);
+        var parameters = count == 1 ? null : new ArrayList<IdentNode>(count);
         for (int i = 0; i < count; i++, item += FormalParameter.SIZE) {
             long pattern = item + FormalParameter.pattern;
             if (memory.u8(pattern) != BindingPattern.BindingIdentifier || memory.i64(item + FormalParameter.initializer) != 0 ||
@@ -165,6 +165,9 @@ final class OxcFunctions {
             int end = script.end(item);
             require(lower <= name.getStart() && name.getStart() == script.start(item) && name.getFinish() <= end && end < upper);
             OxcScript.declare(scope, name, Symbol.IS_PARAM | Symbol.IS_VAR);
+            if (parameters == null) {
+                return List.of(name);
+            }
             parameters.add(name);
             lower = end + 1;
         }

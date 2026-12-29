@@ -72,6 +72,7 @@ fn parse_once<'a>(
     if scan.top_level_return && (!commonjs || module) {
         return Err((INVALID, "return outside a CommonJS wrapper".into()));
     }
+    let stats = scan.stats;
     let has_await_reference = scan.has_await_reference;
     let has_value_imports = scan.has_value_imports;
     let facts = scan.facts.into_arena_slice_mut();
@@ -82,7 +83,7 @@ fn parse_once<'a>(
     // The Oxc semantic pass populates symbol IDs in place. Allocate the root
     // in the arena too so no stack address can escape through the lease.
     let program = arena.alloc(program);
-    let checked = check_program(program).map_err(|e| (INVALID, e))?;
+    let checked = check_program(program, stats).map_err(|e| (INVALID, e))?;
     let scope = checked.scoping();
     if !module && has_await_reference && unresolved_await(scope) {
         return Err((INVALID, "unbound top-level await in a script".into()));

@@ -22,7 +22,7 @@ import com.oracle.truffle.js.lang.JavaScriptLanguage;
                 characterMimeTypes = {"application/typescript", "application/typescript+typed", "application/typescript+strip", "application/typescript+module"},
                 defaultMimeType = "application/typescript")
 public final class TypeScriptLanguage extends TruffleLanguage<TypeScriptLanguage.State> {
-    record State(Env env, TypeScriptPaths paths) {
+    record State(Env env, TypeScriptPaths paths, OxcWorkspace workspace) {
     }
 
     private static final ContextReference<State> STATE = ContextReference.create(TypeScriptLanguage.class);
@@ -58,10 +58,20 @@ public final class TypeScriptLanguage extends TruffleLanguage<TypeScriptLanguage
         return state == null ? TypeScriptPaths.DEFAULT : state.paths();
     }
 
+    static OxcWorkspace workspace() {
+        State state = STATE.get(null);
+        return state == null ? null : state.workspace();
+    }
+
+    @Override
+    protected void disposeContext(State state) {
+        state.workspace().close();
+    }
+
     @Override
     protected State createContext(Env env) {
         var options = env.getOptions();
-        return new State(env, new TypeScriptPaths(options.get(CONFIG).compilerOptions(), options.get(DIRECTORY)));
+        return new State(env, new TypeScriptPaths(options.get(CONFIG).compilerOptions(), options.get(DIRECTORY)), new OxcWorkspace());
     }
 
     @Override
@@ -89,7 +99,7 @@ public final class TypeScriptLanguage extends TruffleLanguage<TypeScriptLanguage
         var mode = "typed".equals(selected) || "application/typescript+typed".equals(input.getMimeType()) ? TypeScript.Mode.TYPED : TypeScript.Mode.STRIP;
         TypeScript.Program program;
         try {
-            program = TypeScript.parse(input.getCharacters().toString(), mode, module);
+            program = OxcParse.strip(input.getCharacters().toString(), mode == TypeScript.Mode.TYPED, module, workspace());
         } catch (IllegalArgumentException error) {
             throw new TypeScriptSyntaxError(input.getName() + " " + error.getMessage());
         }

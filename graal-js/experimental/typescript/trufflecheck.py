@@ -16,6 +16,7 @@ ROOT = Path(__file__).resolve().parent
 SUITE = ROOT.parent.parent
 ENGINE = Path("../../src/com.oracle.truffle.js/src/com/oracle/truffle/js/lang/JavaScriptLanguage.java")
 PARSER = Path("../../src/com.oracle.truffle.js.parser/src/com/oracle/truffle/js/parser")
+PARSER_IR = Path("../../src/com.oracle.js.parser/src/com/oracle/js/parser/ir")
 BYTECODE = PARSER / "BytecodeSourceUnit.java"
 EVALUATOR = PARSER / "GraalJSEvaluator.java"
 COMMON_JS = ENGINE.parents[1] / "builtins/commonjs"
@@ -154,6 +155,6 @@ if __name__ == "__main__":
         sys.exit("Missing TypeScript language sources")
     analyze(root, cache, [*sources, ENGINE, BYTECODE, PARSER / "JavaScriptTranslator.java", EVALUATOR, LOADER, LOADER.with_name("JSModuleData.java"),
                           ENGINE.parents[1] / "runtime/builtins/JSModuleNamespace.java",
-                          GET, HAS,
+                          GET, HAS, PARSER_IR / "IdentNode.java", PARSER_IR / "Symbol.java",
                           COMMON_JS / "CommonJSRequireBuiltin.java", COMMON_JS / "NpmCompatibleESModuleLoader.java",
                           COMMON_JS / "CommonJSResolveBuiltin.java", COMMON_JS / "GlobalCommonJSRequireBuiltins.java"])

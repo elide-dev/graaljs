@@ -24,13 +24,24 @@ public final class OxcImage extends OxcBindings {
     }
 
     @Override
-    int open(MemorySegment code, long length, int flags, MemorySegment handle, MemorySegment view) {
-        return TsNatives.open(WordFactory.pointer(code.address()), length, flags, WordFactory.pointer(handle.address()), WordFactory.pointer(view.address()));
+    int open(MemorySegment code, long length, int flags, MemorySegment workspace, MemorySegment handle, MemorySegment view) {
+        return TsNatives.open(WordFactory.pointer(code.address()), length, flags, WordFactory.pointer(workspace.address()),
+                        WordFactory.pointer(handle.address()), WordFactory.pointer(view.address()));
     }
 
     @Override
     OxcMemory borrow(MemorySegment view, Arena scope) {
         return SvmOxcMemory.borrow(WordFactory.pointer(view.address()));
+    }
+
+    @Override
+    MemorySegment park(MemorySegment handle) {
+        return MemorySegment.ofAddress(TsNatives.park(WordFactory.pointer(handle.address())).rawValue());
+    }
+
+    @Override
+    void dispose(MemorySegment workspace) {
+        TsNatives.dispose(WordFactory.pointer(workspace.address()));
     }
 
     @Override

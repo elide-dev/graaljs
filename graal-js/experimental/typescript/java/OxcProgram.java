@@ -60,18 +60,18 @@ record OxcProgram(FunctionNode root, List<TypeNode> types, boolean commonJS, boo
         checkOptions(context);
         boolean wrap = commonJS;
         boolean preserve = verbatim;
-        return JavaScriptTranslator.translateParsedScript(NodeFactory.getInstance(context), new TypeScriptResolver.Script(context, input), root, () -> parse(input, wrap, preserve).root());
+        return JavaScriptTranslator.translateParsedScript(NodeFactory.getInstance(context), new TypeScriptResolver.Script(context, input), root, () -> parse(input, wrap, preserve, null).root());
     }
 
     JSModuleData translateModule(JSContext context, Source input) {
         checkOptions(context);
         boolean preserve = verbatim;
         var data = new TypeScriptResolver.ModuleData(root.getModule(), context, input);
-        return JavaScriptTranslator.translateParsedModule(NodeFactory.getInstance(context), data, root, () -> parseDependency(input, preserve).root());
+        return JavaScriptTranslator.translateParsedModule(NodeFactory.getInstance(context), data, root, () -> parse(input, MODULE, preserve, null).root());
     }
 
     static OxcProgram parse(Source input) {
-        return parse(input, false, false);
+        return parse(input, false, false, null);
     }
 
     static String fileName(Source input) {
@@ -83,32 +83,36 @@ record OxcProgram(FunctionNode root, List<TypeNode> types, boolean commonJS, boo
     }
 
     static OxcProgram parse(Source input, boolean commonJS, boolean verbatim) {
+        return parse(input, commonJS, verbatim, TypeScriptLanguage.workspace());
+    }
+
+    private static OxcProgram parse(Source input, boolean commonJS, boolean verbatim, OxcWorkspace pool) {
         String name = fileName(input);
         if ("application/typescript+module".equals(input.getMimeType())) {
             if (name.endsWith(".cts")) {
-                var result = parse(input, SCRIPT, verbatim);
+                var result = parse(input, SCRIPT, verbatim, pool);
                 if (!result.root().isModule()) {
                     throw new TypeScriptSyntaxError("ES module syntax in " + name);
                 }
                 return result;
             }
-            return parseDependency(input, verbatim);
+            return parse(input, MODULE, verbatim, pool);
         }
         int goal = name.endsWith(".mts") ? MODULE : name.endsWith(".cts") ? SCRIPT : AUTO;
-        return parse(input, commonJS && goal != MODULE ? goal | COMMON_JS : goal, verbatim);
+        return parse(input, commonJS && goal != MODULE ? goal | COMMON_JS : goal, verbatim, pool);
     }
 
     static OxcProgram parseDependency(Source input, boolean verbatim) {
-        return parse(input, MODULE, verbatim);
+        return parse(input, MODULE, verbatim, TypeScriptLanguage.workspace());
     }
 
-    private static OxcProgram parse(Source input, int goal, boolean verbatim) {
+    private static OxcProgram parse(Source input, int goal, boolean verbatim, OxcWorkspace pool) {
         String text = input.getCharacters().toString();
         if (text.length() > Token.LENGTH_MASK) {
             throw new TypeScriptSyntaxError("Source exceeds parser token range");
         }
         try {
-            var result = OxcParse.program(input, text, verbatim ? goal | VERBATIM : goal, (goal & COMMON_JS) != 0, verbatim);
+            var result = OxcParse.program(input, text, verbatim ? goal | VERBATIM : goal, (goal & COMMON_JS) != 0, verbatim, pool);
             if ((goal & ~COMMON_JS) == SCRIPT) {
                 require(!result.root().isModule() || result.root().isAsync());
             } else if (goal == MODULE) {

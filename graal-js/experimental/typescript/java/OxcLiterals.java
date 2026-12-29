@@ -12,6 +12,7 @@ import com.oracle.js.parser.ir.LiteralNode;
 import com.oracle.js.parser.ir.Scope;
 import com.oracle.js.parser.ir.TemplateLiteralNode;
 import com.oracle.truffle.api.strings.TruffleString;
+import com.oracle.truffle.api.strings.TruffleStringBuilder;
 import com.oracle.truffle.js.runtime.Strings;
 
 /** Oxc already cooked the escapes. Only copy values which must outlive the parse. */
@@ -19,12 +20,20 @@ final class OxcLiterals {
     private OxcLiterals() {
     }
 
+    // Only borrow immutable source storage. Avoid keeping a large file alive
+    // after a small literal escapes from its module.
+    static TruffleString slice(String source, int start, int end) {
+        int length = end - start;
+        boolean copy = source.length() > 64 * 1024 && length < source.length() / 8;
+        return TruffleString.fromJavaStringUncached(source, start, length, TruffleString.Encoding.UTF_16, copy);
+    }
+
     static Expression string(OxcScript script, long node, int start, int end) {
         int from = start + 1;
         int to = end - 1;
         require(from <= to && script.text.charAt(start) == script.text.charAt(to));
         boolean escaped = script.text.indexOf('\\', from, to) >= 0;
-        var value = escaped ? cooked(script, node + StringLiteral.value, to - from) : Strings.fromJavaString(script.text.substring(from, to));
+        var value = escaped ? cooked(script, node + StringLiteral.value, to - from) : slice(script.text, from, to);
         return LiteralNode.newInstance(Token.toDesc(escaped ? TokenType.ESCSTRING : TokenType.STRING, from, to - from), value);
     }
 
@@ -38,8 +47,8 @@ final class OxcLiterals {
             throw OxcScript.unsupported();
         }
         require(memory.length(quasis) == count + 1);
-        long quasi = memory.elements(quasis, TemplateElement.SIZE, TemplateElement.ALIGN);
-        long expr = memory.elements(expressions, OxcLayout.Expression.SIZE, OxcLayout.Expression.ALIGN);
+        long quasi = memory.elements(quasis, count + 1, TemplateElement.SIZE, TemplateElement.ALIGN);
+        long expr = memory.elements(expressions, count, OxcLayout.Expression.SIZE, OxcLayout.Expression.ALIGN);
         var parts = new Expression[2 * count + 1];
         long head = 0;
         for (int i = 0; i <= count; i++, quasi += TemplateElement.SIZE) {
@@ -64,7 +73,7 @@ final class OxcLiterals {
 
     // JSStr uses WTF-8 so JS literals can contain isolated UTF-16 surrogates.
     // StandardCharsets.UTF_8 would replace them. Enforce canonical byte lengths
-    // before appending each scalar or surrogate to the detached Java string.
+    // before appending each scalar or surrogate directly to a Truffle string.
     static TruffleString cooked(OxcScript script, long value, int maxUnits) {
         var memory = script.memory;
         long ptr = memory.i64(value + JSStr.ptr);
@@ -85,11 +94,11 @@ final class OxcLiterals {
             int from = script.offsets.index((int) offset);
             int to = script.offsets.index((int) offset + size);
             require(to - from <= maxUnits && flags == 0);
-            return Strings.fromJavaString(script.text.substring(from, to));
+            return slice(script.text, from, to);
         }
         memory.check(ptr, size, 1);
         long end = ptr + size;
-        var string = new StringBuilder(Math.min(size, maxUnits));
+        var string = Strings.builderCreate(Math.min(size, maxUnits));
         while (ptr < end) {
             int code = memory.u8(ptr++);
             if (code >= 0x80) {
@@ -105,9 +114,9 @@ final class OxcLiterals {
                 require(extra == 1 || (extra == 2 ? code >= 0x800 : code >= 0x10000 && code <= Character.MAX_CODE_POINT));
                 require(flags == 1 || code < 0xd800 || code > 0xdfff);
             }
-            string.appendCodePoint(code);
+            string.appendCodePointUncached(code, 1, true);
         }
-        require(string.length() <= maxUnits);
-        return Strings.fromJavaString(string.toString());
+        require(Strings.builderLength(string) <= maxUnits);
+        return TruffleStringBuilder.ToStringNode.getUncached().execute(string, true);
     }
 }

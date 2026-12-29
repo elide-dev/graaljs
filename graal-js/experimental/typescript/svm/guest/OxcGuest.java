@@ -66,6 +66,16 @@ public final class OxcGuest {
             var source = Source.newBuilder("ts", "function addTs(n: number): number { return n + 1; } addTs", "jit.ts")
                             .mimeType("application/typescript").buildLiteral();
             var function = guest.eval(source);
+            // Reuse the same contextual arena across a suspension and all
+            // projections before invoking code from the first lease again.
+            Thread.sleep(1);
+            for (String mode : new String[]{"+typed", "+strip", ""}) {
+                var next = Source.newBuilder("ts", "((n: number) => n + 2)(40)", "next.ts")
+                                .mimeType("application/typescript" + mode).cached(false).buildLiteral();
+                if (guest.eval(next).asInt() != 42) {
+                    throw new AssertionError("Invalid result after Oxc workspace reset");
+                }
+            }
             for (int i = 0; i < 2000; i++) {
                 if (i == 500) {
                     Thread.sleep(1);

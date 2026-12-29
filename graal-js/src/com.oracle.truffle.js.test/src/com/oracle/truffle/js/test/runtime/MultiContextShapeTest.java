@@ -62,6 +62,25 @@ import com.oracle.truffle.js.test.JSTest;
 public class MultiContextShapeTest {
 
     @Test
+    public void realmLookupRestoresEnteredContext() {
+        try (Engine engine = JSTest.newEngineBuilder().build();
+                        Context first = JSTest.newContextBuilder().engine(engine).build();
+                        Context second = JSTest.newContextBuilder().engine(engine).build()) {
+            first.enter();
+            try {
+                var firstRealm = JavaScriptLanguage.getJSRealm(first);
+                var secondRealm = JavaScriptLanguage.getJSRealm(second);
+                assertNotSame(firstRealm, secondRealm);
+                assertSame(firstRealm, JavaScriptLanguage.getCurrentJSRealm());
+                assertSame(secondRealm.getContext(), JavaScriptLanguage.getJSContext(second));
+                assertSame(firstRealm, JavaScriptLanguage.getCurrentJSRealm());
+            } finally {
+                first.leave();
+            }
+        }
+    }
+
+    @Test
     public void ordinaryObjectShape() {
         testSameShapeAcrossContexts("({key: 'value'});");
         testSameShapeAcrossContexts("Object.create(null);");

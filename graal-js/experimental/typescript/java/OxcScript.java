@@ -4,6 +4,7 @@ import static com.oracle.truffle.js.typescript.OxcLayout.*;
 import static com.oracle.truffle.js.typescript.TypeScript.require;
 
 import java.lang.foreign.MemorySegment;
+import java.util.ArrayList;
 import java.util.Arrays;
 import java.util.HashMap;
 import java.util.List;
@@ -11,9 +12,12 @@ import java.util.List;
 import com.oracle.js.parser.Token;
 import com.oracle.js.parser.TokenType;
 import com.oracle.js.parser.ir.AccessNode;
+import com.oracle.js.parser.ir.BinaryNode;
 import com.oracle.js.parser.ir.Block;
 import com.oracle.js.parser.ir.CallNode;
+import com.oracle.js.parser.ir.EmptyNode;
 import com.oracle.js.parser.ir.Expression;
+import com.oracle.js.parser.ir.ExpressionStatement;
 import com.oracle.js.parser.ir.FunctionNode;
 import com.oracle.js.parser.ir.IdentNode;
 import com.oracle.js.parser.ir.IndexNode;
@@ -27,55 +31,95 @@ import com.oracle.js.parser.ir.UnaryNode;
 import com.oracle.js.parser.ir.VarNode;
 import com.oracle.truffle.api.source.Source;
 import com.oracle.truffle.api.strings.TruffleString;
+import com.oracle.truffle.js.builtins.commonjs.CommonJSRequireBuiltin;
+import com.oracle.truffle.js.parser.GraalJSParserHelper;
 import com.oracle.truffle.js.runtime.Strings;
 
 /** Translate a checked, borrowed Oxc script straight into the existing GraalJS parser IR. */
 final class OxcScript {
-    private static final int MAX_DEPTH = 128;
-    private static final class Unsupported extends RuntimeException {
-        private static final long serialVersionUID = 1L;
+    private static final TruffleString IMPORT_META_NAME = Strings.constant("import.meta");
+    static final int MAX_DEPTH = 128;
 
-        Unsupported() {
-            super(null, null, false, false);
+    static TypeScriptSyntaxError unsupported() {
+        return new TypeScriptSyntaxError("Unsupported TypeScript syntax");
+    }
+
+    static final class Frame {
+        int flags;
+        int loopDepth;
+        IdentNode self;
+
+        Frame(int flags) {
+            this.flags = flags;
         }
     }
 
-    private static final Unsupported UNSUPPORTED = new Unsupported();
-
-    static RuntimeException unsupported() {
-        return UNSUPPORTED;
-    }
+    Frame frame = new Frame(FunctionNode.IS_SCRIPT | FunctionNode.IS_PROGRAM | FunctionNode.IS_ANONYMOUS);
+    private OxcModules module;
+    boolean needsImportAttributes;
 
     final Source input;
     final String text;
     final com.oracle.js.parser.Source source;
     final OxcMemory memory;
-    private final TypeScript.Offsets offsets;
+    final MemorySegment code;
+    final TypeScript.Offsets offsets;
     private final HashMap<String, TruffleString> names = new HashMap<>();
 
-    private OxcScript(Source input, String text, TypeScript.Offsets offsets, OxcMemory memory) {
+    OxcScript(Source input, String text, TypeScript.Offsets offsets, OxcMemory memory, MemorySegment code) {
         this.input = input;
         this.text = text;
         this.offsets = offsets;
         this.memory = memory;
+        this.code = code;
         this.source = com.oracle.js.parser.Source.sourceFor(input.getName(), text);
     }
 
-    static DirectIR translate(Source input, String text, TypeScript.Offsets offsets, OxcMemory memory, long root, MemorySegment facts, boolean verbatim) {
+    OxcProgram program(long root, MemorySegment facts, MemorySegment unused, boolean esm, boolean commonJS, boolean verbatim) {
         memory.check(root, Program.SIZE, Program.ALIGN);
-        var script = new OxcScript(input, text, offsets, memory);
-        try {
-            var scope = Scope.createGlobal();
-            var body = script.statements(scope, root + Program.body, 0);
-            long token = Token.toDesc(TokenType.FUNCTION, 0, text.length());
-            var block = new Block(token, text.length(), Block.NEEDS_SCOPE | Block.IS_SYNTHETIC | Block.IS_BODY, scope, body.items);
-            int flags = FunctionNode.IS_SCRIPT | FunctionNode.IS_PROGRAM | FunctionNode.IS_ANONYMOUS | body.functionFlags();
-            var fn = new FunctionNode(script.source, 1, token, text.length(), token, Token.toDesc(TokenType.EOF, text.length(), 0),
-                            null, Strings.EMPTY_STRING, 0, 0, List.of(), flags, block, null, null, Strings.fromJavaString(input.getName()));
-            return new DirectIR(fn, OxcStrip.types(offsets, facts), false, false, verbatim);
-        } catch (Unsupported missing) {
-            return null;
+        if (memory.length(root + Program.directives) != 0) {
+            throw unsupported();
         }
+        long statements = root + Program.body;
+        var scope = esm ? Scope.createModule() : Scope.createGlobal();
+        if (esm) {
+            frame.flags = FunctionNode.IS_MODULE | FunctionNode.IS_PROGRAM | FunctionNode.IS_ANONYMOUS | FunctionNode.IS_STRICT | FunctionNode.IS_GENERATOR;
+            module = new OxcModules(this, unused);
+            module.header(scope, statements);
+        }
+        long token = Token.toDesc(TokenType.FUNCTION, 0, text.length());
+        boolean wrap = commonJS && !esm;
+        var body = wrap ? commonJSBody(scope, token, statements) : statements(scope, statements, 0);
+        int flags = Block.NEEDS_SCOPE | Block.IS_SYNTHETIC | Block.IS_BODY | (esm ? Block.IS_MODULE_BODY : 0);
+        var block = new Block(token, text.length(), flags, scope, body.items);
+        var function = new FunctionNode(source, 1, token, text.length(), token, Token.toDesc(TokenType.EOF, text.length(), 0),
+                        null, Strings.EMPTY_STRING, 0, 0, List.of(), frame.flags | body.functionFlags(), block, null,
+                        esm ? module.finish(scope) : null, Strings.fromJavaString(esm ? GraalJSParserHelper.COLON_MODULE : input.getName()));
+        return new OxcProgram(function, OxcTypes.detach(offsets, facts), wrap, needsImportAttributes, verbatim);
+    }
+
+    /** Synthesize the CommonJS wrapper in IR. Guest spans stay relative to the original file. */
+    private Statements commonJSBody(Scope parent, long token, long vec) {
+        var outer = frame;
+        frame = new Frame(FunctionNode.IS_ANONYMOUS);
+        var scope = Scope.createFunctionBody(parent, frame.flags, true);
+        var parameters = new ArrayList<IdentNode>(CommonJSRequireBuiltin.MODULE_FUNCTION_ARGS.size());
+        for (String key : CommonJSRequireBuiltin.MODULE_FUNCTION_ARGS) {
+            var param = new IdentNode(Token.toDesc(TokenType.IDENT, 0, 0), 0, Strings.fromJavaString(key));
+            declare(scope, param, Symbol.IS_PARAM | Symbol.IS_VAR);
+            parameters.add(param);
+        }
+        int finish = text.length();
+        var statements = statements(scope, vec, 0);
+        var block = new Block(token, finish, Block.IS_SYNTHETIC | Block.IS_BODY, scope, statements.items);
+        var wrapper = new FunctionNode(source, 1, token, finish, token, Token.toDesc(TokenType.EOF, finish, 0), null, Strings.EMPTY_STRING,
+                        parameters.size(), parameters.size(), parameters, frame.flags | statements.functionFlags(), block, null, null, Strings.EMPTY_STRING);
+        frame = outer;
+        frame.flags |= FunctionNode.HAS_CLOSURES;
+        parent.close();
+        var program = new Statements();
+        program.items.add(new ExpressionStatement(1, token, finish, wrapper));
+        return program;
     }
 
     int start(long span) {
@@ -86,7 +130,7 @@ final class OxcScript {
         return offsets.index(memory.i32(span + Span.end));
     }
 
-    private TruffleString name(int start, int end) {
+    TruffleString name(int start, int end) {
         require(start < end);
         if (text.indexOf('\\', start, end) >= 0) {
             throw unsupported();
@@ -95,7 +139,8 @@ final class OxcScript {
     }
 
     IdentNode identifier(long node) {
-        return identifier(start(node), end(node));
+        long span = memory.i64(node);
+        return identifier(offsets.index((int) span), offsets.index((int) (span >>> 32)));
     }
 
     private IdentNode identifier(int start, int end) {
@@ -106,48 +151,112 @@ final class OxcScript {
         return new IdentNode(Token.toDesc(TokenType.IDENT, start, end - start), end, name);
     }
 
-    IRDecoder.Statements statements(Scope scope, long vec, int depth) {
+    static final class Statements {
+        final ArrayList<com.oracle.js.parser.ir.Statement> items = new ArrayList<>();
+        private ArrayList<VarNode> hoisted;
+
+        void declare(VarNode declaration) {
+            if (hoisted == null) {
+                hoisted = new ArrayList<>();
+            }
+            hoisted.add(declaration);
+        }
+
+        void finish() {
+            if (hoisted != null) {
+                hoisted.set(hoisted.size() - 1, hoisted.getLast().setFlag(VarNode.IS_LAST_FUNCTION_DECLARATION));
+                items.addAll(0, hoisted);
+            }
+        }
+
+        int functionFlags() {
+            return hoisted == null ? 0 : FunctionNode.HAS_FUNCTION_DECLARATIONS | FunctionNode.HAS_CLOSURES;
+        }
+    }
+
+    static void declare(Scope scope, IdentNode id, int flags) {
+        if (scope.hasSymbol(id.getName())) {
+            throw new TypeScriptSyntaxError("Duplicate declaration of " + id.getName());
+        }
+        scope.putSymbol(new Symbol(id.getNameTS(), flags));
+    }
+
+    Statements statements(Scope scope, long vec, int depth) {
         if (depth > MAX_DEPTH) {
             throw unsupported();
         }
-        var body = new IRDecoder.Statements();
+        var body = new Statements();
         int length = memory.length(vec);
         long entry = memory.elements(vec, Statement.SIZE, Statement.ALIGN);
         for (int i = 0; i < length; i++, entry += Statement.SIZE) {
-            long node = memory.i64(entry + Statement.PAYLOAD);
-            int tag = memory.u8(entry);
-            switch (tag) {
-                case Statement.TSTypeAliasDeclaration, Statement.TSInterfaceDeclaration -> {
-                    // Already retained by the same Oxc visitor as typed stripping.
-                }
-                case Statement.VariableDeclaration -> body.items.add(binding(scope, node, depth));
-                case Statement.FunctionDeclaration -> body.declare(OxcFunctions.declaration(this, scope, node, depth));
-                case Statement.ExpressionStatement -> {
-                    var expr = expression(scope, node + ExpressionStatement.expression, depth);
-                    int start = start(node);
-                    int end = end(node);
-                    require(expr.getStart() == start && expr.getFinish() <= end);
-                    long token = Token.toDesc(Token.descType(expr.getToken()), start, end - start);
-                    body.items.add(new com.oracle.js.parser.ir.ExpressionStatement(input.getLineNumber(start), token, end, expr));
-                }
-                case Statement.ReturnStatement -> {
-                    if (depth == 0) {
-                        throw unsupported();
-                    }
-                    long argument = node + ReturnStatement.argument;
-                    int start = start(node);
-                    var value = memory.u8(argument) == OxcLayout.Expression.NONE ? null : expression(scope, argument, depth);
-                    body.items.add(new ReturnNode(input.getLineNumber(start), Token.toDesc(TokenType.RETURN, start, 6), end(node), value));
-                }
-                default -> throw unsupported();
-            }
+            statement(scope, memory.u8(entry), memory.i64(entry + Statement.PAYLOAD), depth, body);
         }
+        if (scope.isFunctionBodyScope() && (frame.flags & (FunctionNode.IS_PROGRAM | FunctionNode.IS_ARROW | FunctionNode.USES_THIS)) == FunctionNode.USES_THIS) {
+            scope.putSymbol(new Symbol(TokenType.THIS.getNameTS(), Symbol.IS_VAR | Symbol.IS_THIS | Symbol.HAS_BEEN_DECLARED));
+        }
+        // A named function expression binds its own name only inside the function.
+        // Parameters and local declarations can shadow it, just as in ParserContextFunctionNode.
+        if (scope.isFunctionBodyScope() && frame.self != null && !scope.hasSymbol(frame.self.getName())) {
+            scope.putSymbol(new Symbol(frame.self.getNameTS(), Symbol.IS_VAR | Symbol.IS_FUNCTION_SELF | Symbol.HAS_BEEN_DECLARED));
+        }
+        // References from child functions must propagate before their parent's scope closes.
         scope.close();
+        if (scope.isModuleScope()) {
+            // Suspend after hoisting so the linker can initialize live bindings before evaluation.
+            long yield = Token.toDesc(TokenType.YIELD, 0, 0);
+            var undefined = new UnaryNode(Token.recast(yield, TokenType.VOID), LiteralNode.newInstance(yield, text.length(), 0));
+            body.items.add(0, new ExpressionStatement(1, yield, 1, new UnaryNode(yield, undefined)));
+        }
         body.finish();
         return body;
     }
 
-    private VarNode binding(Scope scope, long node, int depth) {
+    void statement(Scope scope, int tag, long node, int depth, Statements body) {
+        if (depth > MAX_DEPTH) {
+            throw unsupported();
+        }
+        switch (tag) {
+            case Statement.TSTypeAliasDeclaration, Statement.TSInterfaceDeclaration -> {
+                // Retained by the same Oxc visitor as typed stripping.
+            }
+            case Statement.VariableDeclaration -> binding(scope, node, depth, body);
+            case Statement.FunctionDeclaration -> body.declare(OxcFunctions.declaration(this, scope, node, depth, false));
+            case Statement.EmptyStatement -> {
+                int start = start(node);
+                body.items.add(new EmptyNode(input.getLineNumber(start), Token.toDesc(TokenType.SEMICOLON, start, 1), end(node)));
+            }
+            case Statement.ExpressionStatement -> {
+                var expr = expression(scope, node + OxcLayout.ExpressionStatement.expression, depth);
+                int start = start(node);
+                int end = end(node);
+                require(expr.getStart() == start && expr.getFinish() <= end);
+                long token = Token.toDesc(Token.descType(expr.getToken()), start, end - start);
+                body.items.add(new ExpressionStatement(input.getLineNumber(start), token, end, expr));
+            }
+            case Statement.ReturnStatement -> {
+                if ((frame.flags & FunctionNode.IS_PROGRAM) != 0) {
+                    throw unsupported();
+                }
+                long argument = node + ReturnStatement.argument;
+                int start = start(node);
+                var value = memory.u8(argument) == OxcLayout.Expression.NONE ? null : expression(scope, argument, depth);
+                body.items.add(new ReturnNode(input.getLineNumber(start), Token.toDesc(TokenType.RETURN, start, 6), end(node), value));
+            }
+            default -> {
+                if (tag >= Statement.ImportDeclaration && (scope.isModuleScope() && module.statement(scope, tag, node, depth, body) ||
+                                module == null && OxcModules.erased(this, tag, node))) {
+                    return;
+                }
+                body.items.add(OxcFlow.statement(this, scope, tag, node, depth));
+            }
+        }
+    }
+
+    VarNode binding(Scope scope, long node, int depth) {
+        return binding(scope, node, depth, null);
+    }
+
+    private VarNode binding(Scope scope, long node, int depth, Statements body) {
         int kind = memory.u8(node + VariableDeclaration.kind);
         boolean constant = kind == VariableDeclarationKind.Const;
         long declarations = node + VariableDeclaration.declarations;
@@ -156,17 +265,52 @@ final class OxcScript {
         }
         long declaration = memory.elements(declarations, VariableDeclarator.SIZE, VariableDeclarator.ALIGN);
         long pattern = declaration + VariableDeclarator.id;
-        if (memory.u8(declaration + VariableDeclarator.definite) != 0 || memory.u8(pattern) != BindingPattern.BindingIdentifier) {
+        if (memory.u8(declaration + VariableDeclarator.definite) != 0) {
             throw unsupported();
         }
-        var name = identifier(memory.i64(pattern + BindingPattern.PAYLOAD));
         long init = declaration + VariableDeclarator.init;
         var value = memory.u8(init) == OxcLayout.Expression.NONE ? null : expression(scope, init, depth);
         require(!constant || value != null);
-        IRDecoder.declare(scope, name, constant ? Symbol.IS_CONST : Symbol.IS_LET);
         int start = start(node);
         long token = Token.toDesc(constant ? TokenType.CONST : TokenType.LET, start, constant ? 5 : 3);
-        return new VarNode(input.getLineNumber(start), token, end(node), name.setIsDeclaredHere(), IRExpressions.inferName(name, value), constant ? VarNode.IS_CONST : VarNode.IS_LET);
+        int line = input.getLineNumber(start);
+        long binding = memory.i64(pattern + BindingPattern.PAYLOAD);
+        int symbol = constant ? Symbol.IS_CONST : Symbol.IS_LET;
+        int flags = constant ? VarNode.IS_CONST : VarNode.IS_LET;
+        if (memory.u8(pattern) == BindingPattern.BindingIdentifier) {
+            var name = identifier(binding);
+            declare(scope, name, symbol);
+            var variable = new VarNode(line, token, end(node), name.setIsDeclaredHere(), OxcExpressions.inferName(name, value), flags);
+            if (body != null) {
+                body.items.add(variable);
+            }
+            return variable;
+        }
+        if (body == null || memory.u8(pattern) != BindingPattern.ObjectPattern || memory.i64(binding + ObjectPattern.rest) != 0 || value == null) {
+            throw unsupported();
+        }
+        long properties = binding + ObjectPattern.properties;
+        long entry = memory.elements(properties, BindingProperty.SIZE, BindingProperty.ALIGN);
+        if (memory.length(properties) == 0) {
+            throw unsupported();
+        }
+        var fields = new PropertyNode[memory.length(properties)];
+        for (int i = 0; i < fields.length; i++, entry += BindingProperty.SIZE) {
+            long key = entry + BindingProperty.key;
+            long local = entry + BindingProperty.value;
+            if (memory.u8(key) != PropertyKey.StaticIdentifier || memory.u8(local) != BindingPattern.BindingIdentifier) {
+                throw unsupported();
+            }
+            var property = identifier(memory.i64(key + PropertyKey.PAYLOAD)).setIsPropertyName();
+            var id = identifier(memory.i64(local + BindingPattern.PAYLOAD));
+            declare(scope, id, symbol);
+            body.items.add(new VarNode(line, token, id.getFinish(), id.setIsDeclaredHere(), null, flags | VarNode.IS_DESTRUCTURING));
+            fields[i] = new PropertyNode(property.getToken(), id.getFinish(), property, id, null, null, false, false, false, false);
+        }
+        var object = new ObjectNode(Token.toDesc(TokenType.LBRACE, start(binding), 1), end(binding), Arrays.asList(fields), false);
+        var assignment = new BinaryNode(Token.recast(token, TokenType.ASSIGN_INIT), object, value);
+        body.items.add(new ExpressionStatement(line, assignment.getToken(), end(node), assignment));
+        return null;
     }
 
     Expression expression(Scope scope, long expr, int depth) {
@@ -184,15 +328,60 @@ final class OxcScript {
         int end = offsets.index((int) (span >>> 32));
         require(start < end);
         return switch (tag) {
-            case OxcLayout.Expression.NumericLiteral -> IRExpressions.number(start, end, memory.f64(node + NumericLiteral.value));
+            case OxcLayout.Expression.NumericLiteral -> OxcExpressions.number(start, end, memory.f64(node + NumericLiteral.value));
             case OxcLayout.Expression.Identifier -> reference(scope, identifier(start, end));
-            case OxcLayout.Expression.BooleanLiteral -> IRExpressions.literal(text, start, end, 1 + memory.u8(node + BooleanLiteral.value));
-            case OxcLayout.Expression.NullLiteral -> IRExpressions.literal(text, start, end, 0);
-            case OxcLayout.Expression.StringLiteral -> {
-                if (text.indexOf('\\', start, end) >= 0) {
+            case OxcLayout.Expression.BooleanLiteral -> LiteralNode.newInstance(Token.toDesc(memory.u8(node + BooleanLiteral.value) != 0 ? TokenType.TRUE : TokenType.FALSE,
+                            start, end - start), end, memory.u8(node + BooleanLiteral.value) != 0);
+            case OxcLayout.Expression.NullLiteral -> LiteralNode.newInstance(Token.toDesc(TokenType.NULL, start, 4), end);
+            case OxcLayout.Expression.StringLiteral -> OxcLiterals.string(this, node, start, end);
+            case OxcLayout.Expression.TemplateLiteral -> OxcLiterals.template(this, scope, node, depth);
+            case OxcLayout.Expression.ThisExpression -> {
+                frame.flags |= FunctionNode.USES_THIS;
+                scope.addIdentifierReference("this");
+                yield new IdentNode(Token.toDesc(TokenType.THIS, start, 4), end, TokenType.THIS.getNameTS()).setIsThis();
+            }
+            case OxcLayout.Expression.FunctionExpression, OxcLayout.Expression.ArrowFunctionExpression ->
+                OxcFunctions.expression(this, scope, node, depth, tag == OxcLayout.Expression.ArrowFunctionExpression);
+            case OxcLayout.Expression.ConditionalExpression -> {
+                var test = expression(scope, node + ConditionalExpression.test, depth + 1);
+                var yes = expression(scope, node + ConditionalExpression.consequent, depth + 1);
+                var no = expression(scope, node + ConditionalExpression.alternate, depth + 1);
+                yield OxcExpressions.conditional(operatorPosition(TokenType.TERNARY, test, yes), test, yes, no);
+            }
+            case OxcLayout.Expression.AwaitExpression -> {
+                if ((frame.flags & FunctionNode.IS_MODULE) != 0) {
+                    frame.flags |= FunctionNode.IS_ASYNC;
+                }
+                if ((frame.flags & FunctionNode.IS_ASYNC) == 0) {
                     throw unsupported();
                 }
-                yield IRExpressions.literal(text, start, end, 3);
+                yield new UnaryNode(Token.toDesc(TokenType.AWAIT, start, 5), expression(scope, node + AwaitExpression.argument, depth + 1));
+            }
+            case OxcLayout.Expression.ImportMeta -> {
+                if (module == null) {
+                    throw unsupported();
+                }
+                yield new IdentNode(Token.toDesc(TokenType.IMPORT, start, 6), end, IMPORT_META_NAME).setIsImportMeta();
+            }
+            case OxcLayout.Expression.ImportExpression -> {
+                if (memory.u8(node + ImportExpression.phase) != ImportPhase.NONE) {
+                    throw unsupported();
+                }
+                var specifier = expression(scope, node + ImportExpression.source, depth + 1);
+                long options = node + ImportExpression.options;
+                boolean attributes = memory.u8(options) != OxcLayout.Expression.NONE;
+                needsImportAttributes |= attributes || trailingImportComma(specifier.getFinish(), end);
+                var args = attributes ? List.of(specifier, expression(scope, options, depth + 1)) : List.of(specifier);
+                long token = Token.toDesc(TokenType.IMPORT, start, 6);
+                var callee = new IdentNode(token, start + 6, TokenType.IMPORT.getNameTS());
+                yield CallNode.forImport(input.getLineNumber(start), token, start, end, callee, args, com.oracle.js.parser.ir.Module.ImportPhase.Evaluation);
+            }
+            case OxcLayout.Expression.NewExpression -> {
+                var callee = expression(scope, node + NewExpression.callee, depth + 1);
+                var args = expressions(scope, node + NewExpression.arguments, Argument.SIZE, Argument.ALIGN, depth);
+                long token = Token.toDesc(TokenType.NEW, start, 3);
+                var call = CallNode.forNew(input.getLineNumber(callee.getStart()), token, start, end, callee, args);
+                yield new UnaryNode(token, call);
             }
             case OxcLayout.Expression.ParenthesizedExpression, OxcLayout.Expression.TSAsExpression, OxcLayout.Expression.TSSatisfiesExpression,
                             OxcLayout.Expression.TSNonNullExpression, OxcLayout.Expression.TSTypeAssertion -> {
@@ -219,10 +408,30 @@ final class OxcScript {
                             expression(scope, node + LogicalExpression.right, depth + 1));
             case OxcLayout.Expression.AssignmentExpression -> {
                 long left = node + AssignmentExpression.left;
-                if (memory.u8(node + AssignmentExpression.operator) != AssignmentOperator.Assign || memory.u8(left) != AssignmentTarget.AssignmentTargetIdentifier) {
+                if (memory.u8(node + AssignmentExpression.operator) != AssignmentOperator.Assign) {
                     throw unsupported();
                 }
-                yield binary(TokenType.ASSIGN, reference(scope, identifier(memory.i64(left + AssignmentTarget.PAYLOAD))), expression(scope, node + AssignmentExpression.right, depth + 1));
+                var target = switch (memory.u8(left)) {
+                    case AssignmentTarget.AssignmentTargetIdentifier -> reference(scope, identifier(memory.i64(left + AssignmentTarget.PAYLOAD)));
+                    // Oxc inherits the member variants from Expression with their original discriminants.
+                    case AssignmentTarget.StaticMemberExpression, AssignmentTarget.ComputedMemberExpression -> expression(scope, left, depth + 1);
+                    default -> throw unsupported();
+                };
+                yield binary(TokenType.ASSIGN, target, expression(scope, node + AssignmentExpression.right, depth + 1));
+            }
+            case OxcLayout.Expression.UpdateExpression -> {
+                long argument = node + UpdateExpression.argument;
+                if (memory.u8(argument) != SimpleAssignmentTarget.AssignmentTargetIdentifier) {
+                    throw unsupported();
+                }
+                var id = reference(scope, identifier(memory.i64(argument + SimpleAssignmentTarget.PAYLOAD)));
+                boolean prefix = memory.u8(node + UpdateExpression.prefix) != 0;
+                var op = switch (memory.u8(node + UpdateExpression.operator)) {
+                    case UpdateOperator.Increment -> prefix ? TokenType.INCPREFIX : TokenType.INCPOSTFIX;
+                    case UpdateOperator.Decrement -> prefix ? TokenType.DECPREFIX : TokenType.DECPOSTFIX;
+                    default -> throw OxcMemory.malformed();
+                };
+                yield new UnaryNode(Token.toDesc(op, prefix ? start : end - 2, 2), start, end, id);
             }
             case OxcLayout.Expression.UnaryExpression -> {
                 var value = expression(scope, node + UnaryExpression.argument, depth + 1);
@@ -303,6 +512,10 @@ final class OxcScript {
     }
 
     private Expression binary(TokenType op, Expression left, Expression right) {
+        return OxcExpressions.binary(op, operatorPosition(op, left, right), left, right);
+    }
+
+    private int operatorPosition(TokenType op, Expression left, Expression right) {
         int pos = left.getFinish();
         int limit = right.getStart();
         while (pos < limit) {
@@ -322,7 +535,7 @@ final class OxcScript {
             }
         }
         require(pos + op.getLength() <= limit && text.startsWith(op.getName(), pos));
-        return IRExpressions.binary(op, pos, left, right);
+        return pos;
     }
 
     private List<Expression> expressions(Scope scope, long vec, int size, int alignment, int depth) {
@@ -352,8 +565,28 @@ final class OxcScript {
                 throw unsupported();
             }
             var value = expression(scope, prop + ObjectProperty.value, depth + 1);
-            fields[i] = new PropertyNode(id.getToken(), value.getFinish(), id, IRExpressions.inferName(id, value), null, null, false, false, false, false);
+            fields[i] = new PropertyNode(id.getToken(), value.getFinish(), id, OxcExpressions.inferName(id, value), null, null, false, false, false, false);
         }
         return new ObjectNode(Token.toDesc(TokenType.LBRACE, start(node), 1), end(node), Arrays.asList(fields), false);
+    }
+
+    // With import attributes disabled, GraalJS also rejects a trailing comma after one
+    // argument. Oxc omits that token from its AST. Ignore commas within comments.
+    private boolean trailingImportComma(int from, int end) {
+        for (int i = from; i < end - 1; i++) {
+            if (text.charAt(i) == ',') {
+                return true;
+            }
+            if (text.startsWith("/*", i)) {
+                int close = text.indexOf("*/", i + 2);
+                require(close >= 0 && close + 2 < end);
+                i = close + 1;
+            } else if (text.startsWith("//", i)) {
+                while (i < end - 1 && "\r\n\u2028\u2029".indexOf(text.charAt(i)) < 0) {
+                    i++;
+                }
+            }
+        }
+        return false;
     }
 }

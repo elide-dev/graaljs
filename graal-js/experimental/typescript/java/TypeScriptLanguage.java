@@ -19,7 +19,7 @@ import com.oracle.truffle.js.lang.JavaScriptLanguage;
 
 /** Optional adapter. Only explicit "ts" inputs cross the native seam. */
 @TruffleLanguage.Registration(id = "ts", name = "TypeScript", dependentLanguages = "js",
-                characterMimeTypes = {"application/typescript", "application/typescript+typed", "application/typescript+ir", "application/typescript+module"},
+                characterMimeTypes = {"application/typescript", "application/typescript+typed", "application/typescript+strip", "application/typescript+module"},
                 defaultMimeType = "application/typescript")
 public final class TypeScriptLanguage extends TruffleLanguage<TypeScriptLanguage.State> {
     record State(Env env, TypeScriptPaths paths) {
@@ -28,7 +28,7 @@ public final class TypeScriptLanguage extends TruffleLanguage<TypeScriptLanguage
     private static final ContextReference<State> STATE = ContextReference.create(TypeScriptLanguage.class);
 
     @Option(name = "config", category = OptionCategory.USER, stability = OptionStability.STABLE,
-                    help = "Effective tsconfig.json contents for direct TypeScript sources. No configuration files are read.")
+                    help = "Effective tsconfig.json contents for TypeScript sources. No configuration files are read.")
     static final OptionKey<TypeScriptConfig> CONFIG = new OptionKey<>(TypeScriptConfig.DEFAULT, new OptionType<>("TSConfig", TypeScriptConfig::parse));
 
     @Option(name = "config-directory", category = OptionCategory.USER, stability = OptionStability.STABLE,
@@ -36,10 +36,10 @@ public final class TypeScriptLanguage extends TruffleLanguage<TypeScriptLanguage
     static final OptionKey<String> DIRECTORY = new OptionKey<>(".");
 
     @Option(name = "mode", category = OptionCategory.USER, stability = OptionStability.STABLE,
-                    help = "Frontend for TypeScript sources without an explicit MIME type. One of strip, typed or direct.")
+                    help = "Erasure for TypeScript sources without an explicit MIME type. One of strip or typed.")
     static final OptionKey<String> MODE = new OptionKey<>("strip", new OptionType<>("TypeScript mode", value -> switch (value) {
-        case "strip", "typed", "direct" -> value;
-        default -> throw new IllegalArgumentException("Expected strip, typed or direct");
+        case "strip", "typed" -> value;
+        default -> throw new IllegalArgumentException("Expected strip or typed");
     }));
 
     @Override
@@ -53,7 +53,7 @@ public final class TypeScriptLanguage extends TruffleLanguage<TypeScriptLanguage
     }
 
     static TypeScriptPaths paths() {
-        // Low-level embedders can translate DirectIR directly inside a JS-only context.
+        // Low-level embedders can translate an OxcProgram inside a JS-only context.
         State state = STATE.get(null);
         return state == null ? TypeScriptPaths.DEFAULT : state.paths();
     }
@@ -68,9 +68,9 @@ public final class TypeScriptLanguage extends TruffleLanguage<TypeScriptLanguage
     protected CallTarget parse(ParsingRequest request) throws Exception {
         Source input = request.getSource();
         String selected = input.getMimeType() == null ? environment().getOptions().get(MODE) : null;
-        if ("direct".equals(selected) || "application/typescript+ir".equals(input.getMimeType()) || "application/typescript+module".equals(input.getMimeType())) {
+        if ("application/typescript".equals(input.getMimeType()) || "application/typescript+module".equals(input.getMimeType())) {
             if (!request.getArgumentNames().isEmpty()) {
-                throw new TypeScriptSyntaxError("Direct IR does not support named arguments");
+                throw new TypeScriptSyntaxError("The TypeScript frontend does not support named arguments");
             }
             Env env = environment();
             env.initializeLanguage(env.getInternalLanguages().get("js"));
@@ -82,7 +82,7 @@ public final class TypeScriptLanguage extends TruffleLanguage<TypeScriptLanguage
                                 .name(input.getName()).uri(uri).mimeType(input.getMimeType()).cached(input.isCached()).internal(input.isInternal()).build();
             }
             boolean commonJS = JavaScriptLanguage.getCurrentLanguage().getJSContext().getLanguageOptions().commonJSRequire();
-            var result = DirectIR.parse(input, commonJS, paths().options().verbatimModuleSyntax());
+            var result = OxcProgram.parse(input, commonJS, paths().options().verbatimModuleSyntax());
             return new ScriptRoot(this, result.translate(input), input, result.types()).getCallTarget();
         }
         boolean module = input.getName().endsWith(".mts");

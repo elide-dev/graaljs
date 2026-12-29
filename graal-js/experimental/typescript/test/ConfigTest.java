@@ -62,7 +62,7 @@ final class ConfigTest {
         reject(UnsupportedOperationException.class, () -> typed.compilerOptions().paths().clear());
         reject(UnsupportedOperationException.class, () -> typed.compilerOptions().paths().get("@a").clear());
         check(TypeScriptConfig.parse(typed.options(".").get("ts.config")).equals(typed), "escaped paths");
-        try (var context = Context.newBuilder("ts", "js").options(typed.options(".")).option("ts.mode", "direct").build()) {
+        try (var context = Context.newBuilder("ts", "js").options(typed.options(".")).build()) {
             check(context.eval("ts", "const value: number = 42; value").asInt() == 42, "embedded options");
         }
 
@@ -91,22 +91,27 @@ final class ConfigTest {
 
     private static void modes() {
         var spread = Source.newBuilder("ts", "Math.max(...[42, 1])", "spread.ts").buildLiteral();
-        var nativeOnly = Source.newBuilder("ts", "function f(){return <number>\n42;} f()", "assert.ts").buildLiteral();
+        var nativeOnly = Source.newBuilder("ts", "function f(){return <number>\n42;} f()", "assert.ts").mimeType("application/typescript").buildLiteral();
+        var parsed = Source.newBuilder("ts", spread.getCharacters(), "explicit.ts").mimeType("application/typescript").buildLiteral();
         try (var defaults = Context.newBuilder("js", "ts").build();
-                        var direct = Context.newBuilder("js", "ts").option("ts.mode", "direct").build();
                         var typed = Context.newBuilder("js", "ts").option("ts.mode", "typed").build()) {
             check(defaults.eval(spread).asInt() == 42, "plain ts must use stripping");
             check(typed.eval(spread).asInt() == 42, "plain ts with typed mode");
-            check(direct.eval(nativeOnly).asInt() == 42, "native parsing selected by the embedder");
-            check(direct.eval(Source.newBuilder("ts", spread.getCharacters(), "explicit.ts").mimeType("application/typescript").buildLiteral()).asInt() == 42,
-                            "explicit MIME overrides language default");
+            check(defaults.eval(nativeOnly).asInt() == 42, "standard TypeScript source uses the Oxc AST");
+            check(typed.eval(nativeOnly).asInt() == 42, "explicit MIME overrides erasure settings");
             try {
-                direct.parse(spread);
-                throw new AssertionError("Direct mode silently retried with erasure");
+                defaults.parse(parsed);
+                throw new AssertionError("Unsupported syntax silently retried with erasure");
             } catch (PolyglotException error) {
                 check(error.isSyntaxError() && !error.isInternalError(), error);
             }
+            reject(IllegalArgumentException.class, () -> defaults.parse(Source.newBuilder("ts", "1", "old.ts").mimeType("application/typescript+ir").buildLiteral()));
         }
+        reject(IllegalArgumentException.class, () -> {
+            try (var ignored = Context.newBuilder("js", "ts").option("ts.mode", "direct").build()) {
+                throw new AssertionError("Removed mode accepted");
+            }
+        });
     }
 
     static void run() {

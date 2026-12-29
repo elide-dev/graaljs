@@ -7,7 +7,7 @@ import org.graalvm.polyglot.PolyglotException;
 import org.graalvm.polyglot.Source;
 import org.graalvm.polyglot.Value;
 
-/** Run the same programs through GraalJS's own parser and the direct TypeScript frontend. */
+/** Run the same programs through GraalJS's own parser and the Oxc TypeScript frontend. */
 final class FlowTest {
     // Each realm gets its own initial objects so writes and call order are observable.
     private static final String PRELUDE = """
@@ -45,6 +45,9 @@ final class FlowTest {
                     "let ix; for (ix = 3; ix > 0; --ix) ; ix",
                     "let stop = 0; for (;;) { if (++stop === 3) break; } stop",
                     "let a; let b; for (let k = 0; k < 2; ++k) { if (k) b = () => k; else a = () => k; } a() * 10 + b()",
+                    "let captured; for (const n: number = 42;;) { captured = () => n; break; } captured()",
+                    "let turns = 0; do if (++turns < 2) continue; else break; while (true); turns",
+                    "let steps = 0; for (; steps < 3; ++steps) while (true) break; steps",
                     "let doCount = 0; do doCount = doCount + 1; while (false); doCount",
                     "let post = 7; post-- + ++post",
                     "let outer = 0; while (outer < 10) { outer++; if (outer < 4) continue; break; } outer",
@@ -101,13 +104,13 @@ final class FlowTest {
                     "const count = (seed: number) => () => { seed = seed + 1; return seed; }; const counter = count(40); counter(); counter()",
                     "const positive = (n: number): boolean => n > 0; positive(42)",
                     "const shadow = (n: number) => { if (n > 0) { let n = 42; return n; } return 0; }; shadow(1)",
-                    // An arrow body must not consume another expression's operands.
+                    // A nested arrow body starts a new function scope inside the enclosing expression.
                     "20 + ((value: number) => value * 2)(11)",
                     "function combine(a, fn, b) { return fn(a) + b; } combine(10, x => { return x * 2; }, 22)",
                     "const pick = (flag: boolean) => flag ? (x => x) : (x => x + 2); pick(false)(40)");
 
-    private static Source direct(String code) {
-        return Source.newBuilder("ts", code, "flow.ts").mimeType("application/typescript+ir").buildLiteral();
+    private static Source typescript(String code) {
+        return Source.newBuilder("ts", code, "flow.ts").mimeType("application/typescript").buildLiteral();
     }
 
     private static void compare(Context js, Context ts, String code) {
@@ -116,7 +119,7 @@ final class FlowTest {
         Value expected = js.eval("js", reference);
         Value actual;
         try {
-            actual = ts.eval(direct(code));
+            actual = ts.eval(typescript(code));
         } catch (PolyglotException e) {
             throw new AssertionError(code, e);
         }
@@ -131,8 +134,8 @@ final class FlowTest {
 
     private static void rejects(Context ts, String code) {
         try {
-            ts.parse(direct(code));
-            throw new AssertionError("Expected a direct syntax error for " + code);
+            ts.parse(typescript(code));
+            throw new AssertionError("Expected a TypeScript syntax error for " + code);
         } catch (PolyglotException e) {
             if (!e.isSyntaxError() || e.isInternalError()) {
                 throw new AssertionError(code, e);
@@ -164,14 +167,26 @@ final class FlowTest {
     private static void checkMetadata(String code) {
         var input = com.oracle.truffle.api.source.Source.newBuilder("ts", code, "flow.ts").build();
         var expected = TypeScript.parse(code, TypeScript.Mode.TYPED, false).types();
-        var actual = DirectIR.parse(input).types();
+        var actual = OxcProgram.parse(input).types();
         if (actual.isEmpty() || !actual.equals(expected)) {
             throw new AssertionError("Arrow metadata expected " + expected + " got " + actual);
         }
     }
 
+    private static void checkNesting() {
+        // Unbraced for bodies bypass statement vectors and can have no expression children.
+        // Parse only so this checks the reader's own limit before either Truffle backend runs.
+        String loops = "for (;;) ".repeat(128) + ";";
+        OxcProgram.parse(com.oracle.truffle.api.source.Source.newBuilder("ts", loops, "depth.ts").build());
+        for (String source : List.of("for (;;) " + loops, "if (true) ".repeat(129) + ";", "const deepArrow = " + "() => ".repeat(129) + "42;")) {
+            var input = com.oracle.truffle.api.source.Source.newBuilder("ts", source, "depth.ts").build();
+            BoundaryTest.rejects(TypeScriptSyntaxError.class, () -> OxcProgram.parse(input));
+        }
+    }
+
     static void run(boolean bci) {
         checkMetadata();
+        checkNesting();
         comparePrograms(bci, false);
         if (!bci) {
             comparePrograms(false, true);
@@ -197,10 +212,10 @@ final class FlowTest {
             }
             for (String code : List.of("null.value", "box.missing(1)", "values[0]()")) {
                 expectTypeError(js, Source.newBuilder("js", code, "reference.js").buildLiteral());
-                expectTypeError(ts, direct(code));
+                expectTypeError(ts, typescript(code));
             }
             try {
-                ts.eval(direct("failIf(0)"));
+                ts.eval(typescript("failIf(0)"));
                 throw new AssertionError("throw was ignored");
             } catch (PolyglotException e) {
                 if (!e.isGuestException() || e.getGuestObject().asInt() != 1) {

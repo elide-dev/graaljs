@@ -3,9 +3,9 @@ package com.oracle.truffle.js.typescript;
 /**
  * One confined, read-only view over the used portions of an Oxc bump allocator.
  * Addresses are opaque outside this reader. A load must fit in one region, even
- * when the allocator has added multiple chunks. No source pointers are followed.
+ * when the allocator has added multiple chunks. Cooked strings can borrow the input source region.
  */
-abstract class OxcMemory {
+abstract class OxcMemory implements AutoCloseable {
     private final long[] starts;
     private final long[] sizes;
     private int current;
@@ -47,6 +47,11 @@ abstract class OxcMemory {
             }
         }
         throw malformed();
+    }
+
+    @Override
+    public void close() {
+        // FFM segments expire with the owning arena. Raw Native Image reads override this.
     }
 
     abstract int u8(long address);

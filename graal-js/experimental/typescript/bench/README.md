@@ -20,8 +20,8 @@ TS_RELEASE=1 ./run.sh
     --json "$MX_ALT_OUTPUT_ROOT/ts-bci.json"
 ```
 
-The default compares typed erasure followed by GraalJS parsing with direct
-Oxc lowering. Put input paths before `--modes`. To compare revisions, save
+The default compares typed erasure followed by GraalJS parsing with the
+Oxc AST reader. Put input paths before `--modes`. To compare revisions, save
 the reference binaries in a **new** directory. Keep the JDK, supporting
 Graal libraries, processor affinity and input files fixed.
 
@@ -31,14 +31,94 @@ base="$MX_ALT_OUTPUT_ROOT/ts-$(git rev-parse --short HEAD)"
 # After the edit, rebuild the engine if necessary and refresh the frontend.
 TS_RELEASE=1 ./run.sh
 ./bench/parse.py flow.ts modules/async.mts modules/await.cts --base "$base" \
-    --modes direct --rounds 5 --batch 2000 --json "$MX_ALT_OUTPUT_ROOT/ts-compare.json"
+    --modes oxc --rounds 5 --batch 2000 --json "$MX_ALT_OUTPUT_ROOT/ts-compare.json"
 ```
+
+For an ABI 9 baseline built at `e7a159147ba`, add
+`--modes oxc --base-mime application/typescript+ir`. Only the historical JVM
+receives the old MIME type. Using today's MIME on both builds would silently
+select stripping on that baseline.
 
 The JSON records binary digests, JVM flags and raw trials. Each comparison
 checks that the source text hash matches across trials. Run `./check.sh` to
 check semantics. The probe never executes the guest program.
 
-## What each measurement covers
+## Compare each change with Elide
+
+Use the same three trusted smoke programs for both runners. Run from
+`graal-js/experimental/typescript` with the environment in the
+[frontend guide](../README.md#quick-cycle). The native comparison requires
+the Elide GraalVM and GNU toolchain.
+
+```sh
+export JAVA_HOME="$HOME/workspace/labs/WHIPLASH-main/.dev/toolchains/gvm/mise"
+export PATH="$JAVA_HOME/bin:$PATH"
+./check.sh
+./svm/guest.sh
+name="$MX_ALT_OUTPUT_ROOT/ts-$(git rev-parse --short HEAD)-$(date +%s)"
+python3 bench/elide.py --guest "$MX_ALT_OUTPUT_ROOT/ts-guest/oxc-myna-O2.bin" \
+    --json "$name-native.json" --profile-dir "$name-stacks"
+python3 bench/parse.py --smoke "$HOME/workspace/labs/WHIPLASH-main" --jit \
+    --batch 4000 --rounds 3 --json "$name-parse.json"
+```
+
+[elide.py](elide.py) uses the mise pin `1.7.0-rc.4+a98daf4`. It checks the
+version and input hashes before executing `hello.ts`, `docs-discount.ts`
+and `sample.mts` from the checkout's `tools/smoketests`. Use `--elide`
+and `--root` for alternate paths. Omit `--guest` for just the reference
+measurements. Each fresh process gets the original source or its JS control
+in an isolated directory. Both execute as modules with identical stdout.
+The comparison rotates launch order and reports 21-round medians. Wall time
+and peak RSS come from uninstrumented launches. User instructions are
+counted on separate launches. Optional stack profiles use additional
+processes for the discount fixture. The release binary has limited symbols.
+
+Compare TS minus JS **within each host** to estimate the incremental cost
+of loading and executing a TS file. The dedicated guest executable and
+Elide have different startup, GC, library and CLI costs. In particular,
+the Myna C image links the Oxc shared library for both JS and TS launches.
+Some library startup costs are therefore already in its JS control. Retain
+the raw whole-process results alongside the deltas. Tiny wall and RSS
+differences are susceptible to background work and page residency.
+
+### First ABI 10 comparison
+
+On Linux x86-64 with the optimized Haswell image, 21 rounds per host
+and input, the median extra cost of TS over the matching JS program was
+as follows. The first native trial used Myna FFM downcalls. The current
+image uses Myna C imports. The Elide columns below come from the same run
+as the C image. All numbers count user instructions per process.
+
+| Fixture | Elide rc.4 extra | FFM guest extra | C guest extra | C guest reduction vs rc.4 |
+|---|---:|---:|---:|---:|
+| hello.ts | 104,490 | 226,259 | 42,259 | 59.6% |
+| docs-discount.ts | 161,615 | 244,236 | 64,467 | 60.1% |
+| sample.mts | 114,790 | 228,327 | 35,834 | 68.8% |
+
+Linking the parser for both file types moves part of its cost into the JS
+baseline. Across these programs the C guest used 65,434 to 77,845 fewer
+instructions per complete TS launch than the FFM guest. The remaining
+difference in the incremental numbers includes the higher JS startup cost.
+
+| TS program | Elide → C guest instructions | Peak RSS (MiB) | Wall (ms) |
+|---|---:|---:|---:|
+| hello.ts | 9,705,350 → 8,027,281 | 44.44 → 66.53 | 11.09 → 8.27 |
+| docs-discount.ts | 9,992,209 → 8,233,591 | 46.22 → 69.21 | 10.51 → 9.75 |
+| sample.mts | 9,715,503 → 8,029,107 | 44.62 → 66.99 | 10.05 → 8.57 |
+
+The dedicated image used 22–23 MiB more peak RSS. It ran Shenandoah while
+the pinned Elide binary reported Serial GC. Wall-time interquartile ranges
+overlapped on the busy host. Separate stack captures for docs-discount
+showed substantial dynamic-loader and libc activity. Too few samples fell
+in the parser to attribute the instruction difference to individual functions.
+
+The previous JVM frontend at `e7a159147ba` is a separate control. In three
+alternating C1 rounds with 2,500 parses per batch, the new reader allocated
+163–312 fewer caller-thread Java bytes per parse. Instruction count fell
+0.4% for arithmetic and 0.7% for functions. It rose 3.9% for flow and 2.1%
+for the async module. These last two inputs are still regression targets.
+
+## What each JVM measurement covers
 
 * One fresh JVM per file, mode, build and round. Variants rotate order
   between rounds. `Context.parse` consumes a prebuilt, uncached source.
@@ -46,7 +126,16 @@ check semantics. The probe never executes the guest program.
   evaluation, dependency loading and linking.
 * Two warmup batches precede five timed batches with counters disabled.
   The table uses the median of each JVM's median time per parse. Java bytes
-  measure allocations on the caller thread, excluding the Rust arena.
+  measure allocations on the caller thread in the standard C1 run.
+* `--jit` uses a tiered JVM with guest compilation enabled, compact object
+  headers, Shenandoah, a virtual thread and the hermetic shared mimalloc.
+  Java bytes then cover the whole JVM, because the platform allocation
+  counter cannot isolate a virtual thread. Both variants exclude native
+  allocation. `Context.parse` never runs the guest. Use `./run.sh --jit-check`
+  or the no-argument native guest to verify actual Tier 2 compilation.
+* `--smoke` parses the same TS and JS controls as the native comparison.
+  The JVM measurements omit process startup and cannot be directly
+  compared with the CLI totals. Do not mix C1 and JIT results in a series.
 * A separate batch enables `perf stat -e instructions:u` via its control
   FIFO. This includes user-mode work on other JVM threads and counter
   handshakes. JVM startup and warmup run with counters off.
@@ -54,7 +143,7 @@ check semantics. The probe never executes the guest program.
   timing and counting. A fraction of a MiB can easily come from the JVM.
   These figures do not estimate retained memory per parse.
 
-## Local observations
+## Historical measurements before the Oxc AST migration
 
 GraalVM 25.7.0-elide.17 on Linux x86-64 under WSL, AMD Ryzen 9 9950X3D2,
 CPUs 6, 8, 10 and 12. Five rounds of 2,000 parses per batch. JVM settings

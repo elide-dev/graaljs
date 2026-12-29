@@ -159,15 +159,35 @@ def generate(root, output):
                 "    // SAFETY: Oxc's optional repr(u8) discriminant occupies byte zero.",
                 f"    assert!(unsafe {{ std::ptr::from_ref(&absent).cast::<u8>().read() }} == {value});",
             ])
-    # Function.id is inline Option<BindingIdentifier>. Match Oxc's raw reader
-    # and reject toolchains choosing another niche for a missing function name.
+    # Option<identifier>, Option<Vec> and Option<JSStr> use the null pointer niche.
+    # Ask rustc to evaluate each assumption at compile time, including in release.
+    js_str = read(root / "crates/oxc_str/src/js_str.rs")
+    if not re.search(r"#\[repr\(C\)\]\s*pub struct JSStr<'a> \{\s*ptr: NonNull<u8>,\s*len_and_flags: LenAndFlags,", js_str):
+        raise ValueError("Unexpected Oxc JSStr layout")
+    if "len = int32[pos32 + 2]" not in js or "uint8[pos + 12] === 0" not in js:
+        raise ValueError("Unexpected Oxc JSStr length or flag offset")
+    digest.update(js_str.encode())
+    records["JSStr"] = {"ptr": 0, "len": 8, "flags": 12}
+    for ty, offset in [
+        ("BindingIdentifier", "std::mem::offset_of!(BindingIdentifier, name)"),
+        ("LabelIdentifier", "std::mem::offset_of!(LabelIdentifier, name)"),
+        ("oxc_allocator::Vec<ImportDeclarationSpecifier>", "0"),
+        ("oxc_str::JSStr", "0"),
+    ]:
+        rust.extend([
+            f"    let absent: Option<{ty}> = None;",
+            f"    assert!(std::mem::size_of_val(&absent) == std::mem::size_of::<{ty}>());",
+            "    let ptr = std::ptr::from_ref(&absent).cast::<u8>();",
+            f"    let offset = {offset};",
+            "    // SAFETY: read only the initialized null pointer niche of None.",
+            "    assert!(unsafe { ptr.add(offset).cast::<*const u8>().read() }.is_null());",
+        ])
     rust.extend([
-        "    let absent: Option<BindingIdentifier> = None;",
-        "    assert!(std::mem::size_of_val(&absent) == std::mem::size_of::<BindingIdentifier>());",
-        "    let ptr = std::ptr::from_ref(&absent).cast::<u8>();",
-        "    let offset = std::mem::offset_of!(BindingIdentifier, name);",
-        "    // SAFETY: read just the initialized niche, never the padding of None.",
-        "    assert!(unsafe { ptr.add(offset).cast::<*const u8>().read() }.is_null());",
+        "    assert!(std::mem::size_of::<oxc_str::JSStr>() == 16);",
+        "    let value = oxc_str::JSStr::empty();",
+        "    let ptr = std::ptr::from_ref(&value).cast::<u8>();",
+        "    // SAFETY: repr(C) JSStr has a pointer followed by a packed u64 on this target.",
+        "    assert!(unsafe { ptr.add(8).cast::<u64>().read() } == 0);",
         "};",
     ])
     for name in ("Expression", "Statement", "TSAccessibility"):

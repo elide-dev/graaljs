@@ -9,12 +9,12 @@ import org.graalvm.polyglot.Source;
 import org.graalvm.polyglot.io.IOAccess;
 
 public final class Spike {
-    private static Source direct(String text, String name) {
-        return Source.newBuilder("ts", text, name).mimeType("application/typescript+ir").buildLiteral();
+    private static Source oxc(String text, String name) {
+        return Source.newBuilder("ts", text, name).mimeType("application/typescript").buildLiteral();
     }
 
     private static Source source(String name, String text, TypeScript.Mode mode) {
-        String mime = mode == TypeScript.Mode.TYPED ? "application/typescript+typed" : "application/typescript";
+        String mime = mode == TypeScript.Mode.TYPED ? "application/typescript+typed" : "application/typescript+strip";
         return Source.newBuilder("ts", text, name).mimeType(mime).buildLiteral();
     }
 
@@ -42,7 +42,7 @@ public final class Spike {
                             .allowIO(IOAccess.newBuilder().allowHostFileAccess(true).build())
                             .option("js.commonjs-require", "true").option("js.commonjs-require-cwd", entry.getParent().toString())
                             .option("js.esm-eval-returns-exports", "true").build()) {
-                var source = Source.newBuilder("ts", entry.toFile()).mimeType("application/typescript+ir").build();
+                var source = Source.newBuilder("ts", entry.toFile()).mimeType("application/typescript").build();
                 context.eval(source);
             }
             return;
@@ -62,7 +62,10 @@ public final class Spike {
         try (var context = Context.newBuilder("js", "ts").build()) {
             String text = Files.readString(file);
             String name = file.getFileName().toString();
-            var input = args.length == 2 && args[1].equals("--ir") ? direct(text, name) : source(name, text, mode);
+            if (args.length > 2 || args.length == 2 && !args[1].equals("--strip") && !args[1].equals("--typed")) {
+                throw new IllegalArgumentException("Expected file [--strip | --typed | --inspect | --entry]");
+            }
+            var input = args.length == 1 ? oxc(text, name) : source(name, text, mode);
             System.out.println(context.eval(input));
         }
     }

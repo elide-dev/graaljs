@@ -19,8 +19,8 @@ final class AssertionTest {
                     function argument() { order = order * 10 + 3; return 2; }
                     """;
 
-    private static Source direct(String text) {
-        return Source.newBuilder("ts", text, "assertions.ts").mimeType("application/typescript+ir").buildLiteral();
+    private static Source oxc(String text) {
+        return Source.newBuilder("ts", text, "assertions.ts").mimeType("application/typescript").buildLiteral();
     }
 
     private static void check(boolean ok, Object detail) {
@@ -29,8 +29,8 @@ final class AssertionTest {
         }
     }
 
-    private static DirectIR parse(String text) {
-        return DirectIR.parse(com.oracle.truffle.api.source.Source.newBuilder("ts", text, "assertions.ts").build());
+    private static OxcProgram parse(String text) {
+        return OxcProgram.parse(com.oracle.truffle.api.source.Source.newBuilder("ts", text, "assertions.ts").build());
     }
 
     private static void metadata() {
@@ -63,13 +63,13 @@ final class AssertionTest {
 
     private static void compare(Context ts, Context js, String code, String reference) {
         int expected = js.eval("js", reference).asInt();
-        int actual = ts.eval(direct(code)).asInt();
+        int actual = ts.eval(oxc(code)).asInt();
         check(actual == expected, code + " expected " + expected + " got " + actual);
     }
 
     private static void runtimeError(Context ts, String text, String expected) {
         try {
-            ts.eval(direct(text));
+            ts.eval(oxc(text));
             throw new AssertionError("Expected " + expected + " for " + text);
         } catch (PolyglotException e) {
             check(e.isGuestException() && !e.isSyntaxError() && e.getMessage().contains(expected), e);
@@ -103,17 +103,17 @@ final class AssertionTest {
             compare(ts, js, "const make = () => <{value: number}>{value: 42}; make().value", "const make = () => ({value: 42}); make().value");
             compare(ts, js, "function read(){return <number>\n42;} read()", "function read(){return 42;} read()");
             String arrow = "(π: number) => π as number";
-            ts.eval(direct("const reflect = (" + arrow + ") satisfies (x: number) => number;"));
+            ts.eval(oxc("const reflect = (" + arrow + ") satisfies (x: number) => number;"));
             check(ts.eval("js", "reflect.name").asString().equals("reflect"), "erased function name");
             check(ts.eval("js", "reflect.toString()").asString().equals(arrow), "erased function source");
-            var module = ts.eval(direct("export default await Promise.resolve(42 as const) as number;"));
+            var module = ts.eval(oxc("export default await Promise.resolve(42 as const) as number;"));
             check(module.getMember("default").asInt() == 42, module);
             runtimeError(ts, "null!.value", "TypeError");
             runtimeError(ts, "missing! as number", "ReferenceError");
             for (String text : List.of("1 as", "1 satisfies", "<number>", "value as import('./types').",
                             "obj?.value!", "obj!.value?.()", "x! = 1", "++x!", "x as const satisfies")) {
                 try {
-                    ts.parse(direct(text));
+                    ts.parse(oxc(text));
                     throw new AssertionError("Expected a syntax error for " + text);
                 } catch (PolyglotException e) {
                     check(e.isSyntaxError() && !e.isInternalError(), e);

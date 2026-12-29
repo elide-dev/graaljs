@@ -7,7 +7,7 @@ import org.graalvm.polyglot.Context;
 import org.graalvm.polyglot.PolyglotException;
 import org.graalvm.polyglot.Source;
 
-/** Compare direct object bindings with GraalJS's own parser in a separate realm. */
+/** Compare oxc object bindings with GraalJS's own parser in a separate realm. */
 final class DestructuringTest {
     private static final String PRELUDE = """
                     const trace = [];
@@ -54,8 +54,8 @@ final class DestructuringTest {
         }
     }
 
-    private static Source direct(String text) {
-        return Source.newBuilder("ts", text, "destructuring.ts").mimeType("application/typescript+ir").buildLiteral();
+    private static Source oxc(String text) {
+        return Source.newBuilder("ts", text, "destructuring.ts").mimeType("application/typescript").buildLiteral();
     }
 
     private static void metadata() {
@@ -63,7 +63,7 @@ final class DestructuringTest {
                         "let { value: n }: {value: number} = {value: 42}; n",
                         "const { f }: { f: (x: number) => number } = {f: (x: number) => x}; f(42)")) {
             var source = com.oracle.truffle.api.source.Source.newBuilder("ts", text, "bindings.ts").build();
-            var types = DirectIR.parse(source).types();
+            var types = OxcProgram.parse(source).types();
             var expected = TypeScript.parse(text, TypeScript.Mode.TYPED, false).types();
             check(!types.isEmpty() && types.equals(expected), text + " expected " + expected + " got " + types);
             var first = types.getFirst();
@@ -86,12 +86,12 @@ final class DestructuringTest {
 
     private static void compareFailure(Context ts, Context js, String text, String kind) {
         expectFailure(js, Source.newBuilder("js", text, "bindings.js").buildLiteral(), kind);
-        expectFailure(ts, direct(text), kind);
+        expectFailure(ts, oxc(text), kind);
     }
 
     private static void compare(Context ts, Context js, String text, String javascript) {
         int expected = js.eval("js", javascript).asInt();
-        int actual = ts.eval(direct(text)).asInt();
+        int actual = ts.eval(oxc(text)).asInt();
         check(expected == 42 && actual == expected, text + " expected " + expected + " got " + actual);
     }
 
@@ -129,7 +129,7 @@ final class DestructuringTest {
                             "for (let {x} = {x: 0}; x < 1; ++x) {}", "for (const {x}: Pair = obj; x; ) {}",
                             "const [x] = arr;", "({ x } = obj);", "function f({ x }) { return x; }")) {
                 try {
-                    ts.parse(direct(text));
+                    ts.parse(oxc(text));
                     throw new AssertionError("Expected a syntax error for " + text);
                 } catch (PolyglotException e) {
                     check(e.isSyntaxError() && !e.isInternalError(), e);
@@ -146,10 +146,10 @@ final class DestructuringTest {
         }
         try (var ts = Context.newBuilder("js", "ts").allowExperimentalOptions(true)
                         .option("js.bci", Boolean.toString(bci)).option("js.esm-eval-returns-exports", "true").build()) {
-            var ns = ts.eval(direct(MODULE));
+            var ns = ts.eval(oxc(MODULE));
             check(ns.getMemberKeys().equals(Set.of("one", "right", "total", "bump")), ns.getMemberKeys());
             check(ns.getMember("total").asInt() == 42 && ns.invokeMember("bump").asInt() == 43 && ns.getMember("total").asInt() == 43, ns);
-            var awaited = ts.eval(direct("const { default: answer } = await Promise.resolve({default: 42}); export { answer };"));
+            var awaited = ts.eval(oxc("const { default: answer } = await Promise.resolve({default: 42}); export { answer };"));
             check(awaited.getMember("answer").asInt() == 42, awaited);
         }
         System.out.println("PASS flat object bindings, evaluation order, TDZ, capture and live exports, js.bci=" + bci);

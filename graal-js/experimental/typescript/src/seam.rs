@@ -9,10 +9,9 @@ pub(super) mod bindings {
 bindings::assert_implementations!(bindings);
 include!(concat!(env!("OUT_DIR"), "/myna/layout.rs"));
 
-use crate::direct::{Goal, Output};
+use crate::native::Goal;
 use bindings::{OxcRegion, OxcView, ParseArena};
 use oxc_allocator::Allocator;
-use oxc_ast::ast::Program;
 
 // Negative statuses are bridge failures. Positive statuses are guest errors.
 // Never unwind a parser panic through the C ABI into the JVM.
@@ -85,7 +84,6 @@ unsafe extern "C" fn graaljs_ts_parse_free(data: *mut u8, len: usize) {
 #[derive(Default)]
 struct Lease {
     arena: Allocator,
-    root: *const u8,
     regions: Vec<OxcRegion>,
     diagnostic: String,
 }
@@ -97,14 +95,13 @@ fn empty_view() -> OxcView {
     view
 }
 
-fn publish_records(view: &mut OxcView, result: Result<&mut [bindings::IrOp], i32>) {
-    match result {
-        Ok(records) => {
-            view.recordCount = records.len();
-            view.records = records.as_mut_ptr();
-        }
-        Err(status) => view.status = status as u32,
-    }
+fn diagnostic(lease: &mut Lease, status: u32, message: String) -> OxcView {
+    let mut view = empty_view();
+    lease.diagnostic = message;
+    view.status = status;
+    view.diagnostic = lease.diagnostic.as_mut_ptr();
+    view.diagnosticBytes = lease.diagnostic.len();
+    view
 }
 
 fn prepare(lease: &mut Lease, text: &str, flags: u32) -> Result<OxcView, i32> {
@@ -125,12 +122,7 @@ fn prepare(lease: &mut Lease, text: &str, flags: u32) -> Result<OxcView, i32> {
                     view.factCount = facts.len();
                 }
             }
-            Err(message) => {
-                lease.diagnostic = message;
-                view.status = 1;
-                view.diagnostic = lease.diagnostic.as_mut_ptr();
-                view.diagnosticBytes = lease.diagnostic.len();
-            }
+            Err(message) => return Ok(diagnostic(lease, 1, message)),
         }
         return Ok(view);
     }
@@ -143,31 +135,35 @@ fn prepare(lease: &mut Lease, text: &str, flags: u32) -> Result<OxcView, i32> {
         6 => Goal::CommonJs,
         _ => return Err(INVALID),
     };
-    match crate::direct::parse(&lease.arena, text, goal, flags & VERBATIM != 0) {
-        Err(status) => view.status = status as u32,
-        Ok(Output::Records(ops)) => publish_records(&mut view, Ok(ops)),
-        Ok(Output::Ast(program, facts)) => {
-            if !facts.is_empty() {
-                view.facts = facts.as_mut_ptr();
-                view.factCount = facts.len();
-            }
-            lease.root = ptr::from_ref(program).cast();
-            view.root = lease.root.cast_mut();
-            // Take this snapshot after the last allocation. These are bounds,
-            // not byte strings: padding and inactive enum payloads are unreadable.
-            lease.regions = lease
-                .arena
-                .used_ranges()
-                .into_iter()
-                .map(|range| OxcRegion {
-                    base: range.start.cast_mut(),
-                    bytes: range.end.addr() - range.start.addr(),
-                })
-                .collect();
-            view.regions = lease.regions.as_mut_ptr();
-            view.regionCount = lease.regions.len();
-        }
+    let parsed = match crate::native::parse(&lease.arena, text, goal, flags & VERBATIM != 0) {
+        Err((status, message)) => return Ok(diagnostic(lease, status, message)),
+        Ok(parsed) => parsed,
+    };
+    if !parsed.facts.is_empty() {
+        view.facts = parsed.facts.as_mut_ptr();
+        view.factCount = parsed.facts.len();
     }
+    if !parsed.unused.is_empty() {
+        view.unused = parsed.unused.as_mut_ptr();
+        view.unusedCount = parsed.unused.len();
+    }
+    view.isModule = u32::from(parsed.program.source_type.is_module());
+    view.root = ptr::from_ref(parsed.program).cast_mut().cast();
+    // Take this snapshot after the last allocation. These are bounds,
+    // not byte strings: padding and inactive enum payloads are unreadable.
+    // The caller already owns the source. Keep that separate from the
+    // chunk directory so a single-chunk AST needs no region lookups.
+    lease.regions = lease
+        .arena
+        .used_ranges()
+        .into_iter()
+        .map(|range| OxcRegion {
+            base: range.start.cast_mut(),
+            bytes: range.end.addr() - range.start.addr(),
+        })
+        .collect();
+    view.regions = lease.regions.as_mut_ptr();
+    view.regionCount = lease.regions.len();
     Ok(view)
 }
 
@@ -213,35 +209,6 @@ unsafe extern "C" fn graaljs_ts_open(
                 *view = result;
                 *arena = Box::into_raw(lease).cast();
             }
-            0
-        }
-        Ok(Err(status)) => status,
-        Err(_) => PANIC,
-    }
-}
-
-#[unsafe(no_mangle)]
-unsafe extern "C" fn graaljs_ts_project(arena: *const ParseArena, view: *mut OxcView) -> i32 {
-    if arena.is_null() || view.is_null() {
-        return INVALID;
-    }
-    let result = std::panic::catch_unwind(|| {
-        // SAFETY: the caller holds the confined lease and original input.
-        // Never take the Program pointer back from the foreign descriptor.
-        let lease = unsafe { &*arena.cast::<Lease>() };
-        if lease.root.is_null() {
-            return Err(INVALID);
-        }
-        // SAFETY: only a checked, arena-allocated Program can populate root.
-        let program = unsafe { &*lease.root.cast::<Program<'_>>() };
-        let mut output = empty_view();
-        publish_records(&mut output, crate::direct::project(&lease.arena, program));
-        Ok(output)
-    });
-    match result {
-        Ok(Ok(output)) => {
-            // SAFETY: the caller supplies an exclusive writable output cell.
-            unsafe { *view = output };
             0
         }
         Ok(Err(status)) => status,
@@ -307,34 +274,74 @@ mod tests {
             let status =
                 unsafe { graaljs_ts_open(code.as_ptr(), code.len(), flags, &mut arena, &mut view) };
             assert_eq!(status, INVALID);
-            assert!(arena.is_null() && view.root.is_null() && view.recordCount == 0);
+            assert!(arena.is_null() && view.root.is_null() && view.unusedCount == 0);
         }
     }
 
     #[test]
-    fn borrowed_root_and_projection_share_one_lease() {
-        let code = "const x: number = (40 + 2); x";
+    fn borrowed_root_facts_and_unused_bindings_share_one_lease() {
+        use oxc_ast::ast::Program;
+        let code = "import {x, y} from 'm'; const v: number = (x + 2); v";
         let mut view = empty_view();
         // SAFETY: the Myna scope holds input and the descriptor through the last inspection.
         unsafe {
-            bindings::ownership::ParseArena::with_create(code.as_bytes(), 0, &mut view, |owner| {
+            bindings::ownership::ParseArena::with_create(code.as_bytes(), 0, &mut view, |_| {
                 assert_eq!(view.status, 0);
-                assert!(view.records.is_null() && !view.root.is_null());
-                assert!(
-                    view.regions()
-                        .iter()
-                        .any(|r| (r.base.addr()..r.base.addr() + r.bytes)
-                            .contains(&view.root.addr()))
-                );
+                assert_eq!(view.isModule, 1);
+                for address in [view.root.addr(), view.facts.addr(), view.unused.addr()] {
+                    assert!(
+                        view.regions()
+                            .iter()
+                            .any(|r| (r.base.addr()..r.base.addr() + r.bytes).contains(&address))
+                    );
+                }
                 assert_eq!(view.facts().len(), 2);
+                assert_eq!(view.unused(), [code.find('y').unwrap() as u32]);
                 let program = &*view.root.cast::<Program<'_>>();
                 assert_eq!(program.source_text.as_ptr(), code.as_ptr());
-                assert_eq!(graaljs_ts_project(owner.borrow().as_ptr(), &mut view), 0);
-                assert!(view.root.is_null());
-                assert_eq!(
-                    view.records().iter().map(|op| op.tag).collect::<Vec<_>>(),
-                    [6, 1, 1, 4, 3, 7, 2, 5]
-                );
+                assert!(program.source_type.is_module());
+                assert_eq!(program.body.len(), 3);
+            })
+            .unwrap();
+        }
+    }
+
+    #[test]
+    fn cooked_literal_bytes_borrow_the_source_or_an_arena_chunk() {
+        use oxc_ast::ast::{Expression, Program, Statement};
+        // Identity escapes can borrow source bytes. Unicode escapes, including
+        // lone surrogates, can require a separate arena-backed WTF-8 string.
+        let code = r"0; 'plain'; '\''; '\qed'; '\n'; '\u{1f680}'; '\ud800'; ''";
+        let mut view = empty_view();
+        // SAFETY: the scope holds all regions live until the closure returns.
+        unsafe {
+            bindings::ownership::ParseArena::with_create(code.as_bytes(), 0, &mut view, |_| {
+                assert_eq!(view.status, 0);
+                let program = &*view.root.cast::<Program<'_>>();
+                let regions = view.regions();
+                let source = code.as_ptr().addr();
+                assert_eq!(regions.len(), 1);
+                assert_ne!(regions[0].base.cast_const(), code.as_ptr());
+                for expr in &program.body[1..] {
+                    let Statement::ExpressionStatement(stmt) = expr else {
+                        panic!()
+                    };
+                    let Expression::StringLiteral(literal) = &stmt.expression else {
+                        panic!()
+                    };
+                    let bytes = literal.value.as_bytes();
+                    if !bytes.is_empty() {
+                        let start = bytes.as_ptr().addr();
+                        let end = start + bytes.len();
+                        assert!(
+                            (source <= start && end <= source + code.len())
+                                || regions
+                                    .iter()
+                                    .any(|r| r.base.addr() <= start
+                                        && end <= r.base.addr() + r.bytes)
+                        );
+                    }
+                }
             })
             .unwrap();
         }
@@ -348,7 +355,8 @@ mod tests {
             ("const x: = 1", 16, 1),
             ("const x: = 1", 0, 1),
             ("export {}", 2, 1),
-            ("import 'ok'; export default new Foo(...args)", 1, 2),
+            ("enum T { X }", 0, 2),
+            ("import 'ok'; export default new Foo(...args)", 1, 0),
             ("return 42;", 4, 0),
             ("import type { X } from 'absent'; return 42;", 6, 0),
         ] {
@@ -359,23 +367,21 @@ mod tests {
                     code.as_bytes(),
                     flags,
                     &mut view,
-                    |owner| {
+                    |_| {
                         assert_eq!(view.status, expected, "{code}");
-                        assert_eq!(
-                            graaljs_ts_project(owner.borrow().as_ptr(), &mut empty_view()),
-                            INVALID
-                        );
                         if expected != 0 {
+                            assert!(view.root.is_null() && view.regions.is_null());
                             assert_eq!(
-                                (view.recordCount, view.editCount, view.factCount),
+                                (view.unusedCount, view.editCount, view.factCount),
                                 (0, 0, 0)
                             );
-                            assert_eq!(view.diagnosticBytes > 0, flags == 16);
+                            assert!(!str::from_utf8(view.diagnostic()).unwrap().is_empty());
                         } else if flags >= 16 {
                             assert_eq!(view.editCount, 1);
                             assert_eq!(view.factCount, if flags == 32 { 2 } else { 0 });
                         } else {
-                            assert_eq!((view.records()[0].tag, view.records()[1].tag), (1, 16));
+                            assert!(!view.root.is_null());
+                            assert_eq!(view.isModule, u32::from(flags == 1));
                         }
                     },
                 )

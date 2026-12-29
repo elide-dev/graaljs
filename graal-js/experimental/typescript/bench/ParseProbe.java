@@ -9,6 +9,7 @@ import java.lang.management.ManagementFactory;
 import java.nio.file.Files;
 import java.nio.file.Path;
 import java.util.Arrays;
+import java.util.concurrent.FutureTask;
 
 import org.graalvm.polyglot.Context;
 import org.graalvm.polyglot.Source;
@@ -35,18 +36,41 @@ public final class ParseProbe {
     }
 
     public static void main(String[] args) throws Exception {
+        if (Boolean.getBoolean("ts.bench.virtual")) {
+            var task = new FutureTask<Void>(() -> {
+                if (!Thread.currentThread().isVirtual()) {
+                    throw new IllegalStateException("Expected virtual thread");
+                }
+                run(args);
+                return null;
+            });
+            Thread.startVirtualThread(task);
+            task.get();
+        } else {
+            run(args);
+        }
+    }
+
+    private static long allocated(com.sun.management.ThreadMXBean bean) {
+        // ThreadMXBean has no per-virtual-thread allocation counter.
+        return Thread.currentThread().isVirtual() ? bean.getTotalThreadAllocatedBytes() : bean.getCurrentThreadAllocatedBytes();
+    }
+
+    private static void run(String[] args) throws Exception {
         String mime = switch (args[0]) {
-            case "direct" -> "application/typescript+ir";
+            case "module" -> "application/typescript+module";
+            case "js" -> "application/javascript+module";
+            case "oxc" -> System.getProperty("ts.bench.mime", "application/typescript");
             case "typed" -> "application/typescript+typed";
-            case "strip" -> "application/typescript";
+            case "strip" -> "application/typescript+strip";
             default -> throw new IllegalArgumentException(args[0]);
         };
         var file = Path.of(args[1]);
         var text = Files.readString(file);
-        var input = Source.newBuilder("ts", text, file.getFileName().toString()).mimeType(mime).cached(false).buildLiteral();
+        var input = Source.newBuilder("js".equals(args[0]) ? "js" : "ts", text, file.getFileName().toString()).mimeType(mime).cached(false).buildLiteral();
         int count = Integer.parseInt(args[4]);
         var bean = (com.sun.management.ThreadMXBean) ManagementFactory.getThreadMXBean();
-        if (bean.getCurrentThreadAllocatedBytes() < 0) {
+        if (allocated(bean) < 0) {
             throw new IllegalStateException("Thread allocation accounting unavailable");
         }
         try (var context = Context.newBuilder("js", "ts").allowExperimentalOptions(true)
@@ -60,11 +84,11 @@ public final class ParseProbe {
             var ns = new long[5];
             var bytes = new long[ns.length];
             for (int i = 0; i < ns.length; i++) {
-                long allocated = bean.getCurrentThreadAllocatedBytes();
+                long allocated = allocated(bean);
                 long start = System.nanoTime();
                 parse(context, input, count);
                 ns[i] = System.nanoTime() - start;
-                bytes[i] = bean.getCurrentThreadAllocatedBytes() - allocated;
+                bytes[i] = allocated(bean) - allocated;
             }
             counter(control, ack, "enable");
             parse(context, input, count);

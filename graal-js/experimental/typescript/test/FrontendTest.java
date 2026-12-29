@@ -20,12 +20,12 @@ public final class FrontendTest {
                     add(...box.value)
                     """;
 
-    private static Source direct(String text, String name) {
-        return Source.newBuilder("ts", text, name).mimeType("application/typescript+ir").buildLiteral();
+    private static Source oxc(String text, String name) {
+        return Source.newBuilder("ts", text, name).mimeType("application/typescript").buildLiteral();
     }
 
     private static Source source(String name, String text, TypeScript.Mode mode) {
-        String mime = mode == TypeScript.Mode.TYPED ? "application/typescript+typed" : "application/typescript";
+        String mime = mode == TypeScript.Mode.TYPED ? "application/typescript+typed" : "application/typescript+strip";
         return Source.newBuilder("ts", text, name).mimeType(mime).buildLiteral();
     }
 
@@ -72,48 +72,48 @@ public final class FrontendTest {
     private static void sharedNames(Context context) {
         String code = "const κόσμος = 42; const box = {κόσμος}; box.κόσμος";
         var input = com.oracle.truffle.api.source.Source.newBuilder("ts", code, "names.ts").build();
-        var statements = DirectIR.parse(input).root().getBody().getStatements();
+        var statements = OxcProgram.parse(input).root().getBody().getStatements();
         var declaration = ((VarNode) statements.getFirst()).getName();
         var access = (AccessNode) ((ExpressionStatement) statements.getLast()).getExpression();
         check(declaration.getNameTS() == access.getPropertyTS(), "Expected the same spelling to share storage");
         check(declaration.getStart() < access.getStart(), "Each occurrence needs its own source position");
-        check(context.eval(direct(code, "names.ts")).asInt() == 42, code);
+        check(context.eval(oxc(code, "names.ts")).asInt() == 42, code);
         // Aa and BB have the same Java hash. Identical names can also be bound in unrelated scopes.
         String nested = "const Aa = 40; const BB = 2; function add(Aa: number) {return Aa + BB;} add(Aa)";
-        check(context.eval(direct(nested, "collision.ts")).asInt() == 42, nested);
+        check(context.eval(oxc(nested, "collision.ts")).asInt() == 42, nested);
     }
 
     private static void verifyDirect(Context context) {
         sharedNames(context);
         String text = "/* 🚀 */ const π: number = 20;\nconst extra: number = 1; (π + extra) * 2";
-        context.parse(direct("", "empty.ts"));
-        var input = com.oracle.truffle.api.source.Source.newBuilder("ts", text, "direct.ts").build();
-        var ir = DirectIR.parse(input);
+        context.parse(oxc("", "empty.ts"));
+        var input = com.oracle.truffle.api.source.Source.newBuilder("ts", text, "arithmetic.ts").build();
+        var ir = OxcProgram.parse(input);
         var typed = TypeScript.parse(text, TypeScript.Mode.TYPED, false);
         check(ir.types().equals(typed.types()), ir.types());
-        check(context.eval(direct(text, "direct.ts")).asInt() == 42, text);
+        check(context.eval(oxc(text, "arithmetic.ts")).asInt() == 42, text);
         for (String expr : List.of("1 + 2 * 3", "10 / 4", "3 - 5", "19 % 7", "π + 22", "2.5 * 4", "0 / 0", "0xffffffff + 1")) {
             double expected = context.eval("js", expr).asDouble();
-            double actual = context.eval(direct(expr, "expr.ts")).asDouble();
+            double actual = context.eval(oxc(expr, "expr.ts")).asDouble();
             check(Double.compare(expected, actual) == 0, expr);
         }
         // These operators use Oxc discriminants and the original token spans.
         for (String expr : List.of("2 ** 3 ** 2", "1 << 7", "-20 >> 2", "-20 >>> 2", "42 | 3", "45 ^ 7", "31 & 15",
                         "1 /* + */ + 41", "40 // +\n+ 2", "40\u00a0+ 2", "41 + /* 🚀 */ 1", "40 + +2", "40 - -2")) {
             double expected = context.eval("js", expr).asDouble();
-            check(Double.compare(expected, context.eval(direct(expr, "operators.ts")).asDouble()) == 0, expr);
+            check(Double.compare(expected, context.eval(oxc(expr, "operators.ts")).asDouble()) == 0, expr);
         }
         for (String expr : List.of("typeof absent === 'undefined'", "typeof 42 === 'number'", "void(42) === undefined",
                         "'value' in {value: 42}", "[] instanceof Array")) {
-            check(context.eval(direct(expr, "operators.ts")).asBoolean(), expr);
+            check(context.eval(oxc(expr, "operators.ts")).asBoolean(), expr);
         }
-        check(context.eval(direct("typeof (42 as number) === 'number'", "typeof.ts")).asBoolean(), "erased typeof");
+        check(context.eval(oxc("typeof (42 as number) === 'number'", "typeof.ts")).asBoolean(), "erased typeof");
         for (String bad : List.of("const let = 1; let", "const a = 1; const a = 2;", "const a: = 1;", "var a;", "function f(...x) {}",
                         "const x: number | = 1;", "'use strict'; 2", "42 as")) {
-            expectSyntaxError(context, direct(bad, "unsupported.ts"));
+            expectSyntaxError(context, oxc(bad, "unsupported.ts"));
         }
         try {
-            context.eval(direct("before; const before: number = 1;", "tdz.ts"));
+            context.eval(oxc("before; const before: number = 1;", "tdz.ts"));
             throw new AssertionError("Expected a temporal dead zone error");
         } catch (PolyglotException e) {
             check(e.isGuestException() && e.getMessage().contains("ReferenceError"), e);
@@ -164,7 +164,7 @@ public final class FrontendTest {
                 }
             }
         }
-        System.out.println("PASS direct IR, strip and typed, js.bci=" + bci);
+        System.out.println("PASS Oxc AST, strip and typed, js.bci=" + bci);
     }
 
     // Fixed Cartesian corpus. Include signed zero, non-finite values and large integers.
@@ -179,7 +179,7 @@ public final class FrontendTest {
                     double expected = context.eval("js", expr).asDouble();
                     String name = "result" + count++;
                     String text = "const " + name + ": number = " + expr + "; " + name;
-                    var ir = direct(text, "case.ts");
+                    var ir = oxc(text, "case.ts");
                     double actual = context.eval(ir).asDouble();
                     check(Double.compare(actual, expected) == 0, text + " expected " + expected + " got " + actual);
                 }
@@ -193,12 +193,12 @@ public final class FrontendTest {
             String value = option.equals("js.ecmascript-version") ? "2020" : "true";
             try (var context = Context.newBuilder("js", "ts").allowExperimentalOptions(true)
                             .option("js.bci", Boolean.toString(bci)).option(option, value).build()) {
-                expectSyntaxError(context, direct("const x: number = 1_000; x", "legacy.ts"));
+                expectSyntaxError(context, oxc("const x: number = 1_000; x", "legacy.ts"));
             }
         }
         try (var context = Context.newBuilder("js", "ts").allowExperimentalOptions(true)
                         .option("js.bci", Boolean.toString(bci)).option("js.ecmascript-version", "2021").build()) {
-            check(context.eval(direct("1_000", "modern.ts")).asInt() == 1000, "ES2021");
+            check(context.eval(oxc("1_000", "modern.ts")).asInt() == 1000, "ES2021");
         }
     }
 

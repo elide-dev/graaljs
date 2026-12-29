@@ -23,7 +23,7 @@ enum TypeScriptCommonJS implements CommonJSRequireBuiltin.ModuleParser {
 
     @Override
     public ParsedModule parse(JSRealm realm, Source source) {
-        String path = DirectIR.fileName(source);
+        String path = OxcProgram.fileName(source);
         if (path.endsWith(".mjs")) {
             return ParsedModule.esm(TypeScriptResolver.javaScriptModule(realm.getContext(), source, realm.getModuleLoader(), null));
         }
@@ -31,7 +31,7 @@ enum TypeScriptCommonJS implements CommonJSRequireBuiltin.ModuleParser {
             return null;
         }
         try {
-            var result = DirectIR.parse(source, true, TypeScriptLanguage.paths().options().verbatimModuleSyntax());
+            var result = OxcProgram.parse(source, true, TypeScriptLanguage.paths().options().verbatimModuleSyntax());
             if (!result.commonJS()) {
                 var data = result.translateModule(realm.getContext(), source);
                 return ParsedModule.esm(new TypeScriptModuleRecord(data, realm.getModuleLoader(), null, result.types()));

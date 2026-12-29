@@ -12,7 +12,7 @@ import org.graalvm.polyglot.io.IOAccess;
 
 /** Opt-in CommonJS file entries use the same wrapper bindings and module cache as require(). */
 final class CommonJSTest {
-    private static final String DIRECT = "application/typescript+ir";
+    private static final String OXC = "application/typescript";
     private static final String EXPECTED = "true,true,true,true,1,42";
 
     private static void check(boolean ok, Object detail) {
@@ -22,7 +22,7 @@ final class CommonJSTest {
     }
 
     private static Source file(Path dir, String name) throws IOException {
-        return Source.newBuilder("ts", dir.resolve(name).toFile()).mimeType(DIRECT).build();
+        return Source.newBuilder("ts", dir.resolve(name).toFile()).mimeType(OXC).build();
     }
 
     private static void fixtures(Path dir) throws IOException {
@@ -51,7 +51,7 @@ final class CommonJSTest {
                         const privateValue: number = 1;
                         module.exports = () => require('../dep.ts');
                         """);
-        // Ordinary JS syntax outside the direct grammar must keep using the JS parser.
+        // Ordinary JS syntax outside the oxc grammar must keep using the JS parser.
         Files.writeString(dir.resolve("plain.js"), "module.exports = function (x = 0) { return x * 2; };");
         Files.writeString(dir.resolve("replace.cts"), """
                         const privateValue: number = 42;
@@ -106,10 +106,10 @@ final class CommonJSTest {
 
     private static void wrappers(Context context, Path dir) throws IOException {
         for (int i = 0; i < 2; ++i) {
-            var literal = Source.newBuilder("ts", "module.exports = " + i, "literal.cts").mimeType("application/typescript+ir").buildLiteral();
+            var literal = Source.newBuilder("ts", "module.exports = " + i, "literal.cts").mimeType("application/typescript").buildLiteral();
             check(context.eval(literal).asInt() == i, "reused a different in-memory module with the same display name");
         }
-        var empty = Source.newBuilder("ts", "", "empty.cts").mimeType("application/typescript+ir").buildLiteral();
+        var empty = Source.newBuilder("ts", "", "empty.cts").mimeType("application/typescript").buildLiteral();
         check(context.eval(empty).getMemberKeys().isEmpty(), "empty CommonJS exports");
         var exported = context.eval(file(dir, "replace.cts"));
         check(exported.getMember("answer").asInt() == 42, exported);

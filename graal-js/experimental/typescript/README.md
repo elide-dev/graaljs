@@ -21,11 +21,11 @@ export CARGO_TARGET_DIR=/build/caches/cargo/graaljs-ts
 mx build --dependencies GRAALJS,TRUFFLE_RUNTIME
 cd experimental/typescript
 ./run.sh example.ts --strip
-./run.sh example.ts
+./run.sh example.ts --typed
 ./run.sh example.ts --inspect
-./run.sh direct.ts --ir
-./run.sh functions.ts --ir
-./run.sh flow.ts --ir
+./run.sh arithmetic.ts
+./run.sh functions.ts
+./run.sh flow.ts
 ./run.sh modules/entry.mts --entry
 ./run.sh modules/async.mts --entry
 ./run.sh modules/generics.mts --entry
@@ -46,7 +46,7 @@ uses `await(42)` to select ES module execution even with CommonJS enabled.
 trusted programs. `--inspect` prints the type tree and three numeric guard
 candidates for `example.ts` without executing it. After frontend changes,
 rerun just the command of interest. Cargo generates Rust ABI checks and Java
-FFM bindings from [typescript.seam](typescript.seam) (ABI 9).
+FFM bindings from [typescript.seam](typescript.seam) (ABI 10).
 [generate-layout.py](generate-layout.py) uses offline Cargo metadata to find the
 exact Oxc Git dependency. It reads the fork's `ast_tools` layout assertions,
 enum definitions, arena vector layout and raw-transfer discriminants. A source
@@ -60,7 +60,7 @@ this JVM.
 NODE_TS_FIXTURES="$HOME/workspace/testsuite/suites/node/test/fixtures/typescript" ./check.sh
 ```
 
-The no-argument runner tests direct IR, strip and typed modes on the AST and
+The no-argument runner tests Oxc AST execution, strip and typed erasure on the AST and
 bytecode interpreters. When `NODE_TS_FIXTURES` is set, the harness walks
 all `.ts`, `.mts` and `.cts` files there. The current Node snapshot has
 77 files. Each mode accepts 71 and returns a guest syntax error for six.
@@ -115,16 +115,23 @@ identity in the shared library.
 
 Oxc's parser needs syntax, spans and identifier hashes for semantic analysis.
 The standalone build disables its optional regular expression AST. GraalJS
-validates regex patterns after erasure. Direct mode still rejects regex
+validates regex patterns after erasure. The AST reader rejects regex
 literals. The frontend uses no transformer, code generator, linter, CFG or
 serialized AST. Oxc's AST crate still depends on regular expression types.
 
 ## Configure a context
 
-Plain `ts` input uses stripping. Set `ts.mode` to `strip`, `typed` or `direct`
-to choose the default for a context. A source with an explicit MIME type
-always selects that frontend. Direct parsing uses the original source,
-including its positions. Unsupported syntax raises a guest syntax error.
+Use `application/typescript` for Oxc parsing with the original source positions.
+The CLI uses this MIME type by default. `application/typescript+module`
+forces module grammar. These entry points read Oxc's AST once and report
+unsupported syntax as a guest syntax error. There is no erasure retry.
+
+Plain `ts` input with no MIME type keeps the stripping default. Use
+`ts.mode=typed` to retain type information during erasure or `ts.mode=strip`
+to omit it. Explicit MIME types take precedence. To migrate an embedder,
+remove `ts.mode=direct` and replace `application/typescript+ir` with
+`application/typescript`. Code that used the latter for explicit erasure
+can request `application/typescript+strip`.
 
 An embedder can pass an effective tsconfig document as JSONC using
 `.option("ts.config", jsonc)` and `.option("ts.config-directory", directory)`.
@@ -136,11 +143,11 @@ var options = new TypeScriptConfig.CompilerOptions(
     true, "./src", Map.of("@app/*", List.of("./*")), List.of(".native", ""));
 var project = new TypeScriptConfig(options);
 try (var context = Context.newBuilder("js", "ts")
-        .option("ts.mode", "direct")
         .options(project.options("/project"))
         .allowIO(IOAccess.newBuilder().allowHostFileAccess(true).build())
         .build()) {
-    context.eval(Source.newBuilder("ts", new File("/project/main.mts")).build());
+    context.eval(Source.newBuilder("ts", new File("/project/main.mts"))
+        .mimeType("application/typescript").build());
 }
 ```
 
@@ -151,7 +158,7 @@ references in the host before passing the result. The CLI reads a file only
 when given `--tsconfig` with `--entry`. See [configured.mts](modules/configured.mts)
 and [tsconfig.json](modules/tsconfig.json) for a runnable example.
 
-The following settings affect direct mode. Other compiler fields have no
+The following settings apply to Oxc module loading. Other compiler fields have no
 runtime effect. Strip and typed modes pass their erased text to GraalJS.
 
 | Compiler option | Runtime effect |
@@ -171,7 +178,7 @@ example is a host decision. It is unnecessary for in-memory scripts.
 
 `./check.sh` checks Rust formatting, Clippy with warnings as errors, native
 tests, layout generator tests and the Java integration suite against debug and optimized native
-libraries. It also runs [Trufflecheck](TRUFFLECHECK.md) on 20 frontend and
+libraries. It also runs [Trufflecheck](TRUFFLECHECK.md) on 22 frontend and
 13 engine integration files. Changes to the 51 reviewed engine diagnostics
 or any new findings fail the check. The script runs locally after the mx
 build. It is independent of the default JS build and CI. For rapid iteration,
@@ -180,16 +187,16 @@ build. It is independent of the default JS build and CI. For rapid iteration,
 | Contract | Evidence |
 | --- | --- |
 | Only the Rust seam handles raw pointers | Crate lint policy and Clippy require explicit, documented unsafe blocks. |
-| Native and JVM bindings agree | Myna layout assertions, startup fingerprint comparison and a mismatch test. A native fixture fixes the numeric wire tags and operand order. |
+| Native and JVM bindings agree | Myna layout assertions, startup fingerprint comparison and a mismatch test. The Native Image smoke checks the same ABI through Myna’s C bindings. |
 | Parse views expire before their input | OxcArenaTest checks stale and wrong-thread reads, release on exceptions, bounds across chunks and detached Unicode metadata. Four JVM workers compare 400 independent parses per build. |
-| AST layouts agree | The Rust build checks generated offsets, sizes, alignments and optional discriminants. A second fingerprint covers Oxc source and layout changes. Tests compare direct and compatibility translation on the same native root. |
-| Record decoding checks structure | BoundaryTest injects unknown tags, partial stacks, truncated results, invalid counts, parent indices, broken scope nesting, mismatched arity and UTF-8 boundaries. |
+| AST layouts agree | The Rust build checks generated offsets, sizes, alignments and optional discriminants. A second fingerprint covers Oxc source and layout changes. Layout tests perturb the Oxc schema, including the vector and JSStr representations. |
+| Borrowed data is bounded | OxcArenaTest checks invalid roots, out-of-range pointers, overflowing vectors, invalid WTF-8 and expired views. BoundaryTest checks truncated edits, bad spans, owner mismatches and parent indices. |
 | JS behavior agrees on the tested subset | FrontendTest compares 320 arithmetic programs with ordinary GraalJS on each interpreter, including NaN, infinity and signed zero. It also checks lexical scope, option guards, invalid syntax and source offsets. |
 | Functions preserve lexical state | FunctionTest compares with a separate JS realm using eager and lazy AST translation and bytecode execution. It covers shadowing, hoisting, mutable captures, argument order, missing arguments, temporal dead zones and writes to constants. |
-| Control flow and property operations preserve JS behavior | FlowTest compares 125 programs per eager AST, lazy AST and bytecode configuration. Cases include per-iteration captures, lexical `this`, short-circuit evaluation, receiver binding, evaluation order, Unicode strings and arrow name inference. It also checks thrown values, error classes and retained type spans. |
+| Control flow and property operations preserve JS behavior | FlowTest compares 128 programs per eager AST, lazy AST and bytecode configuration. Cases include per-iteration captures, lexical `this`, short-circuit evaluation, receiver binding, evaluation order, Unicode strings and arrow name inference. It also checks thrown values, error classes and retained type spans. |
 | Bytecode updates use the right parser | FunctionTest upgrades three live roots to complete instrumentation and calls the existing closure again. BytecodeSourceUnitTest exercises the generic handoff with a display source that cannot be parsed as JS. |
-| Type information cannot change execution | GenericsTest compares direct metadata against Oxc typed mode and checks that erasure preserves values, arity, receivers and evaluation order. FunctionTest passes a string to a number-annotated function and checks JS concatenation. |
-| Type codes agree across the seam | A Rust test compares the 62 stable names and ordinals with `IRTypeTree.Kind`. BoundaryTest injects invalid counts, parents and kinds into a generic call. |
+| Type information cannot change execution | GenericsTest compares detached metadata against typed erasure and checks that erasure preserves values, arity, receivers and evaluation order. FunctionTest passes a string to a number-annotated function and checks JS concatenation. |
+| Type codes agree across the seam | Both paths use the generated Oxc AstType table. Rust asserts the discriminants and Java validates every ID before the lease expires. |
 | Module graphs preserve identity and ordering | ModuleTest compares paired JS and TS graphs, cycles, live exports, strictness, import.meta, errors, and denied I/O. ResolutionTest checks actual file paths, URI-only entries, source fallbacks, mixed JS graphs and unused imports. |
 | Static attributes travel with their requests | AttributeTest checks JSON identity through imports and re-exports, duplicate keys, disabled options, invalid data, mismatched module types and erased requests. |
 | CommonJS uses the realm cache | CommonJSTest checks wrapper bindings, delayed and detached resolution, top-level returns, partial exports in cycles, retries after throws and shared identity across import and require. |
@@ -197,18 +204,17 @@ build. It is independent of the default JS build and CI. For rapid iteration,
 | Synchronous loads never start a static graph with top-level await | RequireModuleTest checks early CommonJS and ES side effects, retries after successful async import, cycles, cached errors, live namespace identity and the `__esModule` marker. |
 | Settings are context-local | ConfigTest, ConfigImportTest and ConfigResolutionTest exercise JSONC, typed records, malformed buffers, shared engines and sources, suffix exclusions, aliases, JSON attributes, link errors and synchronous preflight. |
 | Erased syntax keeps runtime semantics | AssertionTest, ConstructorTest, ParameterTest, FunctionExpressionTest, TemplateTest and DestructuringTest cover receivers, evaluation order, source spans, arity, recursion, string coercion and binding initialization. MixedSpecifierTest checks erasure alongside real ES module evaluation. |
-| Direct mode never retries through stripping | Unsupported AST forms use the checked program for compatibility projection. Unsupported direct syntax raises a guest syntax error. |
+| No parser fallback | ConfigTest verifies that a spread call accepted by erasure still fails explicitly on the AST path. |
 
 For each new syntax form, add a positive execution comparison, an invalid
 or unsupported neighbor and a source-range test. Prefer Oxc schema access
-and existing GraalJS node constructors. Exercise the reader directly so
-a compatibility projection cannot hide missing AST support. Update
+and existing GraalJS node constructors. Update
 `typescript.seam` and bump the module ABI for any change in wire meaning.
 Myna fingerprints alone cannot describe how a tag is interpreted.
 
 ### Failure and ownership rules
 
-The JVM owns the UTF-8 input in a confined arena. Myna declares the input
+The host owns the UTF-8 input in a confined arena. Myna declares the input
 borrow for the entire `ParseArena` lifetime because Oxc strings may point
 into it. `OxcParse` calls the raw generated binding to avoid the owning
 factory's extra input copy. A successful open transfers one lease, even
@@ -219,19 +225,18 @@ Negative statuses indicate bridge failures. They must not be
 reported as guest syntax errors. Rust catches unwinding parser panics at the
 boundary. This does not protect against stack exhaustion, process aborts,
 out-of-memory failures or a faulty native library returning invalid pointers.
-Use trusted inputs. Direct lowering limits combined scope and expression
+Use trusted inputs. The AST reader limits combined scope and expression
 nesting to 128 levels. Each retained type tree has a separate depth limit
-of 128 below its root in direct mode. The shared visitor bounds recursive
+of 128 below its root. The shared visitor bounds recursive
 expression, statement, binding and type walks before the semantic pass.
 These limits apply after Oxc parsing and cannot bound parser recursion.
 
-## Direct parser path
+## Oxc AST execution
 
-Select `application/typescript+ir` for direct parsing. The CLI uses `--ir` for
-isolated evaluation and `--entry` for file execution with GraalJS CommonJS
-enabled. Unsupported syntax is a guest syntax error without a strip retry.
+The CLI evaluates a single file in memory. Use `--entry` for file execution
+with GraalJS CommonJS enabled. Both use the same Oxc parser and GraalJS translator.
 
-| Area | Direct support |
+| Area | Supported syntax |
 | --- | --- |
 | Declarations | Named ordinary and async functions at script or function-body level, including nested and forward declarations. Single-name `const` and `let` bindings, including uninitialized `let`. Flat object patterns with identifier keys and aliases, including exported bindings. |
 | Scopes | Braced blocks, shadowing, captures across multiple functions and mutable captured bindings. |
@@ -239,7 +244,7 @@ enabled. Unsupported syntax is a guest syntax error without a strip retry.
 | Control flow | `if` and `else`, `while`, `do…while`, classic `for` with per-iteration bindings, unlabeled `break` and `continue`, `throw` and empty statements. |
 | Expressions | Numbers, booleans, `null`, unescaped names, strings with escapes, untagged templates with up to 128 substitutions, `this`, grouping, arithmetic, relational and equality comparisons, ternaries, short-circuit logic, nullish coalescing, unary `+ - ! ~` and prefix or postfix updates on names. |
 | Objects and calls | Dense arrays, object literals with static identifier keys and shorthand, dot and computed property reads, plain assignment to names and properties, ordinary and chained calls, `new` with optional type arguments, and method calls preserving the receiver. |
-| ES modules | Static named, default, namespace and side-effect imports. Exported bindings, aliases, re-exports, star and namespace exports, default expressions, named default functions, quoted external names and `import.meta`. Imports and re-exports can use `with` attributes. |
+| ES modules | Static named, default, namespace and side-effect imports. Exported bindings, aliases, re-exports, star and namespace exports, default expressions, named and anonymous default functions, quoted external names and `import.meta`. Imports and re-exports can use `with` attributes. |
 | Async execution | `await` in async functions, async arrows and at module top level. Dynamic `import(specifier)` and `import(specifier, options)`, including JSON import attributes. |
 | CommonJS | Lexical wrapper parameters, top-level `this` and `return`, `module.exports`, `require` (including synchronous ES modules) and `require.resolve`. Hashbangs preserve the original source offsets. |
 | Generics | Type parameters on ordinary and async functions and arrows, including constraints and defaults. Explicit call type arguments, nested type applications and qualified names. Top-level type aliases and interfaces, including `export type Name = …` and `export interface Name …`. |
@@ -250,12 +255,12 @@ directives, `arguments`, `eval`, rest or default value parameters,
 generators, spread, optional chaining, array or nested patterns,
 destructured parameters, pattern defaults and patterns in loop headers,
 compound assignment, `for…in`, `for…of`, `switch` and `try`. Object literal
-methods, accessors and `__proto__` keys are unsupported. Tagged templates and escaped module
-specifiers remain unsupported. Standalone instantiation expressions such
+methods, accessors and `__proto__` keys are unsupported. Tagged templates and escaped unquoted identifiers
+remain unsupported. Standalone instantiation expressions such
 as `const specialized = identity<number>` and namespaces are unsupported.
-Direct mode rejects named script arguments, forced strict mode on scripts,
+The frontend rejects named script arguments, forced strict mode on scripts,
 legacy const-as-var and ECMAScript versions before ES2021.
-Function source reflection in direct mode preserves the original TypeScript
+Function source reflection preserves the original TypeScript
 text, including annotations.
 
 ### Erasure and retained type information
@@ -264,19 +269,19 @@ In [modules/generics.mts](modules/generics.mts), `read<number>(load<number>(42))
 calls each function with one value argument. Type arguments disappear before
 execution. The interface and type alias add no JS bindings or module exports.
 
-`DirectIR.parse(source).types()` retains the erased syntax as a preorder list
-of `TypeScript.TypeNode` records. Each node carries the Oxc kind, original span,
+`OxcProgram.parse(source).types()` exposes a preorder list of `TypeScript.TypeNode`
+records. The retained form is one flat array of integers per source. Accessing a
+list element materializes its record and ranges on demand. Each node carries the Oxc kind, original span,
 owner kind and span, and parent index in that list. Spans are half-open UTF-16
 offsets into the original source. A root's parent is `-1`. This preserves the
 difference between a direct `: number` annotation and a nested type argument
 such as `Promise<number>`. Aliases remain unresolved. The compiler does
 not specialize code based on these records.
 
-Direct mode erases whole type-only imports and export lists, including
-`export type * from './types'`, without retaining their type trees. Typed
-mode records those declarations. Direct mode also accepts mixed lists such
-as `import { type T, make } from './factory'` and removes the type specifiers.
-Strip and typed modes also erase inline type specifiers in mixed import and export lists.
+The native and typed erasure paths share the Oxc type visitor, including for
+type-only imports, export lists, receiver annotations and imported types such
+as `import('./types').Box`. A type-only dependency never triggers a load.
+Both support mixed specifiers such as `import { type T, make } from './factory'`.
 
 ### Selecting and loading modules
 
@@ -305,8 +310,8 @@ enable `js.esm-eval-returns-exports`. CommonJS evaluation returns
 * Use `import data from './data.json' with { type: 'json' }` or
   `export { default as data } from './data.json' with { type: 'json' }`
   with `js.import-attributes` and `js.json-modules` enabled. Keys may be
-  identifiers or quoted strings. Values must be strings. Duplicate keys,
-  escapes and the older `assert` form are rejected. An unused value import
+  identifiers or quoted strings. Values must be strings. Oxc cooks quoted escapes. Duplicate
+  keys and the older `assert` form are rejected. An unused value import
   still checks the attributes option even when it issues no load. Explicit
   type-only requests disappear before that check.
 * For local paths, prefer an exact file. Try suffixes `.mts`, `.ts`, `.mjs`,
@@ -325,7 +330,7 @@ enable `js.esm-eval-returns-exports`. CommonJS evaluation returns
 * `import()` on its own leaves scripts and CommonJS wrappers in their
   original mode. The executing function keeps its source as the referrer,
   including after its parent returns. GraalJS runs the promise jobs and
-  propagates loading and evaluation failures. The direct path honors
+  propagates loading and evaluation failures. The loader honors
   `js.top-level-await` and `js.import-attributes`.
 * With the standard GraalJS CommonJS loader enabled, `require()` can
   synchronously evaluate `.mts`, module `.ts` and `.mjs` files. It shares
@@ -347,57 +352,40 @@ enable `js.esm-eval-returns-exports`. CommonJS evaluation returns
   `ERR_REQUIRE_CYCLE_MODULE`. Pure ES and CommonJS cycles retain their
   respective GraalJS semantics. Computed calls to `require()` are checked
   when reached. Preflight cannot predict those calls.
-* Direct mode still rejects escaped specifiers,
-  anonymous default function declarations, `import.source` and `import.defer`.
+* The loader rejects `import.source` and `import.defer`.
   The optional frontend does not register a general TS handler for arbitrary
   JS entry points or implement Bun's full package or tsconfig resolution.
 
 ### Execution and lifetime
 
-* Java validates the original string and passes UTF-8 in confined native
-  memory. Oxc normally parses once. For an input containing `await`, direct
-  mode tries module grammar first so an unbound top-level `await(42)` parses
-  as an await expression. A nested await, property name or comment alone
-  cannot promote a script. When there is no module syntax, the frontend can
-  discard the provisional module header and check the same tree as a script.
-  Only forced scripts and provisional await probes request Oxc's optional
-  module record. Ordinary imports use the existing binding records.
-  A script binding named `await` or a CommonJS top-level return can require
-  one retry under the original grammar. Forced modules need no retry.
-* For ordinary scripts, `OxcScript` reads Oxc's arena-allocated `Program`
-  using generated offsets and discriminants. It builds GraalJS nodes for
-  lexical bindings, named functions and closures, returns, calls, properties,
-  arrays, objects, arithmetic and assertions. The shared Oxc visitor collects
-  type facts without generating edits. These scripts also support `typeof`,
-  `void`, bitwise and shift operators, exponentiation, `in`, `instanceof`,
-  comments between operands and erased types such as `import('./types').T`.
-  These additions currently require the entire script to use the AST reader.
-* A parse snapshots Oxc's used memory ranges after allocating the root and
-  facts. `SegmentOxcMemory` maps one read-only FFM segment per chunk and
-  checks vector extents. The single-chunk path uses FFM's own bounds and
-  alignment checks. No reader creates a Java mirror of the Oxc tree or
-  makes a native call per node. The paired build targets little-endian
-  Linux x86-64. Rust verifies layouts at compile time and Java checks the
-  Myna ABI at startup and the Oxc layout ID before following any AST pointer.
-* Modules, CommonJS, provisional await parses and top-level control flow
-  still use the scoped 24-byte record decoder. Other uncovered forms,
-  including arrows, can request this projection once from the same checked
-  script. A failed AST memory check or guest error propagates immediately.
-  This compatibility path retains compact primitive annotations and
-  `IRTypeTree` validation for richer types.
-* `IRDecoder` matches headers, parameters, bodies and closing braces. Each
-  statement consumes its operands. Each function has a separate expression
-  stack so a nested arrow cannot consume an enclosing expression's operands.
-  Closing a child scope propagates captures before its parent closes. The decoder moves function declarations to the
-  front of the enclosing script or function while retaining lexical declaration
-  order. The resulting tree contains no borrowed native memory.
-* `OxcParse` releases the arena in a finally block before translation.
-  `JavaScriptTranslator.translateParsedScript` and `translateParsedModule`
-  consume the initial tree once.
-  In bytecode mode all functions in one source share a root collection. If
-  instrumentation later requests fresh IR, the retained callback runs Oxc on
-  the original TS source. It never passes TypeScript text to the JS parser.
-  The callback retains the source and value-import policy. It releases the initial parser tree.
+1. `OxcParse` lends one UTF-8 source to Myna. Oxc owns the TypeScript
+   grammar, AST layout and semantic checks. When the source contains
+   `await`, the frontend can probe module grammar so that top-level
+   `await(42)` selects a module. A property name or a nested await alone
+   cannot promote a script. A script binding named `await` or a CommonJS
+   top-level return can require another parse with the original grammar.
+2. Oxc's arena contains the checked program, optional type facts, and a
+   sparse list of byte offsets for unused import bindings. Myna exposes
+   these through one lease. `SegmentOxcMemory` maps used chunks as read-only
+   segments. Cooked strings can also reference the original source. The
+   reader uses its UTF-16 offsets or decodes Oxc's WTF-8, preserving
+   escaped lone surrogates.
+3. `OxcScript`, `OxcFunctions`, `OxcFlow` and `OxcModules` read generated
+   field offsets and discriminants. They construct the ordinary GraalJS
+   parser tree for scripts, CommonJS and ES modules. Child scopes propagate
+   captures before their parents close. Hoisted functions initialize before
+   module evaluation. There is no TypeScript opcode stream, second AST
+   representation on the Rust side or per-node native call.
+4. `OxcTypes` validates and detaches the type data. `OxcParse` releases
+   the native lease in a finally block before `JavaScriptTranslator`
+   builds executable GraalJS nodes. Bytecode instrumentation can request
+   a new parse from the original TypeScript source with the same import
+   policy. No original native pointer or parser tree is retained for it.
+
+Myna's generated bindings handle the parse-time open and release. A Truffle
+cell calls those bindings from guest code. This frontend has no guest-time
+native parser operation and no `@TruffleBoundary` around the AST reader.
+A cell per AST access would add work at a point where a bounded load suffices.
 
 To exercise the generic engine hook, run these from the graal-js suite.
 
@@ -420,164 +408,17 @@ repeats `const xN: number = (20 + 1) * 2;` and ends with `x0`. Inputs have
 caching disabled. Nine warmup rounds precede nine timed rounds with rotating
 mode order. The runner reports median batch means for Context.parse and
 current-thread Java allocation. It excludes execution, source creation, native
-allocation and other threads. The direct path is specialized for this small
-grammar. The timings include differences in translation and language dispatch.
-
-#### Shared Oxc arena and type facts
-
-Comparison against `9dd4529edf8` with identical GraalJS JARs, GraalVM
-25.7.0-dev, Haswell and ThinLTO. Each cell compares median results from
-three rotating fresh JVMs per variant, 2,000 uncached AST interpreter
-parses per batch. [The probe](bench/README.md) counts user instructions
-separately from elapsed time. RSS is the peak of the entire JVM. Allocation
-covers only Java allocations on the parsing thread. All deltas are new
-minus old, so negative values indicate savings.
-
-| Input | Mode | Instructions per parse | Time (µs) | Peak RSS Δ (MiB) | Java bytes Δ per parse |
-| --- | --- | ---: | ---: | ---: | ---: |
-| `direct.ts` | strip | 143,059 → 140,673 | 10.23 → 9.80 | -0.48 | -26 |
-| `functions.ts` | strip | 375,434 → 373,005 | 24.74 → 25.94 | -0.39 | -72 |
-| `flow.ts` | strip | 459,625 → 457,869 | 31.17 → 31.59 | +0.21 | -50 |
-| `direct.ts` | typed | 164,459 → 149,111 | 11.10 → 10.95 | -0.27 | -756 |
-| `functions.ts` | typed | 409,146 → 379,302 | 28.04 → 25.36 | +0.23 | -1,503 |
-| `flow.ts` | typed | 484,581 → 462,937 | 33.90 → 35.64 | -0.23 | -1,162 |
-| `direct.ts` | direct | 111,755 → 119,919 | 7.39 → 9.27 | +0.77 | +155 |
-| `functions.ts` | direct | 294,737 → 312,315 | 19.33 → 20.24 | -0.22 | -104 |
-| `flow.ts` | direct | 365,187 → 366,545 | 23.66 → 24.12 | +0.62 | +63 |
-
-Typed mode removes per-fact kind strings and reduces instructions and
-allocation on all three inputs. Plain stripping shows smaller savings.
-The AST reader eliminates the scoped record projection for `direct.ts`
-and `functions.ts`, but the JVM still spends more instructions traversing
-the checked arena on these small inputs. `flow.ts` uses the compatibility
-decoder for the top-level loop. Timings varied between trials and the peak
-RSS changes were below one MiB. These results do not measure Native Image
-execution or suggest changing the default mode.
-
-#### Oxc and toolchain update
-
-These numbers compare the first ABI 8 build (`46845f69fcc`, Oxc 0.163.0,
-standalone Cargo release) to Oxc 0.165.1 with Elide's November 28 Rust
-nightly, Haswell and the 2026.12.5 ThinLTO toolchain. The GraalJS language
-JAR was identical. This is a combined change, including parser options and
-the module-record fast path. It cannot attribute savings to a particular flag.
-
-Medians of five alternating fresh JVMs per build, 2,500 uncached direct
-parses per batch, AST interpreter, GraalVM 25.7.0-elide.17. These inputs
-measure parsing only. They do not load dependencies or execute the program.
-The configured example uses its source text without the project options.
-
-| Input | Instructions per parse before → after | Time per parse before → after | JVM peak MiB before → after |
-| --- | ---: | ---: | ---: |
-| `flow.ts` | 368,661 → 364,125 | 26.15 → 25.42 µs | 139.18 → 138.88 |
-| `modules/async.mts` | 377,034 → 372,983 | 26.05 → 24.70 µs | 138.90 → 138.73 |
-| `modules/generics.mts` | 416,710 → 410,190 | 28.56 → 27.31 µs | 138.76 → 138.28 |
-| `modules/configured.mts` | 237,350 → 233,241 | 15.75 → 15.30 µs | 138.33 → 137.75 |
-
-The release shared object went from 2,748,408 to 1,671,600 bytes, including
-symbol stripping. All peak RSS differences were under 0.6 MiB and should be
-treated as noise. See the benchmark guide for snapshot creation.
-
-```sh
-taskset -c 6,8,10,12 ./bench/parse.py flow.ts modules/async.mts modules/generics.mts modules/configured.mts \
-    --modes direct --rounds 5 --batch 2500 --base "$base" --json "$MX_ALT_OUTPUT_ROOT/ts-oxc165-lto.json"
-```
-
-#### Exported arrow in an ES module
-
-```sh
-TS_RELEASE=1 ./run.sh --bench-file false modules/math.mts 500
-TS_RELEASE=1 ./run.sh --bench-file true modules/math.mts 500
-```
-
-Medians of three fresh JVMs per interpreter, GraalVM 25.7.0-elide.17,
-fixed 512 MiB heap, optimized Rust and 500 parses per batch. The workload
-parses one exported arrow and excludes graph loading, linking and execution.
-
-| Interpreter | Strip µs | Typed µs | Direct µs | Strip bytes | Typed bytes | Direct bytes |
-| --- | ---: | ---: | ---: | ---: | ---: | ---: |
-| AST | 8.67 | 9.41 | 9.13 | 12,936 | 14,088 | 9,984 |
-| Bytecode | 6.76 | 6.66 | 7.30 | 16,592 | 17,768 | 13,784 |
-
-Against typed mode, direct parsing saved 29% of caller-thread Java allocation
-on AST and 22% on bytecode. AST took 3% less time. Bytecode took 10% more
-time, with per-JVM differences ranging from 1% faster to 16% slower. No RSS,
-native allocation or instruction-count claim follows from these measurements.
-
-#### Typed arrows, loops and property access at `d2a9b8f3a85`
-
-```sh
-TS_RELEASE=1 ./run.sh --bench-file false flow.ts 500
-TS_RELEASE=1 ./run.sh --bench-file true flow.ts 500
-```
-
-The file workload accepts a script supported by all three modes. The table
-uses `flow.ts`, 500 parses per batch and medians across three fresh JVMs per
-interpreter on GraalVM 25.7.0-elide.17 with a fixed 512 MiB heap and optimized
-Rust. Time and Java allocation are per parse. These measurements exclude
-RSS, native allocation and instruction counts.
-
-| Interpreter | Strip µs | Typed µs | Direct µs | Strip bytes | Typed bytes | Direct bytes |
-| --- | ---: | ---: | ---: | ---: | ---: | ---: |
-| AST | 11.15 | 11.96 | 10.75 | 26,432 | 28,176 | 22,736 |
-| Bytecode | 16.60 | 17.45 | 14.44 | 30,240 | 31,984 | 26,504 |
-
-Direct parsing took 10% less time on AST and 17% less on bytecode compared
-with typed mode. Across the three JVMs the reductions ranged from 8% to 17%
-on AST and 15% to 18% on bytecode. Use these as local observations.
-
-#### Function declarations and calls at `e22ff9563f8`
-
-```sh
-TS_RELEASE=1 ./run.sh --bench-functions false 1 1000
-TS_RELEASE=1 ./run.sh --bench-functions true 16 200
-```
-
-The function workload repeats a typed declaration with one parameter, one
-local binding and a return expression, then ends with a call to the first
-function. Each row shows the median of three fresh JVMs with a fixed 512 MiB
-heap, optimized Rust and GraalVM 25.7.0-elide.17. Batches contain 1,000 parses
-for one function and 200 for 16. Times are µs per parse and allocations are
-bytes per parse on the Java caller thread. Compare modes within a row.
-
-| Interpreter | Functions | Strip µs | Typed µs | Direct µs | Typed bytes | Direct bytes |
-| --- | ---: | ---: | ---: | ---: | ---: | ---: |
-| AST | 1 | 4.66 | 5.34 | 3.50 | 15,056 | 9,928 |
-| AST | 16 | 40.41 | 46.38 | 27.52 | 120,528 | 87,696 |
-| Bytecode | 1 | 5.98 | 6.69 | 4.67 | 17,208 | 12,072 |
-| Bytecode | 16 | 58.32 | 64.77 | 43.53 | 132,592 | 99,608 |
-
-The initial one-function bytecode experiment allocated about 19.8 KB per
-direct parse using the standalone function translator. Sharing a source unit
-between the script and its functions removed that regression. The update test
-checks that instrumentation can still rebuild the original root collection.
-
-#### Previous arithmetic measurements
-
-Earlier arithmetic baseline at `78c1c79e612`, before the function work.
-Medians across three fresh JVMs per row, GraalVM 25.7.0-elide.17,
-512 MiB fixed heap, optimized Rust, 600 parses per batch for two declarations
-and 120 for 64. Times are microseconds per parse. Allocation is bytes per
-parse on the Java caller thread.
-
-| Interpreter | Declarations | Strip µs | Typed µs | Direct µs | Typed bytes | Direct bytes |
-| --- | ---: | ---: | ---: | ---: | ---: | ---: |
-| AST | 2 | 9.11 | 24.27 | 8.61 | 12,096 | 6,784 |
-| AST | 64 | 64.41 | 75.85 | 36.44 | 156,384 | 83,592 |
-| Bytecode | 2 | 7.01 | 5.99 | 3.92 | 13,680 | 7,528 |
-| Bytecode | 64 | 128.23 | 117.09 | 71.13 | 173,632 | 99,784 |
-
-Use these as local observations. The two-declaration AST case ranged from
-11.56 to 28.46 µs in typed mode and 5.36 to 15.85 µs in direct mode. The host
-was shared with other builds. Avoid using these timings as regression thresholds.
+allocation and other threads. For comparable measurements of the new reader,
+use the [Elide baseline and JIT probes](bench/README.md#compare-each-change-with-elide).
+The historical tables in this file at revision `e7a159147ba` used a different
+native interface and parser selection.
 
 ## Strip and typed data flow
 
-1. `TypeScriptLanguage` selects strip mode for `application/typescript` (default)
-   and typed mode for `application/typescript+typed`. The file runner defaults
-   to typed mode for experimentation.
+1. Explicit erasure uses `application/typescript+strip` or
+   `application/typescript+typed`. The CLI exposes `--strip` and `--typed`.
 2. Both modes share the Oxc parser setup and early-error checks with the
-   direct frontend. Each selects its own grammar goal. The shared visitor
+   AST reader. Each selects its own grammar goal. The shared visitor
    records erasure ranges and optionally captures nested type syntax.
 3. Myna exposes counted, arena-backed arrays of 12-byte edits and 28-byte
    type facts. A fact holds the two spans, parent index and two numeric
@@ -587,7 +428,7 @@ was shared with other builds. Avoid using these timings as regression thresholds
 4. Java blanks erased syntax while preserving source length and line breaks.
    A semicolon keeps erased declarations from joining adjacent expressions.
    GraalJS parses the resulting JavaScript through Truffle's internal parser.
-   The TS root retains the original source and type nodes. There is no
+   The TS root retains the original source and detached type data. There is no
    process-wide transpilation cache.
 5. `Program.hints()` selects direct number, string and boolean annotations.
    The side table records syntax only. Aliases are unresolved and assertions
@@ -601,14 +442,12 @@ Use small trusted inputs. The two-parser strip and typed path supports
 examples with interfaces, aliases, annotations, generics, assertions and
 whole and mixed type-only imports and exports. Runtime imports or exports select
 module mode, as does an .mts name. A .cts name rejects runtime ESM syntax.
-The file loader and CommonJS integration described above apply to direct
-mode. Strip and typed modes still delegate the erased text to the JS parser.
-TSX, type checking and full GraalJS Native Image integration remain unsupported.
+The file loader and CommonJS integration described above apply to Oxc
+AST execution. Strip and typed modes still delegate the erased text to the JS parser.
+TSX and type checking remain unsupported.
 
 Strip and typed modes exclude enums, namespaces, decorators, parameter
-properties and TSX. See [erasure and retained type
-information](#erasure-and-retained-type-information) for differences in
-type-only module declarations. Strip and typed modes also conservatively
+properties and TSX. Strip and typed modes also conservatively
 reject assertions that could turn strings into directives or an arrow
 expression into a block.
 Some valid TypeScript will fail parsing. Erasure
@@ -622,5 +461,40 @@ With a GraalVM JDK 25.7 selected via `JAVA_HOME`, run
 [Native Image reader](svm/SvmOxcMemory.java) with Haswell instructions.
 It pins UTF-8 input through release, checks the same descriptor and follows
 the root, binding, type and numeric literal via direct word loads. It also
-checks typed and strip projections and rejects an expired borrow. The
-smoke test links the Rust shared library and excludes the GraalJS engine.
+checks typed and strip projections, rejects an expired borrow and reads an
+ES module with an anonymous default async arrow and an unused import.
+It runs on both a platform thread and a continuation-backed virtual thread.
+The smoke test links the Rust shared library and excludes the GraalJS engine.
+
+### JIT and native allocation
+
+With the Elide toolchain, `./check.sh` runs `TS_RELEASE=1 ./run.sh --jit-check`.
+This verifies Tier 2 guest compilation on both interpreters on a virtual thread,
+including a type change after compilation. The JVM uses Shenandoah and compact
+object headers. The harness links one shared mimalloc from the toolchain
+and preloads it only into the test host. It verifies ownership of the FFM
+input, descriptor, program, arena chunks, type data and unused import offsets.
+Oxc uses the process allocator, so an embedder that already supplies mimalloc
+can use its existing instance. Shenandoah manages the Java heap independently.
+
+### Full Native Image guest
+
+Use the Elide GraalVM with Shenandoah and runtime compilation support.
+Build the mx dependencies and set the variables under [Quick cycle](#quick-cycle).
+The full probe runs the frontend and GraalJS together. Its no-argument test
+requires actual guest Tier 2 compilation under both interpreter settings.
+
+```sh
+export JAVA_HOME="$HOME/workspace/labs/WHIPLASH-main/.dev/toolchains/gvm/mise"
+export PATH="$JAVA_HOME/bin:$PATH"
+./svm/guest.sh
+"$MX_ALT_OUTPUT_ROOT/ts-guest/oxc-myna-O2" "$HOME/workspace/labs/WHIPLASH-main/tools/smoketests/hello.ts"
+```
+
+Use `TS_IMAGE_OPT=b ./svm/guest.sh` for the faster image build. Use the
+default optimized build for comparisons. The sample CLI evaluates trusted
+files as strict modules with host file access. [OxcImage](svm/guest/OxcImage.java)
+registers Myna's generated C bindings at image build time. The JVM uses
+Myna’s generated FFM bindings. Both share ABI checks, one parse lease, the
+same source offsets and type data, and the same GraalJS tree construction.
+The standalone Native Image reader tests the low-level ABI separately.

@@ -16,6 +16,7 @@ final class ParameterTest {
                     "scale.length === 1 && scale.call({base: 40}) === 42 && scale.call({base: 41}, 1) === 42";
     private static final List<String> PROGRAMS = List.of(
                     UNICODE,
+                    "function read(this: import('./types').Box) { return this.value; } read.length === 0 && read.call({value: 42}) === 42",
                     """
                     function pick<T>(this: {value: T}, x?: T, y?) { return x ?? y ?? this.value; }
                     const box = {value: 42, pick};
@@ -45,15 +46,15 @@ final class ParameterTest {
         }
     }
 
-    private static Source direct(String text) {
-        return Source.newBuilder("ts", text, "parameters.ts").mimeType("application/typescript+ir").buildLiteral();
+    private static Source oxc(String text) {
+        return Source.newBuilder("ts", text, "parameters.ts").mimeType("application/typescript").buildLiteral();
     }
 
     private static String compareMetadata(String text) {
         var source = com.oracle.truffle.api.source.Source.newBuilder("ts", text, "parameters.ts").build();
-        var ir = DirectIR.parse(source);
+        var ir = OxcProgram.parse(source);
         var typed = TypeScript.parse(text, TypeScript.Mode.TYPED, false);
-        check(ir.types().equals(typed.types()), "Direct types " + ir.types() + " expected " + typed.types());
+        check(ir.types().equals(typed.types()), "Oxc types " + ir.types() + " expected " + typed.types());
         var stripped = TypeScript.parse(text, TypeScript.Mode.STRIP, false).javascript();
         check(stripped.equals(typed.javascript()) && stripped.length() == text.length(), stripped);
         if (text.equals(UNICODE)) {
@@ -77,16 +78,16 @@ final class ParameterTest {
                         var js = Context.newBuilder("js").allowExperimentalOptions(true).option("js.bci", Boolean.toString(bci)).build()) {
             for (String text : PROGRAMS) {
                 check(js.eval("js", compareMetadata(text)).asBoolean(), text);
-                check(ts.eval(direct(text)).asBoolean(), text);
+                check(ts.eval(oxc(text)).asBoolean(), text);
             }
             compareMetadata(ASYNC);
-            var module = ts.eval(direct(ASYNC));
+            var module = ts.eval(oxc(ASYNC));
             check(module.getMember("answer").asInt() == 42 && module.getMember("arity").asInt() == 2, module);
             for (String invalid : List.of("(this: void) => 1", "function f(x, this: object) {}", "function f(x?, y) {}",
-                            "(x? = 42) => x", "function f(this: import('./types').Box) {}", "(x?: number, ...args) => x")) {
+                            "(x? = 42) => x", "function f(this: import('./types').) {}", "(x?: number, ...args) => x")) {
                 try {
-                    ts.parse(direct(invalid));
-                    throw new AssertionError("Unexpected direct support for " + invalid);
+                    ts.parse(oxc(invalid));
+                    throw new AssertionError("Unexpected Oxc support for " + invalid);
                 } catch (PolyglotException e) {
                     check(e.isSyntaxError() && !e.isInternalError(), e);
                 }

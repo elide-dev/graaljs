@@ -70,15 +70,15 @@ final class FunctionExpressionTest {
         }
     }
 
-    private static Source direct(String text) {
-        return Source.newBuilder("ts", text, "expressions.ts").mimeType("application/typescript+ir").buildLiteral();
+    private static Source oxc(String text) {
+        return Source.newBuilder("ts", text, "expressions.ts").mimeType("application/typescript").buildLiteral();
     }
 
     private static String compareMetadata(String text) {
         var input = com.oracle.truffle.api.source.Source.newBuilder("ts", text, "expressions.ts").build();
-        var ir = DirectIR.parse(input);
+        var ir = OxcProgram.parse(input);
         var reference = TypeScript.parse(text, TypeScript.Mode.TYPED, false);
-        check(ir.types().equals(reference.types()), "Direct types " + ir.types() + " expected " + reference.types());
+        check(ir.types().equals(reference.types()), "Oxc types " + ir.types() + " expected " + reference.types());
         if (text.equals(TYPED)) {
             var statements = ir.root().getBody().getStatements();
             for (int i = 0; i < 2; i++) {
@@ -94,7 +94,7 @@ final class FunctionExpressionTest {
 
     private static void failure(Context ts, String text, String kind) {
         try {
-            ts.eval(direct(text));
+            ts.eval(oxc(text));
             throw new AssertionError("Expected " + kind + " for " + text);
         } catch (PolyglotException e) {
             check(e.isGuestException() && !e.isSyntaxError() && e.getMessage().contains(kind), e);
@@ -108,13 +108,13 @@ final class FunctionExpressionTest {
                                         .option("js.bci", Boolean.toString(bci)).option("js.lazy-translation", Boolean.toString(lazy)).build()) {
             for (String text : SCRIPTS) {
                 check(js.eval("js", compareMetadata(text)).asBoolean(), text);
-                check(ts.eval(direct(text)).asBoolean(), text);
+                check(ts.eval(oxc(text)).asBoolean(), text);
             }
             check(ts.eval("js", "choose.toString()").asString().equals(NAMED), NAMED);
             check(ts.eval("js", "add.toString()").asString().equals(ANONYMOUS), ANONYMOUS);
             check(ts.eval("js", "typeof loop === 'undefined' && typeof σ === 'undefined' && typeof named === 'undefined'").asBoolean(), "leaked local name");
             compareMetadata(ASYNC);
-            var exports = ts.eval(direct(ASYNC));
+            var exports = ts.eval(oxc(ASYNC));
             check(exports.getMember("result").asInt() == 42 && exports.getMember("names").asBoolean() && exports.getMember("arity").asInt() == 2, exports);
             failure(ts, "(function hidden() {})(); hidden", "ReferenceError");
             failure(ts, "(function tdz() { return tdz; let tdz = 1; })()", "ReferenceError");
@@ -122,8 +122,8 @@ final class FunctionExpressionTest {
             for (String invalid : List.of("const f = function* () {}", "(async function* () {})", "const f = function (x = 1) {}",
                             "(function (x) { let x; })", "const f = function (x: ) {}")) {
                 try {
-                    ts.parse(direct(invalid));
-                    throw new AssertionError("Unexpected direct support for " + invalid);
+                    ts.parse(oxc(invalid));
+                    throw new AssertionError("Unexpected Oxc support for " + invalid);
                 } catch (PolyglotException e) {
                     check(e.isSyntaxError() && !e.isInternalError(), e);
                 }

@@ -29,7 +29,7 @@ final class ConfigImportTest {
 
     private static Source source(Path dir, String name, String code) throws IOException {
         var path = Files.writeString(dir.resolve(name), code);
-        return Source.newBuilder("ts", path.toFile()).mimeType("application/typescript+ir").build();
+        return Source.newBuilder("ts", path.toFile()).mimeType("application/typescript").build();
     }
 
     private static void check(boolean ok, Object detail) {

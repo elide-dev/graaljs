@@ -1,0 +1,83 @@
+package com.oracle.truffle.js.typescript.guest;
+
+import java.io.ByteArrayOutputStream;
+import java.io.File;
+import java.lang.management.ManagementFactory;
+import java.nio.charset.StandardCharsets;
+import java.util.concurrent.FutureTask;
+
+import org.graalvm.polyglot.Context;
+import org.graalvm.polyglot.Source;
+import org.graalvm.polyglot.io.IOAccess;
+
+/** Full language smoke. Include Truffle and exercise the Myna C imports on a virtual thread. */
+public final class OxcGuest {
+    private OxcGuest() {
+    }
+
+    public static void main(String[] args) throws Exception {
+        var task = new FutureTask<Void>(() -> {
+            Thread thread = Thread.currentThread();
+            if (!thread.isVirtual() || !thread.getClass().getName().equals("java.lang.VirtualThread")) {
+                throw new AssertionError("Continuation-backed virtual threads required");
+            }
+            if (args.length == 0) {
+                if (ManagementFactory.getGarbageCollectorMXBeans().stream().noneMatch(gc -> gc.getName().startsWith("Shenandoah"))) {
+                    throw new AssertionError("Shenandoah required");
+                }
+                verify(false);
+                verify(true);
+            } else {
+                for (String path : args) {
+                    run(path);
+                }
+            }
+            return null;
+        });
+        Thread.startVirtualThread(task);
+        task.get();
+    }
+
+    private static Context.Builder context() {
+        return Context.newBuilder("ts", "js").allowExperimentalOptions(true)
+                        .option("engine.WarnVirtualThreadSupport", "false").option("engine.Compilation", "true");
+    }
+
+    private static void run(String path) throws Exception {
+        boolean js = path.endsWith(".mjs");
+        if (!js && !path.endsWith(".ts") && !path.endsWith(".mts")) {
+            throw new IllegalArgumentException("Expected a .ts, .mts or .mjs module");
+        }
+        var source = Source.newBuilder(js ? "js" : "ts", new File(path))
+                        .mimeType(js ? "application/javascript+module" : "application/typescript+module").build();
+        try (var guest = context().allowIO(IOAccess.newBuilder().allowHostFileAccess(true).build()).build()) {
+            guest.eval(source);
+        }
+    }
+
+    private static void verify(boolean bci) throws Exception {
+        var trace = new ByteArrayOutputStream();
+        // Compile the guest separately. Optimizing the Value.execute adapter can inline
+        // this small function before it registers enough calls to compile by itself.
+        try (var guest = context().option("js.bci", Boolean.toString(bci)).logHandler(trace)
+                        .option("engine.CompileOnly", "addTs").option("engine.MultiTier", "false")
+                        .option("engine.TraceCompilation", "true").option("engine.BackgroundCompilation", "false")
+                        .option("engine.SingleTierCompilationThreshold", "100").option("engine.CompilationFailureAction", "Throw").build()) {
+            var source = Source.newBuilder("ts", "function addTs(n: number): number { return n + 1; } addTs", "jit.ts")
+                            .mimeType("application/typescript").buildLiteral();
+            var function = guest.eval(source);
+            for (int i = 0; i < 2000; i++) {
+                if (i == 500) {
+                    Thread.sleep(1);
+                }
+                if (function.execute(41).asInt() != 42) {
+                    throw new AssertionError("Invalid guest result");
+                }
+            }
+        }
+        String output = trace.toString(StandardCharsets.UTF_8);
+        String compiled = output.lines().filter(line -> line.contains("opt done") && line.contains("addTs") && line.contains("|Tier 2|") && line.contains("jit.ts:"))
+                        .findFirst().orElseThrow(() -> new AssertionError("No guest Tier 2 compilation. Trace follows\n" + output));
+        System.out.println("PASS Shenandoah virtual thread, js.bci=" + bci + " " + compiled);
+    }
+}

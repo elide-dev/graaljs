@@ -19,7 +19,7 @@ import com.oracle.truffle.js.runtime.JSRealm;
 
 /** All asynchronous work settles through the guest promise queue without timers or host polling. */
 final class AsyncModuleTest {
-    private static final String DIRECT = "application/typescript+ir";
+    private static final String OXC = "application/typescript";
     private static final String ORDER = "start/ready/bridge/entry/queued/done,42,true,true,1,1,17";
     private static final String FAILURES = "true,true,23,23,1,false";
 
@@ -31,7 +31,7 @@ final class AsyncModuleTest {
     }
 
     private static Source file(Path dir, String name) throws IOException {
-        return Source.newBuilder("ts", dir.resolve(name).toFile()).mimeType(DIRECT).build();
+        return Source.newBuilder("ts", dir.resolve(name).toFile()).mimeType(OXC).build();
     }
 
     private static void check(boolean ok, Object detail) {
@@ -170,7 +170,7 @@ final class AsyncModuleTest {
     }
 
     private static Source literal(String code) {
-        return Source.newBuilder("ts", code, "syntax.mts").mimeType(DIRECT).buildLiteral();
+        return Source.newBuilder("ts", code, "syntax.mts").mimeType(OXC).buildLiteral();
     }
 
     private static void disabledOptions(boolean bci, Path dir) throws IOException {
@@ -282,7 +282,7 @@ final class AsyncModuleTest {
             try {
                 var realm = JSRealm.get(null);
                 var input = com.oracle.truffle.api.source.Source.newBuilder("ts", realm.getEnv().getPublicTruffleFile(path.toString())).build();
-                var ir = DirectIR.parse(input);
+                var ir = OxcProgram.parse(input);
                 var data = ir.translateModule(realm.getContext(), input);
                 root = (JSBytecodeRootNode) data.getFunctionData().getRootNode();
                 var types = ir.types();

@@ -2,33 +2,67 @@ package com.oracle.truffle.js.typescript;
 
 import static com.oracle.truffle.js.typescript.OxcLayout.*;
 
+import java.lang.management.ManagementFactory;
 import java.nio.charset.StandardCharsets;
+import java.util.concurrent.FutureTask;
 
 import org.graalvm.nativeimage.PinnedObject;
-import org.graalvm.nativeimage.StackValue;
+import org.graalvm.nativeimage.UnmanagedMemory;
+import org.graalvm.nativeimage.c.function.CFunction;
 import org.graalvm.nativeimage.c.type.WordPointer;
+import org.graalvm.word.PointerBase;
+import org.graalvm.word.WordFactory;
 
 /** Link only the Myna C bindings and Oxc reader into a Native Image, without the FFM or JS runtimes. */
 final class OxcSmoke {
-    private static final int DIRECT = 0;
+    private static final int AUTO = 0;
+    private static final int MODULE = 1;
     private static final int STRIP = 16;
     private static final int TYPED = 32;
 
-    public static void main(String[] args) {
+    @CFunction("ts_allocator_contains")
+    private static native int inMimalloc(PointerBase address);
+
+    public static void main(String[] args) throws Exception {
+        require(ManagementFactory.getGarbageCollectorMXBeans().stream().anyMatch(gc -> gc.getName().startsWith("Shenandoah")));
         byte[] fingerprint = TsNatives.ABI_FINGERPRINT.getBytes(StandardCharsets.US_ASCII);
         try (var pin = PinnedObject.create(fingerprint)) {
             require(TsNatives.compatible(pin.addressOfArrayElement(0), fingerprint.length) == 1);
         }
-        for (int flags : new int[]{DIRECT, STRIP, TYPED}) {
-            parse("const π: number = 42; π", flags);
-        }
-        System.out.println("Native Image Oxc arena, edits and type facts passed");
+        exercise();
+        var task = new FutureTask<Void>(() -> {
+            // A BoundVirtualThread also reports isVirtual(). Check for the continuation-backed
+            // implementation used by Elide, and let it park only between completed parse leases.
+            Thread thread = Thread.currentThread();
+            require(thread.isVirtual() && thread.getClass().getName().equals("java.lang.VirtualThread"));
+            exercise();
+            Thread.sleep(1);
+            exercise();
+            return null;
+        });
+        Thread.startVirtualThread(task);
+        task.get();
+        System.out.println("Native Image Oxc script, ES module, edits and type facts passed on platform and virtual threads with Shenandoah and shared mimalloc");
     }
 
-    private static void parse(String text, int flags) {
+    private static void exercise() {
+        // StackValue is unavailable on a suspendable virtual thread. Reuse one aligned
+        // native buffer for the Myna descriptor and owner slot across independent leases.
+        TsNatives.OxcView view = UnmanagedMemory.malloc(TsNatives.OxcView.SIZE + Long.BYTES);
+        try {
+            require(inMimalloc(view) != 0);
+            WordPointer slot = WordFactory.pointer(view.rawValue() + TsNatives.OxcView.SIZE);
+            for (int flags : new int[]{AUTO, STRIP, TYPED}) {
+                parse("const π: number = 42; π", flags, view, slot);
+            }
+            parse("import { unused } from './absent'; export default async () => await 42", MODULE, view, slot);
+        } finally {
+            UnmanagedMemory.free(view);
+        }
+    }
+
+    private static void parse(String text, int flags, TsNatives.OxcView view, WordPointer slot) {
         byte[] source = text.getBytes(StandardCharsets.UTF_8);
-        var view = StackValue.get(TsNatives.OxcView.class);
-        var slot = StackValue.get(WordPointer.class);
         // Oxc may borrow source slices until the arena is destroyed. Keep the
         // byte array pinned across all reads and release the native lease first.
         try (var pin = PinnedObject.create(source)) {
@@ -36,9 +70,31 @@ final class OxcSmoke {
             TsNatives.ParseArena arena = slot.read();
             require(arena.isNonNull());
             try {
-                require(view.layoutId() == LAYOUT_ID && view.status() == 0 && view.isModule() == 0);
-                if (flags == DIRECT) {
-                    require(view.recordCount() == 0);
+                require(view.layoutId() == LAYOUT_ID && view.status() == 0);
+                require(inMimalloc(arena) != 0);
+                if (flags == AUTO || flags == MODULE) {
+                    require(inMimalloc(view.root()) != 0);
+                }
+                if (flags == MODULE) {
+                    require(view.isModule() == 1 && view.unusedCount() == 1 && view.unused().isNonNull());
+                    require(TsNatives.OxcView_unusedAt(view, 0) == text.indexOf("unused"));
+                    try (var memory = SvmOxcMemory.borrow(view)) {
+                        long body = view.root().rawValue() + Program.body;
+                        require(memory.length(body) == 2);
+                        long first = memory.elements(body, Statement.SIZE, Statement.ALIGN);
+                        require(memory.u8(first) == Statement.ImportDeclaration);
+                        long second = first + Statement.SIZE;
+                        require(memory.u8(second) == Statement.ExportDefaultDeclaration);
+                        long value = memory.i64(second + Statement.PAYLOAD) + ExportDefaultDeclaration.declaration;
+                        require(memory.u8(value) == ExportDefaultDeclarationKind.ArrowFunctionExpression);
+                        long arrow = memory.i64(value + ExportDefaultDeclarationKind.PAYLOAD);
+                        require(memory.u8(arrow + ArrowFunctionExpression.body) == ArrowFunctionBody.AwaitExpression);
+                    }
+                    return;
+                }
+                require(view.isModule() == 0);
+                if (flags == AUTO) {
+                    require(view.unusedCount() == 0);
                     var memory = SvmOxcMemory.borrow(view);
                     long root = view.root().rawValue();
                     try (memory) {

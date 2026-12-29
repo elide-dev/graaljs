@@ -9,7 +9,7 @@ import org.graalvm.polyglot.Source;
 /** Exploratory uncached Context.parse measurements. No guest execution. */
 final class ParseBench {
     private static final int ROUNDS = 9;
-    private static final String[] MODES = {"application/typescript", "application/typescript+typed", "application/typescript+ir"};
+    private static final String[] MODES = {"application/typescript+strip", "application/typescript+typed", "application/typescript"};
 
     static void run(boolean bci, int declarations, int batch, boolean functions) {
         var code = new StringBuilder();

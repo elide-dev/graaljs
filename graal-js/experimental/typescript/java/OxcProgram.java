@@ -2,7 +2,6 @@ package com.oracle.truffle.js.typescript;
 
 import static com.oracle.truffle.js.typescript.TypeScript.require;
 
-import java.lang.foreign.MemorySegment;
 import java.util.List;
 
 import com.oracle.js.parser.Token;
@@ -20,8 +19,8 @@ import com.oracle.truffle.js.runtime.JSContext;
 import com.oracle.truffle.js.runtime.objects.JSModuleData;
 import com.oracle.truffle.js.typescript.TypeScript.TypeNode;
 
-/** Direct Oxc to GraalJS parser IR. No native references escape parse(). */
-record DirectIR(FunctionNode root, List<TypeNode> types, boolean commonJS, boolean needsImportAttributes, boolean verbatim) {
+/** Detached GraalJS parser tree and Oxc type information. No native references escape parse(). */
+record OxcProgram(FunctionNode root, List<TypeNode> types, boolean commonJS, boolean needsImportAttributes, boolean verbatim) {
     private static final int AUTO = 0;
     private static final int MODULE = 1;
     private static final int SCRIPT = 2;
@@ -44,10 +43,10 @@ record DirectIR(FunctionNode root, List<TypeNode> types, boolean commonJS, boole
 
     private void checkOptions(JSContext context) {
         if (root.isScript() && context.getParserOptions().strict()) {
-            throw new TypeScriptSyntaxError("Direct IR does not support forced strict mode");
+            throw new TypeScriptSyntaxError("The TypeScript frontend does not support forced strict mode");
         }
         if (context.getEcmaScriptVersion() < JSConfig.ECMAScript2021 || context.getParserOptions().constAsVar()) {
-            throw new TypeScriptSyntaxError("Direct IR requires ES2021 or later with lexical const");
+            throw new TypeScriptSyntaxError("The TypeScript frontend requires ES2021 or later with lexical const");
         }
         if (root.isModule() && root.isAsync() && !context.getParserOptions().topLevelAwait()) {
             throw new TypeScriptSyntaxError("Top-level await is disabled");
@@ -71,7 +70,7 @@ record DirectIR(FunctionNode root, List<TypeNode> types, boolean commonJS, boole
         return JavaScriptTranslator.translateParsedModule(NodeFactory.getInstance(context), data, root, () -> parseDependency(input, preserve).root());
     }
 
-    static DirectIR parse(Source input) {
+    static OxcProgram parse(Source input) {
         return parse(input, false, false);
     }
 
@@ -83,7 +82,7 @@ record DirectIR(FunctionNode root, List<TypeNode> types, boolean commonJS, boole
         return "file".equalsIgnoreCase(uri.getScheme()) && uri.getPath() != null ? uri.getPath() : input.getName();
     }
 
-    static DirectIR parse(Source input, boolean commonJS, boolean verbatim) {
+    static OxcProgram parse(Source input, boolean commonJS, boolean verbatim) {
         String name = fileName(input);
         if ("application/typescript+module".equals(input.getMimeType())) {
             if (name.endsWith(".cts")) {
@@ -99,17 +98,17 @@ record DirectIR(FunctionNode root, List<TypeNode> types, boolean commonJS, boole
         return parse(input, commonJS && goal != MODULE ? goal | COMMON_JS : goal, verbatim);
     }
 
-    static DirectIR parseDependency(Source input, boolean verbatim) {
+    static OxcProgram parseDependency(Source input, boolean verbatim) {
         return parse(input, MODULE, verbatim);
     }
 
-    private static DirectIR parse(Source input, int goal, boolean verbatim) {
+    private static OxcProgram parse(Source input, int goal, boolean verbatim) {
         String text = input.getCharacters().toString();
         if (text.length() > Token.LENGTH_MASK) {
             throw new TypeScriptSyntaxError("Source exceeds parser token range");
         }
         try {
-            var result = OxcParse.direct(input, text, verbatim ? goal | VERBATIM : goal, (goal & COMMON_JS) != 0, verbatim);
+            var result = OxcParse.program(input, text, verbatim ? goal | VERBATIM : goal, (goal & COMMON_JS) != 0, verbatim);
             if ((goal & ~COMMON_JS) == SCRIPT) {
                 require(!result.root().isModule() || result.root().isAsync());
             } else if (goal == MODULE) {
@@ -119,9 +118,5 @@ record DirectIR(FunctionNode root, List<TypeNode> types, boolean commonJS, boole
         } catch (IllegalArgumentException ex) {
             throw new TypeScriptSyntaxError(ex.getMessage());
         }
-    }
-
-    static DirectIR decode(Source input, String text, TypeScript.Offsets offsets, MemorySegment ops) {
-        return new IRDecoder(input, text, offsets, ops).program(false, false);
     }
 }

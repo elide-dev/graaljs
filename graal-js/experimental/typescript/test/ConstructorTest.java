@@ -47,15 +47,15 @@ final class ConstructorTest {
         }
     }
 
-    private static Source direct(String text) {
-        return Source.newBuilder("ts", text, "constructor.ts").mimeType("application/typescript+ir").buildLiteral();
+    private static Source oxc(String text) {
+        return Source.newBuilder("ts", text, "constructor.ts").mimeType("application/typescript").buildLiteral();
     }
 
-    private static DirectIR parse(String text) {
+    private static OxcProgram parse(String text) {
         var source = com.oracle.truffle.api.source.Source.newBuilder("ts", text, "constructor.ts").build();
-        var ir = DirectIR.parse(source);
+        var ir = OxcProgram.parse(source);
         var expected = TypeScript.parse(text, TypeScript.Mode.TYPED, false).types();
-        check(ir.types().equals(expected), "Direct types " + ir.types() + " expected " + expected);
+        check(ir.types().equals(expected), "Oxc types " + ir.types() + " expected " + expected);
         return ir;
     }
 
@@ -76,7 +76,7 @@ final class ConstructorTest {
 
     private static void failure(Context ts, String text, String error) {
         try {
-            ts.eval(direct(text));
+            ts.eval(oxc(text));
             throw new AssertionError("Expected " + error + " for " + text);
         } catch (PolyglotException e) {
             check(e.isGuestException() && !e.isInternalError() && e.getMessage().contains(error), e);
@@ -92,17 +92,17 @@ final class ConstructorTest {
                 parse(text);
                 var stripped = TypeScript.parse(text, TypeScript.Mode.STRIP, false);
                 check(js.eval("js", stripped.javascript()).asBoolean(), text);
-                check(ts.eval(direct(text)).asBoolean(), text);
+                check(ts.eval(oxc(text)).asBoolean(), text);
             }
-            var exports = ts.eval(direct("export default await new Promise<number>(resolve => resolve(42));"));
+            var exports = ts.eval(oxc("export default await new Promise<number>(resolve => resolve(42));"));
             check(exports.getMember("default").asInt() == 42, exports);
             failure(ts, "const arrow = () => 42; new arrow<number>()", "TypeError");
             failure(ts, "new missing()", "ReferenceError");
             failure(ts, "function Thrower() { throw new TypeError('boom'); } new Thrower", "boom");
             for (String text : List.of("new Box(...args)", "new Box<number>(...args)", "new obj?.Box()", "new Box<number>(")) {
                 try {
-                    ts.parse(direct(text));
-                    throw new AssertionError("Unexpected direct support for " + text);
+                    ts.parse(oxc(text));
+                    throw new AssertionError("Unexpected Oxc support for " + text);
                 } catch (PolyglotException e) {
                     check(e.isSyntaxError() && !e.isInternalError(), e);
                 }

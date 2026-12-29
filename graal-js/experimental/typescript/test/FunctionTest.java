@@ -14,7 +14,7 @@ import com.oracle.truffle.js.nodes.bytecode.JSBytecodeRootNode;
 import com.oracle.truffle.js.parser.JavaScriptTranslator;
 import com.oracle.truffle.js.runtime.JSRealm;
 
-/** Compare direct TS execution with independent JS parsing in a separate global scope. */
+/** Compare Oxc-backed TS execution with independent JS parsing in a separate global scope. */
 final class FunctionTest {
     private static final String ADD = """
                     /* 🚀 */ function add(π: number, b: number): number {
@@ -43,6 +43,14 @@ final class FunctionTest {
                     """,
                     "counter(41)()",
                     "(add)(40, 2)",
+                    """
+                    const buildReader = function self(seed: number) {
+                        const read = () => () => this.base + seed;
+                        if (seed < 2) return self.call(this, seed + 1);
+                        return read();
+                    };
+                    buildReader.call({base: 40}, 0).call({base: 0})
+                    """,
                     "function declaredLater() { return getter(); function getter() { return declaredLater; } } declaredLater(); 42",
                     "function init() { let value; return value; } init() + 0",
                     "function ref() { return ref; } function fromSelf() { return ref()(); } fromSelf()(1); 42",
@@ -88,8 +96,8 @@ final class FunctionTest {
                     leaf(12)
                     """);
 
-    private static Source direct(String text) {
-        return Source.newBuilder("ts", text, "functions.ts").mimeType("application/typescript+ir").buildLiteral();
+    private static Source typescript(String text) {
+        return Source.newBuilder("ts", text, "functions.ts").mimeType("application/typescript").buildLiteral();
     }
 
     private static String javascript(String text) {
@@ -105,17 +113,17 @@ final class FunctionTest {
 
     private static void compareMetadata() {
         var input = com.oracle.truffle.api.source.Source.newBuilder("ts", ADD, "functions.ts").build();
-        var actual = DirectIR.parse(input).types();
+        var actual = OxcProgram.parse(input).types();
         var typed = TypeScript.parse(ADD, TypeScript.Mode.TYPED, false);
-        check(actual.equals(typed.types()), "Direct types " + actual + " expected " + typed.types());
+        check(actual.equals(typed.types()), "Oxc types " + actual + " expected " + typed.types());
         var hints = typed.hints();
         check(hints.stream().map(TypeScript.Hint::ownerKind).toList().equals(
                         List.of("FormalParameter", "FormalParameter", "Function", "VariableDeclarator")), hints);
         check(hints.getFirst().owner().text(ADD).equals("π: number"), hints);
     }
 
-    private static DirectIR parseModule(String text) {
-        return DirectIR.parse(com.oracle.truffle.api.source.Source.newBuilder("ts", text, "async.mts").build());
+    private static OxcProgram parseModule(String text) {
+        return OxcProgram.parse(com.oracle.truffle.api.source.Source.newBuilder("ts", text, "async.mts").build());
     }
 
     private static void comparePromiseMetadata() {
@@ -126,6 +134,7 @@ final class FunctionTest {
                         async function discard(): Promise<void> { await 0; }
                         function plain(): Promise<string> { return Promise.resolve('ok'); }
                         async function nested(): Promise<Promise<number>> { return 42; }
+                        async function imported(): Promise<import('./types').Value> { return 42; }
                         async function identity<T>(value: T): Promise<T> { return await value; }
                         async function unknownValue(value: unknown): Promise<unknown> { return value; }
                         """;
@@ -133,6 +142,8 @@ final class FunctionTest {
         var reference = TypeScript.parse(text, TypeScript.Mode.TYPED, true);
         check(!ir.types().isEmpty() && ir.types().equals(reference.types()), ir.types());
         check(reference.hints().size() == 1 && reference.hints().getFirst().ownerKind().equals("FormalParameter"), reference.hints());
+        check(ir.types().stream().anyMatch(node -> node.kind().equals("TSImportType") && node.ownerKind().equals("Function") &&
+                        node.owner().text(text).startsWith("async function imported")), "missing type-only import on async return");
         check(!ir.root().isAsync(), "nested await marked the module async");
         check(parseModule("if (true) { await 1; }").root().isAsync(), "module await inside a block");
         check(!parseModule("const f = async () => await 42;").root().isAsync(), "arrow await marked the module async");
@@ -150,14 +161,14 @@ final class FunctionTest {
                         function untrusted(v: string): string { return v; }
                         """;
         var input = com.oracle.truffle.api.source.Source.newBuilder("ts", text, "types.ts").build();
-        var ir = DirectIR.parse(input);
+        var ir = OxcProgram.parse(input);
         var reference = TypeScript.parse(text, TypeScript.Mode.TYPED, false);
         check(ir.types().equals(reference.types()), ir.types());
-        ts.eval(direct(text));
+        ts.eval(typescript(text));
         check(ts.eval("js", "join('a', 'b')").asString().equals("ab"), "JS to TS call");
         check(ts.eval("js", "pass(true)").asBoolean(), "boolean");
         check(ts.eval("js", "discard(42) === undefined").asBoolean(), "void");
-        check(ts.eval(direct("untrusted(42)")).asInt() == 42, "no string coercion");
+        check(ts.eval(typescript("untrusted(42)")).asInt() == 42, "no string coercion");
         check(ts.eval("js", "declaredLater() === declaredLater").asBoolean(), "self reference");
         check(ts.eval("js", "join.toString()").asString().equals(text.lines().findFirst().orElseThrow()), "function source");
     }
@@ -182,13 +193,13 @@ final class FunctionTest {
 
     private static void compareFailure(Context js, Context ts, String text, String kind) {
         runtimeError(js, Source.newBuilder("js", javascript(text), "reference.js").buildLiteral(), kind);
-        runtimeError(ts, direct(text), kind);
+        runtimeError(ts, typescript(text), kind);
     }
 
     private static void reject(Context ts, String text) {
         try {
-            ts.parse(direct(text));
-            throw new AssertionError("Unexpected direct IR support for " + text);
+            ts.parse(typescript(text));
+            throw new AssertionError("Unexpected TypeScript support for " + text);
         } catch (PolyglotException e) {
             check(e.isSyntaxError() && !e.isInternalError(), e);
         }
@@ -223,9 +234,9 @@ final class FunctionTest {
                 var realm = JSRealm.get(null);
                 var js = realm.getContext();
                 var updates = new AtomicInteger();
-                var script = JavaScriptTranslator.translateParsedScript(NodeFactory.getInstance(js), js, input, DirectIR.parse(input).root(), () -> {
+                var script = JavaScriptTranslator.translateParsedScript(NodeFactory.getInstance(js), js, input, OxcProgram.parse(input).root(), () -> {
                     updates.incrementAndGet();
-                    return DirectIR.parse(input).root();
+                    return OxcProgram.parse(input).root();
                 });
                 var roots = ((JSBytecodeRootNode) script.getRootNode()).getRootNodes();
                 check(roots.count() == 3 && updates.get() == 0, "initial translation must share one parse");
@@ -243,7 +254,7 @@ final class FunctionTest {
     private static void checkCallLocation(Context ts) {
         String text = "function badCall(π: number) {\n    /* 🚀 */ return π(42);\n} badCall(1)";
         try {
-            ts.eval(direct(text));
+            ts.eval(typescript(text));
             throw new AssertionError("Calling a number should fail");
         } catch (PolyglotException e) {
             check(e.isGuestException() && e.getMessage().contains("TypeError"), e);
@@ -261,12 +272,12 @@ final class FunctionTest {
                                         .option("js.bci", Boolean.toString(bci)).option("js.lazy-translation", Boolean.toString(lazy)).build()) {
             for (String text : PROGRAMS) {
                 double expected = js.eval("js", javascript(text)).asDouble();
-                double actual = ts.eval(direct(text)).asDouble();
+                double actual = ts.eval(typescript(text)).asDouble();
                 check(Double.compare(expected, actual) == 0, text + " expected " + expected + " got " + actual);
             }
             checkAnnotations(ts);
             checkCallLocation(ts);
-            checkCallable(js.eval("js", "add"), ts.eval(direct("add")));
+            checkCallable(js.eval("js", "add"), ts.eval(typescript("add")));
             compareFailure(js, ts, "function immutable() { const val = 1; val = 2; } immutable()", "TypeError");
             compareFailure(js, ts, "function earlyWrite() { y = 42; let y; } earlyWrite()", "ReferenceError");
             compareFailure(js, ts, "function tdz() { return laterLocal; const laterLocal = 1; } tdz()", "ReferenceError");
@@ -278,7 +289,7 @@ final class FunctionTest {
                             "function f(x = 1) { return x; }",
                             "function f(...xs: number[]) { return xs; }", "function f<T>({x}: T): T { return x; }",
                             "async function* f() { yield 1; }", "function* f() { yield 1; }",
-                            "async function f(): Promise<import('./types').Value> {}", "function f() { return arguments; }",
+                            "function f() { return arguments; }",
                             "f(...args)", "f?.(1)", "f<number>(...args)", "obj?.f(1)", "eval(1)")) {
                 reject(ts, text);
             }

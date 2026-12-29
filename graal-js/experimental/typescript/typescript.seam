@@ -1,7 +1,7 @@
-module graaljs_ts abi=9 target=x86_64-unknown-linux-gnu java_package=com.oracle.truffle.js.typescript java_class=TsNatives
+module graaljs_ts abi=10 target=x86_64-unknown-linux-gnu java_package=com.oracle.truffle.js.typescript java_class=TsNatives
 
 # Stable bootstrap. Compare Myna fingerprints before calling any data-bearing API.
-# Bump the module ABI for changes to record semantics, even with unchanged widths.
+# Bump the module ABI for changes to descriptor semantics, even with unchanged widths.
 import compatible symbol=graaljs_ts_compatible return=i32 error=no_failure nounwind=true@explicit_contract native_leaf=false@explicit_contract
   param fingerprint type=ptr<u8> nullable=false ownership=borrowed access=read
   param len type=usize
@@ -22,102 +22,9 @@ import free symbol=graaljs_ts_parse_free return=void error=no_failure nounwind=t
   param len type=usize
 end
 
-# Scoped statement stream with postorder expressions, borrowed from the parse arena until release.
-# UTF-8 byte spans. Tags 1 number (bits=f64), 2 identifier, 3 parentheses,
-# 4 binary or plain assignment (aux=first operator byte), 5 expression statement, 6 binding annotation
-# (aux=keyword start, bits=owner start << 32 | end), 7 const (aux/bits=name span).
-# 8 function declaration (aux/bits=name span), 9 formal parameter (aux=name end,
-# bits=1 for optional, 0 otherwise),
-# 10 parameter type, 11 return type (both packed as tag 6), 12 function body
-# (aux=arity), 13 close brace, 14 lexical block, 15 call (aux=argument count),
-# 16 return (aux=has value), 17 initialized let, 18 uninitialized let (both packed as tag 7).
-# 19 literal (aux=null/false/true/string/this as 0..4), 20 unary (aux=first
-# operator byte, bits=0 or 1/2 for prefix/postfix update), 21 property (aux=key
-# start), 22 index, 23 conditional (span of ?), 24 arrow, 25 concise body
-# (aux=arity), 26 expression end, 27 if (aux=has else), 28 while, 29 for
-# (aux=initializer 0 none/1 binding/2 expression, +4 test, +8 update),
-# 30 break, 31 continue, 32 do-while, 33 empty, 34 throw, 35 array (aux=count),
-# 36 static key, 37 object (aux=number of key/value pairs).
-# 38 module header (span=entire input, possibly empty). Only modules have a
-# header, followed by zero or more requests/imports/exports before statements.
-# 39 request (span=quoted path). The latest request applies to following imports
-# and re-exports. Repeated requests retain their source order. Without
-# attributes, aux/bits are zero. Otherwise bits packs the brace span following
-# with, aux is the number of following attribute records (49). An erased
-# unused request with attributes has aux=u32::MAX and no attribute records,
-# solely for the parser option check. It never initiates a load.
-# 40 import (span=local name, aux=0 named/1 default/2 namespace). Named imports
-# pack the imported name span in bits (start << 32 | end). External names
-# may be unescaped strings including the quotes. Local bindings are identifiers.
-# 41 export (aux=0 local/1 indirect/2 star/3 default function/4 namespace alias).
-# Local and indirect exports carry the local or imported name as span and the
-# exported name in bits. Others span the star declaration, function name or alias.
-# 42 default expression (span=whole declaration), after the expression in the
-# statement stream. This creates its own export and has no preamble entry.
-# 43 import.meta expression (span=entire expression, aux/bits zero). Forces module mode.
-# 44 await (span=entire expression, aux/bits zero), follows its argument.
-# 45 dynamic import (span=entire expression, aux=1 or 2, bits zero), follows
-# the specifier and optional options expression. Never a static request.
-# 46 async function and 47 async arrow follow 8/24 respectively, with the
-# initial async keyword included in the span.
-# 49 attribute (span=key, aux=0, bits=packed span of quoted value).
-# Structured type roots use 50 type parameters after a function/arrow header,
-# 51 call type arguments after the callee, 53 alias, 54 interface, or 55 type
-# export. Tags 6/10/11 with kind 5 also introduce a structured annotation.
-# Each root spans its type syntax, with aux=descendant count and bits=packed
-# span of the executable owner (entire program for 53/54/55). The next aux
-# records are tag 52 in preorder. Each spans a type node with bits=0, aux=local
-# parent ordinal (root=0), and tag >> 8 indexing the stable type_codes! list
-# in src/direct/annotations.rs and IRTypeTree.Kind. Never use Oxc enum ordinals.
-# 56 as and 57 satisfies follow their operand. 58 angle assertion precedes
-# its operand. All three span the asserted type, with tag >> 8 = type code,
-# aux = descendant count (possibly zero), bits = full expression owner.
-# 59 non-null and 60 end angle follow the operand, span the full expression
-# and use zero aux/bits. 61 new spans the entire expression with argument
-# count in aux and zero bits. Optional 62 constructor type arguments follow
-# the constructor and use the layout of 51 with a NewExpression owner.
-# 63 explicit this parameter spans the entire parameter, with zero aux/bits.
-# Its optional tag 10 is owned by TSThisParameter. It is never a binding or
-# part of the runtime arity, and is not legal for arrows.
-# 64 const or 65 let object binding follows the initializer, spans the whole
-# declaration and carries a packed pattern span in bits. Exactly aux records
-# of 66 follow, each spanning a property key with a packed local name in bits.
-# aux=1 means shorthand (identical spans), aux=0 an explicit local alias.
-# 67 template part includes both delimiters, aux=0/1/2/3 for plain/head/middle/tail.
-# bits=0 uses a source slice. Otherwise bits=cooked UTF-16 length + 1, followed
-# by ceil(length / 4) tag 67 aux=4 records with the same span, packing four
-# UTF-16 units low to high with zero padding. aux=5 represents a quoted string
-# with escapes and uses the same cooked payload. 68 ends an interpolated template
-# with aux=substitution count, bits=0 and the span of the whole template.
-# 69 ordinary and 70 async function expressions use the declaration layout
-# (8 or 46), with both name offsets zero for anonymous expressions.
-# Whole type-only declarations and nonempty lists of only type specifiers
-# vanish. An unused import binding is omitted. A request remains for any
-# surviving value binding, a bare import or an explicit empty import list.
-# Auto detection keeps the module goal even if all requests disappear.
-# Script-only goals permit type-only declarations without enabling strict mode.
-# Low eight bits hold the tag. For annotation tags 6, 10, 11, 48:
-# tag >> 8 = 0 number, 1 string, 2 boolean, 3 void, 4 Promise (11 only), 5 structured.
-# A Promise return has 11 (aux=Promise start, bits=owner as usual) followed by
-# 48 (span=type arguments including brackets, aux=Promise end, bits=packed
-# primitive keyword span). Packing uses start << 32 | end in UTF-8 bytes.
-# A function opens with 8, 46, 69 or 70, followed by 50? (63 10?)? (9 10?)* (11 48?)? 12 statements 13.
-# An arrow uses 24 or 47, with either a block body or 25 expression 26.
-# Binding annotations precede the initializer to retain preorder metadata.
-# A block opens with 14 and ends with 13. Single statements in control bodies
-# use the same pair with aux=1 and the full statement span on both records.
-# Tests precede 27/28, followed by one or two blocks. The for header follows
-# 29 in source order before the body. Tag 32 precedes a block then test and 26.
-struct IrOp size=24 align=8
-  field tag type=u32 offset=0
-  field start type=u32 offset=4
-  field finish type=u32 offset=8
-  field aux type=u32 offset=12
-  field bits type=u64 offset=16
-end
 # Oxc's native Program borrows UTF-8 source until the lease is destroyed.
 # Strip (16) and typed (32) use the same owner for edits and type facts.
-# Direct goals are auto (0), module (1), script (2). Add 4 for CommonJS,
+# Native goals are auto (0), module (1), script (2). Add 4 to auto/script for CommonJS,
 # 8 for verbatimModuleSyntax. Bit 0 forces module grammar for strip/typed.
 opaque ParseArena
 struct OxcRegion size=16 align=8
@@ -138,6 +45,11 @@ struct OxcFact size=28 align=4
   field kind type=u32 offset=20
   field ownerKind type=u32 offset=24
 end
+# Regions bound the used arena chunks. Cooked JSStr may also borrow code.
+# Unused lists local span starts (UTF-8 byte offsets) for elided value imports.
+# It follows source order and is empty in verbatim mode.
+# Status is 0 on success, 1 for invalid syntax, 2 for unsupported inputs.
+# A guest error exposes a UTF-8 diagnostic instead of a partial result.
 struct OxcView size=104 align=8
   field layoutId type=u64 offset=0
   field root type=ptr<u8> offset=8
@@ -147,8 +59,8 @@ struct OxcView size=104 align=8
   field editCount type=usize offset=40
   field facts type=ptr<OxcFact> offset=48 count=factCount
   field factCount type=usize offset=56
-  field records type=ptr<IrOp> offset=64 count=recordCount
-  field recordCount type=usize offset=72
+  field unused type=ptr<u32> offset=64 count=unusedCount
+  field unusedCount type=usize offset=72
   field diagnostic type=ptr<u8> offset=80 count=diagnosticBytes
   field diagnosticBytes type=usize offset=88
   field isModule type=u32 offset=96
@@ -161,12 +73,6 @@ import open symbol=graaljs_ts_open return=i32 error=no_failure nounwind=true@exp
   param len type=usize
   param flags type=u32
   param arena type=ptr<ptr<ParseArena>> nullable=false ownership=borrowed access=write
-  param view type=ptr<OxcView> nullable=false ownership=borrowed access=write
-end
-# Compatibility path for syntax still requiring scoped records. Reuse the
-# already checked script, never reparse or let a record outlive the owner.
-import project symbol=graaljs_ts_project return=i32 error=no_failure nounwind=true@explicit_contract native_leaf=false@explicit_contract
-  param arena type=ptr<ParseArena> nullable=false ownership=borrowed access=read
   param view type=ptr<OxcView> nullable=false ownership=borrowed access=write
 end
 import release symbol=graaljs_ts_release return=void error=no_failure nounwind=true@explicit_contract native_leaf=false@explicit_contract

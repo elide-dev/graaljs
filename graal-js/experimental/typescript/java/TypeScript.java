@@ -152,16 +152,17 @@ public final class TypeScript {
     }
 
     static final class Native {
+        static final OxcBindings BINDINGS = OxcBindings.load();
+
         static void load() { /* Trigger class initialization before FFM lookup. */ }
         static {
-            System.loadLibrary("graaljs_typescript");
             verifyAbi(TsNativesFFM.ABI_FINGERPRINT);
         }
 
         static void verifyAbi(String fingerprint) {
             try (var arena = Arena.ofConfined()) {
                 var bytes = arena.allocateFrom(fingerprint);
-                if (TsNativesFFM.compatible(bytes, bytes.byteSize() - 1) != 1) {
+                if (BINDINGS.compatible(bytes, bytes.byteSize() - 1) != 1) {
                     throw new LinkageError("Myna ABI mismatch for graaljs_typescript");
                 }
             } catch (RuntimeException | Error ex) {
@@ -173,7 +174,7 @@ public final class TypeScript {
 
         static void free(MemorySegment data, long length) {
             try {
-                TsNativesFFM.free(data, length);
+                BINDINGS.free(data, length);
             } catch (Throwable ex) {
                 throw new IllegalStateException(ex);
             }

@@ -11,7 +11,7 @@ import java.util.concurrent.Executors;
 import com.oracle.js.parser.ir.VarNode;
 import com.oracle.truffle.api.source.Source;
 
-/** Exercise the Oxc lease directly so a successful compatibility projection cannot hide a reader failure. */
+/** Exercise the native AST, descriptors and lifetime independently of GraalJS execution. */
 final class OxcArenaTest {
     private static void check(boolean ok, Object detail) {
         if (!ok) {
@@ -24,6 +24,8 @@ final class OxcArenaTest {
             var view = scope.allocate(OxcView_LAYOUT);
             view.set(JAVA_LONG, OxcView_layoutId_OFFSET, OxcLayout.LAYOUT_ID ^ 1);
             rejects(LinkageError.class, () -> OxcParse.checkLayout(view));
+            view.set(JAVA_LONG, OxcView_unusedCount_OFFSET, -1);
+            rejects(IndexOutOfBoundsException.class, () -> OxcView_unused(view, scope));
             view.set(JAVA_LONG, OxcView_editCount_OFFSET, -1);
             view.set(JAVA_LONG, OxcView_factCount_OFFSET, Long.MAX_VALUE);
             rejects(IndexOutOfBoundsException.class, () -> OxcView_edits(view, scope));
@@ -72,9 +74,68 @@ final class OxcArenaTest {
         }
     }
 
+    private static void cookedValues() {
+        // A JSStr can point into the pinned input or a used chunk. It must never straddle either.
+        try (var scope = Arena.ofConfined()) {
+            String text = "πzero";
+            var input = Source.newBuilder("ts", text, "string.ts").build();
+            var code = scope.allocateFrom(text);
+            var view = scope.allocate(OxcView_LAYOUT);
+            var data = scope.allocate(24, 8);
+            var region = scope.allocate(OxcRegion_LAYOUT);
+            region.set(ADDRESS, OxcRegion_base_OFFSET, data);
+            region.set(JAVA_LONG, OxcRegion_bytes_OFFSET, data.byteSize());
+            view.set(JAVA_LONG, OxcView_regionCount_OFFSET, 1);
+            view.set(ADDRESS, OxcView_regions_OFFSET, region);
+            var memory = SegmentOxcMemory.borrow(view, scope);
+            var script = new OxcScript(input, text, new TypeScript.Offsets(text, 6), memory, code);
+            long base = data.address();
+            data.set(ADDRESS, OxcLayout.JSStr.ptr, code);
+            data.set(JAVA_INT, OxcLayout.JSStr.len, 2);
+            check(OxcLiterals.cooked(script, base, 1).toJavaStringUncached().equals("π"), "borrowed UTF-8");
+            data.set(JAVA_INT, OxcLayout.JSStr.len, 1);
+            rejects(IllegalStateException.class, () -> OxcLiterals.cooked(script, base, 1));
+            data.set(JAVA_INT, OxcLayout.JSStr.len, 7); // Excludes the NUL terminator.
+            rejects(IllegalStateException.class, () -> OxcLiterals.cooked(script, base, 7));
+            data.set(ADDRESS, OxcLayout.JSStr.ptr, data.asSlice(16));
+            for (int[] bytes : new int[][]{{0xc1, 0xbf}, {0xed, 0xa0, 0x80}, {0xe1}, {0xf4, 0x90, 0x80, 0x80}, {0xc2, 0}}) {
+                data.set(JAVA_INT, OxcLayout.JSStr.len, bytes.length);
+                for (int i = 0; i < bytes.length; i++) {
+                    data.set(JAVA_BYTE, 16 + i, (byte) bytes[i]);
+                }
+                rejects(IllegalStateException.class, () -> OxcLiterals.cooked(script, base, 4));
+            }
+            data.set(JAVA_INT, OxcLayout.JSStr.len, 9);
+            rejects(IllegalStateException.class, () -> OxcLiterals.cooked(script, base, 9));
+        }
+    }
+
+    private static void detachedTypes() {
+        String text = "const π: number = 42;";
+        var detached = OxcParse.read(text, 0, (scope, bytes, code, view) -> {
+            var memory = SegmentOxcMemory.borrow(view, scope);
+            var offsets = new TypeScript.Offsets(text, bytes);
+            var source = Source.newBuilder("ts", text, "detached.ts").build();
+            var script = new OxcScript(source, text, offsets, memory, code);
+            long root = view.get(JAVA_LONG, OxcView_root_OFFSET);
+            var facts = OxcView_facts(view, scope);
+            rejects(IllegalStateException.class, () -> script.program(root + 1, facts, MemorySegment.NULL, false, false, false));
+            rejects(IllegalStateException.class, () -> script.program(code.address(), facts, MemorySegment.NULL, false, false, false));
+            var copy = scope.allocate(facts.byteSize(), 4);
+            copy.copyFrom(facts);
+            var types = OxcTypes.detach(offsets, copy);
+            copy.fill((byte) 0xff);
+            return types;
+        });
+        check(detached.get(1).span().text(text).equals("number") && detached.get(1).parent() == 0, detached);
+        rejects(IndexOutOfBoundsException.class, () -> detached.get(-1));
+        rejects(IndexOutOfBoundsException.class, () -> detached.get(detached.size()));
+        rejects(UnsupportedOperationException.class, () -> detached.set(0, detached.get(1)));
+    }
+
     private static void lifetime(boolean fail) {
         var reads = new Runnable[2];
-        Runnable parse = () -> OxcParse.read("const x: number = 42", 0, (scope, bytes, handle, view) -> {
+        Runnable parse = () -> OxcParse.read("const x: number = 42", 0, (scope, bytes, code, view) -> {
             var memory = SegmentOxcMemory.borrow(view, scope);
             long root = view.get(JAVA_LONG, OxcView_root_OFFSET);
             var facts = OxcView_facts(view, scope);
@@ -104,7 +165,7 @@ final class OxcArenaTest {
 
     private static void diagnosticLifetime() {
         // Guest errors also own a lease. The decoder must detach their text before returning.
-        MemorySegment diagnostic = OxcParse.read("const x: = 0", 16, (scope, bytes, handle, view) -> {
+        MemorySegment diagnostic = OxcParse.read("const x: = 0", 16, (scope, bytes, code, view) -> {
             check(view.get(JAVA_INT, OxcView_status_OFFSET) == 1, "missing parse error");
             var message = OxcView_diagnostic(view, scope);
             check(message.byteSize() > 0 && message.isReadOnly(), "empty diagnostic");
@@ -115,7 +176,7 @@ final class OxcArenaTest {
 
     private static void multipleChunks() {
         String text = "42;".repeat(1024);
-        OxcParse.read(text, 0, (scope, bytes, handle, view) -> {
+        OxcParse.read(text, 0, (scope, bytes, code, view) -> {
             check(OxcView_regions_count(view) > 1, "expected arena growth");
             var memory = SegmentOxcMemory.borrow(view, scope);
             long body = view.get(JAVA_LONG, OxcView_root_OFFSET) + OxcLayout.Program.body;
@@ -131,38 +192,21 @@ final class OxcArenaTest {
         });
     }
 
-    private static DirectIR directAndProjected(String text) {
+    private static OxcProgram compareFacts(String text) {
         var input = Source.newBuilder("ts", text, "arena.ts").build();
-        var ir = OxcParse.read(text, 0, (scope, bytes, handle, view) -> {
-            long root = view.get(JAVA_LONG, OxcView_root_OFFSET);
-            check(root != 0 && OxcView_records_count(view) == 0, "unexpected eager records");
-            var memory = SegmentOxcMemory.borrow(view, scope);
-            var offsets = new TypeScript.Offsets(text, bytes);
-            var direct = OxcScript.translate(input, text, offsets, memory, root, OxcView_facts(view, scope), false);
-            check(direct != null, "expected direct arena translation");
-
-            // Project the very same checked Program, with no new parse.
-            var fallback = scope.allocate(OxcView_LAYOUT);
-            check(project(handle, fallback) == 0 && fallback.get(JAVA_INT, OxcView_status_OFFSET) == 0, "compatibility projection");
-            OxcParse.checkLayout(fallback);
-            var projected = DirectIR.decode(input, text, offsets, OxcView_records(fallback, scope));
-            check(direct.types().equals(projected.types()), direct.types());
-            check(direct.root().getFlags() == projected.root().getFlags(), "script flags");
-            check(direct.root().getBody().toString().equals(projected.root().getBody().toString()), "script body");
-            return direct;
-        });
+        var program = OxcProgram.parse(input);
         var typed = TypeScript.parse(text, TypeScript.Mode.TYPED, false);
-        check(ir.types().equals(typed.types()), ir.types());
-        return ir;
+        check(program.types().equals(typed.types()), program.types());
+        return program;
     }
 
     private static void parity() {
-        directAndProjected("function inc(n: number): number { let next = n + 1; return next; } inc(41);");
-        directAndProjected("const box = { values: [20, 22] }; box.values[0] + box.values[1]");
-        directAndProjected("let n: number; n = 41; n + 1");
-        directAndProjected("function empty(): void { return; } empty()");
+        compareFacts("function inc(n: number): number { let next = n + 1; return next; } inc(41);");
+        compareFacts("const box = { values: [20, 22] }; box.values[0] + box.values[1]");
+        compareFacts("let n: number; n = 41; n + 1");
+        compareFacts("function empty(): void { return; } empty()");
         String text = "/* 🚀 */ const Δ: number = (20 + 1) * 2; Δ";
-        var ir = directAndProjected(text);
+        var ir = compareFacts(text);
         check(ir.types().getLast().span().text(text).equals("number"), ir.types());
         var declaration = (VarNode) ir.root().getBody().getStatements().getFirst();
         check(declaration.getName().getStart() == text.indexOf('Δ'), declaration);
@@ -170,19 +214,11 @@ final class OxcArenaTest {
     }
 
     private static void unsupportedAndDeep() {
-        // The compatibility reader can still translate syntax outside OxcScript's subset.
-        String text = "const twice = (value: number) => value * 2; twice(21)";
-        var source = Source.newBuilder("ts", text, "arrow.ts").build();
-        OxcParse.read(text, 0, (scope, bytes, handle, view) -> {
-            var memory = SegmentOxcMemory.borrow(view, scope);
-            var result = OxcScript.translate(source, text, new TypeScript.Offsets(text, bytes), memory,
-                            view.get(JAVA_LONG, OxcView_root_OFFSET), OxcView_facts(view, scope), false);
-            check(result == null, "expected compatibility projection for an arrow");
-            check(project(handle, view) == 0 && view.get(JAVA_INT, OxcView_status_OFFSET) == 0, "arrow projection");
-            check(OxcView_records_count(view) > 0, "missing arrow records");
-            return null;
-        });
-        check(DirectIR.parse(source).types().equals(TypeScript.parse(text, TypeScript.Mode.TYPED, false).types()), text);
+        compareFacts("const twice = (value: number) => value * 2; twice(21)");
+        compareFacts("const f = function(n: number) { if (n) return n; return 0; }; f(42)");
+        compareFacts("export async function inc(n: number): Promise<number> { return await (n + 1); }");
+        var unsupported = Source.newBuilder("ts", "Math.max(...[42, 1])", "spread.ts").build();
+        rejects(TypeScriptSyntaxError.class, () -> OxcProgram.parse(unsupported));
 
         // Iterative parsing produces a left spine. Reject it before recursive semantic analysis.
         String deep = "1+".repeat(4096) + "1";
@@ -190,11 +226,13 @@ final class OxcArenaTest {
             rejects(IllegalArgumentException.class, () -> TypeScript.parse(deep, mode, false));
         }
         var input = Source.newBuilder("ts", deep, "depth.ts").build();
-        rejects(TypeScriptSyntaxError.class, () -> DirectIR.parse(input));
+        rejects(TypeScriptSyntaxError.class, () -> OxcProgram.parse(input));
     }
 
     static void run() {
         descriptors();
+        cookedValues();
+        detachedTypes();
         unsupportedAndDeep();
         lifetime(false);
         lifetime(true);

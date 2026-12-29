@@ -35,8 +35,14 @@ def run(opts, work):
         return
     current = work / "current"
     snapshot(current, language, classes, native)
-    flags = ["-Xbatch", "-XX:TieredStopAtLevel=1", "-XX:ActiveProcessorCount=4",
-             "-Xms64m", "-Xmx256m", "-XX:+UseSerialGC", "--enable-native-access=ALL-UNNAMED"]
+    flags = ["-Xbatch", "-XX:ActiveProcessorCount=4", "-Xms64m", "-Xmx256m", "--enable-native-access=ALL-UNNAMED"]
+    allocator = None
+    if opts.jit:
+        allocator = Path(subprocess.check_output([HERE / "mimalloc.sh"], text=True).strip())
+        flags += ["-XX:+UseShenandoahGC", "-XX:+UseCompactObjectHeaders", "-Dts.bench.virtual=true",
+                  "-Dpolyglot.engine.BackgroundCompilation=false", "-Dpolyglot.engine.CompilationFailureAction=Throw"]
+    else:
+        flags += ["-XX:TieredStopAtLevel=1", "-XX:+UseSerialGC"]
     cp = os.pathsep.join(map(str, [work, *deps]))
     subprocess.run([bench.java_tool("javac"), "-proc:none", "-cp", cp, "-d", work, HERE / "ParseProbe.java"], check=True)
     for pipe in ("control", "ack"):
@@ -44,23 +50,38 @@ def run(opts, work):
     builds = {"current": current}
     if opts.base:
         builds["base"] = opts.base.resolve()
-    variants = [(name, mode) for name in builds for mode in opts.modes]
-    report = dict(flags=flags, bci=opts.bci, batch=opts.batch, rounds=opts.rounds, samples=[],
+    controls = {}
+    if opts.smoke:
+        from elide import fixtures
+        for source, javascript in fixtures(opts.smoke):
+            if opts.json and opts.json.resolve() == source.resolve():
+                raise ValueError("Choose a JSON destination other than the smoke fixtures")
+            control = work / (source.stem + ".mjs")
+            control.write_text(javascript, encoding="utf-8")
+            controls[source] = control
+    variants = [(name, mode) for name in builds for mode in (["module", "js"] if controls else opts.modes)]
+    report = dict(flags=flags, jit=opts.jit, allocator=bench.identity(allocator) if allocator else None,
+                  base_mime=opts.base_mime, bci=opts.bci, batch=opts.batch, rounds=opts.rounds, samples=[],
                   builds={name: [bench.identity(path / filename) for filename in
                                  ("frontend.jar", "graaljs.jar", native.name)] for name, path in builds.items()})
     print("| Input | Build | Mode | µs/parse | Instructions/parse | JVM peak MiB | Java bytes/parse |")
     print("|---|---|---|---:|---:|---:|---:|")
-    for source in opts.files:
+    for source in controls or opts.files:
         samples = []
         for trial in range(opts.rounds):
             shift = trial % len(variants)
             for name, mode in variants[shift:] + variants[:shift]:
                 root = builds[name]
                 jars = os.pathsep.join([cp, str(root / "frontend.jar"), str(root / "graaljs.jar")])
-                cmd = [bench.java_tool("java"), *flags, f"-Djava.library.path={root}", "-cp", jars, "ParseProbe", mode]
-                row = bench.measure(cmd, source, opts, work)
+                properties = [f"-Djava.library.path={root}"]
+                if name == "base" and opts.base_mime:
+                    properties.append(f"-Dts.bench.mime={opts.base_mime}")
+                cmd = [bench.java_tool("java"), *flags, *properties, "-cp", jars, "ParseProbe", mode]
+                if allocator:
+                    cmd = ["env", f"LD_PRELOAD={allocator}", *cmd]
+                row = bench.measure(cmd, controls[source] if mode == "js" else source, opts, work)
                 samples.append(dict(source=str(source), trial=trial, build=name, mode=mode, **row))
-        if len({r["checksum"] for r in samples}) != 1:
+        if any(len({r["checksum"] for r in samples if (r["mode"] == "js") == js}) > 1 for js in (True, False)):
             raise ValueError(f"Input changed during measurement: {source}")
         report["samples"].extend(samples)
         for name, mode in variants:
@@ -76,7 +97,7 @@ def run(opts, work):
 def main():
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument("files", type=Path, nargs="*")
-    parser.add_argument("--modes", nargs="+", choices=["typed", "strip", "direct"], default=["typed", "direct"])
+    parser.add_argument("--modes", nargs="+", choices=["typed", "strip", "oxc"], default=["typed", "oxc"])
     parser.add_argument("--rounds", type=int, default=3)
     parser.add_argument("--batch", type=int, default=2000)
     parser.add_argument("--bci", action="store_true")
@@ -84,9 +105,16 @@ def main():
     artifact = parser.add_mutually_exclusive_group()
     artifact.add_argument("--snapshot", type=Path, help="save the current release build and exit")
     artifact.add_argument("--base", type=Path, help="also measure a saved release build")
-    parser.set_defaults(jit=False, cold=False)
+    parser.add_argument("--jit", action="store_true", help="tiered JVM, guest JIT enabled, Shenandoah, mimalloc, virtual thread")
+    parser.add_argument("--base-mime", help="explicit MIME for a historical --base snapshot with --modes oxc")
+    parser.add_argument("--smoke", type=Path, help="WHIPLASH-main checkout for the same TS and JS inputs as elide.py")
+    parser.set_defaults(cold=False)
     opts = parser.parse_args()
-    if opts.rounds < 1 or opts.batch < 1 or (not opts.files and not opts.snapshot):
+    if opts.base_mime and (not opts.base or opts.modes != ["oxc"] or opts.smoke):
+        parser.error("--base-mime requires --base and --modes oxc without --smoke")
+    if opts.smoke and (opts.files or opts.snapshot):
+        parser.error("Use --smoke without files or --snapshot")
+    if opts.rounds < 1 or opts.batch < 1 or (not opts.files and not opts.snapshot and not opts.smoke):
         parser.error("Supply input files and positive trial and batch sizes")
     if opts.json and opts.json.resolve() in {source.resolve() for source in opts.files}:
         parser.error("Choose a JSON destination other than the input files")

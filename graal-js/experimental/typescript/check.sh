@@ -25,4 +25,5 @@ TS_RELEASE=0 ./run.sh
 TS_RELEASE=1 ./run.sh
 if [[ -n $ELIDE_TOOLCHAIN_HOME ]]; then
     python3 check-lto.py
+    TS_RELEASE=1 ./run.sh --jit-check
 fi

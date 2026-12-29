@@ -31,8 +31,8 @@ final class GenericsTest {
                     export const answer = await extract<number>(load<number>(42));
                     """;
 
-    private static Source direct(String text, String name) {
-        return Source.newBuilder("ts", text, name).mimeType("application/typescript+ir").buildLiteral();
+    private static Source oxc(String text, String name) {
+        return Source.newBuilder("ts", text, name).mimeType("application/typescript").buildLiteral();
     }
 
     private static void check(boolean test, Object detail) {
@@ -43,16 +43,16 @@ final class GenericsTest {
 
     private static void metadata(String text, String name) {
         var source = com.oracle.truffle.api.source.Source.newBuilder("ts", text, name).build();
-        var actual = DirectIR.parse(source).types();
+        var actual = OxcProgram.parse(source).types();
         var expected = TypeScript.parse(text, TypeScript.Mode.TYPED, name.endsWith(".mts"));
-        check(!actual.isEmpty() && actual.equals(expected.types()), "Direct types " + actual + " expected " + expected.types());
+        check(!actual.isEmpty() && actual.equals(expected.types()), "Oxc types " + actual + " expected " + expected.types());
         check(expected.hints().isEmpty(), "Nested type arguments or constraints leaked into hints " + expected.hints());
     }
 
     private static void reject(Context ts, String text) {
         try {
-            ts.parse(direct(text, "invalid.ts"));
-            throw new AssertionError("Unexpected direct support for " + text);
+            ts.parse(oxc(text, "invalid.ts"));
+            throw new AssertionError("Unexpected Oxc support for " + text);
         } catch (PolyglotException e) {
             check(e.isSyntaxError() && !e.isInternalError(), e);
         }
@@ -73,14 +73,14 @@ final class GenericsTest {
         metadata(importedType, "import-type.ts");
         try (var ts = Context.newBuilder("js", "ts").allowExperimentalOptions(true)
                         .option("js.bci", Boolean.toString(bci)).option("js.esm-eval-returns-exports", "true").build()) {
-            check(ts.eval(direct(importedType, "import-type.ts")).asInt() == 42, "type import performed a runtime load");
-            check(ts.eval(direct(IDENTITY, "identity.ts")).asInt() == 42, "type arguments changed the runtime value");
+            check(ts.eval(oxc(importedType, "import-type.ts")).asInt() == 42, "type import performed a runtime load");
+            check(ts.eval(oxc(IDENTITY, "identity.ts")).asInt() == 42, "type arguments changed the runtime value");
             check(ts.eval("js", "identity.length === 1 && copy.length === 1 && copy.name === 'copy'").asBoolean(), "callable shape");
-            check(ts.eval(direct(TYPES, "types.ts")).asInt() == 42, "nested generic values");
+            check(ts.eval(oxc(TYPES, "types.ts")).asInt() == 42, "nested generic values");
             check(ts.eval("js", "typeof Pair === 'undefined' && typeof Box === 'undefined'").asBoolean(), "runtime type bindings");
-            check(ts.eval(direct("identity<typeof copy>(copy)<number>(42)", "chained.ts")).asInt() == 42, "chained calls");
-            check(ts.eval(direct("identity<never>() === undefined", "empty.ts")).asBoolean(), "zero value arguments");
-            check(ts.eval(direct("""
+            check(ts.eval(oxc("identity<typeof copy>(copy)<number>(42)", "chained.ts")).asInt() == 42, "chained calls");
+            check(ts.eval(oxc("identity<never>() === undefined", "empty.ts")).asBoolean(), "zero value arguments");
+            check(ts.eval(oxc("""
                             let order = 0;
                             function plus<T>(x: T) { return this.base + x; }
                             const target = {base: 40, plus};
@@ -88,7 +88,7 @@ final class GenericsTest {
                             function arg() { order = order * 10 + 2; return 2; }
                             receiver().plus<number>(identity<number>(arg())) === 42 && order === 12
                             """, "receiver.ts")).asBoolean(), "lost receiver or argument order");
-            var exports = ts.eval(direct(MODULE, "generics.mts"));
+            var exports = ts.eval(oxc(MODULE, "generics.mts"));
             check(exports.getMember("answer").asInt() == 42 && !exports.hasMember("Result") && !exports.hasMember("Response"), exports);
             for (String text : List.of("namespace N { export const value = 1; }", "type Bad<T> = import('./types').Bad<;",
                             "const unresolved = identity<number>;", "const broken = <T extends>(x:T) => x;",

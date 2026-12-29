@@ -1,0 +1,41 @@
+package com.oracle.truffle.js.typescript;
+
+import java.lang.foreign.Arena;
+import java.lang.foreign.MemorySegment;
+
+import org.graalvm.nativeimage.ImageSingletons;
+
+/** Select Myna bindings once per host. Both use the same descriptor layout and parse lifetime. */
+class OxcBindings {
+    static OxcBindings load() {
+        if (ImageSingletons.contains(OxcBindings.class)) {
+            return ImageSingletons.lookup(OxcBindings.class);
+        }
+        System.loadLibrary("graaljs_typescript");
+        return new OxcBindings();
+    }
+
+    int compatible(MemorySegment bytes, long length) throws Throwable {
+        return TsNativesFFM.compatible(bytes, length);
+    }
+
+    int open(MemorySegment code, long length, int flags, MemorySegment handle, MemorySegment view) throws Throwable {
+        return TsNativesFFM.open(code, length, flags, handle, view);
+    }
+
+    OxcMemory borrow(MemorySegment view, Arena scope) {
+        return SegmentOxcMemory.borrow(view, scope);
+    }
+
+    void release(MemorySegment handle) throws Throwable {
+        TsNativesFFM.release(handle);
+    }
+
+    int config(MemorySegment code, long length, MemorySegment data, MemorySegment size) throws Throwable {
+        return TsNativesFFM.config(code, length, data, size);
+    }
+
+    void free(MemorySegment data, long length) throws Throwable {
+        TsNativesFFM.free(data, length);
+    }
+}

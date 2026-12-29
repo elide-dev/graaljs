@@ -13,9 +13,9 @@ import org.graalvm.polyglot.Source;
 /** Parse the Node corpus as individual sources. Never link or execute fixture code. */
 final class NodeFixturesTest {
     private enum Mode {
-        STRIP("application/typescript"),
+        STRIP("application/typescript+strip"),
         TYPED("application/typescript+typed"),
-        DIRECT("application/typescript+ir");
+        OXC("application/typescript");
 
         final String mime;
 

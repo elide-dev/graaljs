@@ -1,13 +1,10 @@
 package com.oracle.truffle.js.typescript;
 
-import static com.oracle.truffle.js.typescript.TypeScript.require;
-
 import java.util.ArrayList;
 import java.util.HashSet;
 import java.util.LinkedHashMap;
 import java.util.LinkedHashSet;
 import java.util.List;
-import java.util.Map;
 
 import com.oracle.js.parser.ir.Module;
 import com.oracle.js.parser.ir.Module.ExportEntry;
@@ -16,7 +13,6 @@ import com.oracle.js.parser.ir.Module.ModuleRequest;
 import com.oracle.js.parser.ir.Scope;
 import com.oracle.js.parser.ir.Symbol;
 import com.oracle.truffle.api.strings.TruffleString;
-import com.oracle.truffle.js.runtime.Strings;
 
 /** One module's static requests and bindings. Resolve local exports only after all declarations. */
 final class ModuleEntries {
@@ -24,25 +20,12 @@ final class ModuleEntries {
     private final LinkedHashMap<String, ImportEntry> imports = new LinkedHashMap<>();
     private final ArrayList<ExportEntry> exports = new ArrayList<>();
     private final HashSet<String> names = new HashSet<>();
-    private ModuleRequest request;
-    private int defaultFunction = -1;
 
-    void request(String specifier) {
-        request(specifier, Map.of());
-    }
-
-    void request(String specifier, Map<TruffleString, TruffleString> attributes) {
-        request = ModuleRequest.create(Strings.fromJavaString(specifier), attributes);
+    void request(ModuleRequest request) {
         requests.add(request);
     }
 
-    void erasedRequest() {
-        // A malformed import after a pruned group cannot reuse the previous request.
-        request = null;
-    }
-
-    void addImport(Scope scope, TruffleString local, TruffleString imported) {
-        require(request != null);
+    void addImport(Scope scope, ModuleRequest request, TruffleString local, TruffleString imported) {
         String key = local.toJavaStringUncached();
         if (scope.hasSymbol(key)) {
             throw new TypeScriptSyntaxError("Duplicate import binding " + key);
@@ -67,18 +50,12 @@ final class ModuleEntries {
         add(ExportEntry.exportSpecifier(exported, local));
     }
 
-    void indirect(TruffleString imported, TruffleString exported) {
-        require(request != null);
+    void indirect(ModuleRequest request, TruffleString imported, TruffleString exported) {
         add(exported == null ? ExportEntry.exportStarFrom(request) : ExportEntry.exportIndirect(exported, request, imported));
     }
 
-    void defaultExport(TruffleString local, int functionStart) {
+    void defaultExport(TruffleString local) {
         add(ExportEntry.exportDefault(local));
-        defaultFunction = functionStart;
-    }
-
-    boolean isDefaultFunction(int nameStart) {
-        return nameStart == defaultFunction;
     }
 
     Module finish(Scope scope) {

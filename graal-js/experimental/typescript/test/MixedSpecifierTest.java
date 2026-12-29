@@ -18,7 +18,7 @@ final class MixedSpecifierTest {
     }
 
     private static Source source(TypeScript.Mode mode, String name, String text) {
-        String mime = mode == TypeScript.Mode.TYPED ? "application/typescript+typed" : "application/typescript";
+        String mime = mode == TypeScript.Mode.TYPED ? "application/typescript+typed" : "application/typescript+strip";
         return Source.newBuilder("ts", text, name).mimeType(mime).buildLiteral();
     }
 

@@ -14,7 +14,7 @@ import org.graalvm.polyglot.io.IOAccess;
 /** Synchronous CommonJS access to the realm's ES module graph. */
 final class RequireModuleTest {
     private static Source file(Path dir, String name) throws IOException {
-        return Source.newBuilder("ts", dir.resolve(name).toFile()).mimeType("application/typescript+ir").build();
+        return Source.newBuilder("ts", dir.resolve(name).toFile()).mimeType("application/typescript").build();
     }
 
     private static void check(boolean ok, Object detail) {

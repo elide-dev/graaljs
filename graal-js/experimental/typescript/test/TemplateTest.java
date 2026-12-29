@@ -11,8 +11,8 @@ import com.oracle.js.parser.ir.TemplateLiteralNode;
 
 /** Compare untagged template values, evaluation order and source ranges with ordinary JavaScript. */
 final class TemplateTest {
-    private static Source direct(String text) {
-        return Source.newBuilder("ts", text, "template.ts").mimeType("application/typescript+ir").buildLiteral();
+    private static Source oxc(String text) {
+        return Source.newBuilder("ts", text, "template.ts").mimeType("application/typescript").buildLiteral();
     }
 
     private static void check(boolean ok, Object detail) {
@@ -24,7 +24,7 @@ final class TemplateTest {
     private static void ranges() {
         String text = "`🚀${ 42 }${3}tail`";
         var input = com.oracle.truffle.api.source.Source.newBuilder("ts", text, "template.ts").build();
-        var statement = (ExpressionStatement) DirectIR.parse(input).root().getBody().getStatements().getFirst();
+        var statement = (ExpressionStatement) OxcProgram.parse(input).root().getBody().getStatements().getFirst();
         var literal = (TemplateLiteralNode.UntaggedTemplateLiteralNode) statement.getExpression();
         check(literal.getStart() == 0 && literal.getFinish() == text.length(), literal);
         var spans = literal.getExpressions().stream().map(part -> text.substring(part.getStart(), part.getFinish())).toList();
@@ -32,7 +32,7 @@ final class TemplateTest {
     }
 
     private static void coercion(Context context) {
-        var render = context.eval(direct("make => `a${make(1)}${make(2)}b`"));
+        var render = context.eval(oxc("make => `a${make(1)}${make(2)}b`"));
         var order = context.eval("js", """
                         render => {
                             const events = [];
@@ -69,16 +69,17 @@ final class TemplateTest {
                         "('a\\'b\\x21')", "(\"quoted \\\" and \\\\ \u03c0\")", "('a\\\r\nb')", "('\\\n')",
                         "('${literal} `\\n\\u{1F680}\\t\\0')", "`${'\\x41bcd'}${'\\n'}`")) {
             String expected = context.eval("js", code).asString();
-            String actual = context.eval(direct(code)).asString();
+            String actual = context.eval(oxc(code)).asString();
             check(expected.equals(actual), code);
         }
-        check(context.eval(direct("`\\uD800`.charCodeAt(0)")).asInt() == 0xd800, "escaped lone surrogate");
-        check(context.eval(direct("('\\uDC00').charCodeAt(0)")).asInt() == 0xdc00, "escaped low surrogate");
-        check(context.eval(direct("((s: string) => `Hello, ${s}!`)('world')")).asString().equals("Hello, world!"), "typed arrow");
+        check(context.eval(oxc("`\\uD800`.charCodeAt(0)")).asInt() == 0xd800, "escaped lone surrogate");
+        check(context.eval(oxc("('\\uDC00').charCodeAt(0)")).asInt() == 0xdc00, "escaped low surrogate");
+        check(context.eval(oxc("('\\z')")).asString().equals("z"), "identity escape borrowed from source");
+        check(context.eval(oxc("((s: string) => `Hello, ${s}!`)('world')")).asString().equals("Hello, world!"), "typed arrow");
         coercion(context);
         for (String invalid : List.of("String.raw`x`", "tag`x${1}`", "`\\8`", "`\\xGG`", "`\\u{110000}`", "`${`", "('\\xGG')", "('\\u{110000}')")) {
             try {
-                context.parse(direct(invalid));
+                context.parse(oxc(invalid));
                 throw new AssertionError("Unexpected template acceptance " + invalid);
             } catch (PolyglotException error) {
                 check(error.isSyntaxError() && !error.isInternalError(), error);

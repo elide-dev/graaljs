@@ -68,15 +68,15 @@ interface TypeScriptResolver extends NpmCompatibleESModuleLoader.ModuleFormatRes
     @Override
     default JSModuleRecord createImportedModule(JSRealm realm, JSModuleLoader loader, Source source, String url) {
         var context = realm.getContext();
-        String path = DirectIR.fileName(source);
+        String path = OxcProgram.fileName(source);
         if (path.endsWith(".ts") || path.endsWith(".mts") || path.endsWith(".cts")) {
             try {
                 boolean preserve = TypeScriptLanguage.paths().options().verbatimModuleSyntax();
-                var direct = path.endsWith(".cts") ? DirectIR.parse(source, false, preserve) : DirectIR.parseDependency(source, preserve);
-                if (!direct.root().isModule()) {
+                var program = path.endsWith(".cts") ? OxcProgram.parse(source, false, preserve) : OxcProgram.parseDependency(source, preserve);
+                if (!program.root().isModule()) {
                     throw new TypeScriptSyntaxError("CommonJS requires a host loader for " + path);
                 }
-                return new TypeScriptModuleRecord(direct.translateModule(context, source), loader, url, direct.types());
+                return new TypeScriptModuleRecord(program.translateModule(context, source), loader, url, program.types());
             } catch (TypeScriptSyntaxError error) {
                 // import() must reject with a guest SyntaxError that JavaScript can inspect.
                 throw Errors.createSyntaxError(error.getMessage(), error, null);

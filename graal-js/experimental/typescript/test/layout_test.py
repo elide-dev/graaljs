@@ -56,6 +56,19 @@ class LayoutTest(unittest.TestCase):
         with self.assertRaisesRegex(ValueError, "arena Vec"):
             self.generate(wider)
 
+    def test_string_layout(self):
+        def changed(path, text):
+            return text.replace("ptr: NonNull<u8>,", "ptr: usize,") if path.name == "js_str.rs" else text
+
+        with self.assertRaisesRegex(ValueError, "JSStr layout"):
+            self.generate(changed)
+
+    def test_option_layout_guards(self):
+        _, java, rust = self.generate()
+        self.assertIn("class JSStr", java)
+        for name in ("LabelIdentifier", "BindingIdentifier", "oxc_allocator::Vec<ImportDeclarationSpecifier>", "oxc_str::JSStr"):
+            self.assertIn(f"let absent: Option<{name}> = None;", rust)
+
     def test_inherited_tag_collision(self):
         with self.assertRaisesRegex(ValueError, "Invalid Oxc enum"):
             LAYOUT["expand"]("Derived", {"Derived": ({"Item": 1}, ["Base"]), "Base": ({"Other": 1}, [])})

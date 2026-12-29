@@ -1,0 +1,339 @@
+package com.oracle.truffle.js.typescript;
+
+import static com.oracle.truffle.js.typescript.OxcLayout.*;
+import static com.oracle.truffle.js.typescript.OxcScript.unsupported;
+import static com.oracle.truffle.js.typescript.TypeScript.require;
+import static java.lang.foreign.ValueLayout.JAVA_INT;
+
+import java.lang.foreign.MemorySegment;
+import java.util.LinkedHashMap;
+
+import com.oracle.js.parser.Token;
+import com.oracle.js.parser.TokenType;
+import com.oracle.js.parser.ir.FunctionNode;
+import com.oracle.js.parser.ir.IdentNode;
+import com.oracle.js.parser.ir.Module;
+import com.oracle.js.parser.ir.Module.ModuleRequest;
+import com.oracle.js.parser.ir.Scope;
+import com.oracle.js.parser.ir.Symbol;
+import com.oracle.js.parser.ir.VarNode;
+import com.oracle.truffle.api.strings.TruffleString;
+import com.oracle.truffle.js.runtime.Strings;
+
+/** Read static module entries before translating references, then execute declarations in source order. */
+final class OxcModules {
+    private final OxcScript script;
+    private final OxcMemory memory;
+    private final MemorySegment unused;
+    private final ModuleEntries entries = new ModuleEntries();
+    private long cursor;
+
+    OxcModules(OxcScript script, MemorySegment unused) {
+        this.script = script;
+        this.memory = script.memory;
+        this.unused = unused;
+        require(unused.byteSize() % JAVA_INT.byteSize() == 0);
+    }
+
+    void header(Scope scope, long body) {
+        int length = memory.length(body);
+        long stmt = memory.elements(body, Statement.SIZE, Statement.ALIGN);
+        for (int i = 0; i < length; i++, stmt += Statement.SIZE) {
+            int tag = memory.u8(stmt);
+            if (tag < Statement.ImportDeclaration) {
+                continue;
+            }
+            long node = memory.i64(stmt + Statement.PAYLOAD);
+            if (erased(script, tag, node)) {
+                continue;
+            }
+            switch (tag) {
+                case Statement.ImportDeclaration -> imports(scope, node);
+                case Statement.ExportNamedDeclaration -> exports(node + ExportNamedDeclaration.specifiers, null);
+                case Statement.ExportFromDeclaration -> {
+                    var request = request(node + ExportFromDeclaration.source, memory.i64(node + ExportFromDeclaration.with_clause));
+                    entries.request(request);
+                    exports(node + ExportFromDeclaration.specifiers, request);
+                }
+                case Statement.ExportAllDeclaration -> {
+                    var request = request(node + ExportAllDeclaration.source, memory.i64(node + ExportAllDeclaration.with_clause));
+                    entries.request(request);
+                    long exported = node + ExportAllDeclaration.exported;
+                    entries.indirect(request, Module.STAR_NAME, memory.u8(exported) == ModuleExportName.NONE ? null : external(exported));
+                }
+                case Statement.ExportDeclaration -> declaration(node + ExportDeclaration.declaration);
+                case Statement.ExportDefaultDeclaration -> {
+                    long value = node + ExportDefaultDeclaration.declaration;
+                    entries.defaultExport(memory.u8(value) == ExportDefaultDeclarationKind.FunctionDeclaration
+                                    ? functionName(memory.i64(value + ExportDefaultDeclarationKind.PAYLOAD), true)
+                                    : Module.DEFAULT_EXPORT_BINDING_NAME);
+                }
+            }
+        }
+        require(cursor == unused.byteSize());
+    }
+
+    Module finish(Scope scope) {
+        return entries.finish(scope);
+    }
+
+    // A script can also contain type-only imports and exports. Empty lists still request evaluation.
+    static boolean erased(OxcScript script, int tag, long node) {
+        var memory = script.memory;
+        return switch (tag) {
+            case Statement.ImportDeclaration -> memory.u8(node + ImportDeclaration.import_kind) == ImportOrExportKind.Type ||
+                            typeImports(memory, node + ImportDeclaration.specifiers);
+            case Statement.ExportAllDeclaration -> memory.u8(node + ExportAllDeclaration.export_kind) == ImportOrExportKind.Type;
+            case Statement.ExportFromDeclaration -> memory.u8(node + ExportFromDeclaration.export_kind) == ImportOrExportKind.Type ||
+                            typeExports(memory, node + ExportFromDeclaration.specifiers);
+            case Statement.ExportNamedDeclaration -> memory.u8(node + ExportNamedDeclaration.export_kind) == ImportOrExportKind.Type ||
+                            typeExports(memory, node + ExportNamedDeclaration.specifiers);
+            case Statement.ExportDeclaration -> {
+                int kind = memory.u8(node + ExportDeclaration.declaration);
+                yield kind == Declaration.TSTypeAliasDeclaration || kind == Declaration.TSInterfaceDeclaration;
+            }
+            default -> false;
+        };
+    }
+
+    private static boolean typeImports(OxcMemory memory, long specs) {
+        // For a bare import Option<Vec<_>> has a null pointer and no initialized length.
+        if (memory.i64(specs + Vec.ptr) == 0) {
+            return false;
+        }
+        int count = memory.length(specs);
+        long entry = memory.elements(specs, ImportDeclarationSpecifier.SIZE, ImportDeclarationSpecifier.ALIGN);
+        for (int i = 0; i < count; i++, entry += ImportDeclarationSpecifier.SIZE) {
+            if (memory.u8(entry) != ImportDeclarationSpecifier.ImportSpecifier ||
+                            memory.u8(memory.i64(entry + ImportDeclarationSpecifier.PAYLOAD) + ImportSpecifier.import_kind) != ImportOrExportKind.Type) {
+                return false;
+            }
+        }
+        return count != 0;
+    }
+
+    private static boolean typeExports(OxcMemory memory, long specs) {
+        int count = memory.length(specs);
+        long entry = memory.elements(specs, ExportSpecifier.SIZE, ExportSpecifier.ALIGN);
+        for (int i = 0; i < count; i++, entry += ExportSpecifier.SIZE) {
+            if (memory.u8(entry + ExportSpecifier.export_kind) != ImportOrExportKind.Type) {
+                return false;
+            }
+        }
+        return count != 0;
+    }
+
+    private void imports(Scope scope, long node) {
+        if (memory.u8(node + ImportDeclaration.phase) != ImportPhase.NONE) {
+            throw unsupported();
+        }
+        // Check the attributes even if Oxc found no value uses for any local binding.
+        var request = request(node + ImportDeclaration.source, memory.i64(node + ImportDeclaration.with_clause));
+        long specs = node + ImportDeclaration.specifiers;
+        if (memory.i64(specs + Vec.ptr) == 0 || memory.length(specs) == 0) {
+            entries.request(request);
+            return;
+        }
+        int count = memory.length(specs);
+        long entry = memory.elements(specs, ImportDeclarationSpecifier.SIZE, ImportDeclarationSpecifier.ALIGN);
+        boolean retained = false;
+        for (int i = 0; i < count; i++, entry += ImportDeclarationSpecifier.SIZE) {
+            long spec = memory.i64(entry + ImportDeclarationSpecifier.PAYLOAD);
+            long local;
+            TruffleString imported;
+            switch (memory.u8(entry)) {
+                case ImportDeclarationSpecifier.ImportSpecifier -> {
+                    if (memory.u8(spec + ImportSpecifier.import_kind) == ImportOrExportKind.Type) {
+                        continue;
+                    }
+                    local = spec + ImportSpecifier.local;
+                    imported = external(spec + ImportSpecifier.imported);
+                }
+                case ImportDeclarationSpecifier.ImportDefaultSpecifier -> {
+                    local = spec + ImportDefaultSpecifier.local;
+                    imported = Module.DEFAULT_NAME;
+                }
+                case ImportDeclarationSpecifier.ImportNamespaceSpecifier -> {
+                    local = spec + ImportNamespaceSpecifier.local;
+                    imported = Module.STAR_NAME;
+                }
+                default -> throw OxcMemory.malformed();
+            }
+            var binding = name(local);
+            // The semantic pass lists unused value bindings in source order, in UTF-8 byte offsets.
+            if (cursor < unused.byteSize() && unused.get(JAVA_INT, cursor) == memory.i32(local + BindingIdentifier.span + Span.start)) {
+                cursor += JAVA_INT.byteSize();
+                continue;
+            }
+            entries.addImport(scope, request, binding, imported);
+            retained = true;
+        }
+        if (retained) {
+            entries.request(request);
+        }
+    }
+
+    private void exports(long specs, ModuleRequest request) {
+        int count = memory.length(specs);
+        long spec = memory.elements(specs, ExportSpecifier.SIZE, ExportSpecifier.ALIGN);
+        for (int i = 0; i < count; i++, spec += ExportSpecifier.SIZE) {
+            if (memory.u8(spec + ExportSpecifier.export_kind) == ImportOrExportKind.Type) {
+                continue;
+            }
+            long local = spec + ExportSpecifier.local;
+            var exported = external(spec + ExportSpecifier.exported);
+            if (request == null) {
+                if (memory.u8(local) == ModuleExportName.StringLiteral) {
+                    throw unsupported();
+                }
+                entries.local(external(local), exported);
+            } else {
+                entries.indirect(request, external(local), exported);
+            }
+        }
+    }
+
+    private ModuleRequest request(long source, long clause) {
+        var specifier = string(source);
+        if (clause == 0) {
+            return ModuleRequest.create(specifier);
+        }
+        if (memory.u8(clause + WithClause.keyword) != WithClauseKeyword.With) {
+            throw unsupported();
+        }
+        script.needsImportAttributes = true;
+        long attributes = clause + WithClause.with_entries;
+        int count = memory.length(attributes);
+        if (count == 0) {
+            return ModuleRequest.create(specifier);
+        }
+        long entry = memory.elements(attributes, ImportAttribute.SIZE, ImportAttribute.ALIGN);
+        var values = new LinkedHashMap<TruffleString, TruffleString>();
+        for (int i = 0; i < count; i++, entry += ImportAttribute.SIZE) {
+            long key = entry + ImportAttribute.key;
+            var attribute = switch (memory.u8(key)) {
+                case ImportAttributeKey.Identifier -> name(key + ImportAttributeKey.PAYLOAD);
+                case ImportAttributeKey.StringLiteral -> string(key + ImportAttributeKey.PAYLOAD);
+                default -> throw OxcMemory.malformed();
+            };
+            if (values.putIfAbsent(attribute, string(entry + ImportAttribute.value)) != null) {
+                throw new TypeScriptSyntaxError("Duplicate import attribute " + attribute.toJavaStringUncached());
+            }
+        }
+        return ModuleRequest.create(specifier, values);
+    }
+
+    private TruffleString external(long field) {
+        long value = field + ModuleExportName.PAYLOAD;
+        return switch (memory.u8(field)) {
+            case ModuleExportName.IdentifierName, ModuleExportName.IdentifierReference -> name(value);
+            case ModuleExportName.StringLiteral -> {
+                var exported = string(value);
+                if (!TruffleString.IsValidNode.getUncached().execute(exported, TruffleString.Encoding.UTF_16)) {
+                    throw new TypeScriptSyntaxError("Malformed export name");
+                }
+                yield exported;
+            }
+            default -> throw OxcMemory.malformed();
+        };
+    }
+
+    private TruffleString name(long node) {
+        return script.name(script.start(node), script.end(node));
+    }
+
+    private TruffleString string(long node) {
+        int start = script.start(node);
+        int end = script.end(node);
+        require(end - start >= 2);
+        char quote = script.text.charAt(start);
+        require((quote == '\'' || quote == '"') && script.text.charAt(end - 1) == quote);
+        if (script.text.indexOf('\\', start, end) >= 0) {
+            return OxcLiterals.cooked(script, node + StringLiteral.value, end - start - 2);
+        }
+        return Strings.fromJavaString(script.text.substring(start + 1, end - 1));
+    }
+
+    private TruffleString functionName(long function, boolean allowAnonymous) {
+        long id = function + Function.id;
+        if (memory.i64(id + BindingIdentifier.name) == 0) {
+            require(allowAnonymous);
+            return Module.DEFAULT_EXPORT_BINDING_NAME;
+        }
+        return name(id);
+    }
+
+    private void declaration(long declaration) {
+        long node = memory.i64(declaration + Declaration.PAYLOAD);
+        switch (memory.u8(declaration)) {
+            case Declaration.FunctionDeclaration -> {
+                var binding = functionName(node, false);
+                entries.local(binding, binding);
+            }
+            case Declaration.VariableDeclaration -> {
+                long declarations = node + VariableDeclaration.declarations;
+                int count = memory.length(declarations);
+                long item = memory.elements(declarations, VariableDeclarator.SIZE, VariableDeclarator.ALIGN);
+                for (int i = 0; i < count; i++, item += VariableDeclarator.SIZE) {
+                    long pattern = item + VariableDeclarator.id;
+                    if (memory.u8(pattern) == BindingPattern.ObjectPattern) {
+                        // The body pass validates the pattern. Only export local names, never property keys.
+                        long properties = memory.i64(pattern + BindingPattern.PAYLOAD) + ObjectPattern.properties;
+                        int size = memory.length(properties);
+                        long property = memory.elements(properties, BindingProperty.SIZE, BindingProperty.ALIGN);
+                        for (int j = 0; j < size; j++, property += BindingProperty.SIZE) {
+                            exportBinding(property + BindingProperty.value);
+                        }
+                    } else {
+                        exportBinding(pattern);
+                    }
+                }
+            }
+            default -> throw unsupported();
+        }
+    }
+
+    private void exportBinding(long pattern) {
+        if (memory.u8(pattern) != BindingPattern.BindingIdentifier) {
+            throw unsupported();
+        }
+        var binding = name(memory.i64(pattern + BindingPattern.PAYLOAD));
+        entries.local(binding, binding);
+    }
+
+    boolean statement(Scope scope, int tag, long node, int depth, OxcScript.Statements result) {
+        switch (tag) {
+            case Statement.ImportDeclaration, Statement.ExportAllDeclaration, Statement.ExportNamedDeclaration, Statement.ExportFromDeclaration -> {
+                // The header pass registered these entries.
+            }
+            case Statement.ExportDeclaration -> {
+                long declaration = node + ExportDeclaration.declaration;
+                script.statement(scope, memory.u8(declaration), memory.i64(declaration + Declaration.PAYLOAD), depth, result);
+            }
+            case Statement.ExportDefaultDeclaration -> {
+                long value = node + ExportDefaultDeclaration.declaration;
+                if (memory.u8(value) == ExportDefaultDeclarationKind.FunctionDeclaration) {
+                    result.declare(OxcFunctions.declaration(script, scope, memory.i64(value + ExportDefaultDeclarationKind.PAYLOAD), depth, true));
+                } else {
+                    defaultExpression(scope, node, value, depth, result);
+                }
+            }
+            default -> {
+                return false;
+            }
+        }
+        return true;
+    }
+
+    private void defaultExpression(Scope scope, long node, long value, int depth, OxcScript.Statements result) {
+        var expression = script.expression(scope, value, depth);
+        int start = script.start(node);
+        int end = script.end(node);
+        require(start < expression.getStart() && expression.getFinish() <= end);
+        long token = expression.getToken();
+        var name = new IdentNode(Token.recast(token, TokenType.IDENT), end, Module.DEFAULT_EXPORT_BINDING_NAME);
+        OxcScript.declare(scope, name, Symbol.IS_LET);
+        var init = expression instanceof FunctionNode fn && fn.isAnonymous() ? fn.setName(null, Module.DEFAULT_NAME) : expression;
+        result.items.add(new VarNode(script.input.getLineNumber(start), Token.recast(token, TokenType.LET), end, name, init, VarNode.IS_LET | VarNode.IS_EXPORT));
+    }
+}

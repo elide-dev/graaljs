@@ -14,7 +14,7 @@ import org.graalvm.polyglot.io.IOAccess;
 
 /** File resolution tests. TS_BUN and TS_ELIDE optionally select local comparison binaries. */
 final class ResolutionTest {
-    private static final String DIRECT = "application/typescript+ir";
+    private static final String OXC = "application/typescript";
     private static final List<String> EXTENSIONS = List.of(".mts", ".ts", ".mjs", ".js");
 
     private static void write(Path dir, String file, String code) throws IOException {
@@ -96,16 +96,16 @@ final class ResolutionTest {
                         import right from './right';
                         import { token, readRoot } from './bridge.js';
                         import { token as fallback } from './state.js';
-                        import { token as direct } from './state.ts';
+                        import { token as oxc } from './state.ts';
                         export const root = {};
-                        export default [left, right, token === direct, fallback === direct, globalThis.loads, readRoot() === root].join(',');
+                        export default [left, right, token === oxc, fallback === oxc, globalThis.loads, readRoot() === root].join(',');
                         """);
     }
 
     private static void compare(Context context, Path dir, String file, String expected, boolean uriOnly) throws IOException {
         Path path = dir.resolve(file);
-        Source source = uriOnly ? Source.newBuilder("ts", Files.readString(path), file).uri(path.toUri()).mimeType(DIRECT).buildLiteral()
-                        : Source.newBuilder("ts", path.toFile()).mimeType(DIRECT).build();
+        Source source = uriOnly ? Source.newBuilder("ts", Files.readString(path), file).uri(path.toUri()).mimeType(OXC).buildLiteral()
+                        : Source.newBuilder("ts", path.toFile()).mimeType(OXC).build();
         String actual = context.eval(source).getMember("default").asString();
         if (!expected.equals(actual)) {
             throw new AssertionError(file + " expected " + expected + " got " + actual);
@@ -113,7 +113,7 @@ final class ResolutionTest {
     }
 
     private static void checkMissing(Context context, Path dir) throws IOException {
-        var source = Source.newBuilder("ts", dir.resolve("missing.ts").toFile()).mimeType(DIRECT).build();
+        var source = Source.newBuilder("ts", dir.resolve("missing.ts").toFile()).mimeType(OXC).build();
         try {
             context.eval(source);
             throw new AssertionError("A missing .mjs must not resolve to .ts");
@@ -185,6 +185,6 @@ final class ResolutionTest {
                 }
             }
         }
-        System.out.println("PASS direct module resolution, extension order, URI entry identity and mixed JS dependencies, js.bci=" + bci);
+        System.out.println("PASS Oxc module resolution, extension order, URI entry identity and mixed JS dependencies, js.bci=" + bci);
     }
 }

@@ -3,15 +3,12 @@ package com.oracle.truffle.js.typescript;
 import static com.oracle.truffle.js.typescript.TsNativesFFM.*;
 import static com.oracle.truffle.js.typescript.TypeScript.require;
 import static java.lang.foreign.ValueLayout.JAVA_INT;
-import static java.lang.foreign.ValueLayout.JAVA_LONG_UNALIGNED;
 
 import java.lang.foreign.MemorySegment;
 import java.util.List;
 
 import com.oracle.truffle.js.typescript.TypeScript.Offsets;
 import com.oracle.truffle.js.typescript.TypeScript.Program;
-import com.oracle.truffle.js.typescript.TypeScript.Range;
-import com.oracle.truffle.js.typescript.TypeScript.TypeNode;
 
 /** Apply the Oxc visitor's edits and detach any requested type facts before releasing the parse arena. */
 final class OxcStrip {
@@ -22,7 +19,7 @@ final class OxcStrip {
             return new Program(text, List.of(), module);
         }
         var offsets = new Offsets(text, bytes);
-        return new Program(erase(text, offsets, edits), types(offsets, facts), module);
+        return new Program(erase(text, offsets, edits), OxcTypes.detach(offsets, facts), module);
     }
 
     private static String erase(String text, Offsets offsets, MemorySegment edits) {
@@ -45,41 +42,5 @@ final class OxcStrip {
             }
         }
         return new String(js);
-    }
-
-    static List<TypeNode> types(Offsets offsets, MemorySegment facts) {
-        if (facts.byteSize() == 0) {
-            return List.of();
-        }
-        long stride = OxcFact_LAYOUT.byteSize();
-        long count = facts.byteSize() / stride;
-        require(facts.byteSize() % stride == 0 && count <= Integer.MAX_VALUE);
-        var types = new TypeNode[(int) count];
-        for (int n = 0; n < types.length; ++n) {
-            long i = n * stride;
-            // ABI 9 stores three adjacent little-endian u32 pairs in each 28-byte fact.
-            long span = facts.get(JAVA_LONG_UNALIGNED, i + OxcFact_start_OFFSET);
-            long enclosing = facts.get(JAVA_LONG_UNALIGNED, i + OxcFact_ownerStart_OFFSET);
-            int start = offsets.index((int) span);
-            int end = offsets.index((int) (span >>> 32));
-            int ownerStart = offsets.index((int) enclosing);
-            int ownerEnd = offsets.index((int) (enclosing >>> 32));
-            int parent = facts.get(JAVA_INT, i + OxcFact_parent_OFFSET);
-            require(ownerStart <= start && start <= end && end <= ownerEnd);
-            require(parent >= -1 && parent < n);
-            long kinds = facts.get(JAVA_LONG_UNALIGNED, i + OxcFact_kind_OFFSET);
-            String kind = OxcLayout.kind((int) kinds);
-            String ownerKind = OxcLayout.kind((int) (kinds >>> 32));
-            // A subtree has a single executable owner, even for deeply nested types.
-            Range owner;
-            if (parent == -1) {
-                owner = new Range(ownerStart, ownerEnd);
-            } else {
-                owner = types[parent].owner();
-                require(owner.start() == ownerStart && owner.end() == ownerEnd && types[parent].ownerKind().equals(ownerKind));
-            }
-            types[n] = new TypeNode(kind, new Range(start, end), ownerKind, owner, parent);
-        }
-        return List.of(types);
     }
 }

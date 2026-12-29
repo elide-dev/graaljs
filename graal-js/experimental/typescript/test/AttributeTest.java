@@ -14,7 +14,7 @@ import com.oracle.truffle.js.runtime.Strings;
 
 /** Static import attributes use ordinary GraalJS module requests and loader options. */
 final class AttributeTest {
-    private static final String DIRECT = "application/typescript+ir";
+    private static final String OXC = "application/typescript";
 
     private static void check(boolean ok, Object detail) {
         if (!ok) {
@@ -29,12 +29,12 @@ final class AttributeTest {
     }
 
     private static Source literal(String code) {
-        return Source.newBuilder("ts", code, "attributes.mts").mimeType(DIRECT).buildLiteral();
+        return Source.newBuilder("ts", code, "attributes.mts").mimeType(OXC).buildLiteral();
     }
 
     private static Source file(Path dir, String name, String code) throws IOException {
         Path path = Files.writeString(dir.resolve(name), code);
-        return Source.newBuilder("ts", path.toFile()).mimeType(DIRECT).build();
+        return Source.newBuilder("ts", path.toFile()).mimeType(OXC).build();
     }
 
     private static void reject(Context ts, String code) {
@@ -49,11 +49,11 @@ final class AttributeTest {
     private static void requests() {
         var source = com.oracle.truffle.api.source.Source.newBuilder("ts", """
                         import 'same' with {type: 'json', "π": '🚀',};
-                        import 'same' with {'π': "🚀", "type": "json"};
+                        import 's\\x61me' with {'\\u03C0': "\\uD83D\\uDE80", "t\\u0079pe": "j\\x73on"};
                         export * from 'same' with {};
                         export { default as x } from 'other' with {type: 'json'};
                         """, "requests.mts").build();
-        var parsed = DirectIR.parse(source);
+        var parsed = OxcProgram.parse(source);
         var module = parsed.root().getModule();
         var requests = module.getRequestedModules();
         check(parsed.needsImportAttributes() && requests.size() == 3, requests);
@@ -76,7 +76,7 @@ final class AttributeTest {
         }
         try (var ts = context(bci, true).build()) {
             for (var source : List.of("import 'a' with {type: 'json', 'type': 'json'};", "export * from 'a' with {type: 1};",
-                            "import unused from 'a' with {key: '', key: ''};", "import 'a' assert {type: 'json'};", "import 'a' with {type: 'j\\x73on'};")) {
+                            "import unused from 'a' with {key: '', key: ''};", "import 'a' assert {type: 'json'};", "import 'a' with {type: 'json', 't\\x79pe': 'json'};")) {
                 reject(ts, source);
             }
             var erased = ts.eval(literal("""
@@ -104,7 +104,7 @@ final class AttributeTest {
         Files.writeString(dir.resolve("js.mjs"), "globalThis.jsRan = true; export default 1;");
         Files.writeString(dir.resolve("bridge.ts"), """
                         export {default as alias} from './data.json' with {type: 'json'};
-                        export * as ns from './data.json' with {'type': "json"};
+                        export * as ns from './d\\x61ta.json' with {'t\\u0079pe': "j\\x73on"};
                         """);
         try (var ts = context(bci, true).allowIO(IOAccess.newBuilder().allowHostFileAccess(true).build()).build()) {
             var result = ts.eval(file(dir, "entry.mts", """

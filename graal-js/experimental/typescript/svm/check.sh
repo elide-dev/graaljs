@@ -20,12 +20,15 @@ javac -Werror -Xlint:unchecked,rawtypes -proc:none -d "$classes" \
     java/OxcMemory.java svm/*.java
 cp -R "$gen/META-INF" "$classes"
 
-flags=(-O2 -march=haswell -H:+UnlockExperimentalVMOptions)
+allocator=$(./bench/mimalloc.sh)
+flags=(-O2 -march=haswell --gc=shenandoah -H:+UnlockExperimentalVMOptions -H:+VMContinuations)
 if [[ -n $ELIDE_TOOLCHAIN_HOME ]]; then
     flags+=("-H:CCompilerPath=$ts_cc" "-H:NativeLinkerOption=--ld-path=$ts_bin/ld.lld"
             -H:NativeLinkerOption=-flto=thin "-H:NativeLinkerOption=-Wl,--fat-lto-objects")
 fi
-flags+=("-H:NativeLinkerOption=-L$libdir" -H:NativeLinkerOption=-lgraaljs_typescript -H:-UnlockExperimentalVMOptions)
+flags+=("-H:NativeLinkerOption=-L$libdir" -H:NativeLinkerOption=-lgraaljs_typescript
+        "-H:NativeLinkerOption=$allocator" -H:-UnlockExperimentalVMOptions)
 cd "$tmp"
 native-image "${flags[@]}" -cp "$classes" -o "$tmp/oxc-smoke" com.oracle.truffle.js.typescript.OxcSmoke
-LD_LIBRARY_PATH="$libdir${LD_LIBRARY_PATH:+:$LD_LIBRARY_PATH}" "$tmp/oxc-smoke"
+# Preload only the test process. Its Oxc shared library must use the same allocator.
+LD_PRELOAD="$allocator${LD_PRELOAD:+:$LD_PRELOAD}" LD_LIBRARY_PATH="$libdir${LD_LIBRARY_PATH:+:$LD_LIBRARY_PATH}" "$tmp/oxc-smoke"

@@ -1,5 +1,5 @@
 /*
- * Copyright (c) 2019, 2023, Oracle and/or its affiliates. All rights reserved.
+ * Copyright (c) 2019, 2026, Oracle and/or its affiliates. All rights reserved.
  * DO NOT ALTER OR REMOVE COPYRIGHT NOTICES OR THIS FILE HEADER.
  *
  * The Universal Permissive License (UPL), Version 1.0
@@ -45,9 +45,11 @@ import static org.junit.Assert.assertFalse;
 import static org.junit.Assert.assertTrue;
 import static org.junit.Assert.fail;
 
+import java.io.ByteArrayOutputStream;
 import java.util.function.Consumer;
 
 import org.graalvm.polyglot.Context;
+import org.graalvm.polyglot.Engine;
 import org.graalvm.polyglot.PolyglotException;
 import org.graalvm.polyglot.Value;
 import org.junit.Test;
@@ -57,6 +59,29 @@ import com.oracle.truffle.js.runtime.JSContextOptions;
 import com.oracle.truffle.js.test.JSTest;
 
 public class ArrayPrototypeBuiltinsTest {
+
+    @Test
+    public void testPushCompilesAfterArrayTypeChange() {
+        ByteArrayOutputStream log = new ByteArrayOutputStream();
+        Context.Builder builder = JSTest.newContextBuilder().err(log);
+        if (Engine.supportsCompilation()) {
+            builder.option("engine.CompileOnly", "Array.prototype.push").option("engine.CompileImmediately", "true");
+            builder.option("engine.BackgroundCompilation", "false").option("engine.CompilationFailureAction", "Throw");
+            builder.option("engine.TraceCompilation", "true");
+        }
+        try (Context context = builder.build()) {
+            // Warm the length setter on doubles, then grow an object array past several capacities.
+            assertTrue(context.eval(JavaScriptLanguage.ID, """
+                            [].push(1.5);
+                            const a = [];
+                            for (let i = 0; i < 128; i++) {
+                                if (a.push({i}) !== i + 1) throw Error("wrong push result");
+                            }
+                            a.length === 128 && a.every((value, i) => value.i === i);
+                            """).asBoolean());
+        }
+        assertFalse(log.toString(), log.toString().contains("opt failed"));
+    }
 
     @Test
     public void testIntegerSortLexicographicOrder() {

@@ -7,6 +7,7 @@ source ./toolchain.sh
 gen=$(realpath "$1")
 libdir=$(realpath "$2")
 sdk="$JAVA_HOME/lib/svm"
+jspecify=$(cd ../.. && mx classpath JSPECIFY)
 tmp=$(mktemp -d)
 trap 'rm -r -- "$tmp"' EXIT
 classes="$tmp/classes"
@@ -15,7 +16,7 @@ mkdir -p "$classes"
 # Myna ABI 2 uses SVM symbols at image build time. Keep the SDK jars off
 # the application classpath and include Myna's generated image configuration.
 javac -Werror -Xlint:unchecked,rawtypes -proc:none -d "$classes" \
-    -cp "$sdk/svm-shared.jar:$sdk/svm-guest-staging.jar:$sdk/svm-guest.jar" \
+    -cp "$jspecify:$sdk/svm-shared.jar:$sdk/svm-guest-staging.jar:$sdk/svm-guest.jar" \
     "$gen"/TsConfig{Exception,Snapshot,Writer,NativeSnapshot}.java \
     "$gen/TsNatives.java" "$gen/TsNativesDirectives.java" "$gen/OxcLayout.java" \
     java/com/oracle/truffle/js/typescript/OxcMemory.java svm/*.java

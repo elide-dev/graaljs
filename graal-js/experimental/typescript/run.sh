@@ -32,6 +32,7 @@ if [[ ${1:-} == --svm-check ]]; then
     exec ./svm/check.sh "$gen" "$CARGO_TARGET_DIR/$ts_target/$profile"
 fi
 cp=$(cd ../.. && mx classpath GRAALJS TRUFFLE_RUNTIME)
+jspecify=$(cd ../.. && mx classpath JSPECIFY)
 main=Spike
 vm_flags=()
 host=()
@@ -55,7 +56,7 @@ elif [[ $1 == --jit-check ]]; then
 fi
 # Drop obsolete frontend classes when a source or generated binding disappears.
 rm -rf -- "$out/com/oracle/truffle/js/typescript"
-javac -Xlint:unchecked,rawtypes -Werror -d "$out" -cp "$cp" -processorpath "$MX_ALT_OUTPUT_ROOT/truffle/dists/truffle-dsl-processor.jar" "$gen"/TsConfig{Exception,Snapshot,Writer}.java "$gen/TsNativesFFM.java" "$gen/OxcLayout.java" "${sources[@]}"
+javac -Xlint:unchecked,rawtypes -Werror -d "$out" -cp "$cp:$jspecify" -processorpath "$MX_ALT_OUTPUT_ROOT/truffle/dists/truffle-dsl-processor.jar" "$gen"/TsConfig{Exception,Snapshot,Writer}.java "$gen/TsNativesFFM.java" "$gen/OxcLayout.java" "${sources[@]}"
 run_typescript() {
     "${host[@]}" java "${vm_flags[@]}" --enable-native-access=ALL-UNNAMED -Djava.library.path="$CARGO_TARGET_DIR/$ts_target/$profile" -cp "$out:$cp" com.oracle.truffle.js.typescript."$main" "$@"
 }

@@ -68,6 +68,16 @@ suite = {
       "urls" : ["https://lafo.ssw.uni-linz.ac.at/pub/graal-external-deps/truffle/js/nashorn-internal-tests-700f5e3f5ff2.jar"],
     },
 
+    "JSPECIFY" : {
+      "digest" : "sha512:8f5ca6f5c25ee353bfbe3e5e5cd9847b3b3ed1e954a14a52c9aa016c673e02bfbc2e0f9308ad576c2a58720f8bf2139ad9883c7a881050fe96a2f87e2e623711",
+      "moduleName" : "org.jspecify",
+      "maven" : {
+        "groupId" : "org.jspecify",
+        "artifactId" : "jspecify",
+        "version" : "1.0.1",
+      },
+    },
+
     "JACKSON_CORE" : {
       "digest" : "sha512:a8a3ddf5c8a732fc3810f9c113d88fd59bf613d15dbf9d3e24dd196b2b8c2195f4088375e3d03906f2629e62983fef3267b5478abd5ab1df733ec58cd00efae6",
       "maven" : {
@@ -106,6 +116,7 @@ suite = {
       "dependencies" : [
         "com.oracle.js.parser",
         "com.oracle.truffle.js.annotations",
+        "JSPECIFY",
         "com.oracle.truffle.js.codec",
         "com.oracle.truffle.js.runtime.doubleconv",
         "truffle:TRUFFLE_ICU4J",
@@ -154,7 +165,7 @@ suite = {
     "com.oracle.truffle.js.typescript" : {
       "dir" : "experimental/typescript",
       "sourceDirs" : ["java", "generated"],
-      "dependencies" : ["com.oracle.truffle.js.parser", "sdk:NATIVEIMAGE"],
+      "dependencies" : ["com.oracle.truffle.js.parser", "sdk:NATIVEIMAGE", "JSPECIFY"],
       "annotationProcessors" : ["truffle:TRUFFLE_DSL_PROCESSOR"],
       "javaCompliance" : "25+",
       "workingSets" : "Truffle,JavaScript",
@@ -519,6 +530,7 @@ suite = {
         "requires": [
           "org.graalvm.collections",
           "org.graalvm.nativeimage",
+          "static org.jspecify",
         ],
       },
       "subDir" : "src",
@@ -532,8 +544,8 @@ suite = {
         "sdk:POLYGLOT",
         "truffle:TRUFFLE_ICU4J",
       ],
-      "exclude" : [
-      ],
+      "exclude" : ["JSPECIFY"],
+      "optionalDependencies" : ["JSPECIFY"],
       "description": "GraalJS, a high-performance embeddable JavaScript runtime for Java. This artifact includes the core language runtime without standard libraries. It is not recommended to depend on the artifact directly. Instead, use \'org.graalvm.polyglot:js\' or \'org.graalvm.polyglot:js-community\' to ensure all dependencies are pulled in correctly.",
       "maven": {
         "artifactId": "js-language",
@@ -551,8 +563,10 @@ suite = {
       "moduleInfo" : {
         "name" : "org.graalvm.js.typescript",
         "exports" : ["com.oracle.truffle.js.typescript"],
-        "requires" : ["org.graalvm.nativeimage"],
+        "requires" : ["org.graalvm.nativeimage", "static org.jspecify"],
       },
+      "exclude" : ["JSPECIFY"],
+      "optionalDependencies" : ["JSPECIFY"],
       "subDir" : "experimental/typescript",
       "dependencies" : ["com.oracle.truffle.js.typescript"],
       "distDependencies" : ["GRAALJS", "truffle:TRUFFLE_API", "sdk:POLYGLOT", "sdk:NATIVEIMAGE"],

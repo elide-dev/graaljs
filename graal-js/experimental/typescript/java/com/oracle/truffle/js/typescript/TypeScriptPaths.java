@@ -9,8 +9,8 @@ import com.oracle.truffle.js.typescript.TypeScriptConfig.CompilerOptions;
 
 /** Resolve Oxc compiler options through the embedding filesystem, including in CommonJS. */
 final class TypeScriptPaths {
-    private static final List<String> EXTENSIONS = List.of(".mts", ".ts", ".tsx", ".mjs", ".js");
-    private static final List<String> REQUIRE_EXTENSIONS = List.of(".mts", ".ts", ".tsx", ".mjs", ".js", ".cts", ".cjs");
+    private static final List<String> EXTENSIONS = List.of(".mts", ".ts", ".tsx", ".jsx", ".mjs", ".js");
+    private static final List<String> REQUIRE_EXTENSIONS = List.of(".mts", ".ts", ".tsx", ".jsx", ".mjs", ".js", ".cts", ".cjs");
     static final TypeScriptPaths DEFAULT = new TypeScriptPaths(TypeScriptConfig.DEFAULT.compilerOptions(), ".");
 
     private final CompilerOptions options;

@@ -242,7 +242,7 @@ public class NpmCompatibleESModuleLoader extends DefaultESModuleLoader {
         for (ModuleRequest request : cyclic.getRequestedModules()) {
             var dependency = cyclic.getLoadedModule(request);
             if (dependency == null) {
-                dependency = resolveImportedModule(cyclic, filterSupportedImportAttributes(realm.getContext(), request), graph);
+                dependency = resolveImportedModule(cyclic, filterSupportedImportAttributes(realm.getContext(), request, this), graph);
                 if (dependency == null) {
                     continue; // Deferred CommonJS. The ordinary loading pass completes this edge.
                 }
@@ -272,6 +272,10 @@ public class NpmCompatibleESModuleLoader extends DefaultESModuleLoader {
 
     // Only a preflight can return null, for an edge whose CommonJS exports require execution.
     private AbstractModuleRecord resolveImportedModule(ScriptOrModule referencingModule, ModuleRequest moduleRequest, RequiredGraph preflight) {
+        AbstractModuleRecord customModule = resolveCustomModule(referencingModule, moduleRequest);
+        if (customModule != null) {
+            return customModule;
+        }
         String specifier = moduleRequest.specifier().toJavaStringUncached();
         log("IMPORT resolve ", specifier);
         String moduleReplacementName = getCoreModuleReplacement(realm, specifier);
@@ -382,7 +386,7 @@ public class NpmCompatibleESModuleLoader extends DefaultESModuleLoader {
     }
 
     private CanonicalModuleKey getOpaqueModuleKey(URI uri, ModuleRequest moduleRequest) {
-        return new CanonicalModuleKey(uri.toString(), filterSupportedImportAttributes(realm.getContext(), moduleRequest).attributes());
+        return new CanonicalModuleKey(uri.toString(), filterSupportedImportAttributes(realm.getContext(), moduleRequest, this).attributes());
     }
 
     @Override

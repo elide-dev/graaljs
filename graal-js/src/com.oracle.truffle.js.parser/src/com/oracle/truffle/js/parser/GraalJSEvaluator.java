@@ -475,7 +475,7 @@ public final class GraalJSEvaluator implements JSParser {
     @TruffleBoundary
     private static AbstractModuleRecord hostResolveImportedModule(JSRealm realm, ScriptOrModule referrer, ModuleRequest moduleRequest) {
         JSModuleLoader moduleLoader = referrer instanceof JSModuleRecord ? ((JSModuleRecord) referrer).getModuleLoader() : realm.getModuleLoader();
-        return moduleLoader.resolveImportedModule(referrer, DefaultESModuleLoader.filterSupportedImportAttributes(realm.getContext(), moduleRequest));
+        return moduleLoader.resolveImportedModule(referrer, DefaultESModuleLoader.filterSupportedImportAttributes(realm.getContext(), moduleRequest, moduleLoader));
     }
 
     private static class GraphLoadingState {

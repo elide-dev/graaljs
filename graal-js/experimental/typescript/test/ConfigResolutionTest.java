@@ -80,6 +80,9 @@ final class ConfigResolutionTest {
         Files.writeString(src.resolve("order.native.mts"), "export default 'mts';");
         Files.writeString(src.resolve("order.native.ts"), "export default 'ts';");
         Files.writeString(src.resolve("order.native.js"), "export default 'js';");
+        Files.writeString(src.resolve("view.native.jsx"), "export default 'jsx';");
+        Files.writeString(src.resolve("view.jsx"), "export default 'unsuffixed';");
+        Files.writeString(src.resolve("view.js"), "export default 'js';");
         Files.writeString(src.resolve("plain.ts"), "export default 'plain';");
         Files.writeString(src.resolve("service.native.cts"), "module.exports = { value: 42 };");
         Files.writeString(src.resolve("service.cts"), "module.exports = { value: 0 };");
@@ -95,13 +98,18 @@ final class ConfigResolutionTest {
                         import other from '@lib/other';
                         import nested from '@lib/nested/item';
                         import plain from 'plain';
+                        import * as view from '../src/view';
+                        import * as named from '../src/view.jsx';
                         const dynamic = await import('@dynamic');
+                        export const jsx = view === named && named.default === 'jsx';
                         export default [state.value, actual === state, mapped === state, inferred === state,
                             dynamic === state, globalThis.loads, order, other, nested, plain].join(',');
                         """);
         // The ordinary ES loader must support mappings without enabling CommonJS.
         try (var ts = context(bci, dir, CONFIG).build()) {
-            var result = ts.eval(entry).getMember("default").asString();
+            var exports = ts.eval(entry);
+            check(exports.getMember("jsx").asBoolean(), "JSX suffix and extensionless identity");
+            var result = exports.getMember("default").asString();
             check(result.equals("42,true,true,true,true,1,mts,fallback,specific,plain"), result);
         }
         var alias = source(dir, "entry/access.mts", "import '@lib/state';");
@@ -144,12 +152,14 @@ final class ConfigResolutionTest {
                         module.exports = {
                             value: service.value, same: service === require('../src/service.native.cts'),
                             path: require.resolve('@common'), output: require.resolve('@dynamic'),
+                            view: require('../src/view').default === 'jsx' && require('../src/view') === require('../src/view.jsx'),
                             state: state, sameState: state === require('../src/state.js')
                         };
                         """);
         try (var ts = context(bci, dir, CONFIG).option("js.commonjs-require", "true")
                         .option("js.commonjs-require-cwd", dir.resolve("entry").toString()).build()) {
             var result = ts.eval(entry);
+            check(result.getMember("view").asBoolean(), "JSX require suffix and extensionless identity");
             check(result.getMember("value").asInt() == 42 && result.getMember("same").asBoolean(), "CommonJS alias identity " + result);
             check(result.getMember("path").asString().equals(dir.resolve("src/service.native.cts").toString()), "require.resolve alias");
             check(result.getMember("output").asString().equals(dir.resolve("src/state.native.ts").toString()), "require.resolve output");

@@ -266,7 +266,7 @@ public final class GraalJSEvaluator implements JSParser {
         return ScriptNode.fromFunctionData(functionData);
     }
 
-    private static final class ModuleScriptRoot extends JavaScriptRootNode {
+    private static final class ModuleScriptRoot extends JavaScriptRootNode implements ScriptNode.ModuleRoot {
         private final JSContext context;
         private final JSModuleData parsedModule;
         private final Source source;
@@ -322,6 +322,11 @@ public final class GraalJSEvaluator implements JSParser {
 
         JSModuleData getModuleData() {
             return parsedModule;
+        }
+
+        @Override
+        public JSFunctionData getModuleFunctionData() {
+            return parsedModule.getFunctionData();
         }
     }
 

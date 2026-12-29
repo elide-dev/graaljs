@@ -41,6 +41,7 @@
 package com.oracle.truffle.js.runtime;
 
 import java.util.ServiceLoader;
+import java.util.function.Consumer;
 
 import com.oracle.truffle.api.CompilerDirectives;
 import com.oracle.truffle.api.TruffleLanguage;
@@ -52,6 +53,8 @@ public final class JSEngine {
     @CompilerDirectives.CompilationFinal private static volatile JSModuleLoaderFactory MODULE_LOADER_FACTORY = null;
 
     @CompilerDirectives.CompilationFinal private static volatile CommonJSResolverHook CJS_RESOLVER_HOOK = null;
+
+    private static volatile Consumer<JSRealm> realmInitializedHook;
 
     private final Evaluator parser;
 
@@ -82,6 +85,23 @@ public final class JSEngine {
 
     public static void setCjsResolverHook(CommonJSResolverHook hook) {
         CJS_RESOLVER_HOOK = hook;
+    }
+
+    /**
+     * Installs a process-wide hook called on the context thread after each top-level realm is
+     * initialized, with the context entered. Install it before creating contexts or, for Native
+     * Image, before Truffle pre-initializes them. Pass {@code null} to clear the hook.
+     * <p>
+     * Use {@code realm.getEnv().isPreInitialization()} for work to snapshot in the image heap.
+     * Child realms and patching an existing realm do not invoke the hook. Exceptions propagate
+     * to the caller initializing the context.
+     */
+    public static void setRealmInitializedHook(Consumer<JSRealm> hook) {
+        realmInitializedHook = hook;
+    }
+
+    public static Consumer<JSRealm> getRealmInitializedHook() {
+        return realmInitializedHook;
     }
 
     public static JSModuleLoaderFactory getModuleLoaderFactory() {

@@ -13,6 +13,21 @@ final class OxcWorkspace implements AutoCloseable {
 
     private final AtomicReference<OxcNames> names = new AtomicReference<>();
 
+    private final boolean preinitializing;
+    private boolean parsedDuringPreinit;
+
+    OxcWorkspace() {
+        this(false);
+    }
+
+    OxcWorkspace(boolean preinitializing) {
+        this.preinitializing = preinitializing;
+    }
+
+    boolean parsedDuringPreinit() {
+        return parsedDuringPreinit;
+    }
+
     OxcNames borrowNames() {
         var table = names.getAndSet(null);
         return table == null ? new OxcNames() : table;
@@ -20,10 +35,15 @@ final class OxcWorkspace implements AutoCloseable {
 
     void returnNames(OxcNames table) {
         table.finish();
-        names.compareAndSet(null, table);
+        if (!preinitializing) {
+            names.compareAndSet(null, table);
+        }
     }
 
     MemorySegment take() {
+        if (preinitializing) {
+            parsedDuringPreinit = true;
+        }
         var previous = idle.get();
         if (previous == MemorySegment.NULL) {
             throw new IllegalStateException("Closed Oxc workspace");
@@ -34,7 +54,7 @@ final class OxcWorkspace implements AutoCloseable {
     void put(MemorySegment workspace) throws Throwable {
         if (!idle.compareAndSet(null, workspace)) {
             // Another parse filled the slot, or the context closed during this lease.
-            TypeScript.Native.BINDINGS.dispose(workspace);
+            OxcBindings.current().dispose(workspace);
         }
     }
 
@@ -44,7 +64,7 @@ final class OxcWorkspace implements AutoCloseable {
         names.set(null);
         if (workspace != null && workspace != MemorySegment.NULL) {
             try {
-                TypeScript.Native.BINDINGS.dispose(workspace);
+                OxcBindings.current().dispose(workspace);
             } catch (Throwable ex) {
                 throw new IllegalStateException(ex);
             }

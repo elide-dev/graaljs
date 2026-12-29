@@ -59,6 +59,51 @@ To run the full guest probe with the host archive, set `TS_HOST_ARCHIVE` to
 its absolute path and run `./svm/guest.sh` from this directory. The script also
 supports a standalone shared library when no archive is supplied.
 
+## Pre-initialize the realm and internal sources
+
+Register the hook from application setup or a Native Image feature's
+`afterRegistration`, before Truffle initializes any contexts.
+
+```java
+JSEngine.setRealmInitializedHook(realm -> {
+    if (realm.getEnv().isPreInitialization()) {
+        installGlobals(realm);
+        realm.getEnv().parsePublic(internalSource);
+    }
+});
+```
+
+The callback runs on the entered context thread once per new top-level JS
+realm, including when `ts` initializes its JS dependency. A failed callback
+aborts initialization. Child realms and adoption of a baked context skip the
+callback. Install only image-safe state and bind process resources at runtime.
+The hook is process-wide. Pass `null` to remove it. An embedder using an
+explicit module path needs access to `org.graalvm.js/com.oracle.truffle.js.runtime`.
+
+Set `-Dpolyglot.image-build-time.PreinitializeContexts=js,ts,regex` for a mixed
+image. Pre-initializing the languages alone requires no builder-side Oxc
+library. To parse TypeScript in the builder, also load a matching host shared
+library with `System.load` in the feature or provide `libgraaljs_typescript.so`
+on the builder JVM library path. The runtime can still link a static archive.
+Use `-Dpolyglot.image-build-time.PreinitializeSources=ts:/absolute/path/view.tsx`
+to cache an embedder source. Match its name, content and source options at
+runtime. Internal JS sources can use the realm's parser in the callback.
+
+The builder releases Oxc arenas after each parse. Adoption installs the new
+Truffle environment, project paths and an empty workspace. A context with
+pre-parsed TS code requires matching TS options. Incompatible options force a
+fresh context. Pre-initialization prepares function call targets, including
+nested module functions, without evaluating the module graph. Guest machine
+code specialization still happens at runtime.
+
+Run the end-to-end check from this directory with a host archive and a
+builder library. The check launches the resulting binary separately for JS
+and TS entries and verifies source cache reuse and Tier 2 compilation.
+
+```sh
+TS_HOST_ARCHIVE=/absolute/path/libhost.a TS_PREINIT_LIBRARY=/absolute/path/libhost.so ./svm/guest.sh
+```
+
 ## Quick cycle
 
 Use Linux x86-64 with Haswell features, a JDK 25, mx, rustup, Python 3 and a sibling

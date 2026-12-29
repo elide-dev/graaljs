@@ -49,17 +49,21 @@ import java.lang.reflect.Field;
 import java.lang.reflect.Method;
 import java.util.HashMap;
 import java.util.Map;
+import java.util.Set;
 
 import org.graalvm.polyglot.Context;
 import org.graalvm.polyglot.PreinitializedSources;
 import org.graalvm.polyglot.Source;
 import org.junit.Test;
 
+import com.oracle.truffle.api.RootCallTarget;
 import com.oracle.truffle.api.nodes.RootNode;
+import com.oracle.truffle.js.builtins.commonjs.CommonJSRequireBuiltin;
 import com.oracle.truffle.js.lang.JavaScriptLanguage;
 import com.oracle.truffle.js.nodes.bytecode.JSBytecodeRootNode;
 import com.oracle.truffle.js.nodes.function.JSFunctionExpressionNode;
 import com.oracle.truffle.js.runtime.JSContextOptions;
+import com.oracle.truffle.js.runtime.JSEngine;
 import com.oracle.truffle.js.runtime.JSRealm;
 import com.oracle.truffle.js.runtime.Strings;
 import com.oracle.truffle.js.runtime.builtins.JSFunction;
@@ -99,6 +103,45 @@ public class PreinitializationCallTargetsTest {
     @Test
     public void preInitializationCreatesNestedFunctionCallTargetsWithLazyTranslation() throws Exception {
         assertCallTargetsCreated(preInitializeAndGetFunctions(true, false));
+    }
+
+    @Test
+    public void preInitializationCreatesModuleFunctionCallTargets() throws Exception {
+        var previous = JSEngine.getRealmInitializedHook();
+        try {
+            for (boolean bytecode : new boolean[]{false, true}) {
+                Map<String, JSFunctionData> functions = new HashMap<>();
+                JSEngine.setRealmInitializedHook(realm -> {
+                    if (realm.getEnv().isPreInitialization()) {
+                        parseModules(realm, functions);
+                    }
+                });
+                preInitializeAndGetFunctions(true, bytecode);
+                assertEquals(Set.of("hoisted", "initialized", "cjsEntry", "cjsNested"), functions.keySet());
+                assertCallTargetsCreated(functions);
+            }
+        } finally {
+            JSEngine.setRealmInitializedHook(previous);
+        }
+    }
+
+    private static void parseModules(JSRealm realm, Map<String, JSFunctionData> functions) {
+        var context = realm.getContext();
+        // Linking would try to resolve the missing dependency. Only parse the two module phases.
+        var esm = com.oracle.truffle.api.source.Source.newBuilder("js", """
+                        import './unavailable.mjs';
+                        export function hoisted() { return 1; }
+                        export const initialized = function initialized() { return 2; };
+                        """, "preinit.mjs").mimeType(JavaScriptLanguage.MODULE_MIME_TYPE).build();
+        var module = context.getEvaluator().envParseModule(realm, esm).getFunctionData();
+        collectFunctions(module.getRootNode(), functions);
+        collectFunctions(((RootCallTarget) module.getCallTarget()).getRootNode(), functions);
+
+        var cjs = com.oracle.truffle.api.source.Source.newBuilder("js", "(function cjsEntry() { return function cjsNested() { return 3; }; })", "preinit.cjs").build();
+        var wrapper = context.getEvaluator().parseScript(context, cjs);
+        var entry = CommonJSRequireBuiltin.createModuleScript(context, cjs, wrapper, (r, source) -> null);
+        context.getLanguage().createParsedProgram(context, entry);
+        collectFunctions(wrapper.getRootNode(), functions);
     }
 
     /**
@@ -172,18 +215,7 @@ public class PreinitializationCallTargetsTest {
                     Map<String, JSFunctionData> functions = new HashMap<>();
                     JSFunctionData outer = getOuterFunctionData(context);
                     functions.put(OUTER, outer);
-                    if (bytecode) {
-                        JSBytecodeRootNode root = (JSBytecodeRootNode) outer.getRootNode();
-                        var roots = root.getRootNodes();
-                        for (var node : roots.getNodes()) {
-                            if (node != roots.getNode(0)) {
-                                JSFunctionData function = ((JSBytecodeRootNode) node).getFunctionData();
-                                functions.put(Strings.toJavaString(function.getName()), function);
-                            }
-                        }
-                    } else {
-                        collectFunctions(outer.getRootNode(), functions);
-                    }
+                    collectFunctions(outer.getRootNode(), functions);
                     return functions;
                 } finally {
                     context.leave();
@@ -208,6 +240,18 @@ public class PreinitializationCallTargetsTest {
 
     private static void collectFunctions(RootNode root, Map<String, JSFunctionData> functions) {
         if (root == null) {
+            return;
+        }
+        if (root instanceof JSBytecodeRootNode bytecodeRoot) {
+            var roots = bytecodeRoot.getRootNodes();
+            // A module has two entry roots sharing the same function data.
+            var entry = ((JSBytecodeRootNode) roots.getNode(0)).getFunctionData();
+            for (var node : roots.getNodes()) {
+                JSFunctionData function = ((JSBytecodeRootNode) node).getFunctionData();
+                if (function != entry) {
+                    functions.put(Strings.toJavaString(function.getName()), function);
+                }
+            }
             return;
         }
         root.accept(node -> {

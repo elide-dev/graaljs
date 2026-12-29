@@ -60,6 +60,7 @@ import com.oracle.truffle.api.CallTarget;
 import com.oracle.truffle.api.CompilerAsserts;
 import com.oracle.truffle.api.CompilerDirectives.CompilationFinal;
 import com.oracle.truffle.api.CompilerDirectives.TruffleBoundary;
+import com.oracle.truffle.api.RootCallTarget;
 import com.oracle.truffle.api.Truffle;
 import com.oracle.truffle.api.TruffleLanguage;
 import com.oracle.truffle.api.TruffleStackTrace;
@@ -241,6 +242,14 @@ public final class JavaScriptLanguage extends TruffleLanguage<JSRealm> {
      * the translated body is in the image heap as well, and the functions it defines are found.
      */
     private static void createFunctionCallTargets(RootNode root) {
+        RootNode linkRoot = null;
+        if (root instanceof ScriptNode.ModuleRoot entry) {
+            // ES modules can split hoisted declarations (link) from initializers (evaluation).
+            // Inspect the translated roots without creating a module record or resolving imports.
+            JSFunctionData body = entry.getModuleFunctionData();
+            root = ((RootCallTarget) body.getCallTarget()).getRootNode();
+            linkRoot = body.getRootNode();
+        }
         if (root instanceof JSBytecodeRootNode bytecodeRoot) {
             // The source unit already groups all function roots, including nested functions.
             for (var node : bytecodeRoot.getRootNodes().getNodes()) {
@@ -254,6 +263,9 @@ public final class JavaScriptLanguage extends TruffleLanguage<JSRealm> {
         ArrayDeque<RootNode> roots = new ArrayDeque<>();
         Set<JSFunctionData> seen = new HashSet<>();
         roots.add(root);
+        if (linkRoot != null && linkRoot != root) {
+            roots.add(linkRoot);
+        }
         while (!roots.isEmpty()) {
             roots.poll().accept(node -> {
                 JSFunctionData functionData = null;
@@ -415,6 +427,10 @@ public final class JavaScriptLanguage extends TruffleLanguage<JSRealm> {
             realmCount++;
         }
         realm.initialize();
+        var hook = JSEngine.getRealmInitializedHook();
+        if (hook != null) {
+            hook.accept(realm);
+        }
     }
 
     @Override

@@ -83,7 +83,6 @@ public final class TypeScript {
 
     static <T> T read(String source, NativeRead read, Decoder<T> decoder) {
         int bytes = validate(source);
-        Native.load();
         try (var arena = Arena.ofConfined()) {
             var storage = arena.allocate(OUTPUTS.byteSize() + bytes + 1L, OUTPUTS.byteAlignment());
             var data = storage.asSlice(0, OUTPUTS);
@@ -108,7 +107,11 @@ public final class TypeScript {
                 }
                 return decoder.decode(bytes, buffer);
             } finally {
-                Native.free(output, length);
+                try {
+                    OxcBindings.current().free(output, length);
+                } catch (Throwable ex) {
+                    throw new IllegalStateException(ex);
+                }
             }
         }
     }
@@ -184,24 +187,7 @@ public final class TypeScript {
         }
 
         static void verifyAbi(String fingerprint) {
-            try (var arena = Arena.ofConfined()) {
-                var bytes = arena.allocateFrom(fingerprint);
-                if (BINDINGS.compatible(bytes, bytes.byteSize() - 1) != 1) {
-                    throw new LinkageError("Myna ABI mismatch for graaljs_typescript");
-                }
-            } catch (RuntimeException | Error ex) {
-                throw ex;
-            } catch (Throwable ex) {
-                throw new ExceptionInInitializerError(ex);
-            }
-        }
-
-        static void free(MemorySegment data, long length) {
-            try {
-                BINDINGS.free(data, length);
-            } catch (Throwable ex) {
-                throw new IllegalStateException(ex);
-            }
+            BINDINGS.verifyAbi(fingerprint);
         }
     }
 }

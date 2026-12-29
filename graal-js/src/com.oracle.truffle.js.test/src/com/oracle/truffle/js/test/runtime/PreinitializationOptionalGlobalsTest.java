@@ -41,7 +41,10 @@
 package com.oracle.truffle.js.test.runtime;
 
 import static org.junit.Assert.assertEquals;
+import static org.junit.Assert.assertFalse;
 import static org.junit.Assert.assertNotNull;
+import static org.junit.Assert.assertSame;
+import static org.junit.Assert.assertThrows;
 import static org.junit.Assert.assertTrue;
 import static org.junit.Assert.fail;
 
@@ -50,6 +53,7 @@ import java.lang.reflect.Method;
 import java.util.LinkedHashMap;
 import java.util.List;
 import java.util.Map;
+import java.util.concurrent.atomic.AtomicInteger;
 
 import org.graalvm.polyglot.Context;
 import org.graalvm.polyglot.PolyglotException;
@@ -57,7 +61,10 @@ import org.junit.Test;
 
 import com.oracle.truffle.js.lang.JavaScriptLanguage;
 import com.oracle.truffle.js.runtime.JSContextOptions;
+import com.oracle.truffle.js.runtime.JSEngine;
 import com.oracle.truffle.js.runtime.JSRealm;
+import com.oracle.truffle.js.runtime.Strings;
+import com.oracle.truffle.js.runtime.objects.JSObject;
 
 /**
  * With {@link JSContextOptions#PREINIT_OPTIONAL_GLOBALS}, context pre-initialization defines the
@@ -68,6 +75,56 @@ public class PreinitializationOptionalGlobalsTest {
 
     private static final String GLOBALS = "[typeof global === 'object' && global === globalThis, typeof print, typeof printErr, typeof console, typeof performance, " +
                     "typeof require, typeof __dirname, typeof module].join()";
+
+    @Test
+    public void realmHookRunsOnceBeforePatchAndOnceForEachFreshContext() throws Exception {
+        var previous = JSEngine.getRealmInitializedHook();
+        var calls = new AtomicInteger();
+        try {
+            JSEngine.setRealmInitializedHook(realm -> {
+                assertSame(realm, JavaScriptLanguage.getCurrentJSRealm());
+                assertTrue(realm.getEnv().getContext().isEntered());
+                JSObject.set(realm.getGlobalObject(), Strings.constant("installed"), realm.getEnv().isPreInitialization() ? 41 : 42);
+                calls.incrementAndGet();
+            });
+            assertEquals("41", preinitializeAndEval(Map.of(), Map.of(), "String(installed)"));
+            assertEquals(1, calls.get());
+            try (var context = newContextBuilder(Map.of()).build()) {
+                assertEquals(42, context.eval("js", "installed").asInt());
+                context.enter();
+                try {
+                    JSRealm child = JavaScriptLanguage.getCurrentJSRealm().createChildRealm();
+                    assertFalse(JSObject.hasOwnProperty(child.getGlobalObject(), Strings.constant("installed")));
+                } finally {
+                    context.leave();
+                }
+                context.initialize("js");
+            }
+            assertEquals(2, calls.get());
+            JSEngine.setRealmInitializedHook(null);
+            try (var context = newContextBuilder(Map.of()).build()) {
+                assertEquals("undefined", context.eval("js", "typeof installed").asString());
+            }
+        } finally {
+            JSEngine.setRealmInitializedHook(previous);
+        }
+    }
+
+    @Test
+    public void realmHookFailureAbortsInitialization() {
+        var previous = JSEngine.getRealmInitializedHook();
+        try {
+            JSEngine.setRealmInitializedHook(realm -> {
+                throw new IllegalStateException("realm bootstrap failed");
+            });
+            try (var context = newContextBuilder(Map.of()).build()) {
+                var failure = assertThrows(PolyglotException.class, () -> context.initialize("js"));
+                assertTrue(failure.getMessage(), failure.getMessage().contains("realm bootstrap failed"));
+            }
+        } finally {
+            JSEngine.setRealmInitializedHook(previous);
+        }
+    }
 
     @Test
     public void sameOptionsKeepPreinitializedGlobals() throws Exception {

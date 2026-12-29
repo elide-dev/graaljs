@@ -1,6 +1,9 @@
 #!/usr/bin/env bash
 # Sourced from the frontend directory by run.sh and check.sh.
 ts_target=x86_64-unknown-linux-gnu
+# Standalone checks regenerate the native bindings. Cargo consumers use the
+# checked-in files without requiring the frontend generator toolchain.
+export GRAALJS_TS_GENERATE=${GRAALJS_TS_GENERATE:-check}
 ELIDE_TOOLCHAIN_HOME=$(../../../ci/elide/bin/native-toolchain)
 export ELIDE_TOOLCHAIN_HOME
 

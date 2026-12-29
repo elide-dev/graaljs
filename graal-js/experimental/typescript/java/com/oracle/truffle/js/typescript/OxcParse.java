@@ -114,7 +114,7 @@ final class OxcParse {
                 long size = OxcView_diagnostic_count(view);
                 require(size >= 0 && size <= Integer.MAX_VALUE);
                 String detail = size == 0 ? "Unsupported TypeScript syntax" : StandardCharsets.UTF_8.decode(OxcView_diagnostic(view, scope).asByteBuffer()).toString();
-                throw new TypeScriptSyntaxError(input.getName() + " " + detail);
+                throw TypeScriptSyntaxError.fromDiagnostic(input, detail);
             }
             long root = view.get(JAVA_LONG, OxcView_root_OFFSET);
             int module = view.get(JAVA_INT, OxcView_isModule_OFFSET);

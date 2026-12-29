@@ -1,6 +1,26 @@
-use std::{env, path::PathBuf, process::Command};
+use std::{
+    env, fs,
+    path::{Path, PathBuf},
+    process::Command,
+};
 
 fn main() {
+    assert_eq!(
+        env::var("TARGET").unwrap(),
+        "x86_64-unknown-linux-gnu",
+        "unsupported TypeScript seam target"
+    );
+
+    // A dependency build must not run Cargo metadata on the embedder's graph.
+    // The generated Rust layout assertions still run at compile time in all profiles.
+    println!("cargo:rerun-if-env-changed=GRAALJS_TS_GENERATE");
+    let Some(mode) = env::var_os("GRAALJS_TS_GENERATE") else {
+        return;
+    };
+    assert!(
+        mode == "check" || mode == "update",
+        "expected GRAALJS_TS_GENERATE=check or update"
+    );
     println!("cargo:rerun-if-changed=typescript.seam");
     println!("cargo:rerun-if-env-changed=MYNA_JAR");
     let jar = env::var("MYNA_JAR").expect("Set MYNA_JAR to Elide's Myna 0.30.0 jar");
@@ -26,4 +46,30 @@ fn main() {
         .status()
         .unwrap();
     assert!(layout.success(), "Oxc layout generation failed");
+
+    for path in [
+        "src/generated/layout.rs",
+        "src/generated/seam.rs",
+        "generated/com/oracle/truffle/js/typescript/OxcLayout.java",
+        "generated/com/oracle/truffle/js/typescript/TsNativesFFM.java",
+        "svm/generated/com/oracle/truffle/js/typescript/TsNatives.java",
+        "svm/generated/com/oracle/truffle/js/typescript/TsNativesDirectives.java",
+        "svm/generated/META-INF/native-image/dev.elide.myna/com.oracle.truffle.js.typescript.TsNatives/native-image.properties",
+    ] {
+        println!("cargo:rerun-if-changed={path}");
+        let checked_in = Path::new(path);
+        let generated = if let Some(resource) = path.strip_prefix("svm/generated/META-INF/") {
+            out.join("META-INF").join(resource)
+        } else {
+            out.join(checked_in.file_name().unwrap())
+        };
+        if fs::read(checked_in).ok() != Some(fs::read(&generated).unwrap()) {
+            assert!(
+                mode == "update",
+                "{path} is stale. Run GRAALJS_TS_GENERATE=update cargo build --locked"
+            );
+            fs::create_dir_all(checked_in.parent().unwrap()).unwrap();
+            fs::copy(generated, checked_in).unwrap();
+        }
+    }
 }

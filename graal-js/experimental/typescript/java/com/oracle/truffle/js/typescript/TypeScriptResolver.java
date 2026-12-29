@@ -69,7 +69,7 @@ interface TypeScriptResolver extends NpmCompatibleESModuleLoader.ModuleFormatRes
     default JSModuleRecord createImportedModule(JSRealm realm, JSModuleLoader loader, Source source, String url) {
         var context = realm.getContext();
         String path = OxcProgram.fileName(source);
-        if (path.endsWith(".ts") || path.endsWith(".tsx") || path.endsWith(".mts") || path.endsWith(".cts")) {
+        if (path.endsWith(".ts") || OxcProgram.isJSX(source) || path.endsWith(".mts") || path.endsWith(".cts")) {
             try {
                 boolean preserve = TypeScriptLanguage.paths().options().verbatimModuleSyntax();
                 var program = path.endsWith(".cts") ? OxcProgram.parse(source, false, preserve) : OxcProgram.parseDependency(source, preserve);
@@ -79,7 +79,7 @@ interface TypeScriptResolver extends NpmCompatibleESModuleLoader.ModuleFormatRes
                 return new TypeScriptModuleRecord(program.translateModule(context, source), loader, url, program.types());
             } catch (TypeScriptSyntaxError error) {
                 // import() must reject with a guest SyntaxError that JavaScript can inspect.
-                throw Errors.createSyntaxError(error.getMessage(), error, null);
+                throw Errors.createSyntaxError(error.getMessage(), error, error.section(), false);
             }
         }
         return javaScriptModule(context, source, loader, url);

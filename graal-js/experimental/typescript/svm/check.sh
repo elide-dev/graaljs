@@ -17,7 +17,7 @@ mkdir -p "$classes"
 javac -Werror -Xlint:unchecked,rawtypes -proc:none -d "$classes" \
     -cp "$sdk/svm-shared.jar:$sdk/svm-guest-staging.jar:$sdk/svm-guest.jar" \
     "$gen/TsNatives.java" "$gen/TsNativesDirectives.java" "$gen/OxcLayout.java" \
-    java/OxcMemory.java svm/*.java
+    java/com/oracle/truffle/js/typescript/OxcMemory.java svm/*.java
 cp -R "$gen/META-INF" "$classes"
 
 allocator=$(./bench/mimalloc.sh)

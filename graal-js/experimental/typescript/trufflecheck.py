@@ -21,7 +21,6 @@ BYTECODE = PARSER / "BytecodeSourceUnit.java"
 EVALUATOR = PARSER / "GraalJSEvaluator.java"
 COMMON_JS = ENGINE.parents[1] / "builtins/commonjs"
 LOADER = ENGINE.parents[1] / "runtime/objects/DefaultESModuleLoader.java"
-HOST_DRIVERS = {Path("java/Spike.java"), Path("java/ParseBench.java")}
 
 # Existing engine diagnostics at 4f62a908c5e. Match one occurrence per reviewed
 # file, rule and source line. No TS implementation file is exempt.
@@ -193,9 +192,8 @@ if __name__ == "__main__":
         sys.exit("Run ./run.sh first to compile the generated Myna bindings")
     default_cache = Path("/build/caches") if Path("/build/caches").is_dir() else Path(os.getenv("XDG_CACHE_HOME", Path.home() / ".cache"))
     cache = Path(os.getenv("TRUFFLECHECK_CACHE", default_cache / "trufflecheck"))
-    implementation = sorted(path.relative_to(ROOT) for path in (ROOT / "java").rglob("*.java"))
-    sources = [p for p in implementation if p not in HOST_DRIVERS]
-    if Path("java/TypeScriptLanguage.java") not in sources:
+    sources = sorted(path.relative_to(ROOT) for path in (ROOT / "java").rglob("*.java"))
+    if Path("java/com/oracle/truffle/js/typescript/TypeScriptLanguage.java") not in sources:
         sys.exit("Missing TypeScript language sources")
     analyze(root, cache, [*sources, *PARAMETERS_AND_DECORATORS, ENGINE, BYTECODE, PARSER / "JavaScriptTranslator.java", EVALUATOR, LOADER, LOADER.with_name("JSModuleData.java"),
                           ENGINE.parents[1] / "runtime/builtins/JSModuleNamespace.java",

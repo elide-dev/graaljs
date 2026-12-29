@@ -151,6 +151,15 @@ suite = {
       "workingSets" : "Truffle,JavaScript",
     },
 
+    "com.oracle.truffle.js.typescript" : {
+      "dir" : "experimental/typescript",
+      "sourceDirs" : ["java", "generated"],
+      "dependencies" : ["com.oracle.truffle.js.parser", "sdk:NATIVEIMAGE"],
+      "annotationProcessors" : ["truffle:TRUFFLE_DSL_PROCESSOR"],
+      "javaCompliance" : "25+",
+      "workingSets" : "Truffle,JavaScript",
+    },
+
     "com.oracle.truffle.js.shell" : {
       "subDir" : "src",
       "sourceDirs" : ["src"],
@@ -473,6 +482,15 @@ suite = {
       "moduleInfo" : {
         "name" : "org.graalvm.js",
         "exports" : [
+          "com.oracle.js.parser to org.graalvm.js.typescript",
+          "com.oracle.js.parser.ir to org.graalvm.js.typescript",
+          "com.oracle.truffle.js.builtins.commonjs to org.graalvm.js.typescript",
+          "com.oracle.truffle.js.lang to org.graalvm.js.typescript",
+          "com.oracle.truffle.js.nodes to org.graalvm.js.typescript",
+          "com.oracle.truffle.js.nodes.module to org.graalvm.js.typescript",
+          "com.oracle.truffle.js.parser to org.graalvm.js.typescript",
+          "com.oracle.truffle.js.runtime to org.graalvm.js.typescript",
+          "com.oracle.truffle.js.runtime.objects to org.graalvm.js.typescript",
           "com.oracle.truffle.js.api",
           "com.oracle.truffle.js.lang to org.graalvm.truffle",
           "com.oracle.js.parser to org.graalvm.nodejs",
@@ -527,6 +545,24 @@ suite = {
       ],
       "allowsJavadocWarnings": True,
       "useModulePath": True,
+    },
+
+    "GRAALJS_TYPESCRIPT" : {
+      "moduleInfo" : {
+        "name" : "org.graalvm.js.typescript",
+        "exports" : ["com.oracle.truffle.js.typescript"],
+        "requires" : ["org.graalvm.nativeimage"],
+      },
+      "subDir" : "experimental/typescript",
+      "dependencies" : ["com.oracle.truffle.js.typescript"],
+      "distDependencies" : ["GRAALJS", "truffle:TRUFFLE_API", "sdk:POLYGLOT", "sdk:NATIVEIMAGE"],
+      "description" : "Optional GraalJS TypeScript and TSX frontend. The host supplies the matching Oxc native seam.",
+      "maven" : {
+        "artifactId" : "js-typescript",
+        "tag" : ["default", "public"],
+      },
+      "allowsJavadocWarnings" : True,
+      "useModulePath" : True,
     },
 
     "JS_POM": {

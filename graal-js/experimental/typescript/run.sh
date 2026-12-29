@@ -35,7 +35,7 @@ cp=$(cd ../.. && mx classpath GRAALJS TRUFFLE_RUNTIME)
 main=Spike
 vm_flags=()
 host=()
-sources=(java/*.java)
+sources=(java/com/oracle/truffle/js/typescript/*.java drivers/*.java)
 if [[ $# == 0 ]]; then
     main=FrontendTest
     vm_flags+=(-ea)

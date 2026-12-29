@@ -1,5 +1,6 @@
 package com.oracle.truffle.js.typescript;
 
+import java.nio.charset.Charset;
 import java.util.List;
 
 import org.graalvm.options.OptionCategory;
@@ -10,6 +11,7 @@ import org.graalvm.options.OptionType;
 
 import com.oracle.truffle.api.CallTarget;
 import com.oracle.truffle.api.Option;
+import com.oracle.truffle.api.TruffleFile;
 import com.oracle.truffle.api.TruffleLanguage;
 import com.oracle.truffle.api.frame.VirtualFrame;
 import com.oracle.truffle.api.nodes.DirectCallNode;
@@ -19,9 +21,34 @@ import com.oracle.truffle.js.lang.JavaScriptLanguage;
 
 /** Optional adapter. Only explicit "ts" inputs cross the native seam. */
 @TruffleLanguage.Registration(id = "ts", name = "TypeScript", dependentLanguages = "js",
-                characterMimeTypes = {"application/typescript", "application/typescript+typed", "application/typescript+strip", "application/typescript+module"},
+                fileTypeDetectors = TypeScriptLanguage.FileTypeDetector.class,
+                characterMimeTypes = {"application/typescript", "text/typescript", "application/typescript+typed", "application/typescript+strip",
+                                "application/typescript+module", "application/typescript+tsx", "application/javascript+jsx"},
                 defaultMimeType = "application/typescript")
 public final class TypeScriptLanguage extends TruffleLanguage<TypeScriptLanguage.State> {
+    public static final class FileTypeDetector implements TruffleFile.FileTypeDetector {
+        @Override
+        public String findMimeType(TruffleFile file) {
+            String name = file.getName();
+            int dot = name == null ? -1 : name.lastIndexOf('.');
+            if (dot < 0) {
+                return null;
+            }
+            return switch (name.substring(dot)) {
+                case ".ts", ".cts" -> "application/typescript";
+                case ".mts" -> "application/typescript+module";
+                case ".tsx" -> "application/typescript+tsx";
+                case ".jsx" -> "application/javascript+jsx";
+                default -> null;
+            };
+        }
+
+        @Override
+        public Charset findEncoding(TruffleFile file) {
+            return null;
+        }
+    }
+
     record State(Env env, TypeScriptPaths paths, OxcWorkspace workspace) {
     }
 
@@ -82,8 +109,8 @@ public final class TypeScriptLanguage extends TruffleLanguage<TypeScriptLanguage
     protected CallTarget parse(ParsingRequest request) throws Exception {
         Source input = request.getSource();
         String selected = input.getMimeType() == null ? environment().getOptions().get(MODE) : null;
-        if ("application/typescript".equals(input.getMimeType()) || "application/typescript+module".equals(input.getMimeType()) ||
-                        input.getMimeType() == null && OxcProgram.fileName(input).endsWith(".tsx")) {
+        String mime = input.getMimeType();
+        if (mime == null ? OxcProgram.isJSX(input) : !mime.equals("application/typescript+strip") && !mime.equals("application/typescript+typed")) {
             if (!request.getArgumentNames().isEmpty()) {
                 throw new TypeScriptSyntaxError("The TypeScript frontend does not support named arguments");
             }
@@ -106,7 +133,7 @@ public final class TypeScriptLanguage extends TruffleLanguage<TypeScriptLanguage
         try {
             program = OxcParse.strip(input.getCharacters().toString(), mode == TypeScript.Mode.TYPED, module, workspace());
         } catch (IllegalArgumentException error) {
-            throw new TypeScriptSyntaxError(input.getName() + " " + error.getMessage());
+            throw TypeScriptSyntaxError.fromDiagnostic(input, error.getMessage());
         }
         if (program.module() && input.getName().endsWith(".cts")) {
             throw new TypeScriptSyntaxError("ES module syntax in " + input.getName());

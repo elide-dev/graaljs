@@ -517,9 +517,15 @@ guards. The option defaults to false. Strip and typed erasure never emit
 guards. Instrumentation reparses keep the original settings without
 retaining the context or native arena.
 
-### TSX runtime
+### JSX and TSX runtime
 
-Use a `.tsx` filename for JSX. The frontend generates ordinary GraalJS
+Use `.jsx` for JavaScript with JSX and `.tsx` for TypeScript with JSX.
+The explicit MIME types `application/javascript+jsx` and `application/typescript+tsx`
+take precedence over the extension. JavaScript JSX preserves unused imports
+and rejects TypeScript annotations. TSX applies the configured TypeScript
+import policy. The new JavaScript JSX grammar requires the matching Rust crate.
+
+The frontend generates ordinary GraalJS
 calls to the automatic runtime and imports only the helpers in use from
 `<jsxImportSource>/jsx-runtime`. Single children use `jsx`, multiple or
 spread children use `jsxs`, and fragments use `Fragment`. A `key` after
@@ -530,6 +536,34 @@ are installed. JSX text and attributes use Oxc's named entity table.
 The automatic runtime is fixed for this frontend. Classic factory settings,
 development helpers and per-file JSX pragmas are outside this configuration.
 See [JsxTest](test/JsxTest.java) for a minimal standalone runtime.
+
+### Parse for tooling
+
+```java
+var analysis = TypeScript.analyze(text, "component.tsx");
+for (var ref : analysis.references()) {
+    System.out.println(ref.specifier() + " " + ref.literal().text(text));
+}
+```
+
+This entry point needs the native parser and accepts source text in memory.
+The name selects the grammar. It creates no polyglot context, executable
+GraalJS tree or call target and performs no module resolution. Results
+survive arena release. The same API works in a build tool or a Native Image
+builder with a matching shared library loaded.
+
+* `module()` describes the parsed module goal. `types()` retains the original
+  Oxc type spans and their owners.
+* `references()` lists top-level static imports, re-exports and external
+  import-equals declarations before elision. It includes both the decoded
+  specifier and original literal and statement ranges. `typeOnly()` records
+  explicit type-only syntax. Dynamic imports and ordinary calls are excluded.
+* `comments()` gives the original comment ranges, including delimiters.
+  All ranges are half-open UTF-16 indices. `AnalysisException.offset()`
+  locates syntax diagnostics and returns -1 for unlocated errors.
+
+Use these facts for dependency scanning and source-preserving edits.
+Formatting, full token traversal and type checking require additional tooling.
 
 ### Erasure and retained type information
 

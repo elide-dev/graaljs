@@ -67,6 +67,55 @@ public final class TypeScript {
         return OxcParse.declarations(source);
     }
 
+    public enum ReferenceKind { IMPORT, RE_EXPORT, IMPORT_EQUALS }
+
+    /**
+     * A top-level static module reference before unused bindings are removed. The specifier
+     * is decoded. The literal range includes quotes and the statement range includes attributes.
+     * Type-only means every binding is explicitly type-only, including inline type specifiers.
+     */
+    public record ModuleReference(ReferenceKind kind, String specifier, Range literal, Range statement, boolean typeOnly) {}
+
+    /**
+     * Detached Oxc facts in source order. Ranges index the original source in UTF-16 code units.
+     * Comments include their delimiters. References exclude dynamic imports and ordinary calls.
+     */
+    public record Analysis(boolean module, List<TypeNode> types, List<ModuleReference> references, List<Range> comments) {
+        public Analysis {
+            // OxcTypes is already immutable. Keep its compact representation and lazy records.
+            types = types instanceof OxcTypes ? types : List.copyOf(types);
+            references = List.copyOf(references);
+            comments = List.copyOf(comments);
+        }
+    }
+
+    /** Parser diagnostic with a UTF-16 source position, or -1 for an unlocated error. */
+    public static final class AnalysisException extends IllegalArgumentException {
+        private static final long serialVersionUID = 1L;
+        private final int offset;
+
+        AnalysisException(String fileName, OxcDiagnostic diagnostic) {
+            super(fileName + " " + diagnostic.message());
+            offset = diagnostic.offset();
+        }
+
+        public int offset() {
+            return offset;
+        }
+    }
+
+    /**
+     * Parse and check a source file with Oxc, without a polyglot context, module resolution,
+     * translation to executable code, or evaluation. Only the file name selects the grammar.
+     * Supports .ts, .mts, .cts, .tsx and .jsx. Use {@link #declarations} for declaration files.
+     * Requires the native parser. Checks are limited to syntax and scope.
+     *
+     * @throws AnalysisException if Oxc rejects the source
+     */
+    public static Analysis analyze(String source, String fileName) {
+        return OxcParse.analyze(source, fileName);
+    }
+
     public static Program parse(String source, Mode mode, boolean module) {
         return OxcParse.strip(source, mode == Mode.TYPED, module, null);
     }

@@ -77,7 +77,6 @@ import com.oracle.truffle.api.nodes.RootNode;
 import com.oracle.truffle.api.object.HiddenKey;
 import com.oracle.truffle.api.source.Source;
 import com.oracle.truffle.api.source.SourceSection;
-import com.oracle.truffle.api.strings.TruffleString;
 import com.oracle.truffle.js.lang.JavaScriptLanguage;
 import com.oracle.truffle.js.nodes.JavaScriptNode;
 import com.oracle.truffle.js.nodes.NodeFactory;
@@ -1035,6 +1034,7 @@ public final class GraalJSEvaluator implements JSParser {
             @Child private NodeLibrary nodeLibrary = NodeLibrary.getFactory().createDispatched(JSConfig.InteropLibraryLimit);
 
             @Override
+            @SuppressWarnings("TruffleNodeChildren") // The instrumented location belongs to the guest tree, not the inline fragment.
             public Object execute(VirtualFrame frame) {
                 JSDynamicObject closure = JSFunction.create(getRealm(), functionData);
                 try {

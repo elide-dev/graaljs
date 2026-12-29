@@ -41,7 +41,6 @@
 package com.oracle.truffle.js.decorators;
 
 import com.oracle.truffle.api.dsl.NeverDefault;
-import com.oracle.truffle.api.nodes.ExplodeLoop;
 import com.oracle.truffle.api.profiles.BranchProfile;
 import com.oracle.truffle.js.decorators.CreateDecoratorContextObjectNode.DecorationState;
 import com.oracle.truffle.js.nodes.JavaScriptBaseNode;
@@ -74,7 +73,7 @@ public class ApplyDecoratorsToClassDefinitionNode extends JavaScriptBaseNode {
         this.isCallableNode = IsCallableNode.create();
     }
 
-    @ExplodeLoop
+    // The bytecode operation can supply a runtime-sized decorator array.
     public Object executeDecorators(Object className, JSObject constructor, Object[] decorators, SimpleArrayList<Object> extraInitializers, JSObject metadata) {
         Object classDef = constructor;
         JSRealm realm = getRealm();

@@ -364,13 +364,18 @@ public abstract class JSBytecodeRootNode extends JavaScriptRootNode implements B
         return functionData;
     }
 
+    // Both translators bind fresh roots before publishing the function or its call target.
+    @SuppressWarnings("TruffleCompilationFinalWrite")
     public void setFunctionData(JSFunctionData functionData, TruffleString internalFunctionName, ScriptOrModule activeScriptOrModule) {
+        CompilerAsserts.neverPartOfCompilation();
+        assert this.functionData == null;
         this.functionData = functionData;
         this.internalFunctionName = internalFunctionName;
         this.activeScriptOrModule = activeScriptOrModule;
     }
 
     @Override
+    @TruffleBoundary
     protected void prepareForInstrumentation(Set<Class<?>> materializedTags) {
         if (!materializedTags.isEmpty()) {
             for (Instruction instruction : getBytecodeNode().getInstructions()) {
@@ -925,6 +930,7 @@ public abstract class JSBytecodeRootNode extends JavaScriptRootNode implements B
     public static final class ClearScopeFrameSlotRange {
         @ExplodeLoop
         @Specialization
+        @SuppressWarnings("TruffleChildrenLoop") // Both bounds are bytecode constant operands.
         public static void perform(int begin, int end, Frame frame) {
             for (int slot = begin; slot < end; slot++) {
                 frame.clear(slot);
@@ -3131,6 +3137,7 @@ public abstract class JSBytecodeRootNode extends JavaScriptRootNode implements B
     public static final class GetEnclosingFunctionScope {
         @ExplodeLoop
         @Specialization
+        @SuppressWarnings("TruffleChildrenLoop") // The enclosing depth is a bytecode constant operand.
         public static Object perform(VirtualFrame frame, int frameLevel) {
             MaterializedFrame retFrame = JSFrameUtil.castMaterializedFrame(JSFrameUtil.getParentFrame(frame));
             int level = frameLevel;
@@ -4545,8 +4552,9 @@ public abstract class JSBytecodeRootNode extends JavaScriptRootNode implements B
     public static final class ModuleResume {
         @Specialization
         @InliningCutoff
-        public static Object doCall(JSModuleRecord moduleRecord, Object promiseCapability) {
-            return moduleRecord.getFunctionData().getConstructNewTarget().call(moduleRecord.getContinuationFrame(), promiseCapability);
+        public static Object doCall(JSModuleRecord moduleRecord, Object promiseCapability,
+                        @Cached("create()") IndirectCallNode callNode) {
+            return callNode.call(moduleRecord.getFunctionData().getConstructNewTarget(), moduleRecord.getContinuationFrame(), promiseCapability);
         }
     }
 
@@ -4632,6 +4640,7 @@ public abstract class JSBytecodeRootNode extends JavaScriptRootNode implements B
 
         @Specialization(guards = "isForeignObject(callable)")
         @InliningCutoff
+        @SuppressWarnings("TruffleMissingBoundary") // Class.getModifiers and Class.isArray are compiler intrinsics.
         public static Object doForeign(int functionSourceIndex, int functionSourceLength, Object callable, Object arg0,
                         @Bind Node node,
                         @Bind JSRealm realm,

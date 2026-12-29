@@ -39,9 +39,6 @@ interface TypeScriptResolver extends NpmCompatibleESModuleLoader.ModuleFormatRes
 
     JSContext getContext();
 
-    List<String> EXTENSIONS = List.of(".mts", ".ts", ".mjs", ".js");
-    List<String> REQUIRE_EXTENSIONS = List.of(".mts", ".ts", ".mjs", ".js", ".cts", ".cjs");
-
     @Override
     default CommonJSRequireBuiltin.ModuleParser requireParser() {
         return TypeScriptCommonJS.INSTANCE;
@@ -54,64 +51,18 @@ interface TypeScriptResolver extends NpmCompatibleESModuleLoader.ModuleFormatRes
     }
 
     @Override
+    default TruffleFile resolveBareSpecifier(String specifier) {
+        return TypeScriptLanguage.paths().mapped(specifier, getContext().getLanguageOptions().commonJSRequire());
+    }
+
+    @Override
     default TruffleFile resolveSourceFile(TruffleFile file, ModuleRequest request) {
         String specifier = request.specifier().toJavaStringUncached();
-        // Package names, URL resolution and custom mappings belong to the host loader.
-        if (!(specifier.startsWith("./") || specifier.startsWith("../") || specifier.startsWith("/"))) {
-            return file;
+        if (specifier.startsWith("./") || specifier.startsWith("../") || specifier.startsWith("/")) {
+            return TypeScriptLanguage.paths().local(file, specifier, getContext().getLanguageOptions().commonJSRequire());
         }
-        return resolve(file, specifier, getContext().getLanguageOptions().commonJSRequire());
-    }
-
-    static TruffleFile resolve(TruffleFile file, String specifier, boolean require) {
-        boolean directoryOnly = specifier.endsWith("/") || specifier.endsWith("/.") || specifier.endsWith("/..");
-        String name = file.getName();
-        if (name == null || file.isRegularFile()) {
-            return file;
-        }
-        if (!directoryOnly) {
-            var sibling = withExtension(file, require);
-            if (sibling != null) {
-                return sibling;
-            }
-        }
-        if (!directoryOnly && (name.endsWith(".js") || name.endsWith(".mjs"))) {
-            // Prefer real build output. Bun also accepts .mts for an absent .js after .ts.
-            String stem = name.substring(0, name.lastIndexOf('.'));
-            if (name.endsWith(".js")) {
-                var ts = file.resolveSibling(stem + ".ts");
-                if (ts.isRegularFile()) {
-                    return ts;
-                }
-            }
-            var mts = file.resolveSibling(stem + ".mts");
-            if (mts.isRegularFile()) {
-                return mts;
-            }
-        }
-        if (require && !directoryOnly && name.endsWith(".cjs")) {
-            var cts = file.resolveSibling(name.substring(0, name.length() - 4) + ".cts");
-            if (cts.isRegularFile()) {
-                return cts;
-            }
-        }
-        if (file.isDirectory()) {
-            var index = withExtension(file.resolve("index"), require);
-            if (index != null) {
-                return index;
-            }
-        }
-        return file;
-    }
-
-    private static TruffleFile withExtension(TruffleFile file, boolean require) {
-        for (String suffix : require ? REQUIRE_EXTENSIONS : EXTENSIONS) {
-            var candidate = file.resolveSibling(file.getName() + suffix);
-            if (candidate.isRegularFile()) {
-                return candidate;
-            }
-        }
-        return null;
+        var mapped = resolveBareSpecifier(specifier);
+        return mapped == null ? file : mapped;
     }
 
     @Override
@@ -120,7 +71,8 @@ interface TypeScriptResolver extends NpmCompatibleESModuleLoader.ModuleFormatRes
         String path = DirectIR.fileName(source);
         if (path.endsWith(".ts") || path.endsWith(".mts") || path.endsWith(".cts")) {
             try {
-                var direct = path.endsWith(".cts") ? DirectIR.parse(source) : DirectIR.parseDependency(source);
+                boolean preserve = TypeScriptLanguage.paths().options().verbatimModuleSyntax();
+                var direct = path.endsWith(".cts") ? DirectIR.parse(source, false, preserve) : DirectIR.parseDependency(source, preserve);
                 if (!direct.root().isModule()) {
                     throw new TypeScriptSyntaxError("CommonJS requires a host loader for " + path);
                 }

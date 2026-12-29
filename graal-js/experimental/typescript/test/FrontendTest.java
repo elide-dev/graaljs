@@ -1,8 +1,6 @@
 package com.oracle.truffle.js.typescript;
 
 import java.io.IOException;
-import java.nio.file.Files;
-import java.nio.file.Path;
 import java.util.List;
 
 import org.graalvm.polyglot.Context;
@@ -71,36 +69,6 @@ public final class FrontendTest {
         }
     }
 
-    private static void fixtures(Context context, TypeScript.Mode mode) throws IOException {
-        String root = System.getenv("NODE_TS_FIXTURES");
-        if (root == null) {
-            return;
-        }
-        for (String path : List.of("ts/test-typescript.ts", "ts/test-union-types.ts", "ts/test-import-types.ts",
-                        "ts/test-empty-file.ts", "ts/test-export-foo.ts", "mts/test-mts-export-foo.mts",
-                        "cts/test-cts-export-foo.cts", "ts/test-commonjs-parsing.ts", "ts/test-whitespacing.ts")) {
-            String text = Files.readString(Path.of(root, path));
-            context.parse(source(path, text, mode));
-            if (mode == TypeScript.Mode.TYPED) {
-                // The whitespacing fixture uses a new expression outside the direct grammar.
-                if (path.equals("ts/test-whitespacing.ts")) {
-                    expectSyntaxError(context, direct(text, path));
-                } else {
-                    context.parse(direct(text, path));
-                }
-            }
-        }
-        for (String path : List.of("ts/test-enums.ts", "ts/test-namespaces.ts", "ts/test-parameter-properties.ts",
-                        "ts/test-experimental-decorators.ts", "ts/test-invalid-syntax.ts")) {
-            String text = Files.readString(Path.of(root, path));
-            expectSyntaxError(context, source(path, text, mode));
-            if (mode == TypeScript.Mode.TYPED) {
-                expectSyntaxError(context, direct(text, path));
-            }
-        }
-        System.out.println("PASS Node fixture parsing " + mode);
-    }
-
     private static void sharedNames(Context context) {
         String code = "const κόσμος = 42; const box = {κόσμος}; box.κόσμος";
         var input = com.oracle.truffle.api.source.Source.newBuilder("ts", code, "names.ts").build();
@@ -130,7 +98,7 @@ public final class FrontendTest {
             check(Double.compare(expected, actual) == 0, expr);
         }
         for (String bad : List.of("const let = 1; let", "const a = 1; const a = 2;", "const a: = 1;", "var a;", "function f(...x) {}",
-                        "const x: number | = 1;", "'use strict'; 2", "42 as number")) {
+                        "const x: number | = 1;", "'use strict'; 2", "42 as")) {
             expectSyntaxError(context, direct(bad, "unsupported.ts"));
         }
         try {
@@ -148,8 +116,9 @@ public final class FrontendTest {
             differential(context);
             check(context.eval("js", "40 + 2").asInt() == 42, "ordinary JS");
             expectSyntaxError(context, Source.newBuilder("js", "const x: number = 42", "plain.js").buildLiteral());
+            TemplateTest.run(context);
+            NodeFixturesTest.run(context, bci);
             for (var mode : TypeScript.Mode.values()) {
-                fixtures(context, mode);
                 expectSyntaxError(context, source("bad.cts", "export const x = 1;", mode));
                 context.eval(source("export.ts", "export const x: number = 42;", mode));
                 check(!TypeScript.parse("import type { T } from 'missing';", mode, false).module(), mode);
@@ -220,6 +189,7 @@ public final class FrontendTest {
     }
 
     public static void main(String[] args) throws Exception {
+        ConfigTest.run();
         BoundaryTest.run();
         verifyFrontend();
         for (boolean bci : List.of(false, true)) {
@@ -229,6 +199,14 @@ public final class FrontendTest {
             ModuleTest.run(bci);
             AttributeTest.run(bci);
             GenericsTest.run(bci);
+            AssertionTest.run(bci);
+            ConstructorTest.run(bci);
+            ParameterTest.run(bci);
+            FunctionExpressionTest.run(bci);
+            DestructuringTest.run(bci);
+            MixedSpecifierTest.run(bci);
+            ConfigImportTest.run(bci);
+            ConfigResolutionTest.run(bci);
             ResolutionTest.run(bci);
             CommonJSTest.run(bci);
             AsyncModuleTest.run(bci);

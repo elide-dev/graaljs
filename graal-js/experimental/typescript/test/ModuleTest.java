@@ -104,7 +104,7 @@ final class ModuleTest {
         reject(ts, direct("import.cts", "import './absent.ts';"));
         for (String invalid : List.of("export { missing };", "export default 1; export default 2;",
                         "export const n = 1; export { n };", "import { x } from './dep.ts'; const x = 2;",
-                        "export const answer = 42 as number;", "export const broken: = 0;")) {
+                        "export const answer = 42 as ;", "export const broken: = 0;")) {
             reject(ts, direct("invalid.ts", invalid));
         }
         fails(ts, direct("strict.mts", "undeclaredValue = 42;"), "ReferenceError");

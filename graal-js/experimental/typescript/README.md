@@ -11,6 +11,7 @@ has no Rust, Myna or TypeScript dependency.
 Use Linux x86-64, a JDK 25 on PATH, mx, Rust with Cargo, Python 3 and a sibling
 Graal checkout at the suite pin. The toolchain follows Elide runtime
 `c0e1d3ff73` with Myna 0.30.0 and elide-tools/oxc 0.163.0 at `0c45df6e8`.
+The tsconfig parser uses `oxc_resolver` 11.25.0, pinned to Elide's Rolldown integration.
 Set MYNA_JAR to the absolute path of the generator from Elide's toolchain.
 From the graal-js suite directory run the following.
 
@@ -29,9 +30,10 @@ cd experimental/typescript
 ./run.sh modules/async.mts --entry
 ./run.sh modules/generics.mts --entry
 ./run.sh modules/await.cts --entry
+./run.sh modules/configured.mts --entry --tsconfig modules/tsconfig.json
 ```
 
-All nine executions print 42. The functions example updates two independent
+All ten executions print 42. The functions example updates two independent
 closures. The flow example sums positive values from an array of objects
 using a typed arrow and a loop. The module example uses an extensionless
 ES import and a CommonJS dependency. The async example checks that
@@ -44,7 +46,7 @@ uses `await(42)` to select ES module execution even with CommonJS enabled.
 trusted programs. `--inspect` prints the type tree and three numeric guard
 candidates for `example.ts` without executing it. After frontend changes,
 rerun just the command of interest. Cargo generates Rust ABI checks and Java
-FFM bindings from [typescript.seam](typescript.seam) (ABI 7). The runner
+FFM bindings from [typescript.seam](typescript.seam) (ABI 8). The runner
 compiles the adapter against the local engine and enables native access for
 this JVM.
 
@@ -55,10 +57,12 @@ NODE_TS_FIXTURES="$HOME/workspace/testsuite/suites/node/test/fixtures/typescript
 ```
 
 The no-argument runner tests direct IR, strip and typed modes on the AST and
-bytecode interpreters. The optional fixture path adds parse-only checks on
-14 Node inputs. Strip and typed modes accept nine and reject five. Direct
-mode accepts eight, including the union and type import fixtures. It rejects
-the same five plus `ts/test-whitespacing.ts`, which uses a `new` expression.
+bytecode interpreters. When `NODE_TS_FIXTURES` is set, the harness walks
+all `.ts`, `.mts` and `.cts` files there. The current Node snapshot has
+77 files. Each mode accepts 71 and returns a guest syntax error for six.
+These checks parse individual files without linking or executing them.
+The six cases cover invalid syntax, enums, namespaces, parameter properties,
+decorators and an unpromoted `.cts` with runtime module syntax.
 
 The version pinned by the comparison suite is Bun 1.5.0. `./check.sh` uses
 the local mise installation when available. Set `TS_BUN` to an absolute path
@@ -72,11 +76,59 @@ TS_BUN="$HOME/.local/share/mise/installs/bun/1.5.0/bin/bun" \
 TS_ELIDE="$HOME/workspace/labs/WHIPLASH-main/.dev/artifacts/native/elide/elide" ./check.sh
 ```
 
+## Configure a context
+
+Plain `ts` input uses stripping. Set `ts.mode` to `strip`, `typed` or `direct`
+to choose the default for a context. A source with an explicit MIME type
+always selects that frontend. Direct parsing uses the original source,
+including its positions. Unsupported syntax raises a guest syntax error.
+
+An embedder can pass an effective tsconfig document as JSONC using
+`.option("ts.config", jsonc)` and `.option("ts.config-directory", directory)`.
+The directory defaults to the context working directory. Alternatively, build
+the immutable projection of Oxc's `TsConfig` directly.
+
+```java
+var options = new TypeScriptConfig.CompilerOptions(
+    true, "./src", Map.of("@app/*", List.of("./*")), List.of(".native", ""));
+var project = new TypeScriptConfig(options);
+try (var context = Context.newBuilder("js", "ts")
+        .option("ts.mode", "direct")
+        .options(project.options("/project"))
+        .allowIO(IOAccess.newBuilder().allowHostFileAccess(true).build())
+        .build()) {
+    context.eval(Source.newBuilder("ts", new File("/project/main.mts")).build());
+}
+```
+
+`TypeScriptConfig.parse(jsonc)` returns the same model. The host supplies
+one effective configuration per context. Oxc parses comments, trailing commas
+and a leading BOM without doing filesystem I/O. Resolve `extends` and project
+references in the host before passing the result. The CLI reads a file only
+when given `--tsconfig` with `--entry`. See [configured.mts](modules/configured.mts)
+and [tsconfig.json](modules/tsconfig.json) for a runnable example.
+
+The following settings affect direct mode. Other compiler fields have no
+runtime effect. Strip and typed modes pass their erased text to GraalJS.
+
+| Compiler option | Runtime effect |
+| --- | --- |
+| `verbatimModuleSyntax` | Defaults to false. Set true to keep value imports, dependency initialization and link checks even for unused bindings. Explicit type-only specifiers still disappear. |
+| `baseUrl` | Base directory for bare file lookups after alias targets fail, relative to the configuration directory. Without it, alias targets use the configuration directory and unmapped names go to GraalJS. |
+| `paths` | Prefer an exact match, then the longest prefix before a single wildcard. Equal prefixes follow declaration order. Try replacement paths in order. `${configDir}` can anchor a target at the project root. Use `LinkedHashMap` when order matters. |
+| `moduleSuffixes` | Probe in order before each extension. `[".native", ""]` tries `file.native.mts` before `file.mts`. Omitting the empty string from a nonempty list excludes the original file. An empty list disables suffix probing. |
+
+The same project settings apply across the frontend's graph, including
+static imports, dynamic imports, `require` and `require.resolve`. There is no
+per-package config discovery. File resolution uses GraalJS's Truffle filesystem,
+permission checks and canonical module caches. Enabling file access in the
+example is a host decision. It is unnecessary for in-memory scripts.
+
 ## Checks before extending the grammar
 
 `./check.sh` checks Rust formatting, Clippy with warnings as errors, native
 tests and the Java integration suite against both debug and optimized native
-libraries. It also runs [Trufflecheck](TRUFFLECHECK.md) on 11 frontend and
+libraries. It also runs [Trufflecheck](TRUFFLECHECK.md) on 14 frontend and
 13 engine integration files. Changes to the 51 reviewed engine diagnostics
 or any new findings fail the check. The script runs locally after the mx
 build. It is independent of the default JS build and CI. For rapid iteration,
@@ -99,6 +151,8 @@ build. It is independent of the default JS build and CI. For rapid iteration,
 | CommonJS uses the realm cache | CommonJSTest checks wrapper bindings, delayed and detached resolution, top-level returns, partial exports in cycles, retries after throws and shared identity across import and require. |
 | Async modules honor dependency order | AsyncModuleTest checks promise jobs, import options, syntax errors, rejected evaluations, mixed-language graphs, shared sources in independent contexts and bytecode updates. |
 | Synchronous loads never start a static graph with top-level await | RequireModuleTest checks early CommonJS and ES side effects, retries after successful async import, cycles, cached errors, live namespace identity and the `__esModule` marker. |
+| Settings are context-local | ConfigTest, ConfigImportTest and ConfigResolutionTest exercise JSONC, typed records, malformed buffers, shared engines and sources, suffix exclusions, aliases, JSON attributes, link errors and synchronous preflight. |
+| Erased syntax keeps runtime semantics | AssertionTest, ConstructorTest, ParameterTest, FunctionExpressionTest, TemplateTest and DestructuringTest cover receivers, evaluation order, source spans, arity, recursion, string coercion and binding initialization. MixedSpecifierTest checks erasure alongside real ES module evaluation. |
 | No fallback in direct mode | Unsupported direct syntax raises a guest syntax error, including syntax accepted by strip mode. |
 
 For each new syntax form, add a positive execution comparison, an invalid
@@ -110,7 +164,7 @@ Myna fingerprints alone cannot describe how a tag is interpreted.
 ### Failure and ownership rules
 
 The input belongs to the Java caller. Direct lowering transfers one arena
-only on success. Strip and typed parsing transfer one boxed byte slice for
+only on success. Configuration, strip and typed parsing transfer one boxed byte slice for
 either a successful result or a syntax diagnostic. Java releases each in a
 finally block. Negative statuses indicate bridge failures. They must not be
 reported as guest syntax errors. Rust catches unwinding parser panics at the
@@ -129,26 +183,27 @@ enabled. Unsupported syntax is a guest syntax error without a strip retry.
 
 | Area | Direct support |
 | --- | --- |
-| Declarations | Named ordinary and async functions at script or function-body level, including nested and forward declarations. Single-name `const` and `let` bindings, including uninitialized `let`. |
+| Declarations | Named ordinary and async functions at script or function-body level, including nested and forward declarations. Single-name `const` and `let` bindings, including uninitialized `let`. Flat object patterns with identifier keys and aliases, including exported bindings. |
 | Scopes | Braced blocks, shadowing, captures across multiple functions and mutable captured bindings. |
-| Functions | Simple positional parameters, optional return annotations, bare or valued returns, fallthrough and higher-order calls. Expression and block arrows, including async arrows, capture lexical `this`. |
+| Functions | Named and anonymous function expressions, optional positional parameters, erased `this` receivers, optional return annotations, bare or valued returns, fallthrough and higher-order calls. Expression and block arrows, including async arrows, capture lexical `this`. |
 | Control flow | `if` and `else`, `while`, `do…while`, classic `for` with per-iteration bindings, unlabeled `break` and `continue`, `throw` and empty statements. |
-| Expressions | Numbers, booleans, `null`, unescaped names and strings, `this`, grouping, arithmetic, relational and equality comparisons, ternaries, short-circuit logic, nullish coalescing, unary `+ - ! ~` and prefix or postfix updates on names. |
-| Objects and calls | Dense arrays, object literals with static identifier keys and shorthand, dot and computed property reads, plain assignment to names and properties, ordinary and chained calls, and method calls preserving the receiver. |
+| Expressions | Numbers, booleans, `null`, unescaped names, strings with escapes, untagged templates with up to 128 substitutions, `this`, grouping, arithmetic, relational and equality comparisons, ternaries, short-circuit logic, nullish coalescing, unary `+ - ! ~` and prefix or postfix updates on names. |
+| Objects and calls | Dense arrays, object literals with static identifier keys and shorthand, dot and computed property reads, plain assignment to names and properties, ordinary and chained calls, `new` with optional type arguments, and method calls preserving the receiver. |
 | ES modules | Static named, default, namespace and side-effect imports. Exported bindings, aliases, re-exports, star and namespace exports, default expressions, named default functions, quoted external names and `import.meta`. Imports and re-exports can use `with` attributes. |
 | Async execution | `await` in async functions, async arrows and at module top level. Dynamic `import(specifier)` and `import(specifier, options)`, including JSON import attributes. |
 | CommonJS | Lexical wrapper parameters, top-level `this` and `return`, `module.exports`, `require` (including synchronous ES modules) and `require.resolve`. Hashbangs preserve the original source offsets. |
 | Generics | Type parameters on ordinary and async functions and arrows, including constraints and defaults. Explicit call type arguments, nested type applications and qualified names. Top-level type aliases and interfaces, including `export type Name = …` and `export interface Name …`. |
-| Annotations | Primitive and literal types, references, arrays, tuples, unions, intersections, object and function types. Indexed access, mapped and conditional types, `infer`, type predicates and queries. Annotations never constrain incoming or returned JS values. |
+| Annotations | Primitive and literal types, references, arrays, tuples, unions, intersections, object and function types. Indexed access, mapped and conditional types, `infer`, type predicates and queries. Assertions with `as`, `satisfies`, `!` and angle brackets. Annotations never constrain incoming or returned JS values. |
 
 The subset excludes block-level function declarations, duplicate bindings,
-directives, `arguments`, `eval`, rest, default or optional value parameters,
-generators, spread, optional chaining, destructuring,
+directives, `arguments`, `eval`, rest or default value parameters,
+generators, spread, optional chaining, array or nested patterns,
+destructured parameters, pattern defaults and patterns in loop headers,
 compound assignment, `for…in`, `for…of`, `switch` and `try`. Object literal
-methods, accessors and `__proto__` keys are unsupported. Runtime string
-literals cannot contain escapes. Binary operator gaps allow whitespace only.
+methods, accessors and `__proto__` keys are unsupported. Tagged templates and escaped module
+specifiers remain unsupported. Binary operator gaps allow whitespace only.
 Unsupported type syntax includes standalone instantiation expressions
-such as `const specialized = identity<number>`, assertions, `satisfies`,
+such as `const specialized = identity<number>`,
 namespaces, import types such as `import('./types').T`, and local type
 declarations. Direct mode rejects named script arguments, forced strict mode on scripts,
 legacy const-as-var and ECMAScript versions before ES2021.
@@ -173,7 +228,7 @@ Direct mode erases whole type-only imports and export lists, including
 `export type * from './types'`, without retaining their type trees. Typed
 mode records those declarations. Direct mode also accepts mixed lists such
 as `import { type T, make } from './factory'` and removes the type specifiers.
-Strip and typed modes require separate type-only declarations.
+Strip and typed modes also erase inline type specifiers in mixed import and export lists.
 
 ### Selecting and loading modules
 
@@ -193,7 +248,7 @@ enable `js.esm-eval-returns-exports`. CommonJS evaluation returns
 
 * GraalJS handles linking, evaluation, live bindings and cyclic module
   records. Oxc supplies requests and binding spans. On TypeScript input,
-  unused imported values are removed using Oxc's existing semantic pass.
+  unused imported values are removed by default using Oxc's existing semantic pass.
   A binding used only in a type or shadowed by a parameter can disappear.
   A reference captured by a function or used by a re-export keeps it alive.
   An entirely erased import skips initialization of the dependency. Use
@@ -210,7 +265,7 @@ enable `js.esm-eval-returns-exports`. CommonJS evaluation returns
   `.js` in order, then map a missing `.js` to `.ts` or `.mts`, or a missing
   `.mjs` to `.mts`. Try directory indexes last. A trailing slash selects the
   directory. With CommonJS enabled, `.cts` and `.cjs` follow the other
-  suffixes, and a missing `.cjs` can select `.cts`. Bare packages and host
+  suffixes, and a missing `.cjs` can select `.cts`. Unmapped packages and host
   hooks stay with the GraalJS resolver. The Bun 1.5.0 comparisons cover
   local files, including precedence when multiple candidates exist.
 * The frontend builds a CommonJS function in IR with the parameter order from
@@ -269,7 +324,7 @@ enable `js.esm-eval-returns-exports`. CommonJS evaluation returns
   retained type nodes still allocate. Non-ASCII input also needs an offset map.
 * Annotations for `number`, `string`, `boolean`, `void` and returns of
   `Promise` applied to one of those types retain compact encodings.
-  For richer types, the Oxc visitor walks only the erased subtree. ABI 7
+  For richer types, the Oxc visitor walks only the erased subtree. ABI 8
   encodes its descendants with stable type codes and local parent indices.
   `IRTypeTree` validates depth, parent order, spans and child structure in
   one pass and converts the indices to positions in the program-wide list.
@@ -285,13 +340,13 @@ enable `js.esm-eval-returns-exports`. CommonJS evaluation returns
   In bytecode mode all functions in one source share a root collection. If
   instrumentation later requests fresh IR, the retained callback runs Oxc on
   the original TS source. It never passes TypeScript text to the JS parser.
-  The callback retains the source, without retaining the initial parser tree.
+  The callback retains the source and value-import policy. It releases the initial parser tree.
 
 To exercise the generic engine hook, run these from the graal-js suite.
 
 ```sh
 mx build --dependencies TRUFFLE_JS_TESTS,TRUFFLE_RUNTIME
-mx unittest BytecodeSourceUnitTest ESModuleTest ImportWithCustomFsTest ImportAttributesWithCustomFsTest ESModuleDataURLTest ModuleNotFoundErrorTest CommonJSWithCustomFsTest CommonJSRequireTest
+mx unittest BytecodeSourceUnitTest ESModuleTest ImportWithCustomFsTest ImportAttributesWithCustomFsTest ESModuleDataURLTest ModuleNotFoundErrorTest CommonJSWithCustomFsTest CommonJSRequireTest ImportParserTest com.oracle.truffle.js.test.ModuleTest
 ```
 
 ### Local parse benchmarks
@@ -429,14 +484,14 @@ was shared with other builds. Avoid using these timings as regression thresholds
 
 Use small trusted inputs. The two-parser strip and typed path supports
 examples with interfaces, aliases, annotations, generics, assertions and
-whole type-only imports and exports. Runtime imports or exports select
+whole and mixed type-only imports and exports. Runtime imports or exports select
 module mode, as does an .mts name. A .cts name rejects runtime ESM syntax.
 The file loader and CommonJS integration described above apply to direct
 mode. Strip and typed modes still delegate the erased text to the JS parser.
 TSX, type checking and native-image integration remain unsupported.
 
 Strip and typed modes exclude enums, namespaces, decorators, parameter
-properties and mixed type specifiers. See [erasure and retained type
+properties and TSX. See [erasure and retained type
 information](#erasure-and-retained-type-information) for differences in
 type-only module declarations. Strip and typed modes also conservatively
 reject assertions that could turn strings into directives or an arrow

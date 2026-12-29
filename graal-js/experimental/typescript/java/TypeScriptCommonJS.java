@@ -12,8 +12,13 @@ enum TypeScriptCommonJS implements CommonJSRequireBuiltin.ModuleParser {
     INSTANCE;
 
     @Override
+    public TruffleFile resolveBareSpecifier(String specifier) {
+        return TypeScriptLanguage.paths().mapped(specifier, true);
+    }
+
+    @Override
     public TruffleFile resolveSourceFile(TruffleFile file, String specifier) {
-        return TypeScriptResolver.resolve(file, specifier, true);
+        return TypeScriptLanguage.paths().local(file, specifier, true);
     }
 
     @Override
@@ -26,7 +31,7 @@ enum TypeScriptCommonJS implements CommonJSRequireBuiltin.ModuleParser {
             return null;
         }
         try {
-            var result = DirectIR.parse(source, true);
+            var result = DirectIR.parse(source, true, TypeScriptLanguage.paths().options().verbatimModuleSyntax());
             if (!result.commonJS()) {
                 var data = result.translateModule(realm.getContext(), source);
                 return ParsedModule.esm(new TypeScriptModuleRecord(data, realm.getModuleLoader(), null, result.types()));

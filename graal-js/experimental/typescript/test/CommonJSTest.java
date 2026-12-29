@@ -52,7 +52,7 @@ final class CommonJSTest {
                         module.exports = () => require('../dep.ts');
                         """);
         // Ordinary JS syntax outside the direct grammar must keep using the JS parser.
-        Files.writeString(dir.resolve("plain.js"), "module.exports = function (x) { return x * 2; };");
+        Files.writeString(dir.resolve("plain.js"), "module.exports = function (x = 0) { return x * 2; };");
         Files.writeString(dir.resolve("replace.cts"), """
                         const privateValue: number = 42;
                         function privateFn() { return privateValue; }

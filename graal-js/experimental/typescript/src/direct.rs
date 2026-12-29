@@ -4,12 +4,14 @@ mod annotations;
 mod async_goal;
 mod flow;
 mod module;
+mod templates;
 use super::seam::bindings::IrOp;
 use oxc_allocator::{Allocator, ArenaVec};
 use oxc_ast::ast::{
-    ArrowFunctionBody, ArrowFunctionExpression, AssignmentTarget, BindingPattern, Expression,
-    FormalParameters, Function, ObjectPropertyKind, PropertyKey, SimpleAssignmentTarget, Statement,
-    TSType, TSTypeAnnotation, VariableDeclaration, VariableDeclarationKind,
+    Argument, ArrowFunctionBody, ArrowFunctionExpression, AssignmentTarget, BindingPattern,
+    Expression, FormalParameters, Function, ObjectPropertyKind, PropertyKey,
+    SimpleAssignmentTarget, Statement, TSType, TSTypeAnnotation, TSTypeParameterInstantiation,
+    VariableDeclaration, VariableDeclarationKind,
 };
 use oxc_parser::{ParseOptions, Parser};
 use oxc_span::{GetSpan, SourceType, Span};
@@ -57,6 +59,14 @@ const DYNAMIC_IMPORT: u32 = 45;
 const ASYNC_FUNCTION: u32 = 46;
 const ASYNC_ARROW: u32 = 47;
 const PROMISE_ARGUMENT: u32 = 48;
+const NEW: u32 = 61;
+const NEW_TYPE_ARGUMENTS: u32 = 62;
+const THIS_PARAMETER: u32 = 63;
+const CONST_OBJECT: u32 = 64;
+const LET_OBJECT: u32 = 65;
+const OBJECT_BINDING: u32 = 66;
+const FUNCTION_EXPRESSION: u32 = 69;
+const ASYNC_FUNCTION_EXPRESSION: u32 = 70;
 const MAX_DEPTH: usize = 128;
 
 fn packed(span: Span) -> u64 {
@@ -105,6 +115,10 @@ impl Lower<'_> {
             return None;
         }
         match expr {
+            Expression::TSAsExpression(_)
+            | Expression::TSSatisfiesExpression(_)
+            | Expression::TSNonNullExpression(_)
+            | Expression::TSTypeAssertion(_) => self.assertion(expr, depth)?,
             Expression::ArrayExpression(a) => {
                 for item in &a.elements {
                     self.expression(item.as_expression()?, depth + 1)?;
@@ -134,6 +148,7 @@ impl Lower<'_> {
             Expression::StringLiteral(s) if !s.span.source_text(self.text).contains('\\') => {
                 self.emit(LITERAL, s.span, 3, 0)
             }
+            Expression::StringLiteral(s) => self.escaped_string(s),
             Expression::AwaitExpression(a) => {
                 self.expression(&a.argument, depth + 1)?;
                 self.emit(AWAIT, a.span, 0, 0);
@@ -154,6 +169,8 @@ impl Lower<'_> {
             }
             Expression::ImportMeta(m) => self.emit(module::IMPORT_META, m.span, 0, 0),
             Expression::ThisExpression(t) => self.emit(LITERAL, t.span, 4, 0),
+            Expression::TemplateLiteral(t) => self.template(t, depth)?,
+            Expression::FunctionExpression(f) => self.function(f, depth)?,
             Expression::ArrowFunctionExpression(f) => self.arrow(f, depth)?,
             Expression::StaticMemberExpression(m) if !m.optional => {
                 self.property(&m.object, m.span, m.property.span, depth)?
@@ -203,17 +220,22 @@ impl Lower<'_> {
             Expression::Identifier(id) if plain_name(self.text, id.span, id.name.as_str()) => {
                 self.emit(REFERENCE, id.span, 0, 0)
             }
-            Expression::CallExpression(call) if !call.optional => {
-                self.expression(&call.callee, depth + 1)?;
-                if let Some(types) = &call.type_arguments {
-                    self.call_types(types, call.span)?;
-                }
-                for arg in &call.arguments {
-                    // Spread has no expression view.
-                    self.expression(arg.as_expression()?, depth + 1)?;
-                }
-                self.emit(CALL, call.span, call.arguments.len() as u32, 0);
-            }
+            Expression::CallExpression(call) if !call.optional => self.invocation(
+                CALL,
+                call.span,
+                &call.callee,
+                call.type_arguments.as_deref(),
+                &call.arguments,
+                depth,
+            )?,
+            Expression::NewExpression(ctor) => self.invocation(
+                NEW,
+                ctor.span,
+                &ctor.callee,
+                ctor.type_arguments.as_deref(),
+                &ctor.arguments,
+                depth,
+            )?,
             Expression::ParenthesizedExpression(p) => {
                 self.expression(&p.expression, depth + 1)?;
                 self.emit(PARENS, p.span, 0, 0);
@@ -261,6 +283,27 @@ impl Lower<'_> {
             }
             _ => return None,
         }
+        Some(())
+    }
+
+    fn invocation(
+        &mut self,
+        tag: u32,
+        span: Span,
+        callee: &Expression<'_>,
+        types: Option<&TSTypeParameterInstantiation<'_>>,
+        arguments: &[Argument<'_>],
+        depth: usize,
+    ) -> Option<()> {
+        self.expression(callee, depth + 1)?;
+        if let Some(types) = types {
+            self.call_types(types, span, tag == NEW)?;
+        }
+        for arg in arguments {
+            // Spread has no expression view.
+            self.expression(arg.as_expression()?, depth + 1)?;
+        }
+        self.emit(tag, span, arguments.len() as u32, 0);
         Some(())
     }
 
@@ -312,19 +355,35 @@ impl Lower<'_> {
     }
 
     fn function(&mut self, f: &Function<'_>, depth: usize) -> Option<()> {
-        let id = f.id.as_ref()?;
         let body = f.body.as_ref()?;
-        if !plain_name(self.text, id.span, id.name.as_str())
-            || f.declare
-            || f.generator
-            || f.this_param.is_some()
-        {
+        if f.declare || f.generator {
             return None;
         }
-        let tag = if f.r#async { ASYNC_FUNCTION } else { FUNCTION };
-        self.emit(tag, f.span, id.span.start, u64::from(id.span.end));
+        let tag = match (f.is_expression(), f.r#async) {
+            (false, false) => FUNCTION,
+            (false, true) => ASYNC_FUNCTION,
+            (true, false) => FUNCTION_EXPRESSION,
+            (true, true) => ASYNC_FUNCTION_EXPRESSION,
+        };
+        let name = match &f.id {
+            Some(id) if plain_name(self.text, id.span, id.name.as_str()) => id.span,
+            None if f.is_expression() => Span::new(0, 0),
+            _ => return None,
+        };
+        self.emit(tag, f.span, name.start, u64::from(name.end));
         if let Some(types) = &f.type_parameters {
             self.type_parameters(types, f.span)?;
+        }
+        // Oxc visits the receiver before the value parameters. It owns its
+        // annotation but never contributes a runtime binding or argument.
+        if let Some(receiver) = &f.this_param {
+            if receiver.this_span.source_text(self.text) != "this" {
+                return None;
+            }
+            self.emit(THIS_PARAMETER, receiver.span, 0, 0);
+            if let Some(annotation) = &receiver.type_annotation {
+                self.annotation(PARAMETER_TYPE, annotation, receiver.span)?;
+            }
         }
         self.parameters(&f.params, f.return_type.as_deref(), f.span)?;
         self.function_body(body, f.params.items.len(), depth)
@@ -363,7 +422,6 @@ impl Lower<'_> {
                 return None;
             };
             if !plain_name(self.text, name.span, name.name.as_str())
-                || p.optional
                 || p.initializer.is_some()
                 || !p.decorators.is_empty()
                 || p.accessibility.is_some()
@@ -372,7 +430,7 @@ impl Lower<'_> {
             {
                 return None;
             }
-            self.emit(PARAMETER, p.span, name.span.end, 0);
+            self.emit(PARAMETER, p.span, name.span.end, u64::from(p.optional));
             if let Some(annotation) = &p.type_annotation {
                 self.annotation(PARAMETER_TYPE, annotation, p.span)?;
             }
@@ -450,13 +508,24 @@ impl Lower<'_> {
                 self.expression(&s.expression, context.depth)?;
                 self.emit(EXPRESSION, s.span, 0, 0);
             }
-            Statement::VariableDeclaration(d) => self.binding(d, context.depth)?,
+            Statement::VariableDeclaration(d) => self.declaration(d, context.depth)?,
             _ => self.control(stmt, context)?,
         }
         Some(())
     }
 
+    // A classic for initializer currently maps to one lexical declaration.
     fn binding(&mut self, d: &VariableDeclaration<'_>, depth: usize) -> Option<()> {
+        if !matches!(
+            d.declarations.first()?.id,
+            BindingPattern::BindingIdentifier(_)
+        ) {
+            return None;
+        }
+        self.declaration(d, depth)
+    }
+
+    fn declaration(&mut self, d: &VariableDeclaration<'_>, depth: usize) -> Option<()> {
         if d.declare
             || !matches!(
                 d.kind,
@@ -468,10 +537,7 @@ impl Lower<'_> {
         let [v] = d.declarations.as_slice() else {
             return None;
         };
-        let BindingPattern::BindingIdentifier(id) = &v.id else {
-            return None;
-        };
-        if v.definite || !plain_name(self.text, id.span, id.name.as_str()) {
+        if v.definite {
             return None;
         }
         // Type nodes must stay in source preorder even for arrow initializers.
@@ -483,22 +549,67 @@ impl Lower<'_> {
         } else if d.kind != VariableDeclarationKind::Let {
             return None;
         }
-        let tag = if d.kind == VariableDeclarationKind::Const {
-            CONST
-        } else if v.init.is_none() {
-            EMPTY_LET
-        } else {
-            LET
-        };
-        self.emit(tag, d.span, id.span.start, u64::from(id.span.end));
+        let constant = d.kind == VariableDeclarationKind::Const;
+        match &v.id {
+            BindingPattern::BindingIdentifier(id)
+                if plain_name(self.text, id.span, id.name.as_str()) =>
+            {
+                let tag = if constant {
+                    CONST
+                } else if v.init.is_none() {
+                    EMPTY_LET
+                } else {
+                    LET
+                };
+                self.emit(tag, d.span, id.span.start, u64::from(id.span.end));
+            }
+            BindingPattern::ObjectPattern(pattern)
+                if v.init.is_some() && pattern.rest.is_none() && !pattern.properties.is_empty() =>
+            {
+                // The initializer is one operand, irrespective of the number
+                // of properties. Preserve property order, including aliases.
+                self.emit(
+                    if constant { CONST_OBJECT } else { LET_OBJECT },
+                    d.span,
+                    pattern.properties.len() as u32,
+                    packed(pattern.span),
+                );
+                for prop in &pattern.properties {
+                    let PropertyKey::StaticIdentifier(key) = &prop.key else {
+                        return None;
+                    };
+                    let BindingPattern::BindingIdentifier(local) = &prop.value else {
+                        return None;
+                    };
+                    if key.span.source_text(self.text) != key.name.as_str()
+                        || !plain_name(self.text, local.span, local.name.as_str())
+                    {
+                        return None;
+                    }
+                    self.emit(
+                        OBJECT_BINDING,
+                        key.span,
+                        u32::from(prop.shorthand),
+                        packed(local.span),
+                    );
+                }
+            }
+            _ => return None,
+        }
         Some(())
     }
 }
 
-pub(super) fn lower<'a>(
+#[cfg(test)]
+fn lower<'a>(arena: &'a Allocator, text: &'a str, goal: Goal) -> Result<&'a mut [IrOp], i32> {
+    lower_configured(arena, text, goal, false)
+}
+
+pub(super) fn lower_configured<'a>(
     arena: &'a Allocator,
     text: &'a str,
     goal: Goal,
+    verbatim: bool,
 ) -> Result<&'a mut [IrOp], i32> {
     // Oxc's auto goal parses await(42) as a call unless a later static import
     // commits to a module. Start with module grammar where it could matter.
@@ -506,11 +617,11 @@ pub(super) fn lower<'a>(
     // invalidate that grammar, in which case Oxc decides the ordinary goal.
     if goal != Goal::Module
         && text.contains("await")
-        && let Ok(ops) = lower_once(arena, text, goal, true)
+        && let Ok(ops) = lower_once(arena, text, goal, true, verbatim)
     {
         return Ok(ops);
     }
-    lower_once(arena, text, goal, false)
+    lower_once(arena, text, goal, false, verbatim)
 }
 
 fn lower_once<'a>(
@@ -518,6 +629,7 @@ fn lower_once<'a>(
     text: &'a str,
     goal: Goal,
     probe_await: bool,
+    verbatim: bool,
 ) -> Result<&'a mut [IrOp], i32> {
     let grammar = match goal {
         _ if probe_await => SourceType::ts().with_module(true),
@@ -582,7 +694,7 @@ fn lower_once<'a>(
     if header_len == 0 || parsed.module_record.import_entries.is_empty() {
         return Ok(ops);
     }
-    module::prune_imports(ops, header_len, text, scope)
+    module::prune_imports(ops, header_len, text, scope, verbatim)
 }
 
 #[cfg(test)]
@@ -649,6 +761,123 @@ mod tests {
     }
 
     #[test]
+    fn object_pattern_binding_spans_and_order() {
+        let arena = Allocator::default();
+        let text = "let {foo, default: π}: Pair = require('dep');";
+        let ops = lower(&arena, text).unwrap();
+        assert_eq!(
+            ops.iter().map(|op| op.tag & 0xff).collect::<Vec<_>>(),
+            [6, 52, 52, 2, 19, 15, 65, 66, 66]
+        );
+        let span = |op: IrOp| Span::new(op.start, op.finish).source_text(text);
+        let packed = |op: IrOp| Span::new((op.bits >> 32) as u32, op.bits as u32).source_text(text);
+        assert_eq!(span(ops[0]), ": Pair");
+        assert_eq!(packed(ops[0]), "{foo, default: π}: Pair = require('dep')");
+        assert_eq!(span(ops[6]), text);
+        assert_eq!((ops[6].aux, packed(ops[6])), (2, "{foo, default: π}"));
+        assert_eq!(
+            (ops[7].aux, span(ops[7]), packed(ops[7])),
+            (1, "foo", "foo")
+        );
+        assert_eq!(
+            (ops[8].aux, span(ops[8]), packed(ops[8])),
+            (0, "default", "π")
+        );
+    }
+
+    #[test]
+    fn object_patterns_are_limited_to_flat_lexical_declarations() {
+        let arena = Allocator::default();
+        for text in [
+            "const {foo, bar: baz} = require('dep');",
+            "const read = async () => { const {logger: mockedModule} = await import('m'); return mockedModule; }",
+            "function f(source) { let {x} = source; { const {x} = other; } return () => x; }",
+            "const {value: a, value: b,} = source;",
+            "const {f}: API = {f: (x: number) => x};",
+        ] {
+            let ops = lower(&arena, text).unwrap();
+            assert_ne!(ops[0].tag, 38, "{text}");
+            assert!(ops.iter().any(|op| op.tag == OBJECT_BINDING), "{text}");
+        }
+        for text in [
+            "const {} = value;",
+            "const {[key]: x} = obj;",
+            "const {'key': x} = obj;",
+            "let {x = 1} = obj;",
+            "let {x: {y}} = obj;",
+            "const {x, ...rest} = obj;",
+            "const {x: eval} = obj;",
+            r"const {v\u0061lue: x} = obj;",
+            r"const {x: v\u0061lue} = obj;",
+            "let [x] = obj;",
+            "var {x} = obj;",
+            "for (let {x} = obj; x; x--) {}",
+            "({x} = obj);",
+            "let {x};",
+        ] {
+            assert!(lower(&arena, text).is_err(), "{text}");
+        }
+    }
+
+    #[test]
+    fn erased_receivers_and_optional_parameters() {
+        let arena = Allocator::default();
+        let text = "function f(this: string, π: number, y?: boolean, z?) {}";
+        let ops = lower(&arena, text).unwrap();
+        assert_eq!(
+            ops.iter().map(|op| op.tag).collect::<Vec<_>>(),
+            [8, 63, 10 | 1 << 8, 9, 10, 9, 10 | 2 << 8, 9, 12, 13]
+        );
+        let span = |op: IrOp| Span::new(op.start, op.finish);
+        assert_eq!(span(ops[1]).source_text(text), "this: string");
+        assert_eq!((ops[1].aux, ops[1].bits), (0, 0));
+        assert_eq!(ops[2].bits, packed(span(ops[1])));
+        assert_eq!(ops[3].bits, 0);
+        assert_eq!((ops[5].bits, ops[7].bits), (1, 1));
+        assert_eq!(ops[6].bits, packed(span(ops[5])));
+        assert_eq!(span(ops[7]).source_text(text), "z?");
+        assert_eq!(ops[8].aux, 3);
+
+        let arrow = lower(&arena, "async (x?) => x").unwrap();
+        assert_eq!((arrow[1].tag, arrow[1].bits), (PARAMETER, 1));
+        assert_eq!((arrow[2].tag, arrow[2].aux), (CONCISE, 1));
+        for invalid in [
+            "(this: void) => 0",
+            "function f(x: number, this: object) {}",
+            "function f(x?, y) {}",
+            "function f(x? = 1) {}",
+        ] {
+            assert!(lower(&arena, invalid).is_err(), "{invalid}");
+        }
+    }
+
+    #[test]
+    fn constructor_wire_order_and_ownership() {
+        let arena = Allocator::default();
+        let text = "new ns.π<number>(g(), new C)";
+        let ops = lower(&arena, text).unwrap();
+        assert_eq!(
+            ops.iter().map(|op| op.tag & 0xff).collect::<Vec<_>>(),
+            [2, 21, 62, 52, 2, 15, 2, 61, 61, 5]
+        );
+        let span = |op: IrOp| Span::new(op.start, op.finish);
+        assert_eq!(span(ops[2]).source_text(text), "<number>");
+        assert_eq!((ops[2].aux, ops[2].bits), (1, packed(span(ops[8]))));
+        assert_eq!(span(ops[7]).source_text(text), "new C");
+        assert_eq!((ops[7].aux, ops[7].bits), (0, 0));
+        assert_eq!(span(ops[8]).source_text(text), text);
+        assert_eq!((ops[8].aux, ops[8].bits), (2, 0));
+
+        let ops = lower(&arena, "new Set<number>").unwrap();
+        assert_eq!(ops[1].tag, NEW_TYPE_ARGUMENTS);
+        assert_eq!(ops[1].finish, ops[3].finish);
+        assert_eq!((ops[3].tag, ops[3].aux), (NEW, 0));
+        for text in ["new Foo(...xs)", "new Foo<T>(...xs)", "new obj?.Foo()"] {
+            assert!(lower(&arena, text).is_err(), "{text}");
+        }
+    }
+
+    #[test]
     fn arrow_and_property_wire_order() {
         let arena = Allocator::default();
         let text = "const f = (x: number) => x >= 0 ? {v: [x]}.v[0] : null";
@@ -678,6 +907,20 @@ mod tests {
         assert_eq!(ops[7].bits, 2);
         assert_eq!(ops[11].aux, 1);
         assert_eq!(ops[17].aux, 0);
+    }
+
+    #[test]
+    fn function_expressions_keep_their_own_names() {
+        let arena = Allocator::default();
+        let text = "const f = function g() { return g; }; const h = async function() {};";
+        let ops = lower(&arena, text).unwrap();
+        assert_eq!(
+            ops.iter().map(|op| op.tag).collect::<Vec<_>>(),
+            [69, 12, 2, 16, 13, 7, 70, 12, 13, 7]
+        );
+        assert_eq!(&text[ops[0].aux as usize..ops[0].bits as usize], "g");
+        assert_eq!((ops[6].aux, ops[6].bits), (0, 0));
+        assert!(lower(&arena, "const g = function*() {};").is_err());
     }
 
     #[test]
@@ -783,10 +1026,9 @@ mod tests {
             "const x = 1; x(...xs)",
             "const a: import('./other').A = 42",
             "1; function f(x = 1) {}",
-            "function f(a?: number) { return a; }",
             "function f({x}) {}",
             "function f(...xs) {}",
-            "function f(this: number) {}",
+            "function f(this: import('./types').Box) {}",
             "function f<T>(x: T = 1) {}",
             "function f() { 'use strict'; }",
             "function f() { return arguments; }",
@@ -796,10 +1038,10 @@ mod tests {
             "{ function f() {} }",
             "f<number>(...xs)",
             "f?.(1)",
-            "42 as number",
+            "42 as import('./types').Value",
             "x?.v",
             "x?.[0]",
-            "async <T>(x?: T) => x",
+            "async <T>(x?: import('./types').Box<T>) => x",
             "(...xs) => xs[0]",
             "({ get x() { return 1; } })",
             "for (let k in o) {}",

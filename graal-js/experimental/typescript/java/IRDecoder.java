@@ -17,6 +17,7 @@ import com.oracle.js.parser.IdentUtils;
 import com.oracle.js.parser.Token;
 import com.oracle.js.parser.TokenType;
 import com.oracle.js.parser.ir.AccessNode;
+import com.oracle.js.parser.ir.BinaryNode;
 import com.oracle.js.parser.ir.Block;
 import com.oracle.js.parser.ir.BlockStatement;
 import com.oracle.js.parser.ir.BreakNode;
@@ -33,6 +34,8 @@ import com.oracle.js.parser.ir.IndexNode;
 import com.oracle.js.parser.ir.JoinPredecessorExpression;
 import com.oracle.js.parser.ir.LiteralNode;
 import com.oracle.js.parser.ir.Module;
+import com.oracle.js.parser.ir.ObjectNode;
+import com.oracle.js.parser.ir.PropertyNode;
 import com.oracle.js.parser.ir.ReturnNode;
 import com.oracle.js.parser.ir.Scope;
 import com.oracle.js.parser.ir.Statement;
@@ -112,6 +115,21 @@ final class IRDecoder {
     private static final int TYPE_ALIAS = 53;
     private static final int INTERFACE = 54;
     private static final int TYPE_EXPORT = 55;
+    private static final int AS = 56;
+    private static final int SATISFIES = 57;
+    private static final int ANGLE = 58;
+    private static final int NON_NULL = 59;
+    private static final int END_ANGLE = 60;
+    private static final int NEW = 61;
+    private static final int NEW_TYPE_ARGUMENTS = 62;
+    private static final int THIS_PARAMETER = 63;
+    private static final int CONST_OBJECT = 64;
+    private static final int LET_OBJECT = 65;
+    private static final int OBJECT_BINDING = 66;
+    private static final int TEMPLATE_PART = 67;
+    private static final int TEMPLATE = 68;
+    private static final int FUNCTION_EXPRESSION = 69;
+    private static final int ASYNC_FUNCTION_EXPRESSION = 70;
     private static final int EOF = 0;
 
     private final Source input;
@@ -128,6 +146,7 @@ final class IRDecoder {
         final ArrayDeque<Expression> stack = new ArrayDeque<>(4);
         int flags;
         int loopDepth;
+        IdentNode self;
 
         Frame(int flags) {
             this.flags = flags;
@@ -164,7 +183,8 @@ final class IRDecoder {
         int opcode = ops.get(JAVA_INT, cursor + IrOp_tag_OFFSET);
         tag = opcode & 0xff;
         keywordKind = opcode >>> 8;
-        require(keywordKind == 0 || tag == ANNOTATION || tag == PARAMETER_TYPE || tag == RETURN_TYPE || tag == PROMISE_ARGUMENT || tag == TYPE_NODE);
+        require(keywordKind == 0 || tag == ANNOTATION || tag == PARAMETER_TYPE || tag == RETURN_TYPE || tag == PROMISE_ARGUMENT || tag == TYPE_NODE ||
+                        tag == AS || tag == SATISFIES || tag == ANGLE);
         start = offsets.index(ops.get(JAVA_INT, cursor + IrOp_start_OFFSET));
         end = offsets.index(ops.get(JAVA_INT, cursor + IrOp_finish_OFFSET));
         aux = ops.get(JAVA_INT, cursor + IrOp_aux_OFFSET);
@@ -173,7 +193,7 @@ final class IRDecoder {
         cursor += IrOp_LAYOUT.byteSize();
     }
 
-    DirectIR program(boolean commonJS) {
+    DirectIR program(boolean commonJS, boolean verbatim) {
         boolean esm = tag == MODULE;
         var scope = esm ? Scope.createModule() : Scope.createGlobal();
         if (esm) {
@@ -191,7 +211,7 @@ final class IRDecoder {
         var root = new FunctionNode(source, 1, token, text.length(), token, Token.toDesc(TokenType.EOF, text.length(), 0),
                         null, Strings.EMPTY_STRING, 0, 0, List.of(), frame.flags | body.functionFlags(), block, null,
                         esm ? module.finish(scope) : null, Strings.fromJavaString(esm ? GraalJSParserHelper.COLON_MODULE : input.getName()));
-        return new DirectIR(root, List.copyOf(types), wrap, needsImportAttributes);
+        return new DirectIR(root, List.copyOf(types), wrap, needsImportAttributes, verbatim);
     }
 
     /** Synthesize the CommonJS wrapper in IR. Guest spans stay relative to the original file. */
@@ -409,6 +429,7 @@ final class IRDecoder {
                     body.items.add(defaultExport(scope, stack.pop()));
                 }
                 case CONST, LET, EMPTY_LET -> body.items.add(binding(scope));
+                case CONST_OBJECT, LET_OBJECT -> objectBinding(scope, body);
                 default -> throw new IllegalStateException("Unexpected statement record " + tag);
             }
             require(stack.isEmpty());
@@ -423,6 +444,11 @@ final class IRDecoder {
         }
         if (scope.isFunctionBodyScope() && (frame.flags & (FunctionNode.IS_PROGRAM | FunctionNode.IS_ARROW | FunctionNode.USES_THIS)) == FunctionNode.USES_THIS) {
             scope.putSymbol(new Symbol(TokenType.THIS.getNameTS(), Symbol.IS_VAR | Symbol.IS_THIS | Symbol.HAS_BEEN_DECLARED));
+        }
+        // A named function expression binds its own name only inside the function.
+        // Parameters and local declarations can shadow it, just as in ParserContextFunctionNode.
+        if (scope.isFunctionBodyScope() && frame.self != null && !scope.hasSymbol(frame.self.getName())) {
+            scope.putSymbol(new Symbol(frame.self.getNameTS(), Symbol.IS_VAR | Symbol.IS_FUNCTION_SELF | Symbol.HAS_BEEN_DECLARED));
         }
         // References from child functions must propagate before their parent's scope closes.
         scope.close();
@@ -447,9 +473,10 @@ final class IRDecoder {
         require(stack.isEmpty() && owner.start() >= lower && owner.start() < colon);
         advance();
         operands(scope, depth, lower, upper);
-        require(tag == CONST || tag == LET || tag == EMPTY_LET);
-        require(start >= lower && end <= upper && owner.start() == offsets.index(aux) && owner.end() <= end);
-        require(nameEnd() <= colon);
+        boolean pattern = tag == CONST_OBJECT || tag == LET_OBJECT;
+        require(pattern || tag == CONST || tag == LET || tag == EMPTY_LET);
+        require(start >= lower && end <= upper && owner.start() == offsets.index(pattern ? (int) (bits >>> 32) : aux) && owner.end() <= end);
+        require((pattern ? offsets.index((int) bits) : nameEnd()) <= colon);
         if (stack.isEmpty()) {
             require(owner.end() == typeEnd);
         } else {
@@ -608,6 +635,42 @@ final class IRDecoder {
         return new VarNode(input.getLineNumber(start), token, end, name.setIsDeclaredHere(), IRExpressions.inferName(name, stack.poll()), constant ? VarNode.IS_CONST : VarNode.IS_LET);
     }
 
+    // Mirror Parser.variableStatement. Declare every local before ASSIGN_INIT so
+    // GraalJS owns temporal dead zones, property coercion and evaluation order.
+    private void objectBinding(Scope scope, Statements body) {
+        boolean constant = tag == CONST_OBJECT;
+        long token = keyword(constant ? TokenType.CONST : TokenType.LET);
+        int line = input.getLineNumber(start);
+        int finish = end;
+        int open = offsets.index((int) (bits >>> 32));
+        int close = offsets.index((int) bits);
+        require(start + Token.descLength(token) <= open && open < close && close < finish);
+        require(text.charAt(open) == '{' && text.charAt(close - 1) == '}');
+        require(frame.stack.size() == 1 && aux > 0 && aux <= (ops.byteSize() - cursor) / IrOp_LAYOUT.byteSize());
+        var value = frame.stack.pop();
+        require(close < value.getStart() && value.getFinish() <= finish);
+        var fields = new PropertyNode[aux];
+        int previous = open;
+        for (int i = 0; i < fields.length; i++) {
+            advance();
+            require(tag == OBJECT_BINDING && (aux == 0 || aux == 1) && previous < start && end < close);
+            int local = offsets.index((int) (bits >>> 32));
+            int localEnd = offsets.index((int) bits);
+            require(local < localEnd && localEnd < close);
+            require(aux == 1 ? local == start && localEnd == end : end < local && text.indexOf(':', end, local) >= 0);
+            var key = identifier(start, end).setIsPropertyName();
+            var id = identifier(local, localEnd);
+            declare(scope, id, constant ? Symbol.IS_CONST : Symbol.IS_LET);
+            int flags = VarNode.IS_DESTRUCTURING | (constant ? VarNode.IS_CONST : VarNode.IS_LET);
+            body.items.add(new VarNode(line, token, localEnd, id.setIsDeclaredHere(), null, flags));
+            fields[i] = new PropertyNode(key.getToken(), localEnd, key, id, null, null, false, false, false, false);
+            previous = localEnd;
+        }
+        var pattern = new ObjectNode(Token.toDesc(TokenType.LBRACE, open, 1), close, Arrays.asList(fields), false);
+        var init = new BinaryNode(Token.recast(token, TokenType.ASSIGN_INIT), pattern, value);
+        body.items.add(new ExpressionStatement(line, init.getToken(), finish, init));
+    }
+
     private VarNode defaultExport(Scope scope, Expression expression) {
         require(text.startsWith("export", start) && start < expression.getStart() && expression.getFinish() <= end);
         module.defaultExport(Module.DEFAULT_EXPORT_BINDING_NAME, -1);
@@ -622,7 +685,8 @@ final class IRDecoder {
     // subtree, while published TypeNode.parent indices are program-wide.
     private Range structured(Kind root, String ownerKind) {
         int count = aux;
-        require(count > 0 && count <= (ops.byteSize() - cursor) / IrOp_LAYOUT.byteSize());
+        require(count > 0 || count == 0 && (tag == AS || tag == SATISFIES || tag == ANGLE));
+        require(count <= (ops.byteSize() - cursor) / IrOp_LAYOUT.byteSize());
         var owner = new Range(offsets.index((int) (bits >>> 32)), offsets.index((int) bits));
         require(owner.start() <= start && end <= owner.end());
         if (typeTree == null) {
@@ -686,16 +750,25 @@ final class IRDecoder {
         types.add(new TypeNode(keywordName, span, kind, owner, parent));
     }
 
+    private long functionToken() {
+        return tag == ASYNC_FUNCTION || tag == ASYNC_FUNCTION_EXPRESSION ? Token.recast(keyword(TokenType.ASYNC), TokenType.FUNCTION) : keyword(TokenType.FUNCTION);
+    }
+
+    private IdentNode functionName() {
+        var name = identifier(offsets.index(aux), nameEnd());
+        boolean async = tag == ASYNC_FUNCTION || tag == ASYNC_FUNCTION_EXPRESSION;
+        int prefix = TokenType.FUNCTION.getLength() + (async ? TokenType.ASYNC.getLength() + 1 : 0);
+        require(start + prefix < name.getStart() && name.getFinish() < end);
+        return name;
+    }
+
     // Consume the header and body, leaving the cursor on the matching CLOSE.
     private VarNode function(Scope parent, int depth) {
         int begin = start;
         int finish = end;
         int line = input.getLineNumber(begin);
-        boolean async = tag == ASYNC_FUNCTION;
-        long first = async ? Token.recast(keyword(TokenType.ASYNC), TokenType.FUNCTION) : keyword(TokenType.FUNCTION);
-        var name = identifier(offsets.index(aux), nameEnd());
-        int prefix = TokenType.FUNCTION.getLength() + (async ? TokenType.ASYNC.getLength() + 1 : 0);
-        require(begin + prefix < name.getStart() && name.getFinish() < finish);
+        long first = functionToken();
+        var name = functionName();
         boolean defaultFunction = parent.isModuleScope() && module.isDefaultFunction(name.getStart());
         boolean lexical = parent.isModuleScope() && !defaultFunction;
         declare(parent, name, lexical ? Symbol.IS_LET | Symbol.IS_BLOCK_FUNCTION_DECLARATION
@@ -704,20 +777,50 @@ final class IRDecoder {
         return new VarNode(line, first, finish, name, fn, lexical ? VarNode.IS_LET : defaultFunction ? VarNode.IS_EXPORT : 0);
     }
 
+    // Parameter spans include optional markers and annotations. Keep those
+    // ranges in the metadata, and only the identifier in the executable IR.
+    private int parameterEnd(String kind, int nameEnd, boolean optional) {
+        int begin = start;
+        int finish = end;
+        advance();
+        if (tag == PARAMETER_TYPE) {
+            require(nameEnd <= start && finish == end && text.charAt(start) == ':');
+            if (optional) {
+                require(text.indexOf('?', nameEnd, start) >= 0);
+            }
+            var owner = annotation(kind);
+            require(owner.start() == begin && owner.end() == finish);
+            advance();
+        } else {
+            require(optional ? nameEnd < finish && text.charAt(finish - 1) == '?' : nameEnd == finish);
+        }
+        return finish;
+    }
+
     private FunctionNode functionBody(Scope parent, int depth, IdentNode name, long first, boolean defaultFunction) {
         int begin = start;
         int finish = end;
         int line = input.getLineNumber(begin);
-        boolean arrow = name == null;
+        boolean arrow = tag == ARROW || tag == ASYNC_ARROW;
+        boolean expression = tag == FUNCTION_EXPRESSION || tag == ASYNC_FUNCTION_EXPRESSION;
         var outer = frame;
-        int kind = arrow ? FunctionNode.IS_ANONYMOUS | FunctionNode.IS_ARROW : FunctionNode.IS_DECLARED | (defaultFunction ? 0 : FunctionNode.IS_STATEMENT);
-        if (tag == ASYNC_FUNCTION || tag == ASYNC_ARROW) {
+        int kind = name == null ? FunctionNode.IS_ANONYMOUS : 0;
+        if (arrow) {
+            kind |= FunctionNode.IS_ARROW;
+        } else if (!expression) {
+            kind |= FunctionNode.IS_DECLARED | (defaultFunction ? 0 : FunctionNode.IS_STATEMENT);
+        }
+        if (tag == ASYNC_FUNCTION || tag == ASYNC_ARROW || tag == ASYNC_FUNCTION_EXPRESSION) {
             kind |= FunctionNode.IS_ASYNC;
         }
         frame = new Frame(kind | (outer.flags & FunctionNode.IS_STRICT));
         var scope = Scope.createFunctionBody(parent, frame.flags, true);
         var parameters = new ArrayList<IdentNode>();
-        int previous = arrow ? begin - 1 : name.getFinish();
+        frame.self = expression ? name : null;
+        int previous = name == null ? begin + Token.descLength(first) : name.getFinish();
+        if (arrow) {
+            previous = begin - 1;
+        }
         if (tag == ASYNC_ARROW) {
             previous = begin + TokenType.ASYNC.getLength() - 1;
         }
@@ -729,23 +832,19 @@ final class IRDecoder {
             require(owner.start() == begin && owner.end() == finish);
             advance();
         }
+        if (tag == THIS_PARAMETER) {
+            require(!arrow && aux == 0 && bits == 0 && start > previous && end < finish);
+            require(text.indexOf('(', previous, start) >= 0);
+            int receiverEnd = start + Token.descLength(keyword(TokenType.THIS));
+            previous = parameterEnd("TSThisParameter", receiverEnd, false);
+        }
         while (tag == PARAMETER) {
-            int paramStart = start;
-            int paramEnd = end;
+            require(bits == 0 || bits == 1);
             var id = identifier(start, offsets.index(aux));
             require(start > previous && id.getFinish() <= end && end < finish);
             declare(scope, id, Symbol.IS_PARAM | Symbol.IS_VAR);
             parameters.add(id);
-            advance();
-            if (tag == PARAMETER_TYPE) {
-                require(id.getFinish() <= start && paramEnd == end);
-                var owner = annotation("FormalParameter");
-                require(owner.start() == paramStart && owner.end() == paramEnd);
-                advance();
-            } else {
-                require(id.getFinish() == paramEnd);
-            }
-            previous = paramEnd;
+            previous = parameterEnd("FormalParameter", id.getFinish(), bits == 1);
         }
         if (tag == RETURN_TYPE) {
             require(start > previous);
@@ -783,8 +882,50 @@ final class IRDecoder {
         if (arrow) {
             frame.flags |= flags & FunctionNode.USES_THIS;
         }
-        return new FunctionNode(source, line, body.getToken(), finish, first, last, name, arrow ? Strings.EMPTY_STRING : name.getNameTS(),
+        return new FunctionNode(source, line, body.getToken(), finish, first, last, name, name == null ? Strings.EMPTY_STRING : name.getNameTS(),
                         parameters.size(), parameters.size(), parameters, flags, body, null, null, arrow ? ARROW_NAME : null);
+    }
+
+    // Reuse the parser's transparent grouping range. Keeping the original
+    // expression preserves reference identity for calls, including obj.f!(),
+    // and leaves the inner source range available to function reflection.
+    private void postfixAssertion() {
+        var value = frame.stack.peek();
+        require(value != null);
+        if (tag == NON_NULL) {
+            require(aux == 0 && bits == 0 && start == value.getStart() && value.getFinish() < end);
+            require(text.charAt(end - 1) == '!');
+            value.makeParenthesized(start, end);
+            return;
+        }
+        boolean as = tag == AS;
+        int typeStart = start;
+        int typeEnd = end;
+        var owner = structured(Kind.assertedType(keywordKind), as ? "TSAsExpression" : "TSSatisfiesExpression");
+        require(owner.start() == value.getStart() && owner.end() == typeEnd && value.getFinish() < typeStart);
+        require(text.indexOf(as ? "as" : "satisfies", value.getFinish(), typeStart) >= 0);
+        value.makeParenthesized(owner.start(), typeEnd);
+    }
+
+    // Decode the type first, then consume exactly one expression up to the
+    // matching end marker. This preserves Oxc preorder for <A>(x as B).
+    private void angleAssertion(Scope scope, int depth) {
+        require(depth < 128);
+        int typeStart = start;
+        int typeEnd = end;
+        var owner = structured(Kind.assertedType(keywordKind), "TSTypeAssertion");
+        require(owner.start() < typeStart && text.charAt(owner.start()) == '<' && typeEnd < owner.end());
+        var stack = frame.stack;
+        int size = stack.size();
+        advance();
+        while (tag != END_ANGLE) {
+            require(start > typeEnd && end <= owner.end() && operand(scope, depth + 1));
+            advance();
+        }
+        require(aux == 0 && bits == 0 && start == owner.start() && end == owner.end() && stack.size() == size + 1);
+        var value = stack.element();
+        require(value.getFinish() == end && typeEnd < value.getStart() && text.indexOf('>', typeEnd, value.getStart()) >= 0);
+        value.makeParenthesized(start, end);
     }
 
     private boolean operand(Scope scope, int depth) {
@@ -809,6 +950,8 @@ final class IRDecoder {
                 require(!stack.isEmpty() && start < stack.element().getStart() && stack.element().getFinish() < end);
                 stack.element().makeParenthesized(start, end);
             }
+            case AS, SATISFIES, NON_NULL -> postfixAssertion();
+            case ANGLE -> angleAssertion(scope, depth);
             case AWAIT -> {
                 require(aux == 0 && bits == 0 && !stack.isEmpty());
                 var value = stack.pop();
@@ -858,13 +1001,28 @@ final class IRDecoder {
                 require(base.getStart() == start && base.getFinish() < index.getStart() && index.getFinish() < end);
                 stack.push(new IndexNode(base.getToken(), end, base, index));
             }
+            case TEMPLATE_PART -> {
+                int left = start;
+                int right = end;
+                stack.push(IRTemplates.part(text, left, right, aux, bits, () -> {
+                    advance();
+                    require(tag == TEMPLATE_PART && aux == 4 && start == left && end == right);
+                    return bits;
+                }));
+            }
+            case TEMPLATE -> stack.push(IRTemplates.template(text, start, end, aux, bits, stack));
+            case FUNCTION_EXPRESSION, ASYNC_FUNCTION_EXPRESSION -> {
+                long first = functionToken();
+                var name = aux == 0 && bits == 0 ? null : functionName();
+                stack.push(functionBody(scope, depth, name, first, false));
+            }
             case ARROW, ASYNC_ARROW -> {
                 require(aux == 0 && bits == 0);
                 long first = tag == ASYNC_ARROW ? Token.recast(keyword(TokenType.ASYNC), TokenType.ARROW) : Token.toDesc(TokenType.ARROW, start, 1);
                 stack.push(functionBody(scope, depth, null, first, false));
             }
-            case TYPE_ARGUMENTS -> genericCall(scope, depth);
-            case CALL, DYNAMIC_IMPORT -> call();
+            case TYPE_ARGUMENTS, NEW_TYPE_ARGUMENTS -> genericCall(scope, depth);
+            case CALL, NEW, DYNAMIC_IMPORT -> call(-1);
             default -> {
                 return false;
             }
@@ -873,28 +1031,31 @@ final class IRDecoder {
     }
 
     // The type arguments occur after the callee and before the value arguments.
-    // Consume through their owning CALL so a malformed record cannot associate
+    // Consume through the owning CALL or NEW so a malformed record cannot associate
     // the types with a different invocation or leave a standalone instantiation.
     private void genericCall(Scope scope, int depth) {
         var stack = frame.stack;
         int size = stack.size();
         require(depth < 128 && size > 0 && stack.element().getFinish() <= start);
+        var callee = stack.element();
+        boolean constructor = tag == NEW_TYPE_ARGUMENTS;
+        int invocation = constructor ? NEW : CALL;
         int argumentsEnd = end;
-        var owner = structured(Kind.TSTypeParameterInstantiation, "CallExpression");
-        require(owner.start() == stack.element().getStart() && argumentsEnd < owner.end());
+        var owner = structured(Kind.TSTypeParameterInstantiation, constructor ? "NewExpression" : "CallExpression");
+        require(constructor ? owner.start() + TokenType.NEW.getLength() <= callee.getStart() : owner.start() == callee.getStart());
         advance();
-        while (tag != CALL || start != owner.start() || end != owner.end()) {
+        while (tag != invocation || start != owner.start() || end != owner.end()) {
             require(start >= argumentsEnd && end < owner.end() && operand(scope, depth + 1));
             advance();
         }
         require(aux == stack.size() - size);
-        call();
+        call(argumentsEnd);
     }
 
-    private void call() {
+    private void call(int typeArgumentsEnd) {
         var stack = frame.stack;
         boolean dynamic = tag == DYNAMIC_IMPORT;
-        require(bits == 0 && text.charAt(end - 1) == ')');
+        require(bits == 0 && (!dynamic || text.charAt(end - 1) == ')'));
         require(dynamic ? (aux == 1 || aux == 2) && aux <= stack.size() : aux >= 0 && aux < stack.size());
         var args = new Expression[aux];
         int next = end - 1;
@@ -913,8 +1074,24 @@ final class IRDecoder {
             stack.push(CallNode.forImport(input.getLineNumber(start), token, start, end, callee, Arrays.asList(args), Module.ImportPhase.Evaluation));
         } else {
             var callee = stack.pop();
-            require(callee.getStart() == start && callee.getFinish() < next);
-            stack.push(CallNode.forCall(input.getLineNumber(start), callee.getToken(), start, end, callee, Arrays.asList(args)));
+            int targetEnd = typeArgumentsEnd < 0 ? callee.getFinish() : typeArgumentsEnd;
+            require(callee.getFinish() <= targetEnd);
+            // Only a constructor may omit parentheses, including "new C<T>".
+            if (tag != NEW || aux != 0 || targetEnd != end) {
+                require(targetEnd < next && text.charAt(end - 1) == ')' && text.indexOf('(', targetEnd, next) >= 0);
+            }
+            if (tag == NEW) {
+                long token = keyword(TokenType.NEW);
+                int keywordEnd = start + Token.descLength(token);
+                require(keywordEnd <= callee.getStart());
+                require(keywordEnd < callee.getStart() || !IdentUtils.isIdentifierPart(text.codePointAt(keywordEnd)));
+                // Match Parser.newExpression, including its line at the start of the constructor.
+                var call = CallNode.forNew(input.getLineNumber(callee.getStart()), token, start, end, callee, Arrays.asList(args));
+                stack.push(new UnaryNode(token, call));
+            } else {
+                require(callee.getStart() == start);
+                stack.push(CallNode.forCall(input.getLineNumber(start), callee.getToken(), start, end, callee, Arrays.asList(args)));
+            }
         }
     }
 

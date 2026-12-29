@@ -1,6 +1,6 @@
 # For parse, bit 0 retains the type tree. Bit 1 selects module grammar. Inputs are UTF-8.
 # Owned output holds a binary edit plan (0) or UTF-8 diagnostic (1). Free once.
-module graaljs_ts abi=7 target=x86_64-unknown-linux-gnu java_package=com.oracle.truffle.js.typescript java_class=TsNatives
+module graaljs_ts abi=8 target=x86_64-unknown-linux-gnu java_package=com.oracle.truffle.js.typescript java_class=TsNatives
 
 # Stable bootstrap. Compare Myna fingerprints before calling any data-bearing API.
 # Bump the module ABI for changes to record semantics, even with unchanged widths.
@@ -16,6 +16,16 @@ import parse symbol=graaljs_ts_parse return=i32 error=no_failure nounwind=true@e
   param outData type=ptr<ptr<u8>> nullable=false ownership=borrowed access=write
   param outLen type=ptr<usize> nullable=false ownership=borrowed access=write
 end
+# Config takes embedder-supplied JSONC. Free either result with free, just like parse.
+# LE u32 verbatim, nullable baseUrl, path count, (pattern, list of targets)*,
+# nullable moduleSuffixes. UTF-8 strings and lists are u32 length-prefixed.
+# A nullable length of 0xffffffff means absent. Path order is significant.
+import config symbol=graaljs_ts_config return=i32 error=no_failure nounwind=true@explicit_contract native_leaf=false@explicit_contract
+  param code type=ptr<u8> nullable=false ownership=borrowed access=read nocapture=true@explicit_contract readonly=true@explicit_contract
+  param codeLen type=usize
+  param outData type=ptr<ptr<u8>> nullable=false ownership=borrowed access=write
+  param outLen type=ptr<usize> nullable=false ownership=borrowed access=write
+end
 import free symbol=graaljs_ts_parse_free return=void error=no_failure nounwind=true@explicit_contract native_leaf=false@explicit_contract
   param data type=ptr<u8> nullable=true ownership=transferred_to_callee
   param len type=usize
@@ -25,7 +35,8 @@ end
 # UTF-8 byte spans. Tags 1 number (bits=f64), 2 identifier, 3 parentheses,
 # 4 binary or plain assignment (aux=first operator byte), 5 expression statement, 6 binding annotation
 # (aux=keyword start, bits=owner start << 32 | end), 7 const (aux/bits=name span).
-# 8 function declaration (aux/bits=name span), 9 formal parameter (aux=name end),
+# 8 function declaration (aux/bits=name span), 9 formal parameter (aux=name end,
+# bits=1 for optional, 0 otherwise),
 # 10 parameter type, 11 return type (both packed as tag 6), 12 function body
 # (aux=arity), 13 close brace, 14 lexical block, 15 call (aux=argument count),
 # 16 return (aux=has value), 17 initialized let, 18 uninitialized let (both packed as tag 7).
@@ -67,6 +78,28 @@ end
 # records are tag 52 in preorder. Each spans a type node with bits=0, aux=local
 # parent ordinal (root=0), and tag >> 8 indexing the stable type_codes! list
 # in src/direct/annotations.rs and IRTypeTree.Kind. Never use Oxc enum ordinals.
+# 56 as and 57 satisfies follow their operand. 58 angle assertion precedes
+# its operand. All three span the asserted type, with tag >> 8 = type code,
+# aux = descendant count (possibly zero), bits = full expression owner.
+# 59 non-null and 60 end angle follow the operand, span the full expression
+# and use zero aux/bits. 61 new spans the entire expression with argument
+# count in aux and zero bits. Optional 62 constructor type arguments follow
+# the constructor and use the layout of 51 with a NewExpression owner.
+# 63 explicit this parameter spans the entire parameter, with zero aux/bits.
+# Its optional tag 10 is owned by TSThisParameter. It is never a binding or
+# part of the runtime arity, and is not legal for arrows.
+# 64 const or 65 let object binding follows the initializer, spans the whole
+# declaration and carries a packed pattern span in bits. Exactly aux records
+# of 66 follow, each spanning a property key with a packed local name in bits.
+# aux=1 means shorthand (identical spans), aux=0 an explicit local alias.
+# 67 template part includes both delimiters, aux=0/1/2/3 for plain/head/middle/tail.
+# bits=0 uses a source slice. Otherwise bits=cooked UTF-16 length + 1, followed
+# by ceil(length / 4) tag 67 aux=4 records with the same span, packing four
+# UTF-16 units low to high with zero padding. aux=5 represents a quoted string
+# with escapes and uses the same cooked payload. 68 ends an interpolated template
+# with aux=substitution count, bits=0 and the span of the whole template.
+# 69 ordinary and 70 async function expressions use the declaration layout
+# (8 or 46), with both name offsets zero for anonymous expressions.
 # Whole type-only declarations and nonempty lists of only type specifiers
 # vanish. An unused import binding is omitted. A request remains for any
 # surviving value binding, a bare import or an explicit empty import list.
@@ -77,7 +110,7 @@ end
 # A Promise return has 11 (aux=Promise start, bits=owner as usual) followed by
 # 48 (span=type arguments including brackets, aux=Promise end, bits=packed
 # primitive keyword span). Packing uses start << 32 | end in UTF-8 bytes.
-# A function opens with 8 or 46, followed by 50? (9 10?)* (11 48?)? 12 statements 13.
+# A function opens with 8, 46, 69 or 70, followed by 50? (63 10?)? (9 10?)* (11 48?)? 12 statements 13.
 # An arrow uses 24 or 47, with either a block body or 25 expression 26.
 # Binding annotations precede the initializer to retain preorder metadata.
 # A block opens with 14 and ends with 13. Single statements in control bodies
@@ -96,6 +129,8 @@ end
 # the program contains an actual top-level await expression.
 # Add 4 to goal 0 or 2 for a CommonJS wrapper permitting top-level returns
 # when the resulting program is a script. A hashbang never changes spans.
+# Add 8 to any valid goal for verbatimModuleSyntax. Keep value bindings
+# even if unused. Explicit type-only imports never enter the runtime header.
 import lower symbol=graaljs_ts_lower return=i32 error=no_failure nounwind=true@explicit_contract native_leaf=false@explicit_contract
   param code type=ptr<u8> nullable=false ownership=borrowed access=read
   param len type=usize

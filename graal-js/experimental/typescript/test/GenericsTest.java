@@ -88,7 +88,6 @@ final class GenericsTest {
             var exports = ts.eval(direct(MODULE, "generics.mts"));
             check(exports.getMember("answer").asInt() == 42 && !exports.hasMember("Result") && !exports.hasMember("Response"), exports);
             for (String text : List.of("namespace N { export const value = 1; }", "type Bad<T> = import('./types').Bad<T>;",
-                            "function f<T>(x: T) { return x as T; }", "const f = <T,>(x: T) => x satisfies T;",
                             "const unresolved = identity<number>;", "const broken = <T extends>(x:T) => x;",
                             "let deep: " + "A<".repeat(64) + "string" + ">".repeat(64) + ";")) {
                 reject(ts, text);

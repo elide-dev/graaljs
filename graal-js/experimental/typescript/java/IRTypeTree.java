@@ -83,6 +83,12 @@ final class IRTypeTree {
             return CODES[code];
         }
 
+        static Kind assertedType(int code) {
+            Kind kind = decode(code);
+            require(kind.type());
+            return kind;
+        }
+
         private boolean typeName() {
             return this == IdentifierReference || this == TSQualifiedName || this == ThisExpression;
         }

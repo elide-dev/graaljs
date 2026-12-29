@@ -29,9 +29,16 @@ public final class Spike {
             return;
         }
         Path file = Path.of(args[0]);
-        if (args.length == 2 && args[1].equals("--entry")) {
+        if (args.length >= 2 && args[1].equals("--entry")) {
             var entry = file.toRealPath();
-            try (var context = Context.newBuilder("js", "ts").allowExperimentalOptions(true)
+            var builder = Context.newBuilder("js", "ts").allowExperimentalOptions(true);
+            if (args.length == 4 && args[2].equals("--tsconfig")) {
+                Path config = Path.of(args[3]).toRealPath();
+                builder.option("ts.config", Files.readString(config)).option("ts.config-directory", config.getParent().toString());
+            } else if (args.length != 2) {
+                throw new IllegalArgumentException("Expected file --entry [--tsconfig path]");
+            }
+            try (var context = builder
                             .allowIO(IOAccess.newBuilder().allowHostFileAccess(true).build())
                             .option("js.commonjs-require", "true").option("js.commonjs-require-cwd", entry.getParent().toString())
                             .option("js.esm-eval-returns-exports", "true").build()) {

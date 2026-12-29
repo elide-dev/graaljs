@@ -60,6 +60,21 @@ public final class TypeScript {
     public static Program parse(String source, Mode mode, boolean module) {
         int flags = (mode == Mode.TYPED ? 1 : 0) | (module ? 2 : 0);
 
+        return read(source, (code, len, data, size) -> TsNativesFFM.parse(code, len, flags, data, size),
+                        (bytes, buffer) -> decode(source, bytes, buffer));
+    }
+
+    @FunctionalInterface
+    interface NativeRead {
+        int call(MemorySegment code, long length, MemorySegment data, MemorySegment size) throws Throwable;
+    }
+
+    @FunctionalInterface
+    interface Decoder<T> {
+        T decode(int inputBytes, ByteBuffer buffer);
+    }
+
+    static <T> T read(String source, NativeRead read, Decoder<T> decoder) {
         validate(source);
         Native.load();
         try (var arena = Arena.ofConfined()) {
@@ -67,18 +82,24 @@ public final class TypeScript {
             var size = data.asSlice(ValueLayout.ADDRESS.byteSize(), ValueLayout.JAVA_LONG);
             var code = arena.allocateFrom(source);
             int bytes = Math.toIntExact(code.byteSize() - 1);
-            int status = Native.parse(code, bytes, flags, data, size);
+            int status;
+            try {
+                status = read.call(code, bytes, data, size);
+            } catch (Throwable ex) {
+                throw new IllegalStateException(ex);
+            }
             var output = data.get(ValueLayout.ADDRESS, 0);
             long length = size.get(ValueLayout.JAVA_LONG, 0);
             if (status < 0 || output.equals(MemorySegment.NULL)) {
                 throw new IllegalStateException("Native TypeScript failure " + status);
             }
             try {
-                ByteBuffer buffer = output.reinterpret(length).asByteBuffer().order(ByteOrder.LITTLE_ENDIAN);
+                require(length >= 0 && length <= Integer.MAX_VALUE);
+                ByteBuffer buffer = output.reinterpret(length, arena, null).asByteBuffer().order(ByteOrder.LITTLE_ENDIAN);
                 if (status != 0) {
                     throw new IllegalArgumentException(StandardCharsets.UTF_8.decode(buffer).toString());
                 }
-                return decode(source, bytes, buffer);
+                return decoder.decode(bytes, buffer);
             } finally {
                 Native.free(output, length);
             }
@@ -213,14 +234,6 @@ public final class TypeScript {
                 throw ex;
             } catch (Throwable ex) {
                 throw new ExceptionInInitializerError(ex);
-            }
-        }
-
-        static int parse(MemorySegment code, long len, int flags, MemorySegment out, MemorySegment size) {
-            try {
-                return TsNativesFFM.parse(code, len, flags, out, size);
-            } catch (Throwable ex) {
-                throw new IllegalStateException(ex);
             }
         }
 

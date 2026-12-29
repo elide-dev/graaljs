@@ -275,7 +275,7 @@ final class FunctionTest {
             compareFailure(js, ts, "function invoke(f) { return f(); } invoke(42)", "TypeError");
             for (String text : List.of("return 1;", "let x = 0; x += 42", "obj.x += 1", "function dup(x, x) {}",
                             "function f(x) { let x = 2; }", "function f() { const y = 1; let y = 2; }",
-                            "function f(x = 1) { return x; }", "function f(x?: number) { return x; }",
+                            "function f(x = 1) { return x; }",
                             "function f(...xs: number[]) { return xs; }", "function f<T>({x}: T): T { return x; }",
                             "async function* f() { yield 1; }", "function* f() { yield 1; }",
                             "async function f(): Promise<import('./types').Value> {}", "function f() { return arguments; }",

@@ -16,6 +16,11 @@ const NODE: u32 = 52;
 const ALIAS: u32 = 53;
 const INTERFACE: u32 = 54;
 const TYPE_EXPORT: u32 = 55;
+const AS: u32 = 56;
+const SATISFIES: u32 = 57;
+const ANGLE: u32 = 58;
+const NON_NULL: u32 = 59;
+const END_ANGLE: u32 = 60;
 const STRUCTURED: u32 = 5;
 
 // Stable wire order shared with IRTypeTree.Kind. Never expose Oxc's version-specific
@@ -127,7 +132,7 @@ impl<'s, 'a> Tree<'s, 'a> {
             return None;
         }
         let count = self.lower.ops.len() - self.root - 1;
-        if count == 0 {
+        if count == 0 && !matches!(self.tag, AS | SATISFIES | ANGLE) {
             return None;
         }
         self.lower.ops[self.root].aux = u32::try_from(count).ok()?;
@@ -142,8 +147,18 @@ impl<'a> Visit<'a> for Tree<'_, '_> {
             return;
         }
         if self.depth == 0 {
-            self.lower
-                .emit(self.tag, node.span(), 0, packed(self.owner));
+            // Assertions own their type directly, with no TSTypeAnnotation
+            // wrapper. A primitive is a complete tree with no descendants.
+            let tag = if matches!(self.tag, AS | SATISFIES | ANGLE) {
+                let Some(kind) = code(node.ty()) else {
+                    self.valid = false;
+                    return;
+                };
+                self.tag | (kind << 8)
+            } else {
+                self.tag
+            };
+            self.lower.emit(tag, node.span(), 0, packed(self.owner));
         } else if let Some(kind) = code(node.ty()) {
             let parent = self.parent;
             self.parent = (self.lower.ops.len() - self.root) as u32;
@@ -217,6 +232,38 @@ fn primitive(ty: &TSType<'_>) -> Option<u32> {
 }
 
 impl Lower<'_> {
+    // Keep the visitor's source order even when an operand has types of its
+    // own. An angle assertion visits its type before the executable operand.
+    pub(super) fn assertion(&mut self, expr: &Expression<'_>, depth: usize) -> Option<()> {
+        match expr {
+            Expression::TSAsExpression(e) => {
+                self.expression(&e.expression, depth + 1)?;
+                self.asserted_type(AS, &e.type_annotation, e.span)?;
+            }
+            Expression::TSSatisfiesExpression(e) => {
+                self.expression(&e.expression, depth + 1)?;
+                self.asserted_type(SATISFIES, &e.type_annotation, e.span)?;
+            }
+            Expression::TSNonNullExpression(e) => {
+                self.expression(&e.expression, depth + 1)?;
+                self.emit(NON_NULL, e.span, 0, 0);
+            }
+            Expression::TSTypeAssertion(e) => {
+                self.asserted_type(ANGLE, &e.type_annotation, e.span)?;
+                self.expression(&e.expression, depth + 1)?;
+                self.emit(END_ANGLE, e.span, 0, 0);
+            }
+            _ => return None,
+        }
+        Some(())
+    }
+
+    fn asserted_type(&mut self, tag: u32, ty: &TSType<'_>, owner: Span) -> Option<()> {
+        let mut tree = Tree::new(self, tag, owner);
+        tree.visit_ts_type(ty);
+        tree.finish()
+    }
+
     pub(super) fn annotation(
         &mut self,
         tag: u32,
@@ -273,8 +320,14 @@ impl Lower<'_> {
         &mut self,
         types: &TSTypeParameterInstantiation<'_>,
         owner: Span,
+        constructor: bool,
     ) -> Option<()> {
-        let mut tree = Tree::new(self, ARGUMENTS, owner);
+        let tag = if constructor {
+            super::NEW_TYPE_ARGUMENTS
+        } else {
+            ARGUMENTS
+        };
+        let mut tree = Tree::new(self, tag, owner);
         tree.visit_ts_type_parameter_instantiation(types);
         tree.finish()
     }
@@ -324,12 +377,45 @@ mod tests {
         for text in [
             "namespace N { export const value = 1; }",
             "type Bad<T> = import('./types').Bad<T>;",
-            "function f<T>(x: T) { return x as T; }",
-            "const f = <T,>(x: T) => x satisfies T;",
+            "function f<T>(x: T) { return x as import('./types').T; }",
+            "const f = <T,>(x: T) => x satisfies import('./types').T;",
             "const unresolved = identity<number>;",
         ] {
             assert_eq!(lower(&arena, text, Goal::Auto).err(), Some(2), "{text}");
         }
+    }
+
+    #[test]
+    fn assertions_keep_source_order_and_full_owner_spans() {
+        let arena = Allocator::default();
+        let text = "<Box<T>>(π! as unknown) satisfies number";
+        let ops = lower(&arena, text, Goal::Auto).unwrap();
+        let tags: Vec<_> = ops.iter().map(|op| op.tag).collect();
+        assert_eq!(
+            tags,
+            [
+                ANGLE,
+                NODE | 1 << 8,
+                NODE | 2 << 8,
+                NODE,
+                NODE | 1 << 8,
+                REFERENCE,
+                NON_NULL,
+                AS | 24 << 8,
+                PARENS,
+                END_ANGLE,
+                SATISFIES | 22 << 8,
+                EXPRESSION,
+            ]
+        );
+        let owner = |bits: u64| Span::new((bits >> 32) as u32, bits as u32).source_text(text);
+        assert_eq!(
+            (ops[0].aux, owner(ops[0].bits)),
+            (4, "<Box<T>>(π! as unknown)")
+        );
+        assert_eq!(ops[0].bits, packed(Span::new(ops[9].start, ops[9].finish)));
+        assert_eq!((ops[7].aux, owner(ops[7].bits)), (0, "π! as unknown"));
+        assert_eq!((ops[10].aux, owner(ops[10].bits)), (0, text));
     }
 
     #[test]

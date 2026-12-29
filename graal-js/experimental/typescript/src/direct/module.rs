@@ -1,6 +1,7 @@
 //! Module requests and bindings precede executable statements. This lets the
 //! decoder register all imports before decoding any references or closures.
 use super::*;
+use crate::{only_type_exports, only_type_imports};
 use oxc_ast::ast::{
     Declaration, ExportDefaultDeclarationKind, ExportSpecifier, ImportDeclaration,
     ImportDeclarationSpecifier, ModuleDeclaration, ModuleExportName, StringLiteral, WithClause,
@@ -16,24 +17,18 @@ const DEFAULT: u32 = 42;
 pub(super) const IMPORT_META: u32 = 43;
 const ATTRIBUTE: u32 = 49;
 
-// Match Bun's erasure of nonempty lists consisting solely of explicit
-// type specifiers. Empty braces still request module evaluation.
-fn only_type_exports(specs: &[ExportSpecifier<'_>]) -> bool {
-    !specs.is_empty() && specs.iter().all(|s| s.export_kind.is_type())
-}
-
 fn type_only(decl: &ModuleDeclaration<'_>) -> bool {
     match decl {
         ModuleDeclaration::ImportDeclaration(d) => {
-            d.import_kind.is_type() || d.specifiers.as_ref().is_some_and(|specs| {
-                !specs.is_empty() && specs.iter().all(|spec| {
-                    matches!(spec, ImportDeclarationSpecifier::ImportSpecifier(s) if s.import_kind.is_type())
-                })
-            })
+            d.import_kind.is_type() || d.specifiers.as_ref().is_some_and(|s| only_type_imports(s))
         }
         ModuleDeclaration::ExportAllDeclaration(d) => d.export_kind.is_type(),
-        ModuleDeclaration::ExportFromDeclaration(d) => d.export_kind.is_type() || only_type_exports(&d.specifiers),
-        ModuleDeclaration::ExportNamedDeclaration(d) => d.export_kind.is_type() || only_type_exports(&d.specifiers),
+        ModuleDeclaration::ExportFromDeclaration(d) => {
+            d.export_kind.is_type() || only_type_exports(&d.specifiers)
+        }
+        ModuleDeclaration::ExportNamedDeclaration(d) => {
+            d.export_kind.is_type() || only_type_exports(&d.specifiers)
+        }
         ModuleDeclaration::ExportDeclaration(d) => matches!(
             d.declaration,
             Declaration::TSTypeAliasDeclaration(_) | Declaration::TSInterfaceDeclaration(_)
@@ -51,6 +46,7 @@ pub(super) fn prune_imports<'a>(
     header_len: usize,
     text: &str,
     scope: &Scoping,
+    verbatim: bool,
 ) -> Result<&'a mut [IrOp], i32> {
     let mut write = header_len;
     let mut group_used = None;
@@ -70,9 +66,10 @@ pub(super) fn prune_imports<'a>(
             {
                 return Err(1);
             }
-            let used = scope
-                .get_resolved_references(symbol)
-                .any(Reference::is_value);
+            let used = verbatim
+                || scope
+                    .get_resolved_references(symbol)
+                    .any(Reference::is_value);
             *group_used.get_or_insert(false) |= used;
             if !used {
                 continue;
@@ -128,7 +125,7 @@ impl Lower<'_> {
         for stmt in body {
             match stmt {
                 Statement::ExportDeclaration(d) => match &d.declaration {
-                    Declaration::VariableDeclaration(v) => self.binding(v, 0).ok_or(2)?,
+                    Declaration::VariableDeclaration(v) => self.declaration(v, 0).ok_or(2)?,
                     Declaration::FunctionDeclaration(f) => self.function(f, 0).ok_or(2)?,
                     Declaration::TSTypeAliasDeclaration(_)
                     | Declaration::TSInterfaceDeclaration(_) => self.type_export(d).ok_or(2)?,
@@ -162,6 +159,17 @@ impl Lower<'_> {
                         let [declarator] = v.declarations.as_slice() else {
                             return None;
                         };
+                        if let BindingPattern::ObjectPattern(pattern) = &declarator.id {
+                            // The executable pass validates the pattern. Only
+                            // local names, never aliased keys, are exported.
+                            for prop in &pattern.properties {
+                                let BindingPattern::BindingIdentifier(id) = &prop.value else {
+                                    return None;
+                                };
+                                self.emit(EXPORT, id.span, 0, packed(id.span));
+                            }
+                            return Some(());
+                        }
                         let BindingPattern::BindingIdentifier(id) = &declarator.id else {
                             return None;
                         };
@@ -299,6 +307,31 @@ mod tests {
     use super::*;
 
     #[test]
+    fn object_exports_use_local_names_in_property_order() {
+        let arena = Allocator::default();
+        let text = "export const {logger: mockedModule, value} = await import('./mod.ts');";
+        let ops = lower(&arena, text, Goal::Auto).unwrap();
+        assert_eq!(
+            ops.iter().map(|op| op.tag).collect::<Vec<_>>(),
+            [38, 41, 41, 19, 45, 44, 64, 66, 66]
+        );
+        for (index, name) in ["mockedModule", "value"].iter().enumerate() {
+            let export = ops[index + 1];
+            let span = Span::new(export.start, export.finish);
+            assert_eq!(span.source_text(text), *name);
+            assert_eq!((export.aux, export.bits), (0, packed(span)));
+            assert_eq!(ops[index + 7].bits, export.bits);
+        }
+        assert_eq!(
+            Span::new(ops[6].start, ops[6].finish).source_text(text),
+            &text["export ".len()..]
+        );
+        // Even an unused import cannot collide with an alias.
+        let clash = "import {value} from 'm'; export let {key: value} = obj;";
+        assert_eq!(lower(&arena, clash, Goal::Auto).err(), Some(1));
+    }
+
+    #[test]
     fn request_order_and_packed_names() {
         let arena = Allocator::default();
         let text = r#"export const answer: number = π;
@@ -422,6 +455,27 @@ mod tests {
         ] {
             assert_eq!(lower(&arena, text, Goal::Script).err(), Some(1), "{text}");
             assert_eq!(lower(&arena, text, Goal::Auto).unwrap()[0].tag, 38);
+        }
+    }
+
+    #[test]
+    fn verbatim_preserves_runtime_bindings_including_await_probes() {
+        let arena = Allocator::default();
+        for suffix in ["", "await(42)"] {
+            let text = format!(
+                "import type {{ X }} from 'a'; import {{ type Y, unused }} from 'b'; {suffix}"
+            );
+            for verbatim in [true, false] {
+                let ops = lower_configured(&arena, &text, Goal::AutoCommonJs, verbatim).unwrap();
+                assert_eq!(
+                    ops.iter().filter(|op| op.tag == REQUEST).count(),
+                    usize::from(verbatim)
+                );
+                assert_eq!(
+                    ops.iter().filter(|op| op.tag == IMPORT).count(),
+                    usize::from(verbatim)
+                );
+            }
         }
     }
 
@@ -853,8 +907,8 @@ mod tests {
             r"import './\u0061.ts'",
             "export class X {}",
             "export default function() {}",
-            "export default await new Foo()",
-            "export const {x} = obj",
+            "export default await new Foo(...args)",
+            "export const {x = 1} = obj",
             "export const x = 1, y = 2",
             "export = 42",
             "import.source('other')",

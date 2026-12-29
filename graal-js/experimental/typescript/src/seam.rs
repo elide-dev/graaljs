@@ -31,6 +31,33 @@ unsafe extern "C" fn graaljs_ts_parse(
     out: *mut *mut u8,
     size: *mut usize,
 ) -> i32 {
+    // SAFETY: propagate the caller's input and ownership contract.
+    unsafe {
+        owned_bytes(code, len, out, size, flags & !3 == 0, |text| {
+            super::parse(text, flags & 1 != 0, flags & 2 != 0)
+        })
+    }
+}
+
+#[unsafe(no_mangle)]
+unsafe extern "C" fn graaljs_ts_config(
+    code: *const u8,
+    len: usize,
+    out: *mut *mut u8,
+    size: *mut usize,
+) -> i32 {
+    // SAFETY: config borrows UTF-8 and publishes an owned slice exactly like parse.
+    unsafe { owned_bytes(code, len, out, size, true, super::config::parse) }
+}
+
+unsafe fn owned_bytes(
+    code: *const u8,
+    len: usize,
+    out: *mut *mut u8,
+    size: *mut usize,
+    valid: bool,
+    read: impl FnOnce(&str) -> Result<Vec<u8>, String> + std::panic::UnwindSafe,
+) -> i32 {
     if out.is_null() || size.is_null() {
         return INVALID;
     }
@@ -39,16 +66,14 @@ unsafe extern "C" fn graaljs_ts_parse(
         *out = ptr::null_mut();
         *size = 0;
     }
-    if code.is_null() || len > i32::MAX as usize || flags & !3 != 0 {
+    if code.is_null() || len > i32::MAX as usize || !valid {
         return INVALID;
     }
     // SAFETY: the caller lends a readable buffer of len bytes for this call.
     let Ok(text) = str::from_utf8(unsafe { slice::from_raw_parts(code, len) }) else {
         return INVALID;
     };
-    let Ok(result) =
-        std::panic::catch_unwind(|| super::parse(text, flags & 1 != 0, flags & 2 != 0))
-    else {
+    let Ok(result) = std::panic::catch_unwind(|| read(text)) else {
         return PANIC;
     };
     let (status, bytes) = match result {
@@ -91,7 +116,8 @@ unsafe extern "C" fn graaljs_ts_lower(
         *records = ptr::null_mut();
         *count = 0;
     }
-    let goal = match flags {
+    const VERBATIM: u32 = 8;
+    let goal = match flags & !VERBATIM {
         0 => super::direct::Goal::Auto,
         1 => super::direct::Goal::Module,
         2 => super::direct::Goal::Script,
@@ -108,7 +134,7 @@ unsafe extern "C" fn graaljs_ts_lower(
     };
     let result = std::panic::catch_unwind(|| {
         let owner = Box::new(oxc_allocator::Allocator::default());
-        let ops = super::direct::lower(&owner, text, goal)?;
+        let ops = super::direct::lower_configured(&owner, text, goal, flags & VERBATIM != 0)?;
         let data = ops.as_mut_ptr();
         let len = ops.len();
         Ok((owner, data, len))
@@ -140,14 +166,44 @@ mod tests {
     use super::*;
 
     #[test]
+    fn config_reuses_the_parse_buffer_ownership_contract() {
+        for (code, expected) in [(&b"{}"[..], 0), (b"{", 1), (b"\xff", INVALID)] {
+            let mut data = ptr::dangling_mut();
+            let mut size = usize::MAX;
+            let source = code.to_vec();
+            // SAFETY: source and the two output cells are valid for this call.
+            let status =
+                unsafe { graaljs_ts_config(source.as_ptr(), source.len(), &mut data, &mut size) };
+            drop(source);
+            assert_eq!(status, expected);
+            if status < 0 {
+                assert!(data.is_null() && size == 0);
+            } else {
+                assert!(!data.is_null() && size > 0);
+                // SAFETY: success and config diagnostics both publish an owned byte slice.
+                let bytes = unsafe { slice::from_raw_parts(data, size) };
+                if status == 0 {
+                    assert_eq!(bytes, super::super::config::parse("{}").unwrap());
+                } else {
+                    assert!(str::from_utf8(bytes).unwrap().contains("tsconfig"));
+                }
+            }
+            // SAFETY: release the exact original pair once, including null on failure.
+            unsafe { graaljs_ts_parse_free(data, size) };
+        }
+    }
+
+    #[test]
     fn failed_lowering_publishes_no_lease() {
         for (code, flags, expected) in [
             (&b"\xff"[..], 0, INVALID),
             (&b"42"[..], 3, INVALID),
             (&b"42"[..], 5, INVALID),
             (&b"42"[..], 7, INVALID),
+            (&b"42"[..], 13, INVALID),
+            (&b"42"[..], 16, INVALID),
             (&b"export {}"[..], 2, 1),
-            (&b"import 'ok'; export default new Foo()"[..], 1, 2),
+            (&b"import 'ok'; export default new Foo(...args)"[..], 1, 2),
             (&b"const x: = 1"[..], 0, 1),
             (&b"const x = 1; f(...xs)"[..], 0, 2),
         ] {

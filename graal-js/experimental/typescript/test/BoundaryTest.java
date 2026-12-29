@@ -38,7 +38,7 @@ final class BoundaryTest {
             var offsets = new TypeScript.Offsets("1", 1);
             op.set(ValueLayout.JAVA_INT, TsNativesFFM.IrOp_finish_OFFSET, 1);
             // A lone record cannot form a complete script. Also check unknown tags.
-            for (int tag = 1; tag <= 56; tag++) {
+            for (int tag = 1; tag <= 71; tag++) {
                 if (tag == 38) {
                     // A module containing just erased declarations can consist of its header.
                     continue;
@@ -79,14 +79,32 @@ final class BoundaryTest {
         var header = new Op(8, 0, 14, 9, 10);
         var body = new Op(12, 12, 14, 0, 0);
         var close = new Op(13, 13, 14, 0, 0);
+        malformedStream(function, new Op(69, 0, 14, 9, 0), body, close, new Op(5, 0, 14, 0, 0));
         malformedStream(function, header, body); // Missing scope close.
         malformedStream(function, header, new Op(12, 12, 14, 1, 0), close); // Arity mismatch.
         malformedStream(function, header, body, close, close);
         malformedStream(function, header, body, new Op(13, 12, 13, 0, 0));
         malformedStream(function, new Op(8, 0, 14, 9, Long.MAX_VALUE), body, close);
+        malformedStream("function f(x){}", new Op(8, 0, 15, 9, 10), new Op(9, 11, 12, 12, 2),
+                        new Op(12, 13, 15, 1, 0), new Op(13, 14, 15, 0, 0));
+        malformedStream("function f(this){}", new Op(8, 0, 18, 9, 10), new Op(63, 11, 15, 0, 1),
+                        new Op(12, 16, 18, 0, 0), new Op(13, 17, 18, 0, 0));
         malformedStream("f()", new Op(2, 0, 1, 0, 0), new Op(15, 0, 3, 1000, 0), new Op(5, 0, 3, 0, 0));
+        malformedStream("new C", new Op(2, 4, 5, 0, 0), new Op(61, 0, 5, 1, 0), new Op(5, 0, 5, 0, 0));
+        malformedStream("1!", new Op(1, 0, 1, 0, 0), new Op(59, 0, 2, 1, 0), new Op(5, 0, 2, 0, 0));
+        malformedStream("1 as number", new Op(1, 0, 1, 0, 0), new Op(56 | (255 << 8), 5, 11, 0, packed(0, 11)), new Op(5, 0, 11, 0, 0));
         malformedStream("1{}", new Op(1, 0, 1, 0, 0), new Op(14, 1, 3, 0, 0), new Op(13, 2, 3, 0, 0));
         malformedStream("x=>x", new Op(24, 0, 4, 0, 0), new Op(9, 0, 1, 1, 0), new Op(25, 3, 4, 1, 0), new Op(2, 3, 4, 0, 0));
+        var init = new Op(2, 10, 11, 0, 0);
+        var destructure = new Op(64, 0, 11, 1, packed(6, 9));
+        malformedStream("const {x}=o", init, destructure);
+        malformedStream("const {x}=o", init, new Op(65, 0, 11, Integer.MAX_VALUE, packed(6, 9)));
+        malformedStream("const {x}=o", init, destructure, new Op(66, 7, 8, 2, packed(7, 8)));
+        malformedStream("const {x}=o", init, destructure, new Op(66, 7, 8, 1, packed(10, 11)));
+        malformedStream("`x`", new Op(67, 0, 3, 0, 100));
+        malformedStream("`\\n`", new Op(67, 0, 4, 0, 2));
+        malformedStream("`\\n`", new Op(67, 0, 4, 0, 2), new Op(67, 0, 4, 4, 0x1_000a));
+        malformedStream("`x`", new Op(67, 0, 3, 0, 0), new Op(68, 0, 3, Integer.MAX_VALUE, 0));
         malformedStream("[]", new Op(35, 0, 2, Integer.MAX_VALUE, 0));
         malformedStream("{}", new Op(37, 0, 2, Integer.MAX_VALUE, 0));
         malformedStream("x.y", new Op(2, 0, 1, 0, 0), new Op(21, 0, 3, 1, 0));
@@ -177,7 +195,7 @@ final class BoundaryTest {
         for (int count : new int[]{-1, 0, 1, 3, Integer.MAX_VALUE}) {
             malformedStream(text, callee, new Op(51, 1, 4, count, packed(0, 6)), reference, name, call, expression);
         }
-        for (int tag : new int[]{50, 53, 54, 55}) {
+        for (int tag : new int[]{50, 53, 54, 55, 62}) {
             malformedStream(text, new Op(tag, 1, 4, 2, packed(0, 6)), reference, name);
         }
     }

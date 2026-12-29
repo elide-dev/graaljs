@@ -210,8 +210,8 @@ final class FlowTest {
             for (String code : List.of("[1,,2]", "[...values]", "({ ...box })", "({ __proto__: box })",
                             "break;", "continue;", "while (false) { const invalid = () => { break; }; }",
                             "box?.base", "box.plus?.(1)", "box.base++", "({ get x() { return 1; } })",
-                            "const escaped = 'a\\nb';", "for (const value of values) value;",
-                            "async (x = 1) => x", "(x = 1) => x", "(...xs) => xs", "({x}) => x", "(x?: number) => x",
+                            "for (const value of values) value;",
+                            "async (x = 1) => x", "(x = 1) => x", "(...xs) => xs", "({x}) => x",
                             "while (false) { return 1; }", "if (true) let invalid = 1;")) {
                 rejects(ts, code);
             }

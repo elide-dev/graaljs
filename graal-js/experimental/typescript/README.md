@@ -48,6 +48,12 @@ changes the binary result of `graaljs_ts_config`. Rebuild the native host
 and the Native Image companion when moving from ABI 12. The startup
 fingerprint check rejects mismatched libraries before parsing.
 
+For Elide, wait for the matching GraalJS tag and Maven artifacts. Update
+`graalvm.js` in `tools/deps.yaml` and run `tools/scripts/vendor-graaljs-typescript.mts`
+at that version in the same change. Keep the generated Native Image snapshot
+class with the rest of the vendored bindings. Verify the JVM and Native Image
+paths before shipping the host.
+
 If the host also uses Oxc for tooling, build both in one Cargo graph. Match
 the Git URL and exact `rev` in [Cargo.toml](Cargo.toml) across the host's
 Oxc dependencies and any workspace `[patch.crates-io]` entries. Cargo combines
@@ -362,8 +368,7 @@ tests, layout generator tests and the Java integration suite against debug and o
 libraries. The optimized run repeats the frontend suite with type hints
 enabled. Use `TS_RELEASE=1 TS_CHECK_HINTS=1 ./run.sh` to repeat both settings
 without rebuilding the debug library. `./check.sh` also runs [Trufflecheck](TRUFFLECHECK.md)
-on 33 frontend and 33 engine integration files. Changes to the 75 reviewed engine diagnostics
-or any new findings fail the check. The script runs locally after the mx
+on 33 frontend and 36 engine integration files. All 38 rules run as errors. The script runs locally after the mx
 build. It is independent of the default JS build and CI. For rapid iteration,
 `./run.sh` runs just the Java suite against one build. Test sources are separate from the runner.
 

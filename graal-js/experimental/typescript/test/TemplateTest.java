@@ -6,10 +6,11 @@ import org.graalvm.polyglot.Context;
 import org.graalvm.polyglot.PolyglotException;
 import org.graalvm.polyglot.Source;
 
+import com.oracle.js.parser.ir.CallNode;
 import com.oracle.js.parser.ir.ExpressionStatement;
 import com.oracle.js.parser.ir.TemplateLiteralNode;
 
-/** Compare untagged template values, evaluation order and source ranges with ordinary JavaScript. */
+/** Compare tagged and untagged template values, evaluation order and source ranges with ordinary JavaScript. */
 final class TemplateTest {
     private static Source oxc(String text) {
         return Source.newBuilder("ts", text, "template.ts").mimeType("application/typescript").buildLiteral();
@@ -59,8 +60,66 @@ final class TemplateTest {
         check(abrupt.execute(render).asBoolean(), "a Symbol must throw before the next substitution");
     }
 
+    private static void tagged(Context context) {
+        String text = "String.raw<number>`π${ 42 }\\n`";
+        var input = com.oracle.truffle.api.source.Source.newBuilder("ts", text, "tagged.ts").build();
+        var program = OxcProgram.parse(input);
+        var statement = (ExpressionStatement) program.root().getBody().getStatements().getFirst();
+        var call = (CallNode) statement.getExpression();
+        var literal = (TemplateLiteralNode.TaggedTemplateLiteralNode) call.getArgs().getFirst();
+        check(call.isTaggedTemplateLiteral() && call.getStart() == 0 && call.getFinish() == text.length(), call);
+        check(text.substring(literal.getStart(), literal.getFinish()).equals("`π${ 42 }\\n`"), literal);
+        check(text.substring(call.getArgs().get(1).getStart(), call.getArgs().get(1).getFinish()).equals("42"), call);
+        var spans = literal.getRawStrings().stream().map(part -> text.substring(part.getStart(), part.getFinish())).toList();
+        check(spans.equals(List.of("`π${", "}\\n`")), spans);
+        check(program.types().stream().anyMatch(t -> t.span().text(text).equals("number")), program.types());
+        check(context.eval(oxc(text)).asString().equals("π42\\n"), text);
+
+        for (String code : List.of(
+                        "String.raw``", "String.raw`abc`", "String.raw`π${1}🚀${2}`",
+                        "String.raw`\\n\\t\\x41\\u{1f680}\\`\\${raw}`", "String.raw`a\r\nb\rc\\\r\nd`",
+                        "String.raw`\\8${String.raw`\\xGG`}\\u{110000}`",
+                        "(s => JSON.stringify([s, s.raw]))`π\\n${42}\\\r\n\\t`",
+                        "(s => JSON.stringify([s, s.raw]))`\\8${42}\\xGG${42}\\u{110000}`")) {
+            String expected = context.eval("js", code).asString();
+            String actual = context.eval(oxc(code)).asString();
+            check(expected.equals(actual), code + " expected " + expected + " got " + actual);
+        }
+        var apply = context.eval(oxc("((get: Factory, next: Producer) => get().tag<number>`a${next()}${next()}b`)"));
+        var probe = context.eval("js", """
+                        run => {
+                            const events = [];
+                            const token = Symbol();
+                            const host = {
+                                get tag() {
+                                    events.push('tag');
+                                    return function (strings, a, b) {
+                                        events.push('call');
+                                        return this === host && a === token && b === token && strings.join('/') === 'a//b';
+                                    };
+                                }
+                            };
+                            const result = run(() => { events.push('get'); return host; }, () => { events.push('arg'); return token; });
+                            return result && events.join() === 'get,tag,arg,arg,call';
+                        }
+                        """);
+        check(probe.execute(apply).asBoolean(), "tag receiver, order and uncoerced symbols");
+        var site = context.eval(oxc("() => (s => s)`a\\n${42}b`"));
+        var distinct = context.eval(oxc("() => (s => s)`a\\n${42}b` /* distinct site */"));
+        var identity = context.eval("js", """
+                        (site, distinct) => {
+                            const strings = site();
+                            return Object.isFrozen(strings) && Object.isFrozen(strings.raw) &&
+                                   strings === site() && strings !== distinct() && strings[0] === 'a\\n' && strings.raw[0] === 'a\\\\n';
+                        }
+                        """);
+        check(identity.execute(site, distinct).asBoolean(), "template site identity and frozen raw strings");
+        check(context.eval(oxc("(undefined => (s => typeof s[0])`\\8`)(42)")).asString().equals("undefined"), "invalid escape with shadowed undefined");
+    }
+
     static void run(Context context) {
         ranges();
+        tagged(context);
         for (String code : List.of(
                         "``", "`plain 🚀`", "`${1 + 2}${3}${-0}`", "`${false}/${null}/${undefined}`",
                         "`before ${`inner ${42}`} after`", "`line\r\nbreak\rafter`", "`\\\n`",
@@ -85,7 +144,7 @@ final class TemplateTest {
         check(values.getArrayElement(1).asString().equals("cooked\nπ"), "cooked literal expired");
         check(values.getArrayElement(2).asString().equals("plain template"), "template expired");
         coercion(context);
-        for (String invalid : List.of("String.raw`x`", "tag`x${1}`", "`\\8`", "`\\xGG`", "`\\u{110000}`", "`${`", "('\\xGG')", "('\\u{110000}')")) {
+        for (String invalid : List.of("tag?.`x`", "tag`x${1}", "`\\8`", "`\\xGG`", "`\\u{110000}`", "`${`", "('\\xGG')", "('\\u{110000}')")) {
             try {
                 context.parse(oxc(invalid));
                 throw new AssertionError("Unexpected template acceptance " + invalid);
@@ -93,6 +152,6 @@ final class TemplateTest {
                 check(error.isSyntaxError() && !error.isInternalError(), error);
             }
         }
-        System.out.println("PASS untagged template values, spans, cooked escapes and coercion order");
+        System.out.println("PASS tagged and untagged template values, spans, cooked escapes and coercion order");
     }
 }

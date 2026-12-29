@@ -46,7 +46,7 @@ uses `await(42)` to select ES module execution even with CommonJS enabled.
 trusted programs. `--inspect` prints the type tree and three numeric guard
 candidates for `example.ts` without executing it. After frontend changes,
 rerun just the command of interest. Cargo generates Rust ABI checks and Java
-FFM bindings from [typescript.seam](typescript.seam) (ABI 11).
+FFM bindings from [typescript.seam](typescript.seam) (ABI 12).
 [generate-layout.py](generate-layout.py) uses offline Cargo metadata to find the
 exact Oxc Git dependency. It reads the fork's `ast_tools` layout assertions,
 enum definitions, arena vector layout and raw-transfer discriminants. A source
@@ -63,10 +63,23 @@ NODE_TS_FIXTURES="$HOME/workspace/testsuite/suites/node/test/fixtures/typescript
 The no-argument runner tests Oxc AST execution, strip and typed erasure on the AST and
 bytecode interpreters. When `NODE_TS_FIXTURES` is set, the harness walks
 all `.ts`, `.mts` and `.cts` files there. The current Node snapshot has
-77 files. Each mode accepts 71 and returns a guest syntax error for six.
-These checks parse individual files without linking or executing them.
-The six cases cover invalid syntax, enums, namespaces, parameter properties,
-decorators and an unpromoted `.cts` with runtime module syntax.
+77 files. The AST reader accepts 75. The two expected syntax errors cover
+invalid input and an unpromoted `.cts` with runtime ES module syntax.
+Strip and typed accept 71. Their four additional rejections cover enums,
+namespaces, parameter properties and decorators. The checks parse individual
+files without linking or executing them.
+
+For additional local coverage, pass a newline-separated list of UTF-8 paths
+to `./run.sh --corpus`. The runner uses the CommonJS-capable entry grammar
+and the dedicated declaration parser for `.d.ts`, `.d.mts` and `.d.cts`.
+It reports accepted counts by extension, prints each rejection and fails on
+any rejection or an empty list. This does not test linking or execution.
+
+```sh
+find /path/to/sources -type f \
+  \( -name '*.ts' -o -name '*.mts' -o -name '*.cts' -o -name '*.tsx' \) \
+  -print | TS_RELEASE=1 ./run.sh --corpus
+```
 
 The version pinned by the comparison suite is Bun 1.5.0. `./check.sh` uses
 the local mise installation when available. Set `TS_BUN` to an absolute path
@@ -117,8 +130,8 @@ and jumps outside their bodies.
 
 Oxc's parser needs syntax, spans and identifier hashes for semantic analysis.
 The standalone build disables its optional regular expression AST. GraalJS
-validates regex patterns after erasure. The AST reader rejects regex
-literals. The frontend uses no transformer, code generator, linter, CFG or
+validates the pattern and flags of regex literals under the current context's
+parser options before translation. The frontend uses no transformer, code generator, linter, CFG or
 serialized AST. Oxc's AST crate still depends on regular expression types.
 
 ## Configure a context
@@ -128,7 +141,9 @@ The CLI uses this MIME type by default. `application/typescript+module`
 forces module grammar. These entry points read Oxc's AST once and report
 unsupported syntax as a guest syntax error. There is no erasure retry.
 
-Plain `ts` input with no MIME type keeps the stripping default. Use
+Plain `ts` input with no MIME type keeps the stripping default for `.ts`,
+`.mts` and `.cts`. A `.tsx` filename selects the Oxc JSX grammar and a strict
+module unless the caller explicitly requests an erasure MIME type. Use
 `ts.mode=typed` to retain type information during erasure or `ts.mode=strip`
 to omit it. Explicit MIME types take precedence. To migrate an embedder,
 remove `ts.mode=direct` and replace `application/typescript+ir` with
@@ -142,7 +157,7 @@ the immutable projection of Oxc's `TsConfig` directly.
 
 ```java
 var options = new TypeScriptConfig.CompilerOptions(
-    true, "./src", Map.of("@app/*", List.of("./*")), List.of(".native", ""));
+    true, "./src", Map.of("@app/*", List.of("./*")), List.of(".native", ""), "preact");
 var project = new TypeScriptConfig(options);
 try (var context = Context.newBuilder("js", "ts")
         .options(project.options("/project"))
@@ -168,6 +183,7 @@ runtime effect. Strip and typed modes pass their erased text to GraalJS.
 | `verbatimModuleSyntax` | Defaults to false. Set true to keep value imports, dependency initialization and link checks even for unused bindings. Explicit type-only specifiers still disappear. |
 | `baseUrl` | Base directory for bare file lookups after alias targets fail, relative to the configuration directory. Without it, alias targets use the configuration directory and unmapped names go to GraalJS. |
 | `paths` | Prefer an exact match, then the longest prefix before a single wildcard. Equal prefixes follow declaration order. Try replacement paths in order. `${configDir}` can anchor a target at the project root. Use `LinkedHashMap` when order matters. |
+| `jsxImportSource` | Package or path for the automatic JSX runtime. Defaults to `react`, including with the four-argument `CompilerOptions` constructor. |
 | `moduleSuffixes` | Probe in order before each extension. `[".native", ""]` tries `file.native.mts` before `file.mts`. Omitting the empty string from a nonempty list excludes the original file. An empty list disables suffix probing. |
 
 The same project settings apply across the frontend's graph, including
@@ -180,8 +196,8 @@ example is a host decision. It is unnecessary for in-memory scripts.
 
 `./check.sh` checks Rust formatting, Clippy with warnings as errors, native
 tests, layout generator tests and the Java integration suite against debug and optimized native
-libraries. It also runs [Trufflecheck](TRUFFLECHECK.md) on 22 frontend and
-13 engine integration files. Changes to the 51 reviewed engine diagnostics
+libraries. It also runs [Trufflecheck](TRUFFLECHECK.md) on 31 frontend and
+15 engine integration files. Changes to the 51 reviewed engine diagnostics
 or any new findings fail the check. The script runs locally after the mx
 build. It is independent of the default JS build and CI. For rapid iteration,
 `./run.sh` runs just the Java suite against one build. Test sources are separate from the runner.
@@ -196,7 +212,7 @@ build. It is independent of the default JS build and CI. For rapid iteration,
 | Borrowed data is bounded | OxcArenaTest checks invalid roots, out-of-range pointers, overflowing vectors, invalid WTF-8 and expired views. BoundaryTest checks truncated edits, bad spans, owner mismatches and parent indices. |
 | JS behavior agrees on the tested subset | FrontendTest compares 320 arithmetic programs with ordinary GraalJS on each interpreter, including NaN, infinity and signed zero. It also checks lexical scope, option guards, invalid syntax and source offsets. |
 | Functions preserve lexical state | FunctionTest compares with a separate JS realm using eager and lazy AST translation and bytecode execution. It covers shadowing, hoisting, mutable captures, argument order, missing arguments, temporal dead zones and writes to constants. |
-| Control flow and property operations preserve JS behavior | FlowTest compares 128 programs per eager AST, lazy AST and bytecode configuration. Cases include per-iteration captures, lexical `this`, short-circuit evaluation, receiver binding, evaluation order, Unicode strings and arrow name inference. It also checks thrown values, error classes and retained type spans. |
+| Control flow and property operations preserve JS behavior | FlowTest compares 163 programs per eager AST, lazy AST and bytecode configuration. Cases include per-iteration captures, lexical `this`, short-circuit evaluation, receiver binding, evaluation order, Unicode strings and arrow name inference. It also checks thrown values, error classes and retained type spans. |
 | Bytecode updates use the right parser | FunctionTest upgrades three live roots to complete instrumentation and calls the existing closure again. BytecodeSourceUnitTest exercises the generic handoff with a display source that cannot be parsed as JS. |
 | Type information cannot change execution | GenericsTest compares detached metadata against typed erasure and checks that erasure preserves values, arity, receivers and evaluation order. FunctionTest passes a string to a number-annotated function and checks JS concatenation. |
 | Type codes agree across the seam | Both paths use the generated Oxc AstType table. Rust asserts the discriminants and Java validates every ID before the lease expires. |
@@ -207,7 +223,10 @@ build. It is independent of the default JS build and CI. For rapid iteration,
 | Synchronous loads never start a static graph with top-level await | RequireModuleTest checks early CommonJS and ES side effects, retries after successful async import, cycles, cached errors, live namespace identity and the `__esModule` marker. |
 | Settings are context-local | ConfigTest, ConfigImportTest and ConfigResolutionTest exercise JSONC, typed records, malformed buffers, shared engines and sources, suffix exclusions, aliases, JSON attributes, link errors and synchronous preflight. |
 | Erased syntax keeps runtime semantics | AssertionTest, ConstructorTest, ParameterTest, FunctionExpressionTest, TemplateTest and DestructuringTest cover receivers, evaluation order, source spans, arity, recursion, string coercion and binding initialization. MixedSpecifierTest checks erasure alongside real ES module evaluation. |
-| No parser fallback | ConfigTest verifies that a spread call accepted by erasure still fails explicitly on the AST path. |
+| Runtime TypeScript declarations | ClassTest, EnumTest, NamespaceTest and AliasTest exercise declaration order, private names, inheritance, merges, shadowing, alias elision and CommonJS identity. |
+| Declaration metadata | DeclarationTest checks source offsets, detached signatures, overloads and ambient erasure. TypeExportTest verifies that type-only names never create runtime exports. |
+| JSX evaluation | JsxTest uses a local runtime and a Bun comparison to check imports, keys, spread, children, namespaces, entities and scope. |
+| No parser fallback | ConfigTest verifies that an unsupported import phase produces a syntax error on the AST path. |
 
 For each new syntax form, add a positive execution comparison, an invalid
 or unsupported neighbor and a source-range test. Prefer Oxc schema access
@@ -283,32 +302,52 @@ with GraalJS CommonJS enabled. Both use the same Oxc parser and GraalJS translat
 
 | Area | Supported syntax |
 | --- | --- |
-| Declarations | Named ordinary and async functions at script or function-body level, including nested and forward declarations. Single-name `const` and `let` bindings, including uninitialized `let`. Flat object patterns with identifier keys and aliases, including exported bindings. |
-| Scopes | Braced blocks, shadowing, captures across multiple functions and mutable captured bindings. |
-| Functions | Named and anonymous function expressions, optional positional parameters, erased `this` receivers, optional return annotations, bare or valued returns, fallthrough and higher-order calls. Expression and block arrows, including async arrows, capture lexical `this`. |
-| Control flow | `if` and `else`, `while`, `do…while`, classic `for` with per-iteration bindings, unlabeled `break` and `continue`, `throw` and empty statements. |
-| Expressions | Numbers, booleans, `null`, unescaped names, strings with escapes, untagged templates with up to 128 substitutions, `this`, grouping, arithmetic, relational and equality comparisons, ternaries, short-circuit logic, nullish coalescing, unary `+ - ! ~` and prefix or postfix updates on names. |
-| Objects and calls | Dense arrays, object literals with static identifier keys and shorthand, dot and computed property reads, plain assignment to names and properties, ordinary and chained calls, `new` with optional type arguments, and method calls preserving the receiver. |
+| Declarations and scopes | `var`, `let`, `const`, nested array and object patterns, defaults, computed keys, rest, multiple declarators, shadowing and closures. Block functions follow the applicable strictness and Annex B settings. |
+| Functions | Ordinary, async, generator and async generator functions, arrows, directives, `arguments`, optional and default parameters, erased receivers, `new.target`, overload signatures and direct JS `eval`. |
+| Control flow | Conditionals, loops including `for…in`, `for…of` and `for await…of`, labels, jumps, `switch`, `throw`, `try`, `catch`, `finally` and `debugger`. Resource management uses the GraalJS option for `using` and `await using`. |
+| Expressions | Literals including regex and bigint, escaped identifiers, tagged templates, sequence, comparison, arithmetic, logical and assignment operators, updates, optional chains, instantiation expressions and spread. |
+| Objects and classes | Methods, accessors, computed keys, prototype definitions, constructors, parameter properties, fields, private names, static blocks, inheritance, `super`, standard decorators and auto-accessors. Type-only members disappear. |
+| TypeScript declarations | Enums including reverse mappings and materialized const enums. Namespaces including dotted declarations, merges, live mutable exports and lexical shadowing. Qualified aliases, `import X = require(…)` and CommonJS `export =`. |
+| TSX | Intrinsic and component tags, generic components, dotted names, fragments, text and entities, expression children, spreads, attributes and keys. |
 | ES modules | Static named, default, namespace and side-effect imports. Exported bindings, aliases, re-exports, star and namespace exports, default expressions, named and anonymous default functions, quoted external names and `import.meta`. Imports and re-exports can use `with` attributes. |
 | Async execution | `await` in async functions, async arrows and at module top level. Dynamic `import(specifier)` and `import(specifier, options)`, including JSON import attributes. |
 | CommonJS | Lexical wrapper parameters, top-level `this` and `return`, `module.exports`, `require` (including synchronous ES modules) and `require.resolve`. Hashbangs preserve the original source offsets. |
 | Generics | Type parameters on ordinary and async functions and arrows, including constraints and defaults. Explicit call type arguments, nested type applications and qualified names. Top-level type aliases and interfaces, including `export type Name = …` and `export interface Name …`. |
 | Annotations | Primitive and literal types, references, arrays, tuples, unions, intersections, object and function types. Indexed access, mapped and conditional types, `infer`, type predicates and queries. Assertions with `as`, `satisfies`, `!` and angle brackets. Annotations never constrain incoming or returned JS values. |
 
-The subset excludes block-level function declarations, duplicate bindings,
-directives, `arguments`, `eval`, rest or default value parameters,
-generators, spread, optional chaining, array or nested patterns,
-destructured parameters, pattern defaults and patterns in loop headers,
-compound assignment, `for…in`, `for…of`, `switch` and `try`. Object literal
-methods, accessors and `__proto__` keys are unsupported. Tagged templates and escaped unquoted identifiers
-remain unsupported. Standalone instantiation expressions such
-as `const specialized = identity<number>` and namespaces are unsupported.
+This is a runtime frontend. Oxc checks syntax and binding rules. It does
+not check the assignability of TypeScript types. No downlevel target,
+legacy parameter decorators, emitted decorator metadata or V8 intrinsics
+are implemented. Oxc rejects `with` in TypeScript, including scripts.
+Reserved import phases and unsupported syntax raise guest syntax errors.
 The frontend rejects named script arguments, forced strict mode on scripts,
 legacy const-as-var and ECMAScript versions before ES2021.
 Function source reflection preserves the original TypeScript
 text, including annotations.
 
+### TSX runtime
+
+Use a `.tsx` filename for JSX. The frontend generates ordinary GraalJS
+calls to the automatic runtime and imports only the helpers in use from
+`<jsxImportSource>/jsx-runtime`. Single children use `jsx`, multiple or
+spread children use `jsxs`, and fragments use `Fragment`. A `key` after
+a spread selects `createElement` from the base source to preserve precedence.
+The host supplies the runtime via normal module resolution. No packages
+are installed. JSX text and attributes use Oxc's named entity table.
+
+The automatic runtime is fixed for this frontend. Classic factory settings,
+development helpers and per-file JSX pragmas are outside this configuration.
+See [JsxTest](test/JsxTest.java) for a minimal standalone runtime.
+
 ### Erasure and retained type information
+
+`TypeScript.declarations(text)` uses Oxc's declaration grammar and returns
+a detached list of type nodes for a declaration file, including each whole
+signature. It never resolves imports or produces executable code. The CLI
+uses it for `--inspect` on `.d.ts`, `.d.mts` and `.d.cts`. Executable entry
+points still apply ordinary runtime grammar. Oxc diagnostics apply even in
+the presence of TypeScript checker suppression comments.
+
 
 In [modules/generics.mts](modules/generics.mts), `read<number>(load<number>(42))`
 calls each function with one value argument. Type arguments disappear before
@@ -332,7 +371,7 @@ Both support mixed specifiers such as `import { type T, make } from './factory'`
 
 | Input | Execution |
 | --- | --- |
-| `.mts` or `application/typescript+module` | Strict ES module. A `.cts` source must contain top-level `await` to use the module MIME type. |
+| `.mts`, `.tsx` or `application/typescript+module` | Strict ES module. A `.cts` source must contain top-level `await` to use the module MIME type. |
 | `.ts` with static import, export or `import.meta` | Strict ES module, including when all imports are erased. |
 | `.ts` or `.cts` with top-level `await` | Strict ES module, including when CommonJS is enabled. |
 | `.ts` without module syntax, or `.cts` without top-level `await` | GraalJS CommonJS when the host enables `js.commonjs-require`. Otherwise script evaluation. A `.cts` source here permits erased type-only declarations and rejects runtime static ES imports and exports. |
@@ -359,9 +398,9 @@ enable `js.esm-eval-returns-exports`. CommonJS evaluation returns
   keys and the older `assert` form are rejected. An unused value import
   still checks the attributes option even when it issues no load. Explicit
   type-only requests disappear before that check.
-* For local paths, prefer an exact file. Try suffixes `.mts`, `.ts`, `.mjs`,
-  `.js` in order, then map a missing `.js` to `.ts` or `.mts`, or a missing
-  `.mjs` to `.mts`. Try directory indexes last. A trailing slash selects the
+* For local paths, prefer an exact file. Try suffixes `.mts`, `.ts`, `.tsx`,
+  `.mjs`, `.js` in order. Map a missing `.js` to `.ts`, `.tsx` or `.mts`,
+  a missing `.jsx` to `.tsx`, and a missing `.mjs` to `.mts`. Try directory indexes last. A trailing slash selects the
   directory. With CommonJS enabled, `.cts` and `.cjs` follow the other
   suffixes, and a missing `.cjs` can select `.cts`. Unmapped packages and host
   hooks stay with the GraalJS resolver. The Bun 1.5.0 comparisons cover
@@ -371,7 +410,7 @@ enable `js.esm-eval-returns-exports`. CommonJS evaluation returns
   objects, executes the wrapper, and caches by file in the current realm.
   A failed initialization removes its partial entry from that cache. Imported
   `.cts` files use GraalJS's CommonJS bridge unless promoted by top-level
-  `await`. Imported `.ts` and `.mts` files in an ES graph use module grammar.
+  `await`. Imported `.ts`, `.tsx` and `.mts` files in an ES graph use module grammar.
 * `import()` on its own leaves scripts and CommonJS wrappers in their
   original mode. The executing function keeps its source as the referrer,
   including after its parent returns. GraalJS runs the promise jobs and
@@ -412,7 +451,9 @@ enable `js.esm-eval-returns-exports`. CommonJS evaluation returns
    cannot promote a script. A script binding named `await` or a CommonJS
    top-level return can require another parse with the original grammar.
 2. Oxc's arena contains the checked program, optional type facts, and a
-   sparse list of byte offsets for unused import bindings. Myna exposes
+   sparse list of byte offsets for elided imports, aliases and local type
+   exports. For namespaces it also maps references to the relevant receiver
+   using Oxc scopes and symbol identities. Myna exposes
    these through one lease. `SegmentOxcMemory` maps used chunks as read-only
    segments. Cooked strings can also reference the original source. The
    reader uses its UTF-16 offsets or decodes Oxc's WTF-8, preserving
@@ -491,7 +532,7 @@ whole and mixed type-only imports and exports. Runtime imports or exports select
 module mode, as does an .mts name. A .cts name rejects runtime ESM syntax.
 The file loader and CommonJS integration described above apply to Oxc
 AST execution. Strip and typed modes still delegate the erased text to the JS parser.
-TSX and type checking remain unsupported.
+Type checking is outside the frontend.
 
 Strip and typed modes exclude enums, namespaces, decorators, parameter
 properties and TSX. Strip and typed modes also conservatively
@@ -508,8 +549,8 @@ With a GraalVM JDK 25.7 selected via `JAVA_HOME`, run
 [Native Image reader](svm/SvmOxcMemory.java) with Haswell instructions.
 It pins UTF-8 input through release, checks the same descriptor and follows
 the root, binding, type and numeric literal via direct word loads. It also
-checks typed and strip projections, rejects an expired borrow and reads an
-ES module with an anonymous default async arrow and an unused import.
+checks typed, strip and declaration projections, opens a TSX module,
+rejects an expired borrow and reads an ES module with an anonymous default async arrow and an unused import.
 It runs on both a platform thread and a continuation-backed virtual thread.
 The smoke test links the Rust shared library and excludes the GraalJS engine.
 

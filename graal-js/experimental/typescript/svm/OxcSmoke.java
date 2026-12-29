@@ -19,6 +19,8 @@ final class OxcSmoke {
     private static final int MODULE = 1;
     private static final int STRIP = 16;
     private static final int TYPED = 32;
+    private static final int TSX = 65;
+    private static final int DECLARATIONS = 128;
 
     @CFunction("ts_allocator_contains")
     private static native int inMimalloc(PointerBase address);
@@ -56,6 +58,8 @@ final class OxcSmoke {
             for (int flags : new int[]{AUTO, STRIP, TYPED}) {
                 parse("const π: number = 42; π", flags, view, slot);
             }
+            parse("export const answer: number;", DECLARATIONS, view, slot);
+            parse("const node = <Box<number> answer={42}/>;", TSX, view, slot);
             parse("import { unused } from './absent'; export default async () => await 42", MODULE, view, slot);
         } finally {
             UnmanagedMemory.free(view);
@@ -101,6 +105,22 @@ final class OxcSmoke {
             try {
                 require(view.layoutId() == LAYOUT_ID && view.status() == 0);
                 require(inMimalloc(arena) != 0);
+                if (flags == DECLARATIONS) {
+                    require(view.root().isNull() && view.editCount() == 0 && view.factCount() > 0);
+                    var declaration = TsNatives.OxcView_factsAt(view, 0);
+                    require(declaration.parent() == -1 && kind(declaration.kind()).equals("ExportDeclaration"));
+                    return;
+                }
+                if (flags == TSX) {
+                    require(view.root().isNonNull() && view.isModule() == 1 && view.factCount() > 0);
+                    try (var memory = SvmOxcMemory.borrow(view)) {
+                        long body = view.root().rawValue() + Program.body;
+                        require(memory.length(body) == 1);
+                        long entry = memory.elements(body, 1, Statement.SIZE, Statement.ALIGN);
+                        require(memory.u8(entry) == Statement.VariableDeclaration);
+                    }
+                    return;
+                }
                 if (flags == AUTO || flags == MODULE) {
                     require(inMimalloc(view.root()) != 0);
                 }

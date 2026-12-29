@@ -69,7 +69,7 @@ interface TypeScriptResolver extends NpmCompatibleESModuleLoader.ModuleFormatRes
     default JSModuleRecord createImportedModule(JSRealm realm, JSModuleLoader loader, Source source, String url) {
         var context = realm.getContext();
         String path = OxcProgram.fileName(source);
-        if (path.endsWith(".ts") || path.endsWith(".mts") || path.endsWith(".cts")) {
+        if (path.endsWith(".ts") || path.endsWith(".tsx") || path.endsWith(".mts") || path.endsWith(".cts")) {
             try {
                 boolean preserve = TypeScriptLanguage.paths().options().verbatimModuleSyntax();
                 var program = path.endsWith(".cts") ? OxcProgram.parse(source, false, preserve) : OxcProgram.parseDependency(source, preserve);

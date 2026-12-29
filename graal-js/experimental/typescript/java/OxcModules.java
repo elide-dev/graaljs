@@ -11,7 +11,6 @@ import java.util.List;
 
 import com.oracle.js.parser.Token;
 import com.oracle.js.parser.TokenType;
-import com.oracle.js.parser.ir.FunctionNode;
 import com.oracle.js.parser.ir.IdentNode;
 import com.oracle.js.parser.ir.Module;
 import com.oracle.js.parser.ir.Module.ModuleRequest;
@@ -29,18 +28,37 @@ final class OxcModules {
     private final OxcMemory memory;
     private final MemorySegment unused;
     private ModuleEntries entries;
+    private final Scope moduleScope;
+    private final java.util.Set<String> declarations = new java.util.HashSet<>();
     private long cursor;
+    private long erasedDefault;
 
-    OxcModules(OxcScript script, MemorySegment unused) {
+    OxcModules(OxcScript script, MemorySegment unused, Scope moduleScope) {
+        this.moduleScope = moduleScope;
         this.script = script;
         this.memory = script.memory;
         this.unused = unused;
         require(unused.byteSize() % JAVA_INT.byteSize() == 0);
     }
 
+    void jsxImport(TruffleString local, TruffleString imported, TruffleString source) {
+        if (!moduleScope.hasSymbol(local.toJavaStringUncached())) {
+            if (entries == null) {
+                entries = new ModuleEntries();
+            }
+            var request = ModuleRequest.create(source);
+            entries.request(request);
+            entries.addImport(moduleScope, request, local, imported);
+        }
+    }
+
     void header(Scope scope, long stmt, int length) {
         for (int i = 0; i < length; i++, stmt += Statement.SIZE) {
             int tag = memory.u8(stmt);
+            if (tag == Statement.TSImportEqualsDeclaration) {
+                consumeUnused(memory.i64(stmt + Statement.PAYLOAD) + TSImportEqualsDeclaration.id + BindingIdentifier.span);
+                continue;
+            }
             if (tag < Statement.ImportDeclaration) {
                 continue;
             }
@@ -67,10 +85,17 @@ final class OxcModules {
                 }
                 case Statement.ExportDeclaration -> declaration(node + ExportDeclaration.declaration);
                 case Statement.ExportDefaultDeclaration -> {
+                    if (consumeUnused(node + ExportDefaultDeclaration.span)) {
+                        erasedDefault = node;
+                        continue;
+                    }
                     long value = node + ExportDefaultDeclaration.declaration;
-                    entries.defaultExport(memory.u8(value) == ExportDefaultDeclarationKind.FunctionDeclaration
-                                    ? functionName(memory.i64(value + ExportDefaultDeclarationKind.PAYLOAD), true)
-                                    : Module.DEFAULT_EXPORT_BINDING_NAME);
+                    long decl = memory.i64(value + ExportDefaultDeclarationKind.PAYLOAD);
+                    entries.defaultExport(switch (memory.u8(value)) {
+                        case ExportDefaultDeclarationKind.FunctionDeclaration -> functionName(decl, true);
+                        case ExportDefaultDeclarationKind.ClassDeclaration -> className(decl);
+                        default -> Module.DEFAULT_EXPORT_BINDING_NAME;
+                    });
                 }
             }
         }
@@ -92,9 +117,15 @@ final class OxcModules {
                             typeExports(memory, node + ExportFromDeclaration.specifiers);
             case Statement.ExportNamedDeclaration -> memory.u8(node + ExportNamedDeclaration.export_kind) == ImportOrExportKind.Type ||
                             typeExports(memory, node + ExportNamedDeclaration.specifiers);
+            case Statement.ExportDefaultDeclaration -> {
+                long value = node + ExportDefaultDeclaration.declaration;
+                yield memory.u8(value) == ExportDefaultDeclarationKind.TSInterfaceDeclaration ||
+                                memory.u8(value) == ExportDefaultDeclarationKind.FunctionDeclaration &&
+                                                memory.i64(memory.i64(value + ExportDefaultDeclarationKind.PAYLOAD) + Function.body) == 0;
+            }
             case Statement.ExportDeclaration -> {
                 int kind = memory.u8(node + ExportDeclaration.declaration);
-                yield kind == Declaration.TSTypeAliasDeclaration || kind == Declaration.TSInterfaceDeclaration;
+                yield script.erased(kind, memory.i64(node + ExportDeclaration.declaration + Declaration.PAYLOAD));
             }
             default -> false;
         };
@@ -125,6 +156,15 @@ final class OxcModules {
             }
         }
         return count != 0;
+    }
+
+    // Oxc lists erased import bindings and local exports in source order as UTF-8 byte offsets.
+    private boolean consumeUnused(long span) {
+        if (cursor < unused.byteSize() && unused.get(JAVA_INT, cursor) == memory.i32(span + Span.start)) {
+            cursor += JAVA_INT.byteSize();
+            return true;
+        }
+        return false;
     }
 
     private void imports(Scope scope, long node) {
@@ -164,9 +204,7 @@ final class OxcModules {
                 default -> throw OxcMemory.malformed();
             }
             var binding = name(local);
-            // The semantic pass lists unused value bindings in source order, in UTF-8 byte offsets.
-            if (cursor < unused.byteSize() && unused.get(JAVA_INT, cursor) == memory.i32(local + BindingIdentifier.span + Span.start)) {
-                cursor += JAVA_INT.byteSize();
+            if (consumeUnused(local + BindingIdentifier.span)) {
                 continue;
             }
             entries.addImport(scope, request, binding, imported);
@@ -181,7 +219,7 @@ final class OxcModules {
         int count = memory.length(specs);
         long spec = memory.elements(specs, count, ExportSpecifier.SIZE, ExportSpecifier.ALIGN);
         for (int i = 0; i < count; i++, spec += ExportSpecifier.SIZE) {
-            if (memory.u8(spec + ExportSpecifier.export_kind) == ImportOrExportKind.Type) {
+            if (memory.u8(spec + ExportSpecifier.export_kind) == ImportOrExportKind.Type || request == null && consumeUnused(spec + ExportSpecifier.span)) {
                 continue;
             }
             long local = spec + ExportSpecifier.local;
@@ -267,11 +305,33 @@ final class OxcModules {
         return name(id);
     }
 
+    private TruffleString className(long node) {
+        long id = node + OxcLayout.Class.id;
+        return memory.i64(id + BindingIdentifier.name) == 0 ? Module.DEFAULT_EXPORT_BINDING_NAME : name(id);
+    }
+
     private void declaration(long declaration) {
         long node = memory.i64(declaration + Declaration.PAYLOAD);
         switch (memory.u8(declaration)) {
+            case Declaration.TSEnumDeclaration, Declaration.TSNamespaceDeclaration -> {
+                var binding = name(node + (memory.u8(declaration) == Declaration.TSEnumDeclaration ? TSEnumDeclaration.id : TSNamespaceDeclaration.id));
+                // An enum or namespace can reopen its own declaration or augment a function or class.
+                if (declarations.add(binding.toJavaStringUncached())) {
+                    entries.local(binding, binding);
+                }
+            }
+            case Declaration.TSImportEqualsDeclaration -> {
+                var binding = name(node + TSImportEqualsDeclaration.id);
+                entries.local(binding, binding);
+            }
+            case Declaration.ClassDeclaration -> {
+                var binding = className(node);
+                declarations.add(binding.toJavaStringUncached());
+                entries.local(binding, binding);
+            }
             case Declaration.FunctionDeclaration -> {
                 var binding = functionName(node, false);
+                declarations.add(binding.toJavaStringUncached());
                 entries.local(binding, binding);
             }
             case Declaration.VariableDeclaration -> {
@@ -280,32 +340,17 @@ final class OxcModules {
                 long item = memory.elements(declarations, count, VariableDeclarator.SIZE, VariableDeclarator.ALIGN);
                 for (int i = 0; i < count; i++, item += VariableDeclarator.SIZE) {
                     long pattern = item + VariableDeclarator.id;
-                    if (memory.u8(pattern) == BindingPattern.ObjectPattern) {
-                        // The body pass validates the pattern. Only export local names, never property keys.
-                        long properties = memory.i64(pattern + BindingPattern.PAYLOAD) + ObjectPattern.properties;
-                        int size = memory.length(properties);
-                        long property = memory.elements(properties, size, BindingProperty.SIZE, BindingProperty.ALIGN);
-                        for (int j = 0; j < size; j++, property += BindingProperty.SIZE) {
-                            exportBinding(property + BindingProperty.value);
-                        }
-                    } else {
-                        exportBinding(pattern);
-                    }
+                    OxcPatterns.names(script, pattern, 0, id -> entries.local(id.getNameTS(), id.getNameTS()));
                 }
             }
             default -> throw unsupported();
         }
     }
 
-    private void exportBinding(long pattern) {
-        if (memory.u8(pattern) != BindingPattern.BindingIdentifier) {
-            throw unsupported();
-        }
-        var binding = name(memory.i64(pattern + BindingPattern.PAYLOAD));
-        entries.local(binding, binding);
-    }
-
     boolean statement(Scope scope, int tag, long node, int depth, OxcScript.Statements result) {
+        if (tag == Statement.ExportDefaultDeclaration && node == erasedDefault || erased(script, tag, node)) {
+            return true;
+        }
         switch (tag) {
             case Statement.ImportDeclaration, Statement.ExportAllDeclaration, Statement.ExportNamedDeclaration, Statement.ExportFromDeclaration -> {
                 // The header pass registered these entries.
@@ -318,6 +363,8 @@ final class OxcModules {
                 long value = node + ExportDefaultDeclaration.declaration;
                 if (memory.u8(value) == ExportDefaultDeclarationKind.FunctionDeclaration) {
                     result.declare(OxcFunctions.declaration(script, scope, memory.i64(value + ExportDefaultDeclarationKind.PAYLOAD), depth, true));
+                } else if (memory.u8(value) == ExportDefaultDeclarationKind.ClassDeclaration) {
+                    result.items.add(OxcClasses.declaration(script, scope, memory.i64(value + ExportDefaultDeclarationKind.PAYLOAD), depth, true));
                 } else {
                     defaultExpression(scope, node, value, depth, result);
                 }
@@ -337,7 +384,7 @@ final class OxcModules {
         long token = expression.getToken();
         var name = new IdentNode(Token.recast(token, TokenType.IDENT), end, Module.DEFAULT_EXPORT_BINDING_NAME);
         OxcScript.declare(scope, name, Symbol.IS_LET);
-        var init = expression instanceof FunctionNode fn && fn.isAnonymous() ? fn.setName(null, Module.DEFAULT_NAME) : expression;
+        var init = OxcExpressions.inferName(Module.DEFAULT_NAME, expression);
         result.items.add(new VarNode(script.input.getLineNumber(start), Token.recast(token, TokenType.LET), end, name, init, VarNode.IS_LET | VarNode.IS_EXPORT));
     }
 }

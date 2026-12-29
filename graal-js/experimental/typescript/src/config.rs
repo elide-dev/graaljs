@@ -20,7 +20,7 @@ pub(super) fn parse(source: &str) -> Result<Vec<u8>, String> {
 
 fn string(out: &mut Vec<u8>, text: &str) -> Result<(), String> {
     if text.contains('\0') {
-        return Err("NUL in tsconfig path".into());
+        return Err("NUL in tsconfig string".into());
     }
     word(out, text.len() as u32);
     out.extend_from_slice(text.as_bytes());
@@ -57,6 +57,11 @@ fn encode(options: &CompilerOptions) -> Result<Vec<u8>, String> {
     } else {
         word(&mut out, u32::MAX);
     }
+    let jsx_import_source = options.jsx_import_source.as_deref().unwrap_or("react");
+    if jsx_import_source.is_empty() {
+        return Err("Expected a nonempty jsxImportSource".into());
+    }
+    string(&mut out, jsx_import_source)?;
     Ok(out)
 }
 
@@ -72,6 +77,7 @@ mod tests {
                 "verbatimModuleSyntax": true, "baseUrl": "π",
                 "paths": {"z": ["./z"], "a": ["./a", "./b"]},
                 "moduleSuffixes": [".x", ""],
+                "jsxImportSource": "preact",
                 "noEmit": true,
             },
         }"#;
@@ -85,9 +91,10 @@ mod tests {
             &[3],
             &[2, 2],
             &[0],
+            &[6],
         ]
         .into_iter()
-        .zip(["π", "z", "./z", "a", "./a", "./b", ".x", ""])
+        .zip(["π", "z", "./z", "a", "./a", "./b", ".x", "", "preact"])
         {
             for &value in part.0 {
                 word(&mut expected, value);
@@ -95,6 +102,10 @@ mod tests {
             expected.extend_from_slice(part.1.as_bytes());
         }
         assert_eq!(parse(input).unwrap(), expected);
+        assert_eq!(
+            parse("{}").unwrap(),
+            parse(r#"{"compilerOptions":{"jsxImportSource":"react"}}"#).unwrap()
+        );
         assert_eq!(
             parse("\u{feff}{}").unwrap(),
             parse(r#"{"compilerOptions": {"baseUrl": null}}"#).unwrap()
@@ -104,6 +115,9 @@ mod tests {
             r#"{"references":[{"path":"../project"}]}"#,
             r#"{"compilerOptions":{"paths":{"k":true}}}"#,
             r#"{"compilerOptions":{"baseUrl":"\u0000"}}"#,
+            r#"{"compilerOptions":{"jsxImportSource":""}}"#,
+            r#"{"compilerOptions":{"jsxImportSource":"x\u0000y"}}"#,
+            r#"{"compilerOptions":{"jsxImportSource":42}}"#,
             r#"{"compilerOptions":{"verbatimModuleSyntax":"false"}}"#,
             "{",
         ] {

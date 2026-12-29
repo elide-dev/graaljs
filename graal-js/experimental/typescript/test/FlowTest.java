@@ -18,6 +18,10 @@ final class FlowTest {
                     function receiver() { order = order * 10 + 1; return box; }
                     function method() { order = order * 10 + 2; return key; }
                     function argument() { order = order * 10 + 3; return 2; }
+                    let closed = 0;
+                    function* closable() {
+                        try { yield 42; yield 17; } finally { closed++; }
+                    }
                     function unreachable() { throw new Error('unexpected evaluation'); }
                     """;
 
@@ -46,6 +50,41 @@ final class FlowTest {
                     "let stop = 0; for (;;) { if (++stop === 3) break; } stop",
                     "let a; let b; for (let k = 0; k < 2; ++k) { if (k) b = () => k; else a = () => k; } a() * 10 + b()",
                     "let captured; for (const n: number = 42;;) { captured = () => n; break; } captured()",
+                    "for (const value of values) value;",
+                    "const reads = []; for (let item of values) reads.push(() => item); reads[0]() + reads[1]()",
+                    "const keys = []; for (const key in {a: 1, b: 2}) keys.push(() => key); keys[0]() + keys[1]()",
+                    "let lhs; for (lhs of [20, 42]) {} lhs",
+                    "const target = {}; for (target.k in {a: 1, b: 2}) {} target.k",
+                    "let assignedKey; for ({k: assignedKey} of [{k: 42}]) {} assignedKey",
+                    "let nestedSum = 0; for (const [n, {x = 2}] of [[40, {}]]) nestedSum = nestedSum + n + x; nestedSum",
+                    "let letters = ''; for (const [initial] in {abc: 1, xyz: 2}) letters = letters + initial; letters",
+                    "let patternSum = 0; for (let {x} = {x: 0}; x < 3; ++x) patternSum = patternSum + x; patternSum",
+                    "function legacyLoop() { for (var k = 42 in {}) {} return k; } legacyLoop()",
+                    "function annexBranch() { if (true) function f() { return 42; } return f(); } annexBranch()",
+                    "function varBranch() { if (true) var a = 40, b = 2; return a + b; } varBranch()",
+                    "for (const item of closable()) break; closed",
+                    "try { for (const item of closable()) throw item; } catch (e) {} closed",
+                    "function hoistLoop() { for (var v of values) {} return v; } hoistLoop()",
+                    "function hoistPattern() { for (var [v] of [[42]]) {} return v; } hoistPattern()",
+                    "let tdz; try { for (let values of values) {} } catch (e) { tdz = e.name; } tdz",
+                    "let immutable; try { for (const v of values) v = 0; } catch (e) { immutable = e.name; } immutable",
+                    "let caught; try { throw 42; } catch (e: unknown) { caught = () => e; } caught()",
+                    "let optional = 0; try { throw 'boom'; } catch { optional = 42; } optional",
+                    "try { throw {k: [42]}; } catch ({k: [answer]}) { answer }",
+                    "try { throw {}; } catch ({first = 40, second = first + 2}) { second }",
+                    "let stateAfter = ''; try { throw 'a'; } catch (e) { stateAfter = e; } finally { stateAfter = stateAfter + 'b'; } stateAfter",
+                    "function cleanup() { try { return 0; } finally { return 42; } } cleanup()",
+                    "try { try { throw 41; } finally { 0; } } catch (e) { e + 1 }",
+                    "let trace = ''; for (const n of values) { try { if (n === 20) continue; break; } finally { trace = trace + n; } } trace",
+                    "let which = 1; switch (which) { case 1: let which = 42; which; break; default: 0; }",
+                    "switch (0) {}",
+                    "let cases = 0; switch (3) { case 1: cases++; break; default: cases = 40; case 2: cases = cases + 2; } cases",
+                    "let caseTDZ; try { switch (1) { case 0: let x = 42; case 1: x; } } catch (e) { caseTDZ = e.name; } caseTDZ",
+                    "let callsToSwitch = 0; switch (++callsToSwitch) { case 1: break; case unreachable(): break; } callsToSwitch",
+                    "let escaped = 0; exit: try { escaped = 40; break exit; } finally { escaped = escaped + 2; } escaped",
+                    "let labels = 0; outer: for (const a of [1, 2]) { for (const b of [1, 2]) { labels++; continue outer; } } labels",
+                    "let switched = 0; for (const n of [1, 2, 3]) { switch (n) { case 2: continue; default: break; } switched = switched + n; } switched",
+                    "label: { debugger; break label; unreachable(); } 42",
                     "let turns = 0; do if (++turns < 2) continue; else break; while (true); turns",
                     "let steps = 0; for (; steps < 3; ++steps) while (true) break; steps",
                     "let doCount = 0; do doCount = doCount + 1; while (false); doCount",
@@ -115,7 +154,7 @@ final class FlowTest {
 
     private static void compare(Context js, Context ts, String code) {
         // The fixture corpus uses only these annotation forms. Keep the oracle independent of strip mode.
-        String reference = code.replace(": number", "").replace(": boolean", "").replace(": string", "");
+        String reference = code.replace(": number", "").replace(": boolean", "").replace(": string", "").replace(": unknown", "").replace(": any", "");
         Value expected = js.eval("js", reference);
         Value actual;
         try {
@@ -156,6 +195,8 @@ final class FlowTest {
 
     private static void checkMetadata() {
         checkMetadata(TYPED_ARROW);
+        checkMetadata("/* 🚀 */ try { throw 42; } catch (π: unknown) { switch (π) { case 42: const x: number = 1; break; } }");
+        checkMetadata("for (const k of [20, 22]) { const read = (): number => k; }");
         checkMetadata("/* 🚀 */ const label = async (π: string): Promise /* π */ < string > => await π;");
         checkMetadata("const flag = async (): Promise<boolean> => { return await true; };");
         checkMetadata("const copy = async <T,>(π: T): Promise<T> => await π; copy<string>('ok');");
@@ -169,7 +210,7 @@ final class FlowTest {
         var expected = TypeScript.parse(code, TypeScript.Mode.TYPED, false).types();
         var actual = OxcProgram.parse(input).types();
         if (actual.isEmpty() || !actual.equals(expected)) {
-            throw new AssertionError("Arrow metadata expected " + expected + " got " + actual);
+            throw new AssertionError("Flow metadata expected " + expected + " got " + actual);
         }
     }
 
@@ -187,9 +228,94 @@ final class FlowTest {
     static void run(boolean bci) {
         checkMetadata();
         checkNesting();
+        checkAsyncIteration(bci);
+        checkResources(bci);
         comparePrograms(bci, false);
         if (!bci) {
             comparePrograms(false, true);
+        }
+    }
+
+    private static Context resourceContext(boolean bci, boolean enabled) {
+        return Context.newBuilder("js", "ts").allowExperimentalOptions(true)
+                        .option("js.bci", Boolean.toString(bci))
+                        .option("js.explicit-resource-management", Boolean.toString(enabled))
+                        .option("js.esm-eval-returns-exports", "true").build();
+    }
+
+    private static void checkResources(boolean bci) {
+        String prelude = """
+                        const trace = [];
+                        const resource = n => ({ n, [Symbol.dispose]() { trace.push(n); } });
+                        const asyncResource = n => ({ n, async [Symbol.asyncDispose]() { await 0; trace.push(n); } });
+                        """;
+        try (var ts = resourceContext(bci, false)) {
+            rejects(ts, "{ using x = null; }");
+            rejects(ts, "async function disabled() { await using x = null; }");
+            rejects(ts, "for (using x of []) {}");
+        }
+        try (var js = resourceContext(bci, true); var ts = resourceContext(bci, true)) {
+            js.eval("js", prelude);
+            ts.eval("js", prelude);
+            checkMetadata("/* 🚀 */ { using π: any = resource(42); π.n; }");
+            for (String code : List.of(
+                            "{ using x: any = resource(1), y = resource(2); x.n + y.n; }",
+                            "function early() { using x = resource(3); return x.n; } early()",
+                            "const arrow = () => { using x = resource(4); return x.n; }; arrow()",
+                            "try { using x = resource(5); throw x.n; } catch (n) { n }",
+                            "for (using x = resource(6);;) { break; } trace.join(',')",
+                            "for (using x of [resource(7), resource(8)]) { if (x.n === 7) continue; break; } trace.join(',')")) {
+                compare(js, ts, code);
+            }
+            if (!"2,1,3,4,5,6,7,8".equals(ts.eval("js", "trace.join(',')").asString())) {
+                throw new AssertionError("Synchronous resource disposal order");
+            }
+            for (String invalid : List.of("{ using x; }", "{ using {x} = resource(1); }", "for (using x in {}) {}",
+                            "switch (1) { case 1: using x = null; }", "function sync() { await using x = null; }")) {
+                rejects(ts, invalid);
+            }
+            var source = Source.newBuilder("ts", """
+                            await using finalResource: any = asyncResource(12);
+                            async function run() {
+                                await using last = asyncResource(11);
+                                for await (await using item of [asyncResource(9), asyncResource(10)]) {
+                                    if (item.n === 9) continue;
+                                    break;
+                                }
+                                return 42;
+                            }
+                            export default await run();
+                            """, "resources.mts").mimeType("application/typescript").buildLiteral();
+            int answer = ts.eval(source).getMember("default").asInt();
+            String order = ts.eval("js", "trace.join(',')").asString();
+            if (answer != 42 || !"2,1,3,4,5,6,7,8,9,10,11,12".equals(order)) {
+                throw new AssertionError("Asynchronous resource disposal order " + order);
+            }
+        }
+    }
+
+    private static void checkAsyncIteration(boolean bci) {
+        try (var ts = Context.newBuilder("js", "ts").allowExperimentalOptions(true)
+                        .option("js.bci", Boolean.toString(bci)).option("js.esm-eval-returns-exports", "true").build()) {
+            var source = Source.newBuilder("ts", """
+                            let total: number = 0;
+                            for await (const n of [Promise.resolve(20), 22]) total = total + n;
+                            export default total;
+                            """, "iteration.mts").mimeType("application/typescript").buildLiteral();
+            if (ts.eval(source).getMember("default").asInt() != 42) {
+                throw new AssertionError("Top-level async iteration did not settle");
+            }
+            ts.eval(typescript("""
+                            async function collect() {
+                                const captured = [];
+                                for await (const {n} of [{n: 20}, {n: 22}]) captured.push(() => n);
+                                return captured[0]() + captured[1]();
+                            }
+                            collect().then(n => { globalThis.collected = n; });
+                            """));
+            if (ts.eval("js", "globalThis.collected").asInt() != 42) {
+                throw new AssertionError("Async iteration lost per-iteration captures");
+            }
         }
     }
 
@@ -222,11 +348,13 @@ final class FlowTest {
                     throw new AssertionError(e);
                 }
             }
-            for (String code : List.of("[1,,2]", "[...values]", "({ ...box })", "({ __proto__: box })",
-                            "break;", "continue;", "while (false) { const invalid = () => { break; }; }",
-                            "box?.base", "box.plus?.(1)", "box.base++", "({ get x() { return 1; } })",
-                            "for (const value of values) value;",
-                            "async (x = 1) => x", "(x = 1) => x", "(...xs) => xs", "({x}) => x",
+            for (String code : List.of("break;", "continue;", "while (false) { const invalid = () => { break; }; }",
+                            "switch (0) { case 0: continue; }", "switch (1) { default: break; default: break; }",
+                            "switch (1) { case 1: const fail = () => { break; }; }", "switch (0) { case 0: let x; case 1: let x; }",
+                            "noLoop: { continue noLoop; }", "while (false) break missing;", "label: label: while (false) {}",
+                            "try {}", "try {} catch (a = 1) {}", "try {} catch (e) { let e; }",
+                            "'use strict'; for (var k = 1 in {}) {}", "for (var n = 0 of []) {}",
+                            "for (let x = 0 of values) {}", "for (const a, b in values) {}", "function sync() { for await (const v of []) {} }",
                             "while (false) { return 1; }", "if (true) let invalid = 1;")) {
                 rejects(ts, code);
             }

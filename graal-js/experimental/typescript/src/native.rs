@@ -1,15 +1,24 @@
 //! Oxc owns the grammar and semantic scopes. Expose the checked Program in
 //! its original arena, with source offsets for bindings erased at runtime.
-use crate::{Output, check_program, parse_program, scan, seam::bindings::OxcFact};
-use oxc_allocator::{Allocator, ArenaVec};
-use oxc_ast::ast::{Program, Statement};
-use oxc_semantic::{Reference, Scoping};
+use crate::{
+    Output, check_program, parse_program, scan,
+    seam::bindings::{OxcFact, OxcLink},
+};
+use oxc_allocator::{Allocator, ArenaHashMap, ArenaHashSet, ArenaVec};
+use oxc_ast::ast::{
+    Declaration, Program, Statement, TSModuleReference, TSNamespaceDeclaration,
+    TSNamespaceDeclarationBody,
+};
+use oxc_ast_visit::Visit;
+use oxc_semantic::{ReferenceId, ScopeId, Scoping, SymbolId};
 use oxc_span::SourceType;
+use oxc_str::Ident;
 
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub(super) enum Goal {
     Auto,
     Module,
+    Tsx,
     Script,
     AutoCommonJs,
     CommonJs,
@@ -19,6 +28,7 @@ pub(super) struct Parsed<'a> {
     pub program: &'a Program<'a>,
     pub facts: &'a mut [OxcFact],
     pub unused: &'a mut [u32],
+    pub links: &'a mut [OxcLink],
 }
 
 type Error = (u32, String);
@@ -34,7 +44,7 @@ pub(super) fn parse<'a>(
     // Unambiguous grammar parses await(42) as a call without an import or
     // export. Prefer module grammar for that ambiguity. A script-only binding
     // named await or a CommonJS return may require the ordinary grammar.
-    if goal != Goal::Module
+    if !matches!(goal, Goal::Module | Goal::Tsx)
         && text.contains("await")
         && let Ok(parsed) = parse_once(arena, text, goal, true, verbatim)
     {
@@ -54,12 +64,28 @@ fn parse_once<'a>(
         _ if probe_await => SourceType::ts().with_module(true),
         Goal::Auto | Goal::AutoCommonJs => SourceType::ts(),
         Goal::Module => SourceType::ts().with_module(true),
+        Goal::Tsx => SourceType::tsx().with_module(true),
         Goal::Script | Goal::CommonJs => SourceType::ts().with_script(true),
     };
     let commonjs = !probe_await && matches!(goal, Goal::AutoCommonJs | Goal::CommonJs);
     let mut program = parse_program(arena, text, grammar, commonjs).map_err(|e| (INVALID, e))?;
     let scan = scan(arena, &program, Output::Facts).map_err(|e| (UNSUPPORTED, e))?;
-    let module = if probe_await && !scan.top_level_await {
+    let module = if scan.export_assignment {
+        if !matches!(goal, Goal::AutoCommonJs | Goal::CommonJs)
+            || scan.runtime_module
+            || scan.top_level_await
+        {
+            return Err((INVALID, "export assignment requires CommonJS".into()));
+        }
+        false
+    } else if scan.has_aliases
+        && !scan.top_level_await
+        && matches!(goal, Goal::Auto | Goal::AutoCommonJs)
+    {
+        // Oxc calls an external import alias module syntax. Bun keeps a
+        // standalone require alias in the CommonJS wrapper, with its cache.
+        scan.module_syntax
+    } else if probe_await && !scan.top_level_await {
         // The spelling occurred only in trivia, a property name or a nested
         // function. Reuse the tree, but check strictness under the real goal.
         scan.module_syntax && !matches!(goal, Goal::Script | Goal::CommonJs)
@@ -74,7 +100,9 @@ fn parse_once<'a>(
     }
     let stats = scan.stats;
     let has_await_reference = scan.has_await_reference;
-    let has_value_imports = scan.has_value_imports;
+    let has_module_bindings = scan.has_module_bindings;
+    let has_aliases = scan.has_aliases && !verbatim;
+    let has_namespace = scan.has_namespace;
     let facts = scan.facts.into_arena_slice_mut();
     if !module {
         program.source_type = program.source_type.with_script(true);
@@ -88,8 +116,24 @@ fn parse_once<'a>(
     if !module && has_await_reference && unresolved_await(scope) {
         return Err((INVALID, "unbound top-level await in a script".into()));
     }
-    let unused = if has_value_imports {
-        unused_imports(arena, program, scope, verbatim)?
+    let unused = if has_module_bindings || has_aliases {
+        erased_bindings(arena, program, scope, verbatim, has_aliases)?
+    } else {
+        &mut []
+    };
+    let links = if has_namespace {
+        let mut visitor = NamespaceLinks {
+            scope,
+            blocks: ArenaHashMap::new_in(arena),
+            members: ArenaHashMap::new_in(arena),
+            variables: ArenaHashSet::new_in(arena),
+            links: ArenaVec::new_in(&arena),
+        };
+        visitor.index(&program.body, None);
+        visitor.visit_program(program);
+        let links = visitor.links.into_arena_slice_mut();
+        links.sort_unstable_by_key(|link| link.useStart);
+        links
     } else {
         &mut []
     };
@@ -97,22 +141,171 @@ fn parse_once<'a>(
         program,
         facts,
         unused,
+        links,
     })
 }
 
-// Report only local value bindings to drop. Keep the AST intact so GraalJS
-// can still check import attributes, skip type-only specifiers, and preserve
-// the order of side-effect requests, including explicit empty import lists.
-fn unused_imports<'a>(
+// Oxc resolves lexical symbols within each namespace body. Merged declarations
+// share exported values, including those captured by functions in earlier blocks.
+// Index only declaration headers, keeping Oxc's borrowed names in the parse arena.
+struct NamespaceLinks<'s, 'a> {
+    scope: &'s Scoping,
+    // A block has its own lexical scope and receiver, but shares its group.
+    blocks: ArenaHashMap<'a, ScopeId, (u32, u32)>,
+    members: ArenaHashMap<'a, (u32, Ident<'a>), u32>,
+    variables: ArenaHashSet<'a, SymbolId>,
+    links: ArenaVec<'a, OxcLink>,
+}
+
+impl<'a> NamespaceLinks<'_, 'a> {
+    fn index(&mut self, statements: &[Statement<'a>], group: Option<u32>) {
+        for stmt in statements {
+            match stmt {
+                Statement::TSNamespaceDeclaration(ns) => self.namespace(ns, None),
+                Statement::ExportDeclaration(export) if export.export_kind().is_value() => {
+                    if let Declaration::TSNamespaceDeclaration(ns) = &export.declaration {
+                        self.namespace(ns, group);
+                    } else if let Some(group) = group {
+                        self.export(group, &export.declaration);
+                    }
+                }
+                _ => {}
+            }
+        }
+    }
+
+    fn export(&mut self, group: u32, decl: &Declaration<'a>) {
+        match decl {
+            Declaration::TSImportEqualsDeclaration(alias) if alias.import_kind.is_type() => {}
+            Declaration::FunctionDeclaration(function) if function.body.is_none() => {}
+            Declaration::VariableDeclaration(vars) => {
+                // Only these bindings are properties even in their own lexical block.
+                for var in &vars.declarations {
+                    var.id.all_binding_identifiers(&mut |id| {
+                        if let Some(symbol) = id.symbol_id.get() {
+                            self.variables.insert(symbol);
+                            self.members
+                                .entry((group, id.name))
+                                .or_insert(id.span.start);
+                        }
+                        true
+                    });
+                }
+            }
+            _ => {
+                if let Some(id) = decl.id() {
+                    self.members
+                        .entry((group, id.name))
+                        .or_insert(id.span.start);
+                }
+            }
+        }
+    }
+
+    fn namespace(&mut self, ns: &TSNamespaceDeclaration<'a>, parent: Option<u32>) {
+        let (Some(scope), Some(symbol)) = (ns.scope_id.get(), ns.id.symbol_id.get()) else {
+            return;
+        };
+        if ns.declare || !self.scope.symbol_flags(symbol).is_value() {
+            return;
+        }
+        // Private nested declarations merge only inside their own lexical scope.
+        // Exported children also merge across dotted and nested declaration forms.
+        let group = match parent {
+            Some(container) => *self
+                .members
+                .entry((container, ns.id.name))
+                .or_insert(ns.id.span.start),
+            None => self.scope.symbol_span(symbol).start,
+        };
+        self.blocks.insert(scope, (group, ns.id.span.start));
+        match &ns.body {
+            TSNamespaceDeclarationBody::TSNamespaceDeclaration(child) => {
+                self.namespace(child, Some(group))
+            }
+            TSNamespaceDeclarationBody::TSModuleBlock(block) => {
+                self.index(&block.body, Some(group))
+            }
+        }
+    }
+}
+
+impl<'a> Visit<'a> for NamespaceLinks<'_, 'a> {
+    fn visit_identifier_reference(&mut self, ident: &oxc_ast::ast::IdentifierReference<'a>) {
+        let Some(id) = ident.reference_id.get() else {
+            return;
+        };
+        let reference = self.scope.get_reference(id);
+        if !reference.is_value() {
+            return;
+        }
+        let symbol = reference.symbol_id();
+        let lexical = symbol.map(|id| self.scope.symbol_scope_id(id));
+        for scope in self.scope.scope_ancestors(reference.scope_id()) {
+            // A parameter, private local, class or function shadows merged exports.
+            if Some(scope) == lexical && !symbol.is_some_and(|id| self.variables.contains(&id)) {
+                break;
+            }
+            if let Some(&(group, receiver)) = self.blocks.get(&scope)
+                && self.members.contains_key(&(group, ident.name))
+            {
+                self.links.push(OxcLink {
+                    useStart: ident.span.start,
+                    bindingStart: receiver,
+                });
+                break;
+            }
+        }
+    }
+}
+
+// Keep the borrowed AST intact. Report UTF-8 offsets of unused imports and
+// local exports whose type-only status requires semantic resolution.
+fn erased_bindings<'a>(
     arena: &'a Allocator,
     program: &Program<'_>,
     scope: &Scoping,
     verbatim: bool,
+    has_aliases: bool,
 ) -> Result<&'a mut [u32], Error> {
+    use oxc_ast::ast::{ExportDefaultDeclarationKind, ModuleExportName};
+
     let mut unused = ArenaVec::new_in(&arena);
+    // Unknown exports must still fail during linking. A declaration merged
+    // with a runtime value (e.g. an interface and class) retains that value.
+    let type_only = |name| {
+        scope
+            .get_root_binding(name)
+            .is_some_and(|id| !scope.has_runtime_declaration(id))
+    };
+    let erased = if has_aliases {
+        unused_aliases(arena, program, scope, &mut unused)?
+    } else {
+        &[]
+    };
     for stmt in &program.body {
-        let Statement::ImportDeclaration(decl) = stmt else {
-            continue;
+        let decl = match stmt {
+            Statement::ExportNamedDeclaration(decl) if !decl.export_kind.is_type() => {
+                for spec in &decl.specifiers {
+                    if !spec.export_kind.is_type()
+                        && let ModuleExportName::IdentifierReference(id) = &spec.local
+                        && type_only(id.name)
+                    {
+                        unused.push(spec.span.start);
+                    }
+                }
+                continue;
+            }
+            Statement::ExportDefaultDeclaration(decl) => {
+                if let ExportDefaultDeclarationKind::Identifier(id) = &decl.declaration
+                    && type_only(id.name)
+                {
+                    unused.push(decl.span.start);
+                }
+                continue;
+            }
+            Statement::ImportDeclaration(decl) => decl,
+            _ => continue,
         };
         let Some(specs) = &decl.specifiers else {
             continue;
@@ -143,16 +336,91 @@ fn unused_imports<'a>(
                     format!("duplicate import binding at byte {}", local.span.start),
                 ));
             }
-            if !verbatim
-                && !scope
-                    .get_resolved_references(symbol)
-                    .any(Reference::is_value)
-            {
+            if !verbatim && !has_value_use(scope, symbol, erased) {
                 unused.push(local.span.start);
             }
         }
     }
+    if !erased.is_empty() {
+        unused.sort_unstable();
+    }
     Ok(unused.into_arena_slice_mut())
+}
+
+fn has_value_use(scope: &Scoping, symbol: SymbolId, ignored: &[ReferenceId]) -> bool {
+    scope
+        .get_resolved_reference_ids(symbol)
+        .iter()
+        .any(|id| scope.get_reference(*id).is_value() && ignored.binary_search(id).is_err())
+}
+
+// A qualified alias has exactly one root reference. Walk from every live
+// use back to the root to avoid loading dependencies solely for erased
+// aliases. Keep explicit require() calls and exported aliases in source order.
+fn unused_aliases<'a>(
+    arena: &'a Allocator,
+    program: &Program<'_>,
+    scope: &Scoping,
+    unused: &mut ArenaVec<'a, u32>,
+) -> Result<&'a [ReferenceId], Error> {
+    struct Alias {
+        symbol: SymbolId,
+        reference: ReferenceId,
+        live: bool,
+    }
+    let mut aliases = ArenaVec::new_in(&arena);
+    let mut references = ArenaVec::new_in(&arena);
+    for stmt in &program.body {
+        let Statement::TSImportEqualsDeclaration(decl) = stmt else {
+            continue;
+        };
+        let root = match &decl.module_reference {
+            TSModuleReference::ExternalModuleReference(_) => continue,
+            TSModuleReference::IdentifierReference(id) => Some(id.as_ref()),
+            TSModuleReference::QualifiedName(name) => name.left.get_identifier_reference(),
+        };
+        let Some((symbol, reference)) = decl
+            .id
+            .symbol_id
+            .get()
+            .zip(root.and_then(|id| id.reference_id.get()))
+        else {
+            return Err((INVALID, "unresolved import alias".into()));
+        };
+        aliases.push(Alias {
+            symbol,
+            reference,
+            live: false,
+        });
+        references.push(reference);
+    }
+    references.sort_unstable();
+    aliases.sort_unstable_by_key(|entry| entry.symbol);
+    for mut index in 0..aliases.len() {
+        if !has_value_use(scope, aliases[index].symbol, &references) {
+            continue;
+        }
+        // Each alias can be marked once. Forward references and cycles are bounded.
+        while !aliases[index].live {
+            aliases[index].live = true;
+            let Some(target) = scope.get_reference(aliases[index].reference).symbol_id() else {
+                break;
+            };
+            let Ok(next) = aliases.binary_search_by_key(&target, |entry| entry.symbol) else {
+                break;
+            };
+            index = next;
+        }
+    }
+    references.clear();
+    for alias in aliases {
+        if !alias.live {
+            unused.push(scope.symbol_span(alias.symbol).start);
+            references.push(alias.reference);
+        }
+    }
+    references.sort_unstable();
+    Ok(references.into_arena_slice_mut())
 }
 
 fn unresolved_await(scope: &Scoping) -> bool {
@@ -195,6 +463,64 @@ mod tests {
         assert!(
             matches!(parse(&arena, text, goal, false), Err((INVALID, _))),
             "{text} {goal:?}"
+        );
+    }
+
+    #[test]
+    fn type_only_local_exports_use_resolved_symbols() {
+        let text = "export { T as Alias, V, π, type Hidden }; import type { T, Hidden } from 'x'; interface π {} interface V {} const V = 42; export default T;";
+        let arena = Allocator::default();
+        for verbatim in [false, true] {
+            let parsed = parse(&arena, text, Goal::Auto, verbatim).unwrap();
+            assert_eq!(
+                parsed.unused,
+                [
+                    text.find('T').unwrap() as u32,
+                    text.find('π').unwrap() as u32,
+                    text.find("export default").unwrap() as u32,
+                ]
+            );
+        }
+    }
+
+    #[test]
+    fn namespace_references_keep_binding_identity() {
+        let text = "namespace N { export let x = 1; export function inc(){x++;} function shadow(x:number){return x;} export const a = x; }";
+        let arena = Allocator::default();
+        let parsed = parse(&arena, text, Goal::Auto, false).unwrap();
+        let offsets: Vec<_> = parsed
+            .links
+            .iter()
+            .map(|link| (link.useStart as usize, link.bindingStart as usize))
+            .collect();
+        let binding = text.find("N {").unwrap();
+        assert_eq!(
+            offsets,
+            [
+                (text.find("x++").unwrap(), binding),
+                (text.rfind("x;").unwrap(), binding)
+            ]
+        );
+    }
+
+    #[test]
+    fn namespace_links_follow_merged_receivers_and_respect_locals() {
+        let text = "const x = 0; namespace A.B { export function f(){ return x + y; } }
+            namespace A { export let x = 2; export namespace B { export let y = 40; } }
+            namespace A { let x = 42; export function shadow() { return x; } }";
+        let arena = Allocator::default();
+        let parsed = parse(&arena, text, Goal::Auto, false).unwrap();
+        let offsets: Vec<_> = parsed
+            .links
+            .iter()
+            .map(|link| (link.useStart as usize, link.bindingStart as usize))
+            .collect();
+        assert_eq!(
+            offsets,
+            [
+                (text.find("x +").unwrap(), text.find("A.B").unwrap()),
+                (text.find("y;").unwrap(), text.find("B {").unwrap())
+            ]
         );
     }
 
@@ -381,6 +707,49 @@ mod tests {
             assert_eq!(root.body[0].span().source_text(&text), entry);
         }
         invalid("1;\n#!/bin/sh", Goal::Auto);
+    }
+
+    #[test]
+    fn import_aliases_respect_commonjs_goals_and_value_references() {
+        for goal in [Goal::AutoCommonJs, Goal::CommonJs] {
+            assert_goal("import x = require('./x'); export = x;", goal, false);
+            assert_goal("import x = require('./x'); return x;", goal, false);
+            invalid("export = 1; export const f = 2", goal);
+            invalid("export = await Promise.resolve(42)", goal);
+        }
+        for goal in [Goal::Auto, Goal::Script, Goal::Module] {
+            invalid("export = 42", goal);
+        }
+        assert_goal(
+            "import x = require('./x'); export default x",
+            Goal::Auto,
+            true,
+        );
+        assert_goal("import type x = require('./x');", Goal::Auto, true);
+        let text = "import * as ns from 'unloaded';
+            import Dead = ns.sub;
+            import Final = Dead.x;
+            type T = Final;
+            import Effect = require('effect');
+            import Root = Actual.name;
+            import Live = Root;
+            export import Published = Live.answer;";
+        let arena = Allocator::default();
+        let parsed = parse(&arena, text, Goal::Auto, false).unwrap();
+        assert_eq!(
+            parsed.unused,
+            ["ns from", "Dead =", "Final ="].map(|s| text.find(s).unwrap() as u32)
+        );
+        assert!(
+            parse(&arena, text, Goal::Auto, true)
+                .unwrap()
+                .unused
+                .is_empty()
+        );
+        let script =
+            "import A = B; import B = A; import C = Missing; function shadow(C: number){return C;}";
+        let parsed = parse(&arena, script, Goal::AutoCommonJs, false).unwrap();
+        assert_eq!(parsed.unused.len(), 3);
     }
 
     #[test]

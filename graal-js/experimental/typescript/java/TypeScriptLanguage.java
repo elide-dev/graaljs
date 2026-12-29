@@ -78,7 +78,8 @@ public final class TypeScriptLanguage extends TruffleLanguage<TypeScriptLanguage
     protected CallTarget parse(ParsingRequest request) throws Exception {
         Source input = request.getSource();
         String selected = input.getMimeType() == null ? environment().getOptions().get(MODE) : null;
-        if ("application/typescript".equals(input.getMimeType()) || "application/typescript+module".equals(input.getMimeType())) {
+        if ("application/typescript".equals(input.getMimeType()) || "application/typescript+module".equals(input.getMimeType()) ||
+                        input.getMimeType() == null && OxcProgram.fileName(input).endsWith(".tsx")) {
             if (!request.getArgumentNames().isEmpty()) {
                 throw new TypeScriptSyntaxError("The TypeScript frontend does not support named arguments");
             }

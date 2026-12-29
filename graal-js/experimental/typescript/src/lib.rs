@@ -89,12 +89,16 @@ struct Scan<'s, 'a> {
     comments: &'s [Comment],
     output: Output,
     stats: Stats,
+    declarations: bool,
     runtime_module: bool,
     module_syntax: bool,
     top_level_await: bool,
     top_level_return: bool,
     has_await_reference: bool,
-    has_value_imports: bool,
+    has_module_bindings: bool,
+    has_aliases: bool,
+    has_namespace: bool,
+    export_assignment: bool,
     edits: ArenaVec<'a, OxcEdit>,
     facts: ArenaVec<'a, OxcFact>,
     // Each entry carries the nearest type node and its executable owner.
@@ -114,6 +118,22 @@ fn type_import(spec: &ImportDeclarationSpecifier<'_>) -> bool {
 
 fn only_type_exports(specs: &[ExportSpecifier<'_>]) -> bool {
     !specs.is_empty() && specs.iter().all(|s| s.export_kind.is_type())
+}
+
+fn erased_declaration(decl: &oxc_ast::ast::Declaration<'_>) -> bool {
+    use oxc_ast::ast::Declaration::*;
+    match decl {
+        VariableDeclaration(d) => d.declare,
+        FunctionDeclaration(d) => d.is_typescript_syntax(),
+        ClassDeclaration(d) => d.declare,
+        TSNamespaceDeclaration(d) => d.declare,
+        TSEnumDeclaration(d) => d.declare,
+        TSImportEqualsDeclaration(d) => d.import_kind.is_type(),
+        TSInterfaceDeclaration(_)
+        | TSTypeAliasDeclaration(_)
+        | TSExternalModuleDeclaration(_)
+        | TSGlobalDeclaration(_) => true,
+    }
 }
 
 impl<'s> Scan<'s, '_> {
@@ -206,6 +226,18 @@ macro_rules! bounded_walk {
 impl<'a> Visit<'a> for Scan<'_, '_> {
     bounded_walk!(visit_expression, walk_expression, Expression);
     bounded_walk!(visit_statement, walk_statement, Statement);
+    bounded_walk!(visit_jsx_element, walk_jsx_element, JSXElement);
+    bounded_walk!(visit_jsx_fragment, walk_jsx_fragment, JSXFragment);
+    bounded_walk!(
+        visit_jsx_member_expression,
+        walk_jsx_member_expression,
+        JSXMemberExpression
+    );
+    bounded_walk!(
+        visit_ts_namespace_declaration,
+        walk_ts_namespace_declaration,
+        TSNamespaceDeclaration
+    );
     bounded_walk!(visit_binding_pattern, walk_binding_pattern, BindingPattern);
     bounded_walk!(
         visit_assignment_target,
@@ -227,10 +259,9 @@ impl<'a> Visit<'a> for Scan<'_, '_> {
     fn enter_node(&mut self, node: AstKind<'a>) {
         use AstKind::*;
         // Match oxc_semantic::Stats::count, including identifiers inside types.
-        // Non-erasable enum declarations fail the scan before semantic analysis.
         self.stats.nodes += 1;
         match node {
-            BindingIdentifier(_) => self.stats.symbols += 1,
+            BindingIdentifier(_) | TSEnumMember(_) => self.stats.symbols += 1,
             IdentifierReference(_) => self.stats.references += 1,
             _ => {}
         }
@@ -245,7 +276,11 @@ impl<'a> Visit<'a> for Scan<'_, '_> {
         });
         let mut edit = None;
         let mut assertion = None;
-        if enclosing.type_depth == 0 {
+        if self.declarations && self.stack.len() == 1 {
+            // In declaration grammar the whole statement, including its name
+            // and signature, is type information owned by the Program.
+            edit = Some(span);
+        } else if enclosing.type_depth == 0 {
             // Use the same bounded Oxc traversal for source goals and facts.
             // A top-level block does not introduce a function boundary.
             match node {
@@ -281,16 +316,41 @@ impl<'a> Visit<'a> for Scan<'_, '_> {
                 }
                 ImportSpecifier(d) if d.import_kind.is_type() => edit = Some(span),
                 ExportSpecifier(d) if d.export_kind.is_type() => edit = Some(span),
-                TSEnumDeclaration(_)
-                | TSNamespaceDeclaration(_)
-                | TSImportEqualsDeclaration(_)
-                | TSExportAssignment(_)
-                | Decorator(_) => {
+                VariableDeclaration(d) if d.declare => edit = Some(span),
+                Function(d) if d.is_typescript_syntax() => edit = Some(span),
+                Class(d) if d.declare => edit = Some(span),
+                TSEnumDeclaration(d) if d.declare => edit = Some(span),
+                TSNamespaceDeclaration(d) if d.declare => edit = Some(span),
+                TSExternalModuleDeclaration(_)
+                | TSGlobalDeclaration(_)
+                | TSNamespaceExportDeclaration(_) => edit = Some(span),
+                TSEnumDeclaration(_) | TSNamespaceDeclaration(_) | Decorator(_)
+                    if self.output != Output::Facts =>
+                {
                     self.error.get_or_insert_with(|| {
                         format!("{:?} is not erasable at byte {}", node.ty(), span.start)
                     });
                 }
-                FormalParameter(p) if p.accessibility.is_some() || p.readonly || p.r#override => {
+                TSNamespaceDeclaration(_) => self.has_namespace = true,
+                TSImportEqualsDeclaration(d) if d.import_kind.is_type() => {
+                    self.module_syntax |= enclosing.kind == AstType::Program;
+                    edit = Some(span);
+                }
+                TSExportAssignment(_) if self.output == Output::Facts => {
+                    self.export_assignment = true
+                }
+                TSImportEqualsDeclaration(_) if self.output == Output::Facts => {
+                    self.has_aliases |= enclosing.kind == AstType::Program;
+                }
+                TSImportEqualsDeclaration(_) | TSExportAssignment(_) => {
+                    self.error.get_or_insert_with(|| {
+                        format!("{:?} is not erasable at byte {}", node.ty(), span.start)
+                    });
+                }
+                FormalParameter(p)
+                    if self.output != Output::Facts
+                        && (p.accessibility.is_some() || p.readonly || p.r#override) =>
+                {
                     self.error.get_or_insert_with(|| {
                         format!("parameter property at byte {}", span.start)
                     });
@@ -321,7 +381,7 @@ impl<'a> Visit<'a> for Scan<'_, '_> {
                     {
                         edit = Some(span);
                     } else if d.specifiers.as_ref().is_some_and(|s| !s.is_empty()) {
-                        self.has_value_imports = true;
+                        self.has_module_bindings = true;
                     }
                 }
                 ExportNamedDeclaration(d)
@@ -329,17 +389,30 @@ impl<'a> Visit<'a> for Scan<'_, '_> {
                 {
                     edit = Some(span)
                 }
+                ExportNamedDeclaration(d) if !d.specifiers.is_empty() => {
+                    self.has_module_bindings = true;
+                }
+                ExportDefaultDeclaration(d)
+                    if matches!(
+                        &d.declaration,
+                        oxc_ast::ast::ExportDefaultDeclarationKind::Identifier(_)
+                    ) =>
+                {
+                    self.has_module_bindings = true;
+                }
                 ExportFromDeclaration(d)
                     if d.export_kind.is_type() || only_type_exports(&d.specifiers) =>
                 {
                     edit = Some(span)
                 }
                 ExportAllDeclaration(d) if d.export_kind.is_type() => edit = Some(span),
-                ExportDeclaration(d)
+                ExportDeclaration(d) if erased_declaration(&d.declaration) => edit = Some(span),
+                ExportDefaultDeclaration(d)
                     if matches!(
-                        d.declaration,
-                        oxc_ast::ast::Declaration::TSInterfaceDeclaration(_)
-                            | oxc_ast::ast::Declaration::TSTypeAliasDeclaration(_)
+                        &d.declaration,
+                        oxc_ast::ast::ExportDefaultDeclarationKind::TSInterfaceDeclaration(_)
+                    ) || matches!(&d.declaration,
+                        oxc_ast::ast::ExportDefaultDeclarationKind::FunctionDeclaration(f) if f.is_typescript_syntax()
                     ) =>
                 {
                     edit = Some(span)
@@ -386,7 +459,9 @@ impl<'a> Visit<'a> for Scan<'_, '_> {
             }
         }
         if enclosing.type_depth == 0
-            && (node.is_module_declaration() || matches!(node, ImportMeta(_)))
+            && !matches!(node, TSExportAssignment(_))
+            && ((node.is_module_declaration() && enclosing.kind == AstType::Program)
+                || matches!(node, ImportMeta(_)))
         {
             self.module_syntax = true;
             self.runtime_module |= edit.is_none();
@@ -396,7 +471,19 @@ impl<'a> Visit<'a> for Scan<'_, '_> {
         {
             // Keep a statement boundary so an adjacent call cannot attach to a previous expression.
             let statement = node.is_module_declaration()
-                || matches!(node, TSTypeAliasDeclaration(_) | TSInterfaceDeclaration(_));
+                || matches!(
+                    node,
+                    TSTypeAliasDeclaration(_)
+                        | TSInterfaceDeclaration(_)
+                        | Function(_)
+                        | Class(_)
+                        | VariableDeclaration(_)
+                        | TSEnumDeclaration(_)
+                        | TSNamespaceDeclaration(_)
+                        | TSImportEqualsDeclaration(_)
+                        | TSExternalModuleDeclaration(_)
+                        | TSGlobalDeclaration(_)
+                );
             if matches!(node, ImportSpecifier(_) | ExportSpecifier(_)) {
                 self.erase_specifier(range, enclosing.span.end);
             } else {
@@ -450,6 +537,13 @@ fn word(out: &mut Vec<u8>, value: u32) {
     out.extend(value.to_le_bytes());
 }
 
+fn declarations<'a>(arena: &'a Allocator, text: &'a str) -> Result<&'a mut [OxcFact], String> {
+    let program = parse_program(arena, text, SourceType::d_ts(), false)?;
+    let scan = scan(arena, &program, Output::Facts)?;
+    check_program(&program, scan.stats)?;
+    Ok(scan.facts.into_arena_slice_mut())
+}
+
 type StripOutput<'a> = (&'a mut [OxcEdit], &'a mut [OxcFact], bool);
 
 fn parse_strip<'a>(
@@ -490,12 +584,16 @@ fn scan<'s, 'a>(
         comments: &program.comments,
         output,
         stats: Stats::default(),
+        declarations: program.source_type.is_typescript_definition(),
         runtime_module: false,
         module_syntax: false,
         top_level_await: false,
         top_level_return: false,
         has_await_reference: false,
-        has_value_imports: false,
+        has_module_bindings: false,
+        has_aliases: false,
+        has_namespace: false,
+        export_assignment: false,
         edits: ArenaVec::new_in(&arena),
         facts: ArenaVec::new_in(&arena),
         // The stack grows before the first type fact. Reserve a shallow
@@ -513,6 +611,16 @@ fn scan<'s, 'a>(
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn declaration_grammar_retains_complete_signatures_only() {
+        let arena = Allocator::default();
+        let text = "export const version: string; export class Box<T> { get value(): T; }";
+        let facts = declarations(&arena, text).unwrap();
+        assert_eq!(facts.iter().filter(|f| f.parent == u32::MAX).count(), 2);
+        assert!(facts.iter().all(|f| f.ownerKind == AstType::Program as u32));
+        assert!(declarations(&arena, "interface Broken { x: }").is_err());
+    }
 
     #[test]
     fn scan_sizing_matches_oxc_for_every_projection() {
@@ -657,6 +765,20 @@ mod tests {
                 .0,
             2
         );
+    }
+
+    #[test]
+    fn native_runtime_declarations_are_distinct_from_erasure() {
+        for source in [
+            "enum E { A, B = A + 1, Str = 'str' }",
+            "namespace N { export function f<T>(x:T){ return x; } }",
+            "class C { constructor(public value: number){} }",
+            "@sealed class C {}",
+        ] {
+            let arena = Allocator::default();
+            native::parse(&arena, source, native::Goal::Auto, false).unwrap();
+            assert!(parse_strip(&arena, source, true, false).is_err());
+        }
     }
 
     #[test]

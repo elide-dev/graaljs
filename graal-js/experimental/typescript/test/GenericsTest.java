@@ -90,8 +90,9 @@ final class GenericsTest {
                             """, "receiver.ts")).asBoolean(), "lost receiver or argument order");
             var exports = ts.eval(oxc(MODULE, "generics.mts"));
             check(exports.getMember("answer").asInt() == 42 && !exports.hasMember("Result") && !exports.hasMember("Response"), exports);
-            for (String text : List.of("namespace N { export const value = 1; }", "type Bad<T> = import('./types').Bad<;",
-                            "const unresolved = identity<number>;", "const broken = <T extends>(x:T) => x;",
+            check(ts.eval(oxc("const specialized = identity<number>; specialized(42)", "instantiation.ts")).asInt() == 42, "generic instantiation");
+            for (String text : List.of("namespace N { export const value = ; }", "type Bad<T> = import('./types').Bad<;",
+                            "const unresolved = identity<number,;", "const broken = <T extends>(x:T) => x;",
                             "let deep: " + "A<".repeat(64) + "string" + ">".repeat(64) + ";")) {
                 reject(ts, text);
             }

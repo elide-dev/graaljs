@@ -119,7 +119,7 @@ final class FunctionExpressionTest {
             failure(ts, "(function hidden() {})(); hidden", "ReferenceError");
             failure(ts, "(function tdz() { return tdz; let tdz = 1; })()", "ReferenceError");
             failure(ts, "export const write = function strictSelf() { strictSelf = 7; }; write()", "TypeError");
-            for (String invalid : List.of("const f = function* () {}", "(async function* () {})", "const f = function (x = 1) {}",
+            for (String invalid : List.of("const f = function* (a = yield 1) {}", "const f = function (x = ) {}",
                             "(function (x) { let x; })", "const f = function (x: ) {}")) {
                 try {
                     ts.parse(oxc(invalid));

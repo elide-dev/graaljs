@@ -64,11 +64,98 @@ class LayoutTest(unittest.TestCase):
             self.generate(changed)
 
     def test_identifier_layout(self):
-        def changed(path, text):
-            return text.replace("len_and_hash: LenAndHash,", "len_and_hash: usize,") if path.name == "ident.rs" else text
+        _, java, rust = self.generate()
+        self.assertEqual(self.fields(java, "Ident"), {"ptr": 0, "len": 8, "hash": 12})
+        self.assertIn("assert!(std::mem::size_of::<oxc_str::Ident>() == 16);", rust)
+        self.assertIn("assert!(word as u32 == 3 && word >> 32 != 0);", rust)
+        for field in ("ptr: NonNull<u8>,", "len_and_hash: LenAndHash,"):
+            with self.subTest(field=field), self.assertRaisesRegex(ValueError, "Ident layout"):
+                self.generate(lambda path, text, old=field: text.replace(old, "field: usize,") if path.name == "ident.rs" else text)
 
-        with self.assertRaisesRegex(ValueError, "Ident layout"):
-            self.generate(changed)
+    @staticmethod
+    def fields(java, name):
+        record = java.split(f"static final class {name} {{", 1)[1].split("}", 1)[0]
+        return {key: int(value) for key, value in re.findall(r"static final int (\w+) = (\d+);", record)}
+
+    def test_frontend_variant_classification(self):
+        # Include inherited tags. Upgrading Oxc must force a decision for every
+        # new case, even if the layout generator already understands its ABI.
+        _, java, _ = self.generate()
+        variants = {
+            "Expression": {
+                "runtime": {
+                    "BooleanLiteral", "NullLiteral", "NumericLiteral", "BigIntLiteral", "RegExpLiteral",
+                    "StringLiteral", "TemplateLiteral", "Identifier", "Super", "ArrayExpression",
+                    "ArrowFunctionExpression", "AssignmentExpression", "AwaitExpression", "BinaryExpression",
+                    "CallExpression", "ChainExpression", "ClassExpression", "ConditionalExpression",
+                    "FunctionExpression", "ImportExpression", "LogicalExpression", "NewExpression",
+                    "ObjectExpression", "ParenthesizedExpression", "SequenceExpression", "TaggedTemplateExpression",
+                    "ThisExpression", "UnaryExpression", "UpdateExpression", "YieldExpression", "PrivateInExpression",
+                    "ImportMeta", "NewTarget", "ComputedMemberExpression", "StaticMemberExpression",
+                    "PrivateFieldExpression",
+                },
+                "tsx": {"JSXElement", "JSXFragment"},
+                "type wrappers": {
+                    "TSAsExpression", "TSSatisfiesExpression", "TSTypeAssertion", "TSNonNullExpression",
+                    "TSInstantiationExpression",
+                },
+                "unsupported": {"V8IntrinsicExpression"},
+            },
+            "Statement": {
+                "runtime": {
+                    "BlockStatement", "BreakStatement", "ContinueStatement", "DebuggerStatement", "DoWhileStatement",
+                    "EmptyStatement", "ExpressionStatement", "ForInStatement", "ForOfStatement", "ForStatement",
+                    "IfStatement", "LabeledStatement", "ReturnStatement", "SwitchStatement", "ThrowStatement",
+                    "TryStatement", "WhileStatement", "VariableDeclaration", "FunctionDeclaration",
+                    "ClassDeclaration", "TSEnumDeclaration", "TSNamespaceDeclaration",
+                },
+                "rejected by Oxc TypeScript grammar": {"WithStatement"},
+                "module": {
+                    "ImportDeclaration", "ExportAllDeclaration", "ExportDefaultDeclaration", "ExportDeclaration",
+                    "ExportNamedDeclaration", "ExportFromDeclaration", "TSImportEqualsDeclaration", "TSExportAssignment",
+                },
+                "erased": {
+                    "TSTypeAliasDeclaration", "TSInterfaceDeclaration", "TSExternalModuleDeclaration",
+                    "TSGlobalDeclaration", "TSNamespaceExportDeclaration",
+                },
+            },
+        }
+        for name, categories in variants.items():
+            with self.subTest(name=name):
+                expected = set()
+                for category, tags in categories.items():
+                    self.assertFalse(expected & tags, f"Duplicate {name} classification in {category}: {expected & tags}")
+                    expected.update(tags)
+                actual = self.fields(java, name).keys() - {"SIZE", "ALIGN", "PAYLOAD", "NONE"}
+                self.assertSetEqual(expected, actual)
+
+    def generate_with_shifted_field(self, name, field):
+        def shifted(path, text):
+            if path.name == "assert_layouts.rs":
+                return re.sub(rf"offset_of!\({name}, {field}\) == \d+", f"offset_of!({name}, {field}) == 1", text)
+            return text
+
+        self.generate(shifted)
+
+    def test_identifier_name_offsets_must_agree(self):
+        with self.assertRaisesRegex(ValueError, "Incompatible Oxc identifier fields in IdentifierReference"):
+            self.generate_with_shifted_field("IdentifierReference", "name")
+
+    def test_optional_struct_guards(self):
+        _, java, rust = self.generate()
+        for name, field in (("CatchParameter", "pattern"), ("ClassHeritage", "expression")):
+            with self.subTest(name=name):
+                fields = self.fields(java, name)
+                guard = rust.split(f"let absent: Option<{name}> = None;", 1)[1].split("let absent:", 1)[0]
+                self.assertIn(f"size_of_val(&absent) == {fields['SIZE']}", guard)
+                self.assertIn(f"ptr.add({fields[field]}).read() }} == {fields['NONE']}", guard)
+        self.assertEqual(self.fields(java, "ClassHeritage")["NONE"], self.fields(java, "Expression")["NONE"])
+
+    def test_incompatible_optional_struct_layouts(self):
+        with self.assertRaisesRegex(ValueError, "Unexpected optional catch binding layout"):
+            self.generate_with_shifted_field("CatchParameter", "pattern")
+        with self.assertRaisesRegex(ValueError, "Unexpected optional heritage layout"):
+            self.generate_with_shifted_field("ClassHeritage", "expression")
 
     def test_option_layout_guards(self):
         _, java, rust = self.generate()

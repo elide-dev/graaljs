@@ -50,13 +50,19 @@ public final class Spike {
         TypeScript.Mode mode = args.length == 2 && args[1].equals("--strip") ? TypeScript.Mode.STRIP : TypeScript.Mode.TYPED;
         if (args.length == 2 && args[1].equals("--inspect")) {
             String text = Files.readString(file);
-            var program = TypeScript.parse(text, mode, file.toString().endsWith(".mts"));
-            for (int i = 0; i < program.types().size(); i++) {
-                var node = program.types().get(i);
+            String name = file.getFileName().toString();
+            boolean declarations = name.endsWith(".d.ts") || name.endsWith(".d.mts") || name.endsWith(".d.cts");
+            var types = declarations ? TypeScript.declarations(text)
+                            : OxcProgram.parseForHost(com.oracle.truffle.api.source.Source.newBuilder("ts", text, name).build(),
+                                            true, false, com.oracle.truffle.js.runtime.JSConfig.AnnexB, null).types();
+            for (int i = 0; i < types.size(); i++) {
+                var node = types.get(i);
                 System.out.printf("%d parent=%d %s [%d,%d) %s%n", i, node.parent(), node.kind(),
                                 node.span().start(), node.span().end(), node.span().text(text));
             }
-            program.hints().forEach(System.out::println);
+            if (!declarations) {
+                TypeScript.hints(types).forEach(System.out::println);
+            }
             return;
         }
         try (var context = Context.newBuilder("js", "ts").build()) {

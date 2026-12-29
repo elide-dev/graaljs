@@ -30,6 +30,20 @@ final class OxcArenaTest {
             view.set(JAVA_LONG, OxcView_factCount_OFFSET, Long.MAX_VALUE);
             rejects(IndexOutOfBoundsException.class, () -> OxcView_edits(view, scope));
             rejects(IndexOutOfBoundsException.class, () -> OxcView_facts(view, scope));
+            check(OxcView_links(view, scope).byteSize() == 0, "empty namespace links");
+            view.set(JAVA_LONG, OxcView_linkCount_OFFSET, 1);
+            rejects(IndexOutOfBoundsException.class, () -> OxcView_links(view, scope)); // Null table.
+            var link = scope.allocate(OxcLink_LAYOUT);
+            view.set(ADDRESS, OxcView_links_OFFSET, link.asSlice(1));
+            rejects(IndexOutOfBoundsException.class, () -> OxcView_links(view, scope));
+            view.set(ADDRESS, OxcView_links_OFFSET, link);
+            var links = OxcView_links(view, scope);
+            check(links.isReadOnly() && links.byteSize() == link.byteSize(), "borrowed namespace links");
+            rejects(IndexOutOfBoundsException.class, () -> OxcView_links_at(links, 1));
+            for (long count : new long[]{-1, Long.MAX_VALUE}) {
+                view.set(JAVA_LONG, OxcView_linkCount_OFFSET, count);
+                rejects(IndexOutOfBoundsException.class, () -> OxcView_links(view, scope));
+            }
             for (long count : new long[]{0, -1, 65}) {
                 view.set(JAVA_LONG, OxcView_regionCount_OFFSET, count);
                 rejects(IllegalStateException.class, () -> SegmentOxcMemory.borrow(view, scope));
@@ -294,7 +308,7 @@ final class OxcArenaTest {
         compareFacts("const twice = (value: number) => value * 2; twice(21)");
         compareFacts("const f = function(n: number) { if (n) return n; return 0; }; f(42)");
         compareFacts("export async function inc(n: number): Promise<number> { return await (n + 1); }");
-        var unsupported = Source.newBuilder("ts", "Math.max(...[42, 1])", "spread.ts").build();
+        var unsupported = Source.newBuilder("ts", "import.source('./unsupported.wasm')", "unsupported.ts").build();
         rejects(TypeScriptSyntaxError.class, () -> OxcProgram.parse(unsupported));
 
         // Iterative parsing produces a left spine. Reject it before recursive semantic analysis.

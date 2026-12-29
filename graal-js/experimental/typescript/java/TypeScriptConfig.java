@@ -27,8 +27,16 @@ public record TypeScriptConfig(CompilerOptions compilerOptions) {
     }
 
     /** Paths preserve declaration order. A null baseUrl disables bare lookups outside paths. */
-    public record CompilerOptions(boolean verbatimModuleSyntax, String baseUrl, Map<String, List<String>> paths, List<String> moduleSuffixes) {
+    public record CompilerOptions(boolean verbatimModuleSyntax, String baseUrl, Map<String, List<String>> paths, List<String> moduleSuffixes, String jsxImportSource) {
+        public CompilerOptions(boolean verbatimModuleSyntax, String baseUrl, Map<String, List<String>> paths, List<String> moduleSuffixes) {
+            this(verbatimModuleSyntax, baseUrl, paths, moduleSuffixes, "react");
+        }
+
         public CompilerOptions {
+            validate(Objects.requireNonNull(jsxImportSource, "jsxImportSource"), false);
+            if (jsxImportSource.isEmpty()) {
+                throw new IllegalArgumentException("Expected a nonempty jsxImportSource");
+            }
             if (baseUrl != null) {
                 validate(baseUrl, false);
             }
@@ -55,13 +63,13 @@ public record TypeScriptConfig(CompilerOptions compilerOptions) {
         @Override
         public boolean equals(Object other) {
             return this == other || other instanceof CompilerOptions o && verbatimModuleSyntax == o.verbatimModuleSyntax &&
-                            Objects.equals(baseUrl, o.baseUrl) && moduleSuffixes.equals(o.moduleSuffixes) &&
+                            Objects.equals(baseUrl, o.baseUrl) && moduleSuffixes.equals(o.moduleSuffixes) && jsxImportSource.equals(o.jsxImportSource) &&
                             List.copyOf(paths.entrySet()).equals(List.copyOf(o.paths.entrySet()));
         }
 
         @Override
         public int hashCode() {
-            return Objects.hash(verbatimModuleSyntax, baseUrl, List.copyOf(paths.entrySet()), moduleSuffixes);
+            return Objects.hash(verbatimModuleSyntax, baseUrl, List.copyOf(paths.entrySet()), moduleSuffixes, jsxImportSource);
         }
 
         private static void validate(String value, boolean pattern) {
@@ -83,7 +91,8 @@ public record TypeScriptConfig(CompilerOptions compilerOptions) {
         compilerOptions.paths.forEach((key, targets) -> paths.add(JSRuntime.quote(key) + ":" + strings(targets)));
         String base = compilerOptions.baseUrl == null ? "null" : JSRuntime.quote(compilerOptions.baseUrl);
         String json = "{\"compilerOptions\":{\"verbatimModuleSyntax\":" + compilerOptions.verbatimModuleSyntax +
-                        ",\"baseUrl\":" + base + ",\"paths\":" + paths + ",\"moduleSuffixes\":" + strings(compilerOptions.moduleSuffixes) + "}}";
+                        ",\"baseUrl\":" + base + ",\"paths\":" + paths + ",\"moduleSuffixes\":" + strings(compilerOptions.moduleSuffixes) +
+                        ",\"jsxImportSource\":" + JSRuntime.quote(compilerOptions.jsxImportSource) + "}}";
         return Map.of("ts.config", json, "ts.config-directory", directory);
     }
 
@@ -107,8 +116,9 @@ public record TypeScriptConfig(CompilerOptions compilerOptions) {
         }
         int suffixCount = word(buffer);
         var suffixes = suffixCount == -1 ? List.of("") : strings(buffer, suffixCount);
-        require(!buffer.hasRemaining());
-        return new TypeScriptConfig(new CompilerOptions(verbatim == 1, base, paths, suffixes));
+        var jsxImportSource = string(buffer, word(buffer));
+        require(!jsxImportSource.isEmpty() && jsxImportSource.indexOf('\0') < 0 && !buffer.hasRemaining());
+        return new TypeScriptConfig(new CompilerOptions(verbatim == 1, base, paths, suffixes, jsxImportSource));
     }
 
     private static int word(ByteBuffer buffer) {

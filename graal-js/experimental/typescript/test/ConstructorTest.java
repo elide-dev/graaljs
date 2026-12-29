@@ -99,7 +99,7 @@ final class ConstructorTest {
             failure(ts, "const arrow = () => 42; new arrow<number>()", "TypeError");
             failure(ts, "new missing()", "ReferenceError");
             failure(ts, "function Thrower() { throw new TypeError('boom'); } new Thrower", "boom");
-            for (String text : List.of("new Box(...args)", "new Box<number>(...args)", "new obj?.Box()", "new Box<number>(")) {
+            for (String text : List.of("new Box(...)", "new Box<number>(...)", "new obj?.Box()", "new Box<number>(")) {
                 try {
                     ts.parse(oxc(text));
                     throw new AssertionError("Unexpected Oxc support for " + text);

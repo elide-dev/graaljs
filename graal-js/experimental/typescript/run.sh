@@ -40,6 +40,11 @@ if [[ $# == 0 ]]; then
     main=FrontendTest
     vm_flags+=(-ea)
     sources+=(test/*.java)
+elif [[ $1 == --corpus ]]; then
+    main=CorpusTest
+    vm_flags+=(-ea -Xmx1g)
+    sources+=(test/CorpusTest.java)
+    shift
 elif [[ $1 == --jit-check ]]; then
     main=RuntimeTest
     sources+=(test/RuntimeTest.java)

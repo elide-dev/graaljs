@@ -18,9 +18,27 @@ final class OxcNames {
     private final String[] names = new String[SLOTS + 1];
     private final TruffleString[] values = new TruffleString[SLOTS + 1];
 
+    int intern(OxcScript script, int start, int end, long ident) {
+        String source = script.text;
+        require(start >= 0 && start < end && end <= source.length());
+        int hash = script.memory.i32(ident + OxcLayout.Ident.hash);
+        if (source.indexOf('\\', start, end) < 0) {
+            return intern(source, start, end, hash, null);
+        }
+        // Keep the raw token span on the IR node but intern the spelling already
+        // decoded by Oxc. Escapes must bind to the same name as unescaped text.
+        var value = OxcLiterals.identifier(script, ident, end - start);
+        String spelling = value.toJavaStringUncached();
+        return intern(spelling, 0, spelling.length(), hash, value);
+    }
+
+    int intern(String source, int start, int end, int hash) {
+        return intern(source, start, end, hash, null);
+    }
+
     // Oxc's hash selects two adjacent slots. Only an exact UTF-16 match can
     // reuse a name, including when Oxc supplies a zero hash or hashes collide.
-    int intern(String source, int start, int end, int hash) {
+    private int intern(String source, int start, int end, int hash, TruffleString decoded) {
         require(start >= 0 && start < end && end <= source.length());
         int length = end - start;
         int slot = TEMP;
@@ -40,12 +58,9 @@ final class OxcNames {
                 }
             }
         }
-        if (source.indexOf('\\', start, end) >= 0) {
-            throw OxcScript.unsupported();
-        }
         // Only the short spelling survives across files. Never pin an entire source here.
         String name = source.substring(start, end);
-        var value = Strings.fromJavaString(name);
+        var value = decoded == null ? Strings.fromJavaString(name) : decoded;
         hashes[slot] = hash;
         names[slot] = name;
         values[slot] = value;

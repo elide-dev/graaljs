@@ -27,7 +27,7 @@ enum TypeScriptCommonJS implements CommonJSRequireBuiltin.ModuleParser {
         if (path.endsWith(".mjs")) {
             return ParsedModule.esm(TypeScriptResolver.javaScriptModule(realm.getContext(), source, realm.getModuleLoader(), null));
         }
-        if (!path.endsWith(".ts") && !path.endsWith(".cts") && !path.endsWith(".mts")) {
+        if (!path.endsWith(".ts") && !path.endsWith(".tsx") && !path.endsWith(".cts") && !path.endsWith(".mts")) {
             return null;
         }
         try {

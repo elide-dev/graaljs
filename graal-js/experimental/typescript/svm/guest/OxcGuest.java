@@ -10,6 +10,8 @@ import org.graalvm.polyglot.Context;
 import org.graalvm.polyglot.Source;
 import org.graalvm.polyglot.io.IOAccess;
 
+import com.oracle.truffle.js.typescript.TypeScript;
+
 /** Full language smoke. Include Truffle and exercise the Myna C imports on a virtual thread. */
 public final class OxcGuest {
     private OxcGuest() {
@@ -45,8 +47,8 @@ public final class OxcGuest {
 
     private static void run(String path) throws Exception {
         boolean js = path.endsWith(".mjs");
-        if (!js && !path.endsWith(".ts") && !path.endsWith(".mts")) {
-            throw new IllegalArgumentException("Expected a .ts, .mts or .mjs module");
+        if (!js && !path.endsWith(".ts") && !path.endsWith(".tsx") && !path.endsWith(".mts")) {
+            throw new IllegalArgumentException("Expected a .ts, .tsx, .mts or .mjs module");
         }
         var source = Source.newBuilder(js ? "js" : "ts", new File(path))
                         .mimeType(js ? "application/javascript+module" : "application/typescript+module").build();
@@ -66,6 +68,25 @@ public final class OxcGuest {
             var source = Source.newBuilder("ts", "function addTs(n: number): number { return n + 1; } addTs", "jit.ts")
                             .mimeType("application/typescript").buildLiteral();
             var function = guest.eval(source);
+            if (TypeScript.declarations("export const answer: number;").isEmpty()) {
+                throw new AssertionError("Missing declaration facts");
+            }
+            // Parsing a component requires neither filesystem access nor a linked JSX runtime.
+            guest.parse(Source.newBuilder("ts", "export const View = () => <p>π&amp;42</p>;", "view.tsx").buildLiteral());
+            var features = Source.newBuilder("ts", """
+                            enum Size { Small = 1, Large }
+                            namespace Library {
+                                export let n = 1, result = n + 39;
+                                export class Box { constructor(public value: number) {} }
+                            }
+                            const {value} = new Library.Box(Library.result);
+                            function* values() { yield value; yield Size.Large; }
+                            function read() { return (() => eval("arguments[0]"))(); }
+                            read([...values()].reduce((a, b) => a + b, 0))
+                            """, "coverage.ts").mimeType("application/typescript").buildLiteral();
+            if (guest.eval(features).asInt() != 42) {
+                throw new AssertionError("Incorrect TypeScript declaration or generator result");
+            }
             // Reuse the same contextual arena across a suspension and all
             // projections before invoking code from the first lease again.
             Thread.sleep(1);

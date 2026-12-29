@@ -33,6 +33,13 @@ final class NodeFixturesTest {
                     "ts/test-enums.ts", "ts/test-namespaces.ts", "ts/test-parameter-properties.ts",
                     "ts/test-experimental-decorators.ts", "ts/test-invalid-syntax.ts", "cts/test-cts-but-module-syntax.cts");
 
+    private static boolean rejects(Mode mode, String name) {
+        if (mode == Mode.OXC) {
+            return name.equals("ts/test-invalid-syntax.ts") || name.equals("cts/test-cts-but-module-syntax.cts");
+        }
+        return REJECTED.contains(name);
+    }
+
     private static boolean matches(Path file) {
         String name = file.getFileName().toString();
         return name.endsWith(".ts") || name.endsWith(".cts") || name.endsWith(".mts");
@@ -48,12 +55,12 @@ final class NodeFixturesTest {
             if (error.isInternalError() || !error.isSyntaxError()) {
                 throw new AssertionError(mode + " unexpected parser failure in " + name, error);
             }
-            if (REJECTED.contains(name)) {
+            if (rejects(mode, name)) {
                 return false;
             }
             throw new AssertionError(mode + " unexpectedly rejected " + name, error);
         }
-        if (REJECTED.contains(name)) {
+        if (rejects(mode, name)) {
             throw new AssertionError(mode + " unexpectedly accepted " + name);
         }
         return true;

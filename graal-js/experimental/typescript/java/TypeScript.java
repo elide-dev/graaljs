@@ -36,25 +36,34 @@ public final class TypeScript {
 
     public record Program(String javascript, List<TypeNode> types, boolean module) {
         public List<Hint> hints() {
-            var hints = new ArrayList<Hint>();
-            for (TypeNode node : types) {
-                // Only direct annotations. Never project a union member or an assertion onto its owner.
-                if (node.parent < 0 || !types.get(node.parent).kind.equals("TSTypeAnnotation")
-                                || types.get(node.parent).parent != -1) {
-                    continue;
-                }
-                Candidate candidate = switch (node.kind) {
-                    case "TSNumberKeyword" -> Candidate.NUMBER;
-                    case "TSStringKeyword" -> Candidate.STRING;
-                    case "TSBooleanKeyword" -> Candidate.BOOLEAN;
-                    default -> null;
-                };
-                if (candidate != null) {
-                    hints.add(new Hint(candidate, node.ownerKind, node.owner));
-                }
-            }
-            return List.copyOf(hints);
+            return TypeScript.hints(types);
         }
+    }
+
+    static List<Hint> hints(List<TypeNode> types) {
+        var hints = new ArrayList<Hint>();
+        for (TypeNode node : types) {
+            // Only direct annotations. Never project a union member or an assertion onto its owner.
+            if (node.parent < 0 || !types.get(node.parent).kind.equals("TSTypeAnnotation")
+                            || types.get(node.parent).parent != -1) {
+                continue;
+            }
+            Candidate candidate = switch (node.kind) {
+                case "TSNumberKeyword" -> Candidate.NUMBER;
+                case "TSStringKeyword" -> Candidate.STRING;
+                case "TSBooleanKeyword" -> Candidate.BOOLEAN;
+                default -> null;
+            };
+            if (candidate != null) {
+                hints.add(new Hint(candidate, node.ownerKind, node.owner));
+            }
+        }
+        return List.copyOf(hints);
+    }
+
+    /** Parse .d.ts, .d.mts or .d.cts syntax without loading dependencies or creating executable code. */
+    public static List<TypeNode> declarations(String source) {
+        return OxcParse.declarations(source);
     }
 
     public static Program parse(String source, Mode mode, boolean module) {

@@ -1,4 +1,4 @@
-module graaljs_ts abi=11 target=x86_64-unknown-linux-gnu java_package=com.oracle.truffle.js.typescript java_class=TsNatives
+module graaljs_ts abi=12 target=x86_64-unknown-linux-gnu java_package=com.oracle.truffle.js.typescript java_class=TsNatives
 
 # Stable bootstrap. Compare Myna fingerprints before calling any data-bearing API.
 # Only the fixed-size comparison and ownership handoff are leaves. Parser
@@ -11,7 +11,7 @@ end
 
 # Config takes embedder-supplied JSONC. Free either result with free.
 # LE u32 verbatim, nullable baseUrl, path count, (pattern, list of targets)*,
-# nullable moduleSuffixes. UTF-8 strings and lists are u32 length-prefixed.
+# nullable moduleSuffixes, jsxImportSource. UTF-8 strings and lists are u32 length-prefixed.
 # A nullable length of 0xffffffff means absent. Path order is significant.
 import config symbol=graaljs_ts_config return=i32 error=no_failure nounwind=true@explicit_contract native_leaf=false@explicit_contract
   param code type=ptr<u8> nullable=false ownership=borrowed access=read nocapture=true@explicit_contract readonly=true@explicit_contract
@@ -26,9 +26,10 @@ end
 
 # Oxc's native Program borrows UTF-8 source until release or park.
 # An optional idle workspace is consumed by open, even on failure.
+# Declaration grammar (128) returns facts alone. No runtime root, edits or module resolution.
 # Strip (16) and typed (32) use the same owner for edits and type facts.
 # Native goals are auto (0), module (1), script (2). Add 4 to auto/script for CommonJS,
-# 8 for verbatimModuleSyntax. Bit 0 forces module grammar for strip/typed.
+# 8 for verbatimModuleSyntax or 64 to enable JSX with the module goal. Bit 0 forces module grammar for strip/typed.
 opaque ParseArena
 opaque Workspace
 struct OxcRegion size=16 align=8
@@ -50,11 +51,16 @@ struct OxcFact size=28 align=4
   field ownerKind type=u32 offset=24
 end
 # Regions bound the used arena chunks. Cooked JSStr may also borrow code.
-# Unused lists local span starts (UTF-8 byte offsets) for elided value imports.
-# It follows source order and is empty in verbatim mode.
+# Unused holds sorted UTF-8 offsets for elided imports, aliases and type-only local exports.
+# Explicit verbatimModuleSyntax retains value imports, including unused ones.
 # Status is 0 on success, 1 for invalid syntax, 2 for unsupported inputs.
 # A guest error exposes a UTF-8 diagnostic instead of a partial result.
-struct OxcView size=112 align=8
+# Sorted namespace value uses paired with the lexical namespace receiver identifier span.
+struct OxcLink size=8 align=4
+  field useStart type=u32 offset=0
+  field bindingStart type=u32 offset=4
+end
+struct OxcView size=128 align=8
   field layoutId type=u64 offset=0
   field root type=ptr<u8> offset=8
   field regions type=ptr<OxcRegion> offset=16 count=regionCount
@@ -70,6 +76,8 @@ struct OxcView size=112 align=8
   field isModule type=u32 offset=96
   field status type=u32 offset=100
   field reusable type=u32 offset=104
+  field links type=ptr<OxcLink> offset=112 count=linkCount
+  field linkCount type=usize offset=120
 end
 resource ParseArena representation=native threading=confined create=open destroy=release handle=arena success=0
 borrow open code length=len lifetime=resource:ParseArena

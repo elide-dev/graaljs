@@ -108,8 +108,8 @@ public final class FrontendTest {
             check(context.eval(oxc(expr, "operators.ts")).asBoolean(), expr);
         }
         check(context.eval(oxc("typeof (42 as number) === 'number'", "typeof.ts")).asBoolean(), "erased typeof");
-        for (String bad : List.of("const let = 1; let", "const a = 1; const a = 2;", "const a: = 1;", "var a;", "function f(...x) {}",
-                        "const x: number | = 1;", "'use strict'; 2", "42 as")) {
+        for (String bad : List.of("const let = 1; let", "const a = 1; const a = 2;", "const a: = 1;", "var ;", "function f(...x, y) {}",
+                        "const x: number | = 1;", "'use strict'; delete x", "42 as")) {
             expectSyntaxError(context, oxc(bad, "unsupported.ts"));
         }
         try {
@@ -204,6 +204,7 @@ public final class FrontendTest {
 
     public static void main(String[] args) throws Exception {
         ConfigTest.run();
+        DeclarationTest.run();
         BoundaryTest.run();
         verifyFrontend();
         for (boolean bci : List.of(false, true)) {
@@ -213,6 +214,14 @@ public final class FrontendTest {
             ModuleTest.run(bci);
             AttributeTest.run(bci);
             GenericsTest.run(bci);
+            ExpressionCoverageTest.run(bci);
+            EnumTest.run(bci);
+            ClassTest.run(bci);
+            JsxTest.run(bci);
+            AliasTest.run(bci);
+            TypeExportTest.run(bci);
+            NamespaceTest.run(bci);
+            DeclarationTest.runtime(bci);
             AssertionTest.run(bci);
             ConstructorTest.run(bci);
             ParameterTest.run(bci);

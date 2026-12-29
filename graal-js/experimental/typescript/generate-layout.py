@@ -159,7 +159,27 @@ def generate(root, output):
                 "    // SAFETY: Oxc's optional repr(u8) discriminant occupies byte zero.",
                 f"    assert!(unsafe {{ std::ptr::from_ref(&absent).cast::<u8>().read() }} == {value});",
             ])
-    # All three identifier nodes have a Span and an Ident in the same positions.
+    # Optional structs use a niche inside their leading inline enum.
+    for ty, field in (("CatchParameter", "pattern"), ("ClassHeritage", "expression")):
+        offset = records[ty][field]
+        if ty == "CatchParameter":
+            tag = re.search(r"deserializeOptionCatchParameter = \(pos\) =>\s*uint8\[pos \+ (\d+)\] === (\d+) \? null", js)
+            if not tag or int(tag[1]) != offset:
+                raise ValueError("Unexpected optional catch binding layout")
+            none = int(tag[2])
+        else:
+            if offset != 0 or f"superClass = deserializeOptionExpression(pos + {records['Class']['heritage']})" not in js:
+                raise ValueError("Unexpected optional heritage layout")
+            none = records["Expression"]["NONE"]
+        records[ty]["NONE"] = none
+        rust.extend([
+            f"    let absent: Option<{ty}> = None;",
+            f"    assert!(std::mem::size_of_val(&absent) == {records[ty]['SIZE']});",
+            "    let ptr = std::ptr::from_ref(&absent).cast::<u8>();",
+            "    // SAFETY: Oxc checks the inline enum discriminant to detect None.",
+            f"    assert!(unsafe {{ ptr.add({offset}).read() }} == {none});",
+        ])
+    # All identifier nodes have a Span and an Ident in the same positions.
     # Check the packed hash before using it as a lookup hint in the JVM reader.
     ident = read(root / "crates/oxc_str/src/ident.rs")
     if not re.search(r"#\[repr\(C\)\]\s*pub struct Ident<'a> \{\s*ptr: NonNull<u8>,\s*len_and_hash: LenAndHash,", ident):
@@ -168,7 +188,7 @@ def generate(root, output):
         if records[node]["span"] != 0 or records[node]["name"] != records["IdentifierName"]["name"]:
             raise ValueError(f"Incompatible Oxc identifier fields in {node}")
     digest.update(ident.encode())
-    records["Ident"] = {"hash": 12}
+    records["Ident"] = {"ptr": 0, "len": 8, "hash": 12}
     rust.extend([
         "    assert!(std::mem::size_of::<oxc_str::Ident>() == 16);",
         '    let name = oxc_str::static_ident!("Oxc");',
@@ -232,6 +252,17 @@ def generate(root, output):
                 field += "_"
             java.append(f"        static final int {field} = {value};")
         java.append("    }")
+    # JSX text and attribute literals carry raw entities. Share Oxc's canonical
+    # table without a native transition per escape or an AST transform pass.
+    entities = read(syntax / "xml_entities.rs").split("phf_map! {", 1)[1].split("};", 1)[0]
+    java.extend(["    static int jsxEntity(String name) {", "        return switch (name) {"])
+    for line in entities.strip().splitlines():
+        match = re.fullmatch(r'"([a-zA-Z0-9]+)" => \'(?:\\u\{([0-9a-fA-F]+)\}|(.))\',', line.strip())
+        if not match:
+            raise ValueError(f"Unknown Oxc entity {line}")
+        value = int(match[2], 16) if match[2] else ord(match[3])
+        java.append(f'            case "{match[1]}" -> {value};')
+    java.extend(["            default -> -1;", "        };", "    }"])
     body = "\n".join(java)
     digest.update(body.encode())
     fingerprint = digest.hexdigest()[:16]

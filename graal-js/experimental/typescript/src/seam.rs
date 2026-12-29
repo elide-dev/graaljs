@@ -111,6 +111,19 @@ fn prepare(lease: &mut Lease, text: &str, flags: u32) -> Result<OxcView, i32> {
     let mut view = empty_view();
     const STRIP: u32 = 16;
     const TYPED: u32 = 32;
+    const DECLARATIONS: u32 = 128;
+    if flags == DECLARATIONS {
+        match crate::declarations(&lease.arena, text) {
+            Ok(facts) => {
+                if !facts.is_empty() {
+                    view.facts = facts.as_mut_ptr();
+                    view.factCount = facts.len();
+                }
+            }
+            Err(message) => return Ok(diagnostic(lease, 1, message)),
+        }
+        return Ok(view);
+    }
     let mode = flags & !1;
     if matches!(mode, STRIP | TYPED) {
         match crate::parse_strip(&lease.arena, text, mode == TYPED, flags & 1 != 0) {
@@ -133,6 +146,7 @@ fn prepare(lease: &mut Lease, text: &str, flags: u32) -> Result<OxcView, i32> {
     let goal = match flags & !VERBATIM {
         0 => Goal::Auto,
         1 => Goal::Module,
+        65 => Goal::Tsx,
         2 => Goal::Script,
         4 => Goal::AutoCommonJs,
         6 => Goal::CommonJs,
@@ -145,6 +159,10 @@ fn prepare(lease: &mut Lease, text: &str, flags: u32) -> Result<OxcView, i32> {
     if !parsed.facts.is_empty() {
         view.facts = parsed.facts.as_mut_ptr();
         view.factCount = parsed.facts.len();
+    }
+    if !parsed.links.is_empty() {
+        view.links = parsed.links.as_mut_ptr();
+        view.linkCount = parsed.links.len();
     }
     if !parsed.unused.is_empty() {
         view.unused = parsed.unused.as_mut_ptr();
@@ -358,6 +376,8 @@ mod tests {
             (b"42", 13),
             (b"42", 18),
             (b"42", 48),
+            (b"42", 64),
+            (b"42", 129),
         ] {
             let mut arena = ptr::dangling_mut();
             let mut view = empty_view();
@@ -465,7 +485,8 @@ mod tests {
             ("const x: = 1", 16, 1),
             ("const x: = 1", 0, 1),
             ("export {}", 2, 1),
-            ("enum T { X }", 0, 2),
+            ("enum T { X }", 0, 0),
+            ("enum T { X }", 16, 1),
             ("import 'ok'; export default new Foo(...args)", 1, 0),
             ("return 42;", 4, 0),
             ("import type { X } from 'absent'; return 42;", 6, 0),

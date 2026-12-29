@@ -9,8 +9,8 @@ import com.oracle.truffle.js.typescript.TypeScriptConfig.CompilerOptions;
 
 /** Resolve Oxc compiler options through the embedding filesystem, including in CommonJS. */
 final class TypeScriptPaths {
-    private static final List<String> EXTENSIONS = List.of(".mts", ".ts", ".mjs", ".js");
-    private static final List<String> REQUIRE_EXTENSIONS = List.of(".mts", ".ts", ".mjs", ".js", ".cts", ".cjs");
+    private static final List<String> EXTENSIONS = List.of(".mts", ".ts", ".tsx", ".mjs", ".js");
+    private static final List<String> REQUIRE_EXTENSIONS = List.of(".mts", ".ts", ".tsx", ".mjs", ".js", ".cts", ".cjs");
     static final TypeScriptPaths DEFAULT = new TypeScriptPaths(TypeScriptConfig.DEFAULT.compilerOptions(), ".");
 
     private final CompilerOptions options;
@@ -113,11 +113,15 @@ final class TypeScriptPaths {
             if (sibling != null) {
                 return sibling;
             }
-            if (extension.equals(".js") || extension.equals(".mjs")) {
-                // Prefer real build output. Bun also accepts .mts for a missing .js after .ts.
+            if (extension.equals(".js") || extension.equals(".mjs") || extension.equals(".jsx")) {
                 String stem = name.substring(0, dot);
-                var ts = extension.equals(".js") ? withSuffix(file, stem, ".ts") : null;
-                var mapped = ts == null ? withSuffix(file, stem, ".mts") : ts;
+                var mapped = extension.equals(".js") ? withSuffix(file, stem, ".ts") : null;
+                if (mapped == null && !extension.equals(".mjs")) {
+                    mapped = withSuffix(file, stem, ".tsx");
+                }
+                if (mapped == null && !extension.equals(".jsx")) {
+                    mapped = withSuffix(file, stem, ".mts");
+                }
                 if (mapped != null) {
                     return mapped;
                 }

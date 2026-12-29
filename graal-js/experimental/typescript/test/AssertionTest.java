@@ -111,7 +111,7 @@ final class AssertionTest {
             runtimeError(ts, "null!.value", "TypeError");
             runtimeError(ts, "missing! as number", "ReferenceError");
             for (String text : List.of("1 as", "1 satisfies", "<number>", "value as import('./types').",
-                            "obj?.value!", "obj!.value?.()", "x! = 1", "++x!", "x as const satisfies")) {
+                            "obj?.value = 1", "++x?.value", "x as const satisfies")) {
                 try {
                     ts.parse(oxc(text));
                     throw new AssertionError("Expected a syntax error for " + text);

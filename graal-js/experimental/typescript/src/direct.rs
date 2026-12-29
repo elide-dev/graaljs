@@ -13,7 +13,7 @@ use oxc_ast::ast::{
     SimpleAssignmentTarget, Statement, TSType, TSTypeAnnotation, TSTypeParameterInstantiation,
     VariableDeclaration, VariableDeclarationKind,
 };
-use oxc_parser::{ParseOptions, Parser};
+use oxc_parser::Parser;
 use oxc_span::{GetSpan, SourceType, Span};
 
 // Wire tags shared with IRDecoder.java. See typescript.seam.
@@ -638,11 +638,12 @@ fn lower_once<'a>(
         Goal::Script | Goal::CommonJs => SourceType::ts().with_script(true),
     };
     let commonjs = !probe_await && matches!(goal, Goal::AutoCommonJs | Goal::CommonJs);
+    // The unambiguous grammar already classifies ordinary entries. Only a
+    // forced script or a provisional await probe needs the independent syntax
+    // bit (including import.meta and erased module declarations).
+    let track_syntax = probe_await || matches!(goal, Goal::Script | Goal::CommonJs);
     let parsed = Parser::new(arena, text, grammar)
-        .with_options(ParseOptions {
-            allow_return_outside_function: commonjs,
-            ..ParseOptions::default()
-        })
+        .with_options(crate::parser_options(commonjs, track_syntax))
         .parse();
     if !parsed.diagnostics.is_empty() {
         return Err(1);
@@ -662,7 +663,8 @@ fn lower_once<'a>(
         allow_return: commonjs && !module,
         in_block: false,
     };
-    let header_len = if module || parsed.module_record.has_module_syntax {
+    let has_module_syntax = parsed.module_record.is_some_and(|r| r.has_module_syntax);
+    let header_len = if module || has_module_syntax {
         lower.module(&program.body, module, top)?
     } else {
         lower.statements(&program.body, top).ok_or(2)?;
@@ -670,7 +672,7 @@ fn lower_once<'a>(
     };
     let mut ops = lower.ops.into_arena_slice_mut();
     if probe_await && !async_goal::contains_top_level_await(ops) {
-        if !parsed.module_record.has_module_syntax {
+        if !has_module_syntax {
             // Only nested awaits, a property name, or trivia. There are no
             // requests. Drop the provisional header and perform early-error
             // checks under script semantics, without re-parsing the source.
@@ -691,7 +693,9 @@ fn lower_once<'a>(
     if !program.source_type.is_module() && async_goal::unresolved_await(scope) {
         return Err(1);
     }
-    if header_len == 0 || parsed.module_record.import_entries.is_empty() {
+    // The existing wire header already identifies binding imports. A script
+    // or a module with only its leading marker has no bindings to prune.
+    if header_len <= 1 {
         return Ok(ops);
     }
     module::prune_imports(ops, header_len, text, scope, verbatim)

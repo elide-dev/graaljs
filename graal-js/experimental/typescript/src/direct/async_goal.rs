@@ -26,7 +26,12 @@ pub(super) fn contains_top_level_await(ops: &[IrOp]) -> bool {
     let mut function_end = 0;
     for op in ops {
         match op.tag {
-            FUNCTION | ASYNC_FUNCTION | ARROW | ASYNC_ARROW => {
+            FUNCTION
+            | ASYNC_FUNCTION
+            | FUNCTION_EXPRESSION
+            | ASYNC_FUNCTION_EXPRESSION
+            | ARROW
+            | ASYNC_ARROW => {
                 function_end = function_end.max(op.finish);
             }
             AWAIT if op.finish > function_end => return true,
@@ -76,6 +81,8 @@ mod tests {
             "{ const await = x => x; await(42); }",
             "function nested() { return await(42); }",
             "const f = async () => await 42;",
+            "const f = async function () { return await 42; };",
+            "const f = async function inner() { return await 42; };",
             "const obj = { await: 1 }; obj.await",
             "const text = 'await';",
         ] {

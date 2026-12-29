@@ -258,7 +258,7 @@ dependencies = [
  "icu_provider",
  "icu_segmenter_data",
  "potential_utf",
- "smallvec",
+ "smallvec 1.16.7",
  "utf8_iter",
  "zerotrie",
  "zerovec",
@@ -387,8 +387,8 @@ checksum = "9f7c3e4beb33f85d45ae3e3a1792185706c8e16d043238c593331cc7cd313b50"
 
 [[package]]
 name = "oxc_allocator"
-version = "0.163.0"
-source = "git+https://github.com/elide-tools/oxc.git?rev=0c45df6e8cde88bdeaef432ace6b00620420135a#0c45df6e8cde88bdeaef432ace6b00620420135a"
+version = "0.165.1"
+source = "git+https://github.com/elide-tools/oxc.git?rev=45f05d2d878349733d089394a0dc902b89fa4830#45f05d2d878349733d089394a0dc902b89fa4830"
 dependencies = [
  "allocator-api2",
  "hashbrown 0.17.2",
@@ -398,8 +398,8 @@ dependencies = [
 
 [[package]]
 name = "oxc_ast"
-version = "0.163.0"
-source = "git+https://github.com/elide-tools/oxc.git?rev=0c45df6e8cde88bdeaef432ace6b00620420135a#0c45df6e8cde88bdeaef432ace6b00620420135a"
+version = "0.165.1"
+source = "git+https://github.com/elide-tools/oxc.git?rev=45f05d2d878349733d089394a0dc902b89fa4830#45f05d2d878349733d089394a0dc902b89fa4830"
 dependencies = [
  "bitflags",
  "oxc_allocator",
@@ -415,8 +415,8 @@ dependencies = [
 
 [[package]]
 name = "oxc_ast_macros"
-version = "0.163.0"
-source = "git+https://github.com/elide-tools/oxc.git?rev=0c45df6e8cde88bdeaef432ace6b00620420135a#0c45df6e8cde88bdeaef432ace6b00620420135a"
+version = "0.165.1"
+source = "git+https://github.com/elide-tools/oxc.git?rev=45f05d2d878349733d089394a0dc902b89fa4830#45f05d2d878349733d089394a0dc902b89fa4830"
 dependencies = [
  "phf",
  "proc-macro2",
@@ -426,8 +426,8 @@ dependencies = [
 
 [[package]]
 name = "oxc_ast_visit"
-version = "0.163.0"
-source = "git+https://github.com/elide-tools/oxc.git?rev=0c45df6e8cde88bdeaef432ace6b00620420135a#0c45df6e8cde88bdeaef432ace6b00620420135a"
+version = "0.165.1"
+source = "git+https://github.com/elide-tools/oxc.git?rev=45f05d2d878349733d089394a0dc902b89fa4830#45f05d2d878349733d089394a0dc902b89fa4830"
 dependencies = [
  "oxc_allocator",
  "oxc_ast",
@@ -437,13 +437,13 @@ dependencies = [
 
 [[package]]
 name = "oxc_data_structures"
-version = "0.163.0"
-source = "git+https://github.com/elide-tools/oxc.git?rev=0c45df6e8cde88bdeaef432ace6b00620420135a#0c45df6e8cde88bdeaef432ace6b00620420135a"
+version = "0.165.1"
+source = "git+https://github.com/elide-tools/oxc.git?rev=45f05d2d878349733d089394a0dc902b89fa4830#45f05d2d878349733d089394a0dc902b89fa4830"
 
 [[package]]
 name = "oxc_diagnostics"
-version = "0.163.0"
-source = "git+https://github.com/elide-tools/oxc.git?rev=0c45df6e8cde88bdeaef432ace6b00620420135a#0c45df6e8cde88bdeaef432ace6b00620420135a"
+version = "0.165.1"
+source = "git+https://github.com/elide-tools/oxc.git?rev=45f05d2d878349733d089394a0dc902b89fa4830#45f05d2d878349733d089394a0dc902b89fa4830"
 dependencies = [
  "bytecount",
  "cow-utils",
@@ -451,7 +451,7 @@ dependencies = [
  "memchr",
  "oxc_span",
  "percent-encoding",
- "smallvec",
+ "smallvec 2.0.0",
  "textwrap",
  "unicode-segmentation",
  "unicode-width",
@@ -459,8 +459,8 @@ dependencies = [
 
 [[package]]
 name = "oxc_ecmascript"
-version = "0.163.0"
-source = "git+https://github.com/elide-tools/oxc.git?rev=0c45df6e8cde88bdeaef432ace6b00620420135a#0c45df6e8cde88bdeaef432ace6b00620420135a"
+version = "0.165.1"
+source = "git+https://github.com/elide-tools/oxc.git?rev=45f05d2d878349733d089394a0dc902b89fa4830#45f05d2d878349733d089394a0dc902b89fa4830"
 dependencies = [
  "itoa",
  "memchr",
@@ -477,8 +477,8 @@ dependencies = [
 
 [[package]]
 name = "oxc_estree"
-version = "0.163.0"
-source = "git+https://github.com/elide-tools/oxc.git?rev=0c45df6e8cde88bdeaef432ace6b00620420135a#0c45df6e8cde88bdeaef432ace6b00620420135a"
+version = "0.165.1"
+source = "git+https://github.com/elide-tools/oxc.git?rev=45f05d2d878349733d089394a0dc902b89fa4830#45f05d2d878349733d089394a0dc902b89fa4830"
 
 [[package]]
 name = "oxc_index"
@@ -492,8 +492,8 @@ dependencies = [
 
 [[package]]
 name = "oxc_parser"
-version = "0.163.0"
-source = "git+https://github.com/elide-tools/oxc.git?rev=0c45df6e8cde88bdeaef432ace6b00620420135a#0c45df6e8cde88bdeaef432ace6b00620420135a"
+version = "0.165.1"
+source = "git+https://github.com/elide-tools/oxc.git?rev=45f05d2d878349733d089394a0dc902b89fa4830#45f05d2d878349733d089394a0dc902b89fa4830"
 dependencies = [
  "bitflags",
  "cow-utils",
@@ -502,6 +502,7 @@ dependencies = [
  "num-traits",
  "oxc_allocator",
  "oxc_ast",
+ "oxc_ast_visit",
  "oxc_data_structures",
  "oxc_diagnostics",
  "oxc_ecmascript",
@@ -516,8 +517,8 @@ dependencies = [
 
 [[package]]
 name = "oxc_regular_expression"
-version = "0.163.0"
-source = "git+https://github.com/elide-tools/oxc.git?rev=0c45df6e8cde88bdeaef432ace6b00620420135a#0c45df6e8cde88bdeaef432ace6b00620420135a"
+version = "0.165.1"
+source = "git+https://github.com/elide-tools/oxc.git?rev=45f05d2d878349733d089394a0dc902b89fa4830#45f05d2d878349733d089394a0dc902b89fa4830"
 dependencies = [
  "bitflags",
  "oxc_allocator",
@@ -559,8 +560,8 @@ dependencies = [
 
 [[package]]
 name = "oxc_semantic"
-version = "0.163.0"
-source = "git+https://github.com/elide-tools/oxc.git?rev=0c45df6e8cde88bdeaef432ace6b00620420135a#0c45df6e8cde88bdeaef432ace6b00620420135a"
+version = "0.165.1"
+source = "git+https://github.com/elide-tools/oxc.git?rev=45f05d2d878349733d089394a0dc902b89fa4830#45f05d2d878349733d089394a0dc902b89fa4830"
 dependencies = [
  "itertools",
  "memchr",
@@ -577,13 +578,13 @@ dependencies = [
  "oxc_syntax",
  "rustc-hash",
  "self_cell",
- "smallvec",
+ "smallvec 2.0.0",
 ]
 
 [[package]]
 name = "oxc_span"
-version = "0.163.0"
-source = "git+https://github.com/elide-tools/oxc.git?rev=0c45df6e8cde88bdeaef432ace6b00620420135a#0c45df6e8cde88bdeaef432ace6b00620420135a"
+version = "0.165.1"
+source = "git+https://github.com/elide-tools/oxc.git?rev=45f05d2d878349733d089394a0dc902b89fa4830#45f05d2d878349733d089394a0dc902b89fa4830"
 dependencies = [
  "oxc_allocator",
  "oxc_ast_macros",
@@ -592,8 +593,8 @@ dependencies = [
 
 [[package]]
 name = "oxc_str"
-version = "0.163.0"
-source = "git+https://github.com/elide-tools/oxc.git?rev=0c45df6e8cde88bdeaef432ace6b00620420135a#0c45df6e8cde88bdeaef432ace6b00620420135a"
+version = "0.165.1"
+source = "git+https://github.com/elide-tools/oxc.git?rev=45f05d2d878349733d089394a0dc902b89fa4830#45f05d2d878349733d089394a0dc902b89fa4830"
 dependencies = [
  "compact_str",
  "hashbrown 0.17.2",
@@ -605,11 +606,12 @@ dependencies = [
 
 [[package]]
 name = "oxc_syntax"
-version = "0.163.0"
-source = "git+https://github.com/elide-tools/oxc.git?rev=0c45df6e8cde88bdeaef432ace6b00620420135a#0c45df6e8cde88bdeaef432ace6b00620420135a"
+version = "0.165.1"
+source = "git+https://github.com/elide-tools/oxc.git?rev=45f05d2d878349733d089394a0dc902b89fa4830#45f05d2d878349733d089394a0dc902b89fa4830"
 dependencies = [
  "bitflags",
  "cow-utils",
+ "memchr",
  "nonmax",
  "oxc_allocator",
  "oxc_ast_macros",
@@ -631,7 +633,7 @@ dependencies = [
  "cfg-if",
  "libc",
  "redox_syscall",
- "smallvec",
+ "smallvec 1.16.7",
  "windows-link 0.2.1",
 ]
 
@@ -850,8 +852,14 @@ name = "smallvec"
 version = "1.16.7"
 source = "registry+https://github.com/rust-lang/crates.io-index"
 checksum = "a45c9b37f353e2af7d6d19bee9af91fb0c46dec0cdf92fa014e882ee916cb56b"
+
+[[package]]
+name = "smallvec"
+version = "2.0.0"
+source = "registry+https://github.com/rust-lang/crates.io-index"
+checksum = "67e30a71d94fb456138fe66a47afec4a944113e0ae911e6f58237c089ed39915"
 dependencies = [
- "serde",
+ "serde_core",
 ]
 
 [[package]]

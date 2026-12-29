@@ -15,8 +15,22 @@ use oxc_ast::{
     ast::{Comment, ExportSpecifier, Expression, ImportDeclarationSpecifier},
 };
 use oxc_ast_visit::Visit;
-use oxc_parser::Parser;
+use oxc_parser::{ParseOptions, Parser};
 use oxc_span::{GetSpan, SourceType, Span};
+
+// Keep the runtime parser options aligned with Elide. Spell out each field
+// so an Oxc option change requires an explicit decision here. Both frontends
+// run semantic checks, which require precomputed identifier hashes.
+fn parser_options(commonjs: bool, module_record: bool) -> ParseOptions {
+    ParseOptions {
+        parse_regular_expression: false,
+        allow_return_outside_function: commonjs,
+        preserve_parens: true,
+        allow_v8_intrinsics: false,
+        enable_ident_hashes: true,
+        build_module_record: module_record,
+    }
+}
 
 struct Fact {
     kind: AstType,
@@ -313,7 +327,9 @@ fn parse(text: &str, typed: bool, module: bool) -> Result<Vec<u8>, String> {
     } else {
         SourceType::ts()
     };
-    let result = Parser::new(&arena, text, grammar).parse();
+    let result = Parser::new(&arena, text, grammar)
+        .with_options(parser_options(false, false))
+        .parse();
     if let Some(error) = result.diagnostics.first() {
         let offset = error.labels.first().map_or(0, |label| label.offset());
         return Err(format!("{error} at byte {offset}"));

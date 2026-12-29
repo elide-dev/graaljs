@@ -9,8 +9,8 @@ has no Rust, Myna or TypeScript dependency.
 ## Quick cycle
 
 Use Linux x86-64, a JDK 25 on PATH, mx, Rust with Cargo, Python 3 and a sibling
-Graal checkout at the suite pin. The toolchain follows Elide runtime
-`c0e1d3ff73` with Myna 0.30.0 and elide-tools/oxc 0.163.0 at `0c45df6e8`.
+Graal checkout at the suite pin. The frontend uses Elide's Myna 0.30.0
+and [elide-tools/oxc 0.165.1](https://github.com/elide-tools/oxc/commit/45f05d2d878349733d089394a0dc902b89fa4830).
 The tsconfig parser uses `oxc_resolver` 11.25.0, pinned to Elide's Rolldown integration.
 Set MYNA_JAR to the absolute path of the generator from Elide's toolchain.
 From the graal-js suite directory run the following.
@@ -312,6 +312,8 @@ enable `js.esm-eval-returns-exports`. CommonJS evaluation returns
   as an await expression. A nested await, property name or comment alone
   cannot promote a script. When there is no module syntax, the frontend can
   discard the provisional module header and check the same tree as a script.
+  Only forced scripts and provisional await probes request Oxc's optional
+  module record. Ordinary imports use the existing binding records.
   A script binding named `await` or a CommonJS top-level return can require
   one retry under the original grammar. Forced modules need no retry.
 * A bounded walk emits nested scope records and postfix expressions into a

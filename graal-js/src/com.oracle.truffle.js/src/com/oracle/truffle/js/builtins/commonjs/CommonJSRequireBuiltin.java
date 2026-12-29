@@ -154,7 +154,7 @@ public abstract class CommonJSRequireBuiltin extends GlobalBuiltins.JSFileLoadin
         return ScriptNode.fromFunctionData(JSFunctionData.createCallOnly(context, root.getCallTarget(), 0, Strings.EMPTY_STRING));
     }
 
-    private static final class ModuleScriptRoot extends JavaScriptRootNode {
+    private static final class ModuleScriptRoot extends JavaScriptRootNode implements ScriptNode.ModuleRoot {
         private final Source source;
         private final ScriptNode wrapper;
         private final ModuleParser parser;
@@ -164,6 +164,11 @@ public abstract class CommonJSRequireBuiltin extends GlobalBuiltins.JSFileLoadin
             this.source = source;
             this.wrapper = Objects.requireNonNull(wrapper);
             this.parser = Objects.requireNonNull(parser);
+        }
+
+        @Override
+        public JSFunctionData getModuleFunctionData() {
+            return wrapper.getFunctionData();
         }
 
         @Override

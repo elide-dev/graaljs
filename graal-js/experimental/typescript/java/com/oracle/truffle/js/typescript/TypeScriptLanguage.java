@@ -49,7 +49,21 @@ public final class TypeScriptLanguage extends TruffleLanguage<TypeScriptLanguage
         }
     }
 
-    record State(Env env, TypeScriptPaths paths, OxcWorkspace workspace) {
+    static final class State {
+        private Env env;
+        private TypeScriptPaths paths;
+        private OxcWorkspace workspace;
+
+        State(Env env) {
+            install(env);
+        }
+
+        private void install(Env newEnv) {
+            env = newEnv;
+            var options = env.getOptions();
+            paths = new TypeScriptPaths(options.get(CONFIG).compilerOptions(), options.get(DIRECTORY));
+            workspace = new OxcWorkspace(env.isPreInitialization());
+        }
     }
 
     private static final ContextReference<State> STATE = ContextReference.create(TypeScriptLanguage.class);
@@ -80,29 +94,53 @@ public final class TypeScriptLanguage extends TruffleLanguage<TypeScriptLanguage
 
     static Env environment() {
         State state = STATE.get(null);
-        return state == null ? null : state.env();
+        return state == null ? null : state.env;
     }
 
     static TypeScriptPaths paths() {
         // Low-level embedders can translate an OxcProgram inside a JS-only context.
         State state = STATE.get(null);
-        return state == null ? TypeScriptPaths.DEFAULT : state.paths();
+        return state == null ? TypeScriptPaths.DEFAULT : state.paths;
     }
 
     static OxcWorkspace workspace() {
         State state = STATE.get(null);
-        return state == null ? null : state.workspace();
+        return state == null ? null : state.workspace;
     }
 
     @Override
     protected void disposeContext(State state) {
-        state.workspace().close();
+        state.workspace.close();
     }
 
     @Override
     protected State createContext(Env env) {
-        var options = env.getOptions();
-        return new State(env, new TypeScriptPaths(options.get(CONFIG).compilerOptions(), options.get(DIRECTORY)), new OxcWorkspace());
+        return new State(env);
+    }
+
+    @Override
+    protected void initializeContext(State state) {
+        // Truffle may pre-initialize just ts. Initialize its JS dependency even without a source.
+        state.env.initializeLanguage(state.env.getInternalLanguages().get(JavaScriptLanguage.ID));
+    }
+
+    @Override
+    protected boolean patchContext(State state, Env newEnv) {
+        // A pre-parsed call target can already embody JSX, import elision, or type hint choices.
+        // Without one the runtime can freely supply its own effective tsconfig and base directory.
+        if (state.workspace.parsedDuringPreinit()) {
+            var before = state.env.getOptions();
+            var after = newEnv.getOptions();
+            for (var descriptor : after.getDescriptors()) {
+                var key = descriptor.getKey();
+                if (!before.get(key).equals(after.get(key))) {
+                    return false;
+                }
+            }
+        }
+        state.workspace.close();
+        state.install(newEnv);
+        return true;
     }
 
     @Override
@@ -115,7 +153,6 @@ public final class TypeScriptLanguage extends TruffleLanguage<TypeScriptLanguage
                 throw new TypeScriptSyntaxError("The TypeScript frontend does not support named arguments");
             }
             Env env = environment();
-            env.initializeLanguage(env.getInternalLanguages().get("js"));
             // Hosts may supply content and only a file URI. Keep that file as the base for
             // relative imports and the canonical entry key, without reading it a second time.
             var uri = input.getURI();

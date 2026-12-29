@@ -82,7 +82,7 @@ public record TypeScriptConfig(CompilerOptions compilerOptions) {
 
     /** Parse a caller-provided tsconfig.json document using oxc_resolver, including JSONC syntax. */
     public static TypeScriptConfig parse(String jsonc) {
-        return TypeScript.read(jsonc, TypeScript.Native.BINDINGS::config, (length, buffer) -> decode(buffer));
+        return TypeScript.read(jsonc, OxcBindings.current()::config, (length, buffer) -> decode(buffer));
     }
 
     /** Options for Context.Builder.options. The directory uses the embedding context's filesystem. */

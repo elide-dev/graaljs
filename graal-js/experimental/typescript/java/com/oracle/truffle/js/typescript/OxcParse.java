@@ -31,7 +31,7 @@ final class OxcParse {
 
     static <T> T read(String source, int flags, OxcWorkspace pool, Reader<T> reader) {
         int bytes = TypeScript.validate(source);
-        var bindings = TypeScript.Native.BINDINGS;
+        var bindings = OxcBindings.current();
         try (var scope = Arena.ofConfined()) {
             // A single native allocation holds the handle, descriptor and UTF-8 bytes.
             // Keep the source slice disjoint and read-only for the entire parse lease.
@@ -48,7 +48,7 @@ final class OxcParse {
             boolean reuse = false;
             try {
                 checkLayout(view);
-                reuse = pool != null && view.get(JAVA_INT, OxcView_reusable_OFFSET) == 1;
+                reuse = pool != null && !pool.parsedDuringPreinit() && view.get(JAVA_INT, OxcView_reusable_OFFSET) == 1;
                 return reader.read(scope, bytes, code, view);
             } finally {
                 if (reuse) {
@@ -122,7 +122,7 @@ final class OxcParse {
             require(root != 0 && (module == 0 || module == 1) && count >= 0 && count <= bytes && (count == 0 || module == 1 || !options.verbatim()));
             var unused = count == 0 ? MemorySegment.NULL : OxcView_unused(view, scope);
             var offsets = new TypeScript.Offsets(text, bytes);
-            try (var memory = TypeScript.Native.BINDINGS.borrow(view, scope)) {
+            try (var memory = OxcBindings.current().borrow(view, scope)) {
                 var names = pool == null ? new OxcNames() : pool.borrowNames();
                 try {
                     var script = new OxcScript(input, text, offsets, memory, code, names, options);

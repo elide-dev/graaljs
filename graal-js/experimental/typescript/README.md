@@ -61,17 +61,33 @@ supports a standalone shared library when no archive is supplied.
 
 ## Pre-initialize the realm and internal sources
 
-Register the hook from application setup or a Native Image feature's
-`afterRegistration`, before Truffle initializes any contexts.
+Register the hook before Truffle initializes any contexts. In a Native Image
+feature, use a method reference to a class available at runtime. An inline
+lambda declared inside the feature can make the hosted-only `Feature` class
+reachable from the image heap. See [PreinitGuest](svm/guest/PreinitGuest.java).
 
 ```java
-JSEngine.setRealmInitializedHook(realm -> {
-    if (realm.getEnv().isPreInitialization()) {
-        installGlobals(realm);
-        realm.getEnv().parsePublic(internalSource);
+public final class Install implements Feature {
+    @Override
+    public void afterRegistration(AfterRegistrationAccess access) {
+        JSEngine.setRealmInitializedHook(Bootstrap::initialize);
     }
-});
+}
+
+final class Bootstrap {
+    static void initialize(JSRealm realm) {
+        if (realm.getEnv().isPreInitialization()) {
+            installGlobals(realm);
+            realm.getEnv().parsePublic(internalSource);
+        }
+    }
+}
 ```
+
+Keep a strong reference to internal sources whose cached targets must
+survive until first use. Use the realm's embedder data slot or an existing
+host object attached to the realm. The probe retains an internal source and
+checks call target identity after patching before it runs the source.
 
 The callback runs on the entered context thread once per new top-level JS
 realm, including when `ts` initializes its JS dependency. A failed callback

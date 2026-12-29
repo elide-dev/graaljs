@@ -7,11 +7,13 @@ import org.graalvm.nativeimage.hosted.Feature;
 import org.graalvm.polyglot.Context;
 import org.graalvm.polyglot.Source;
 
+import com.oracle.truffle.api.CallTarget;
 import com.oracle.truffle.js.lang.JavaScriptLanguage;
 import com.oracle.truffle.js.runtime.JSEngine;
 import com.oracle.truffle.js.runtime.JSRealm;
 import com.oracle.truffle.js.runtime.Strings;
 import com.oracle.truffle.js.runtime.objects.JSObject;
+import com.oracle.truffle.js.typescript.TypeScript;
 
 /** Downstream-style image feature and an entry point that distinguishes adoption from fallback. */
 public final class PreinitGuest {
@@ -22,8 +24,16 @@ public final class PreinitGuest {
         @Override
         public void afterRegistration(AfterRegistrationAccess access) {
             System.load(System.getProperty("graaljs.test.hostLibrary"));
+            // Build tools can inspect TSX before creating a context. No dependency is available.
+            var analysis = TypeScript.analyze("import type { View } from 'missing'; /*a*/ export const x: View = <p/>;", "view.tsx");
+            if (analysis.comments().size() != 1 || analysis.types().isEmpty() || !analysis.references().getFirst().typeOnly()) {
+                throw new AssertionError("Hosted TSX analysis failed");
+            }
             JSEngine.setRealmInitializedHook(PreinitGuest::install);
         }
+    }
+
+    private record Internal(com.oracle.truffle.api.source.Source source, CallTarget target) {
     }
 
     private static void install(JSRealm realm) {
@@ -31,10 +41,27 @@ public final class PreinitGuest {
             throw new AssertionError("Realm not entered");
         }
         if (realm.getEnv().isPreInitialization()) {
-            var source = com.oracle.truffle.api.source.Source.newBuilder("js", "function internal() { return 42; }", "internal.js").internal(true).build();
-            realm.getEnv().parsePublic(source);
+            var source = com.oracle.truffle.api.source.Source.newBuilder("js", "globalThis.internalResult = bakedAnswer;", "internal.js").internal(true).build();
+            realm.setEmbedderData(new Internal(source, realm.getEnv().parsePublic(source)));
             JSObject.set(realm.getGlobalObject(), Strings.constant("bakedAnswer"), 42);
         }
+    }
+
+    private static void verifyInternalSource(Context guest) {
+        if (guest.eval("js", "'internalResult' in globalThis").asBoolean()) {
+            throw new AssertionError("Parsing executed the internal source");
+        }
+        guest.enter();
+        try {
+            var realm = JavaScriptLanguage.getCurrentJSRealm();
+            if (!(realm.getEmbedderData() instanceof Internal internal) || realm.getEnv().parsePublic(internal.source()) != internal.target()) {
+                throw new AssertionError("Internal source or call target lost across patching");
+            }
+            internal.target().call();
+        } finally {
+            guest.leave();
+        }
+        check(guest.eval("js", "internalResult").asInt());
     }
 
     public static void main(String[] args) {
@@ -48,6 +75,7 @@ public final class PreinitGuest {
                 check(guest.eval("js", "bakedAnswer").asInt());
             }
             var add = guest.eval(Source.newBuilder("ts", "function bakedAdd(n: number): number { return n + bakedAnswer; } bakedAdd", "baked.tsx").buildLiteral());
+            verifyInternalSource(guest);
             for (int i = 0; i < 2000; i++) {
                 check(add.execute(0).asInt());
             }

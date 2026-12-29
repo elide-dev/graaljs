@@ -22,16 +22,15 @@ that cache first. Full diagnostics go to
 `$MX_ALT_OUTPUT_ROOT/ts-trufflecheck/javac.log`.
 
 A new finding, compiler failure or stale baseline fails the check. There are no
-TypeScript exceptions. The baseline tracks 79 existing engine diagnostics
+TypeScript exceptions. The baseline tracks 75 existing engine diagnostics
 by file, rule, exact trimmed source line and occurrence count. The original
 51 were verified at `4f62a908c5e`.
-Six findings cover the language, bytecode and parser integration points.
+Five findings cover the language and parser integration points.
 
 | File | Finding | Existing uses |
 | --- | --- | --- |
 | JavaScriptLanguage.java | [TruffleDeprecatedApi](https://github.com/elide-dev/graaljs/issues/161) | Two calls to Env.getSandboxPolicy |
 | JavaScriptLanguage.java | [TruffleHostInterop](https://github.com/elide-dev/graaljs/issues/162) | Two embedding helper signatures accepting Context |
-| BytecodeSourceUnit.java | [TruffleRestrictedApi](https://github.com/elide-dev/graaljs/issues/163) | One System.out call in the optional bytecode dump |
 | GraalJSEvaluator.java | [TruffleNodeChildren](https://github.com/elide-dev/graaljs/issues/164) | Captured instrumented location for debugger scope lookup |
 
 The CommonJS namespace marker extends coverage to `JSModuleNamespace.java`,
@@ -55,6 +54,7 @@ tracks the deprecated property access APIs.
 
 Decorator metadata and parameter hints add 15 engine files to the check.
 The same 28 diagnostics appeared in their unchanged sources at `865836b3a9d`.
+Routing bytecode dumps through the realm writer removed three of these and one in `BytecodeSourceUnit`.
 [Issue #171](https://github.com/elide-dev/graaljs/issues/171) tracks their review.
 Extending guards to initializers and returns adds `TypeHint.java`,
 `ReturnNode.java` and `TypeHintNode.java` with no additional diagnostics.
@@ -63,7 +63,7 @@ Extending guards to initializers and returns adds `TypeHint.java`,
 | --- | ---: |
 | JSRealm.java | 10 |
 | JSBytecodeRootNode.java | 8 |
-| BytecodeTranslator.java | 5 |
+| BytecodeTranslator.java | 2 |
 | GraalJSTranslator.java | 3 |
 | ClassDefinitionNode.java | 1 |
 | ApplyDecoratorsToClassDefinitionNode.java | 1 |

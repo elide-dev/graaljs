@@ -360,7 +360,7 @@ tests, layout generator tests and the Java integration suite against debug and o
 libraries. The optimized run repeats the frontend suite with type hints
 enabled. Use `TS_RELEASE=1 TS_CHECK_HINTS=1 ./run.sh` to repeat both settings
 without rebuilding the debug library. `./check.sh` also runs [Trufflecheck](TRUFFLECHECK.md)
-on 31 frontend and 33 engine integration files. Changes to the 79 reviewed engine diagnostics
+on 31 frontend and 33 engine integration files. Changes to the 75 reviewed engine diagnostics
 or any new findings fail the check. The script runs locally after the mx
 build. It is independent of the default JS build and CI. For rapid iteration,
 `./run.sh` runs just the Java suite against one build. Test sources are separate from the runner.

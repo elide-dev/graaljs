@@ -29,7 +29,6 @@ BASELINE = Counter([
     (ENGINE, "TruffleDeprecatedApi", "SandboxPolicy policy = env.getSandboxPolicy();"),
     (ENGINE, "TruffleHostInterop", "public static JSContext getJSContext(Context context) {"),
     (ENGINE, "TruffleHostInterop", "public static JSRealm getJSRealm(Context context) {"),
-    (BYTECODE, "TruffleRestrictedApi", "System.out.println(root.dump());"),
     (EVALUATOR, "TruffleNodeChildren", "Object scope = nodeLibrary.getScope(locationNode, frame, true);"),
 ])
 
@@ -106,8 +105,6 @@ BASELINE.update({
     (ROOT_NODE, "TruffleUncachedOnFastPath", 'return moduleRecord.getFunctionData().getConstructNewTarget().call(moduleRecord.getContinuationFrame(), promiseCapability);'): 1,
     (ROOT_NODE, "TruffleMissingBoundary", 'if (isAbstractProf.profile(node, Modifier.isAbstract(javaType.getModifiers()) && !javaType.isArray())) {'): 1,
     (BCI_TRANSLATOR, "TruffleSystemPropertyOption", 'private static final boolean DumpBytecode = Boolean.getBoolean("truffle.js.dump");'): 1,
-    (BCI_TRANSLATOR, "TruffleRestrictedApi", 'System.out.print(functionExpr);'): 2,
-    (BCI_TRANSLATOR, "TruffleRestrictedApi", 'System.out.println(functionRootNode.dump());'): 1,
     (BCI_TRANSLATOR, "TruffleRestrictedApi", 'System.out.printf(new PrintVisitor(functionNode).toString());'): 1,
     (AST_TRANSLATOR, "TruffleStaticContextState", 'private static final JavaScriptNode ANY_JAVA_SCRIPT_NODE = new JavaScriptNode() {'): 1,
     (AST_TRANSLATOR, "TruffleRestrictedApi", 'NodeUtil.printCompactTree(System.out, functionRoot);'): 1,

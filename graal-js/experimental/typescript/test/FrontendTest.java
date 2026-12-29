@@ -217,6 +217,8 @@ public final class FrontendTest {
             ExpressionCoverageTest.run(bci);
             EnumTest.run(bci);
             ClassTest.run(bci);
+            DecoratorMetadataTest.run(bci);
+            TypeHintTest.run(bci);
             JsxTest.run(bci);
             AliasTest.run(bci);
             TypeExportTest.run(bci);

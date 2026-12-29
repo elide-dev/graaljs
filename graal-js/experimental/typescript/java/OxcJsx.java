@@ -28,7 +28,7 @@ final class OxcJsx {
     private final Scope scope;
 
     OxcJsx(OxcScript script, OxcModules module, Scope scope) {
-        require(module != null && script.jsxImportSource != null);
+        require(module != null && script.options.jsxImportSource() != null);
         this.script = script;
         this.memory = script.memory;
         this.module = module;
@@ -36,7 +36,7 @@ final class OxcJsx {
     }
 
     private IdentNode helper(String name, int start) {
-        String source = script.jsxImportSource + ("createElement".equals(name) ? "" : "/jsx-runtime");
+        String source = script.options.jsxImportSource() + ("createElement".equals(name) ? "" : "/jsx-runtime");
         var local = Strings.fromJavaString(":tsx@" + name);
         module.jsxImport(local, Strings.fromJavaString(name), Strings.fromJavaString(source));
         return OxcScript.reference(scope, new IdentNode(Token.toDesc(TokenType.IDENT, start, 0), start, local));

@@ -103,10 +103,10 @@ final class OxcParse {
     }
 
     static OxcProgram program(Source input, String text, int flags, boolean commonJS, boolean verbatim, OxcWorkspace pool) {
-        return program(input, text, flags, commonJS, verbatim, com.oracle.truffle.js.runtime.JSConfig.AnnexB, pool, null);
+        return program(input, text, flags, commonJS, new OxcProgram.Options(verbatim, com.oracle.truffle.js.runtime.JSConfig.AnnexB, null, false), pool);
     }
 
-    static OxcProgram program(Source input, String text, int flags, boolean commonJS, boolean verbatim, boolean annexB, OxcWorkspace pool, String jsxImportSource) {
+    static OxcProgram program(Source input, String text, int flags, boolean commonJS, OxcProgram.Options options, OxcWorkspace pool) {
         return read(text, flags, pool, (scope, bytes, code, view) -> {
             int status = view.get(JAVA_INT, OxcView_status_OFFSET);
             if (status != 0) {
@@ -119,20 +119,19 @@ final class OxcParse {
             long root = view.get(JAVA_LONG, OxcView_root_OFFSET);
             int module = view.get(JAVA_INT, OxcView_isModule_OFFSET);
             long count = OxcView_unused_count(view);
-            require(root != 0 && (module == 0 || module == 1) && count >= 0 && count <= bytes && (count == 0 || module == 1 || !verbatim));
+            require(root != 0 && (module == 0 || module == 1) && count >= 0 && count <= bytes && (count == 0 || module == 1 || !options.verbatim()));
             var unused = count == 0 ? MemorySegment.NULL : OxcView_unused(view, scope);
             var offsets = new TypeScript.Offsets(text, bytes);
             try (var memory = TypeScript.Native.BINDINGS.borrow(view, scope)) {
                 var names = pool == null ? new OxcNames() : pool.borrowNames();
                 try {
-                    var script = new OxcScript(input, text, offsets, memory, code, names, annexB);
-                    script.jsxImportSource = jsxImportSource;
+                    var script = new OxcScript(input, text, offsets, memory, code, names, options);
                     long links = OxcView_links_count(view);
                     require(links >= 0 && links <= bytes);
                     if (links != 0) {
                         script.links = OxcView_links(view, scope);
                     }
-                    return script.program(root, facts(view, bytes, scope), unused, module == 1, commonJS, verbatim);
+                    return script.program(root, facts(view, bytes, scope), unused, module == 1, commonJS);
                 } finally {
                     if (pool != null) {
                         pool.returnNames(names);

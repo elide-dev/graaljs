@@ -24,13 +24,26 @@ import com.oracle.truffle.js.typescript.TypeScript.TypeNode;
 
 /** Detached GraalJS parser tree and Oxc type information. No native references escape parse(). */
 record OxcProgram(FunctionNode root, List<TypeNode> types, boolean commonJS, boolean needsImportAttributes,
-                boolean needsExplicitResourceManagement, boolean verbatim, String jsxImportSource, List<RegexToken> regexes) {
+                boolean needsExplicitResourceManagement, Options options, List<RegexToken> regexes) {
     private static final int AUTO = 0;
     private static final int MODULE = 1;
     private static final int SCRIPT = 2;
     private static final int COMMON_JS = 4;
     private static final int VERBATIM = 8;
     private static final int JSX = 64;
+
+    // Bytecode instrumentation can request a reparse outside the originating context.
+    // Capture only immutable parser settings, never the context, workspace or arena.
+    record Options(boolean verbatim, boolean annexB, String jsxImportSource, boolean typeHints) {
+        static Options forSource(Source input, boolean verbatim, boolean annexB, OxcWorkspace pool) {
+            String jsx = null;
+            if (fileName(input).endsWith(".tsx")) {
+                jsx = (pool == null ? TypeScriptConfig.DEFAULT.compilerOptions() : TypeScriptLanguage.paths().options()).jsxImportSource();
+            }
+            var env = pool == null ? null : TypeScriptLanguage.environment();
+            return new Options(verbatim, annexB, jsx, env != null && env.getOptions().get(TypeScriptLanguage.TYPE_HINTS));
+        }
+    }
 
     CallTarget translate(Source input) {
         var language = JavaScriptLanguage.getCurrentLanguage();
@@ -76,18 +89,16 @@ record OxcProgram(FunctionNode root, List<TypeNode> types, boolean commonJS, boo
     ScriptNode translateScript(JSContext context, Source input) {
         checkOptions(context);
         boolean wrap = commonJS;
-        boolean preserve = verbatim;
-        boolean annexB = context.isOptionAnnexB();
+        Options settings = options;
         return JavaScriptTranslator.translateParsedScript(NodeFactory.getInstance(context), new TypeScriptResolver.Script(context, input), root,
-                        () -> parseForHost(input, wrap, preserve, annexB, null).root());
+                        () -> parseEntry(input, wrap, settings, null).root());
     }
 
     JSModuleData translateModule(JSContext context, Source input) {
         checkOptions(context);
-        boolean preserve = verbatim;
-        String jsx = jsxImportSource;
+        Options settings = options;
         var data = new TypeScriptResolver.ModuleData(root.getModule(), context, input);
-        return JavaScriptTranslator.translateParsedModule(NodeFactory.getInstance(context), data, root, () -> parse(input, MODULE, preserve, false, null, jsx).root());
+        return JavaScriptTranslator.translateParsedModule(NodeFactory.getInstance(context), data, root, () -> parse(input, MODULE, settings, null).root());
     }
 
     static OxcProgram parse(Source input) {
@@ -107,44 +118,41 @@ record OxcProgram(FunctionNode root, List<TypeNode> types, boolean commonJS, boo
     }
 
     static OxcProgram parseForHost(Source input, boolean commonJS, boolean verbatim, boolean annexB, OxcWorkspace pool) {
+        return parseEntry(input, commonJS, Options.forSource(input, verbatim, annexB, pool), pool);
+    }
+
+    private static OxcProgram parseEntry(Source input, boolean commonJS, Options options, OxcWorkspace pool) {
         String name = fileName(input);
         if (name.endsWith(".tsx")) {
-            return parse(input, MODULE, verbatim, false, pool);
+            return parse(input, MODULE, options, pool);
         }
         if ("application/typescript+module".equals(input.getMimeType())) {
             if (name.endsWith(".cts")) {
-                var result = parse(input, SCRIPT, verbatim, annexB, pool);
+                var result = parse(input, SCRIPT, options, pool);
                 if (!result.root().isModule()) {
                     throw new TypeScriptSyntaxError("ES module syntax in " + name);
                 }
                 return result;
             }
-            return parse(input, MODULE, verbatim, false, pool);
+            return parse(input, MODULE, options, pool);
         }
         int goal = name.endsWith(".mts") ? MODULE : name.endsWith(".cts") ? SCRIPT : AUTO;
-        return parse(input, commonJS && goal != MODULE ? goal | COMMON_JS : goal, verbatim, annexB, pool);
+        return parse(input, commonJS && goal != MODULE ? goal | COMMON_JS : goal, options, pool);
     }
 
     static OxcProgram parseDependency(Source input, boolean verbatim) {
-        return parse(input, MODULE, verbatim, false, TypeScriptLanguage.workspace());
+        var pool = TypeScriptLanguage.workspace();
+        return parse(input, MODULE, Options.forSource(input, verbatim, false, pool), pool);
     }
 
-    private static OxcProgram parse(Source input, int goal, boolean verbatim, boolean annexB, OxcWorkspace pool) {
-        String jsx = null;
-        if (fileName(input).endsWith(".tsx")) {
-            jsx = (pool == null ? TypeScriptConfig.DEFAULT.compilerOptions() : TypeScriptLanguage.paths().options()).jsxImportSource();
-        }
-        return parse(input, goal, verbatim, annexB, pool, jsx);
-    }
-
-    private static OxcProgram parse(Source input, int goal, boolean verbatim, boolean annexB, OxcWorkspace pool, String jsx) {
+    private static OxcProgram parse(Source input, int goal, Options options, OxcWorkspace pool) {
         String text = input.getCharacters().toString();
         if (text.length() > Token.LENGTH_MASK) {
             throw new TypeScriptSyntaxError("Source exceeds parser token range");
         }
         try {
-            int flags = goal | (verbatim ? VERBATIM : 0) | (jsx != null ? JSX : 0);
-            var result = OxcParse.program(input, text, flags, (goal & COMMON_JS) != 0, verbatim, annexB, pool, jsx);
+            int flags = goal | (options.verbatim() ? VERBATIM : 0) | (options.jsxImportSource() != null ? JSX : 0);
+            var result = OxcParse.program(input, text, flags, (goal & COMMON_JS) != 0, options, pool);
             if ((goal & ~COMMON_JS) == SCRIPT) {
                 require(!result.root().isModule() || result.root().isAsync());
             } else if (goal == MODULE) {

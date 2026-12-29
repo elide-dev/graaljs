@@ -61,7 +61,7 @@ public final class OxcGuest {
         var trace = new ByteArrayOutputStream();
         // Compile the guest separately. Optimizing the Value.execute adapter can inline
         // this small function before it registers enough calls to compile by itself.
-        try (var guest = context().option("js.bci", Boolean.toString(bci)).logHandler(trace)
+        try (var guest = context().option("js.bci", Boolean.toString(bci)).option("ts.type-hints", "true").logHandler(trace)
                         .option("engine.CompileOnly", "addTs").option("engine.MultiTier", "false")
                         .option("engine.TraceCompilation", "true").option("engine.BackgroundCompilation", "false")
                         .option("engine.SingleTierCompilationThreshold", "100").option("engine.CompilationFailureAction", "Throw").build()) {
@@ -74,6 +74,12 @@ public final class OxcGuest {
             // Parsing a component requires neither filesystem access nor a linked JSX runtime.
             guest.parse(Source.newBuilder("ts", "export const View = () => <p>π&amp;42</p>;", "view.tsx").buildLiteral());
             var features = Source.newBuilder("ts", """
+                            function tag(_value: unknown, context: ClassDecoratorContext) {
+                                context.metadata.increment = 1;
+                            }
+                            @tag class Base {}
+                            @tag class Derived extends Base {}
+                            if (Object.getPrototypeOf(Derived[Symbol.metadata]) !== Base[Symbol.metadata]) throw new Error("metadata");
                             enum Size { Small = 1, Large }
                             namespace Library {
                                 export let n = 1, result = n + 39;
@@ -104,6 +110,9 @@ public final class OxcGuest {
                 if (function.execute(41).asInt() != 42) {
                     throw new AssertionError("Invalid guest result");
                 }
+            }
+            if (!function.execute("a").asString().equals("a1") || function.execute(41).asInt() != 42) {
+                throw new AssertionError("Incorrect guest parameter guard fallback");
             }
         }
         String output = trace.toString(StandardCharsets.UTF_8);

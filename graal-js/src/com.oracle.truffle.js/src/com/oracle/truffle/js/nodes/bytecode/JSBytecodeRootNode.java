@@ -108,6 +108,7 @@ import com.oracle.truffle.api.source.SourceSection;
 import com.oracle.truffle.api.strings.TruffleString;
 import com.oracle.truffle.js.decorators.ApplyDecoratorsToClassDefinitionNode;
 import com.oracle.truffle.js.decorators.ApplyDecoratorsToElementDefinition;
+import com.oracle.truffle.js.decorators.CreateDecoratorMetadataNode;
 import com.oracle.truffle.js.lang.JavaScriptLanguage;
 import com.oracle.truffle.js.nodes.JSGuards;
 import com.oracle.truffle.js.nodes.ScriptNode;
@@ -147,6 +148,7 @@ import com.oracle.truffle.js.nodes.access.RequireObjectCoercibleNode;
 import com.oracle.truffle.js.nodes.access.ScopeFrameNode;
 import com.oracle.truffle.js.nodes.access.WithTargetNode;
 import com.oracle.truffle.js.nodes.access.WriteElementNode;
+import com.oracle.truffle.js.nodes.arguments.AccessIndexedArgumentNode;
 import com.oracle.truffle.js.nodes.arguments.ArgumentsObjectNode;
 import com.oracle.truffle.js.nodes.binary.InNode;
 import com.oracle.truffle.js.nodes.binary.InstanceofNode;
@@ -3664,13 +3666,30 @@ public abstract class JSBytecodeRootNode extends JavaScriptRootNode implements B
     }
 
     @Operation
+    public static final class CreateDecoratorMetadata {
+        @Specialization
+        public static JSObject doIt(Object parent,
+                        @Cached("create($rootNode.getJSContext())") CreateDecoratorMetadataNode createMetadata) {
+            return createMetadata.execute(parent);
+        }
+    }
+
+    @Operation
+    public static final class DefineDecoratorMetadata {
+        @Specialization
+        public static void doIt(Object constructor, JSObject metadata) {
+            CreateDecoratorMetadataNode.define(constructor, metadata);
+        }
+    }
+
+    @Operation
     @ConstantOperand(type = int.class, name = "elementIndex")
     @ConstantOperand(type = boolean.class, name = "isStatic")
     public static final class ApplyElementDecorators {
         @Specialization
-        public static void doIt(VirtualFrame frame, int i, boolean isStatic, ClassElementDefinitionRecord[] elements, Object homeObject, SimpleArrayList<?> extraInitializers,
+        public static void doIt(VirtualFrame frame, int i, boolean isStatic, ClassElementDefinitionRecord[] elements, JSObject metadata, SimpleArrayList<?> extraInitializers,
                         @Cached("create($rootNode.getJSContext(), isStatic)") ApplyDecoratorsToElementDefinition applyDecorators) {
-            applyDecorators.executeDecorator(frame, (JSDynamicObject) homeObject, elements[i], asObjectList(extraInitializers));
+            applyDecorators.executeDecorator(frame, metadata, elements[i], asObjectList(extraInitializers));
         }
     }
 
@@ -3679,13 +3698,13 @@ public abstract class JSBytecodeRootNode extends JavaScriptRootNode implements B
     @ConstantOperand(type = boolean.class, name = "isStatic")
     public static final class ApplyPrivateElementDecorators {
         @Specialization
-        public static void doIt(VirtualFrame frame, int i, boolean isStatic, ClassElementDefinitionRecord[] elements, Object homeObject, Object privateBrand, SimpleArrayList<?> extraInitializers,
+        public static void doIt(VirtualFrame frame, int i, boolean isStatic, ClassElementDefinitionRecord[] elements, JSObject metadata, Object privateBrand, SimpleArrayList<?> extraInitializers,
                         @Cached("createForPrivateElement($rootNode.getJSContext(), isStatic)") ApplyDecoratorsToElementDefinition applyDecorators) {
             ClassElementDefinitionRecord record = elements[i];
             if (record.isMethod() || record.isAccessor() || record.isAutoAccessor()) {
                 record.setDecoratorPrivateBrand(privateBrand);
             }
-            applyDecorators.executeDecorator(frame, (JSDynamicObject) homeObject, record, asObjectList(extraInitializers));
+            applyDecorators.executeDecorator(frame, metadata, record, asObjectList(extraInitializers));
         }
     }
 
@@ -3717,9 +3736,9 @@ public abstract class JSBytecodeRootNode extends JavaScriptRootNode implements B
     @Operation
     public static final class ApplyClassDecorators {
         @Specialization
-        public static Object doIt(Object className, Object constructor, Object decorators, SimpleArrayList<?> extraInitializers,
+        public static Object doIt(Object className, Object constructor, Object decorators, SimpleArrayList<?> extraInitializers, JSObject metadata,
                         @Cached("create($rootNode.getJSContext())") ApplyDecoratorsToClassDefinitionNode applyDecorators) {
-            return applyDecorators.executeDecorators(className, (JSObject) constructor, (Object[]) decorators, asObjectList(extraInitializers));
+            return applyDecorators.executeDecorators(className, (JSObject) constructor, (Object[]) decorators, asObjectList(extraInitializers), metadata);
         }
     }
 
@@ -4655,6 +4674,21 @@ public abstract class JSBytecodeRootNode extends JavaScriptRootNode implements B
         @Specialization
         public static Object perform(IteratorRecord iteratorRecord) {
             return iteratorRecord.getNextMethod();
+        }
+    }
+
+    @Operation
+    @ConstantOperand(type = int.class, name = "prediction")
+    public static final class GuardParameter {
+        @Specialization
+        public static Object perform(int prediction, Object value,
+                        @Bind Node node,
+                        @Cached InlinedBranchProfile mismatch) {
+            if (!mismatch.wasEntered(node) && !AccessIndexedArgumentNode.Hinted.matches(prediction, value)) {
+                // The first miss invalidates compiled code. Further calls use the generic path.
+                mismatch.enter(node);
+            }
+            return value;
         }
     }
 }

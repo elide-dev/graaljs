@@ -71,6 +71,50 @@ BASELINE.update({
     (GET, "TruffleUncachedOnFastPath", 'int intValue = DynamicObject.GetNode.getUncached().executeInt(store, key, null);'): 1,
 })
 
+# The pre-change sources at 865836b3a9d produced the same diagnostics.
+# Track the engine review in elide-dev/graaljs#171. No parameter guards or metadata code is exempt.
+JS = ENGINE.parents[1]
+ARGUMENTS = JS / "nodes/arguments/AccessIndexedArgumentNode.java"
+CLASS_DEFINITION = JS / "nodes/function/ClassDefinitionNode.java"
+APPLY_CLASS = JS / "decorators/ApplyDecoratorsToClassDefinitionNode.java"
+ROOT_NODE = JS / "nodes/bytecode/JSBytecodeRootNode.java"
+REALM = JS / "runtime/JSRealm.java"
+BCI_TRANSLATOR = PARSER / "BytecodeTranslator.java"
+AST_TRANSLATOR = PARSER / "GraalJSTranslator.java"
+PARAMETERS_AND_DECORATORS = [
+    ARGUMENTS, CLASS_DEFINITION, APPLY_CLASS, ROOT_NODE, REALM, BCI_TRANSLATOR, AST_TRANSLATOR,
+    PARSER / "BytecodeFactory.java", PARSER / "BytecodeSnapshot.java", JS / "nodes/NodeFactory.java",
+    JS / "runtime/Symbol.java", JS / "runtime/Strings.java", JS / "decorators/ApplyDecoratorsToElementDefinition.java",
+    JS / "decorators/CreateDecoratorContextObjectNode.java", JS / "decorators/CreateDecoratorMetadataNode.java",
+]
+BASELINE.update({
+    (CLASS_DEFINITION, "TruffleChildWriteWithoutInsert", 'this.staticElementsNode = initializeStaticElements = insert(InitializeInstanceElementsNode.create(context));'): 1,
+    (APPLY_CLASS, "TruffleChildrenLoop", 'for (Object decorator : decorators) {'): 1,
+    (REALM, "TruffleStaticContextState", 'private static final ThreadLocal<RealmSources> INITIAL_SOURCES = new ThreadLocal<>();'): 1,
+    (REALM, "TruffleDeprecatedApi", 'this.contextOptions = JSContextOptions.fromOptionValues(env.getSandboxPolicy(), env.getOptions());'): 1,
+    (REALM, "TruffleRestrictedApi", 'System.out.println("SetupGlobals: " + (System.nanoTime() - time) / 1000000);'): 1,
+    (REALM, "TruffleDeprecatedApi", 'getContextOptions().setOptionValues(newEnv.getSandboxPolicy(), newEnv.getOptions());'): 1,
+    (REALM, "TruffleDeprecatedApi", 'getContext().patchLanguageAndParserOptions(JSLanguageOptions.fromContextOptions(newEnv.getSandboxPolicy(), contextOptions));'): 1,
+    (REALM, "TruffleHostInterop", 'public static Context createContextWithClock(Context.Builder builder, JSClock clock) {'): 2,
+    (REALM, "TruffleHostInterop", 'public static Context createContextWithClock(Context.Builder builder, JSClock clock, LongSupplier randomSeeds) {'): 2,
+    (REALM, "TruffleHostInterop", 'Context context = builder.build();'): 1,
+    (ROOT_NODE, "TruffleCompilationFinalWrite", 'this.functionData = functionData;'): 1,
+    (ROOT_NODE, "TruffleCompilationFinalWrite", 'this.internalFunctionName = internalFunctionName;'): 1,
+    (ROOT_NODE, "TruffleCompilationFinalWrite", 'this.activeScriptOrModule = activeScriptOrModule;'): 1,
+    (ROOT_NODE, "TruffleMissingBoundary", 'if (!materializedTags.isEmpty()) {'): 1,
+    (ROOT_NODE, "TruffleChildrenLoop", 'for (int slot = begin; slot < end; slot++) {'): 1,
+    (ROOT_NODE, "TruffleChildrenLoop", 'for (int i = 1; i < level; i++) {'): 1,
+    (ROOT_NODE, "TruffleUncachedOnFastPath", 'return moduleRecord.getFunctionData().getConstructNewTarget().call(moduleRecord.getContinuationFrame(), promiseCapability);'): 1,
+    (ROOT_NODE, "TruffleMissingBoundary", 'if (isAbstractProf.profile(node, Modifier.isAbstract(javaType.getModifiers()) && !javaType.isArray())) {'): 1,
+    (BCI_TRANSLATOR, "TruffleSystemPropertyOption", 'private static final boolean DumpBytecode = Boolean.getBoolean("truffle.js.dump");'): 1,
+    (BCI_TRANSLATOR, "TruffleRestrictedApi", 'System.out.print(functionExpr);'): 2,
+    (BCI_TRANSLATOR, "TruffleRestrictedApi", 'System.out.println(functionRootNode.dump());'): 1,
+    (BCI_TRANSLATOR, "TruffleRestrictedApi", 'System.out.printf(new PrintVisitor(functionNode).toString());'): 1,
+    (AST_TRANSLATOR, "TruffleStaticContextState", 'private static final JavaScriptNode ANY_JAVA_SCRIPT_NODE = new JavaScriptNode() {'): 1,
+    (AST_TRANSLATOR, "TruffleRestrictedApi", 'NodeUtil.printCompactTree(System.out, functionRoot);'): 1,
+    (AST_TRANSLATOR, "TruffleRestrictedApi", 'System.out.printf(new PrintVisitor(functionNode).toString());'): 1,
+})
+
 # Same releases and SHA-256 pins as Myna's tools/trufflecheck.json.
 CHECKER = (
     "https://maven.elide.dev/dev/elide/trufflecheck-errorprone/0.2.0/trufflecheck-errorprone-0.2.0.jar",
@@ -153,7 +197,7 @@ if __name__ == "__main__":
     sources = [p for p in implementation if p not in HOST_DRIVERS]
     if Path("java/TypeScriptLanguage.java") not in sources:
         sys.exit("Missing TypeScript language sources")
-    analyze(root, cache, [*sources, ENGINE, BYTECODE, PARSER / "JavaScriptTranslator.java", EVALUATOR, LOADER, LOADER.with_name("JSModuleData.java"),
+    analyze(root, cache, [*sources, *PARAMETERS_AND_DECORATORS, ENGINE, BYTECODE, PARSER / "JavaScriptTranslator.java", EVALUATOR, LOADER, LOADER.with_name("JSModuleData.java"),
                           ENGINE.parents[1] / "runtime/builtins/JSModuleNamespace.java",
                           GET, HAS, PARSER_IR / "IdentNode.java", PARSER_IR / "Symbol.java",
                           COMMON_JS / "CommonJSRequireBuiltin.java", COMMON_JS / "NpmCompatibleESModuleLoader.java",

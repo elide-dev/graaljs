@@ -137,8 +137,8 @@ final class OxcArenaTest {
             var script = new OxcScript(source, text, offsets, memory, code);
             long root = view.get(JAVA_LONG, OxcView_root_OFFSET);
             var facts = OxcView_facts(view, scope);
-            rejects(IllegalStateException.class, () -> script.program(root + 1, facts, MemorySegment.NULL, false, false, false));
-            rejects(IllegalStateException.class, () -> script.program(code.address(), facts, MemorySegment.NULL, false, false, false));
+            rejects(IllegalStateException.class, () -> script.program(root + 1, facts, MemorySegment.NULL, false, false));
+            rejects(IllegalStateException.class, () -> script.program(code.address(), facts, MemorySegment.NULL, false, false));
             var copy = scope.allocate(facts.byteSize(), 4);
             copy.copyFrom(facts);
             var types = OxcTypes.detach(offsets, copy);

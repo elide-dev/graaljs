@@ -1003,13 +1003,13 @@ final class GraalJSTranslator extends com.oracle.js.parser.ir.visitor.Translator
         boolean hasRestParameter = currentFunction.hasRestParameter();
         boolean hasMappedArguments = function.needsArguments() && !function.isStrict() && function.hasSimpleParameterList();
         for (int argIndex = currentFunction.getLeadingArgumentCount(); i < parameterCount; i++, argIndex++) {
+            IdentNode param = function.getParameters().get(i);
             final JavaScriptNode valueNode;
             if (hasRestParameter && i == parameterCount - 1) {
                 valueNode = tagHiddenExpression(factory.createAccessRestArgument(context, argIndex));
             } else {
-                valueNode = tagHiddenExpression(factory.createAccessArgument(argIndex));
+                valueNode = tagHiddenExpression(factory.createAccessArgument(argIndex, param.getParameterHint()));
             }
-            IdentNode param = function.getParameters().get(i);
             if (param.isIgnoredParameter()) {
                 // Duplicate parameter names are allowed in non-strict mode but have no binding.
                 assert !currentFunction.isStrictMode();

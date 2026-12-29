@@ -2257,6 +2257,9 @@ public class JSRealm {
             putGlobalProperty(JSWeakSet.CLASS_NAME, getWeakSetConstructor());
             putGlobalProperty(JSSymbol.CLASS_NAME, getSymbolConstructor());
             setupPredefinedSymbols(getSymbolConstructor());
+            if (context.getEcmaScriptVersion() >= JSConfig.StagingECMAScriptVersion) {
+                JSObjectUtil.putDataProperty(getFunctionPrototype(), Symbol.SYMBOL_METADATA, Null.instance, JSAttributes.notConfigurableNotEnumerableNotWritable());
+            }
 
             JSDynamicObject reflectObject = createReflect();
             putGlobalProperty(REFLECT_CLASS_NAME, reflectObject);
@@ -2861,6 +2864,7 @@ public class JSRealm {
         putSymbolProperty(symbolFunction, Strings.TO_STRING_TAG, Symbol.SYMBOL_TO_STRING_TAG);
         putSymbolProperty(symbolFunction, Strings.TO_PRIMITIVE, Symbol.SYMBOL_TO_PRIMITIVE);
         putSymbolProperty(symbolFunction, Strings.UNSCOPABLES, Symbol.SYMBOL_UNSCOPABLES);
+        putSymbolProperty(symbolFunction, Strings.METADATA, Symbol.SYMBOL_METADATA);
     }
 
     private static void putSymbolProperty(JSDynamicObject symbolFunction, TruffleString name, Symbol symbol) {

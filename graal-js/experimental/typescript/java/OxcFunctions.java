@@ -40,7 +40,7 @@ final class OxcFunctions {
             // GraalJS hoists the block binding and transfers it to the outer var
             // only at the declaration's original statement position (Annex B.3.2).
             body.items.add(declaration);
-            if (script.annexB && (script.frame.flags & FunctionNode.IS_STRICT) == 0 && declaration.isFunctionDeclaration()) {
+            if (script.options.annexB() && (script.frame.flags & FunctionNode.IS_STRICT) == 0 && declaration.isFunctionDeclaration()) {
                 if (script.frame.blockFunctions == null) {
                     script.frame.blockFunctions = new ArrayList<>();
                 }
@@ -82,7 +82,7 @@ final class OxcFunctions {
                         script.end(node), Module.DEFAULT_EXPORT_BINDING_NAME);
         boolean lexical = !parent.isFunctionBodyScope() || (parent.isModuleScope() && !defaultFunction);
         var existing = parent.getExistingSymbol(binding.getName());
-        if (!lexical || !script.annexB || (script.frame.flags & FunctionNode.IS_STRICT) != 0 || existing == null || !existing.isBlockFunctionDeclaration()) {
+        if (!lexical || !script.options.annexB() || (script.frame.flags & FunctionNode.IS_STRICT) != 0 || existing == null || !existing.isBlockFunctionDeclaration()) {
             OxcScript.declare(parent, binding, lexical ? Symbol.IS_LET | Symbol.IS_BLOCK_FUNCTION_DECLARATION
                             : Symbol.IS_VAR | Symbol.IS_HOISTABLE_DECLARATION | (parent.isGlobalScope() ? Symbol.IS_GLOBAL : 0));
         }

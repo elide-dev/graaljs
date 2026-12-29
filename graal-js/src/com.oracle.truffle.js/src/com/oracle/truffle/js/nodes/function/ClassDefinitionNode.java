@@ -52,6 +52,7 @@ import com.oracle.truffle.api.profiles.BranchProfile;
 import com.oracle.truffle.api.strings.TruffleString;
 import com.oracle.truffle.js.decorators.ApplyDecoratorsToClassDefinitionNode;
 import com.oracle.truffle.js.decorators.ApplyDecoratorsToElementDefinition;
+import com.oracle.truffle.js.decorators.CreateDecoratorMetadataNode;
 import com.oracle.truffle.js.nodes.JSFrameSlot;
 import com.oracle.truffle.js.nodes.JavaScriptNode;
 import com.oracle.truffle.js.nodes.access.CreateObjectNode;
@@ -91,6 +92,7 @@ public final class ClassDefinitionNode extends NamedEvaluationTargetNode impleme
     @Child private JavaScriptNode classHeritageNode;
 
     @Child private ApplyDecoratorsToClassDefinitionNode decorateClassDefinition;
+    @Child private CreateDecoratorMetadataNode createDecoratorMetadata;
 
     @Child private JSWriteFrameSlotNode writeClassBindingNode;
     @Child private JSWriteFrameSlotNode writeInternalConstructorBrand;
@@ -140,6 +142,7 @@ public final class ClassDefinitionNode extends NamedEvaluationTargetNode impleme
         this.isConstructorNode = IsConstructorNode.create();
         this.classDecorators = classDecorators;
         this.memberDecorators = memberDecorators;
+        this.createDecoratorMetadata = classDecorators != null || memberDecorators != null ? CreateDecoratorMetadataNode.create(context) : null;
         this.setInitializersNode = PropertySetNode.createSetHidden(JSFunction.CLASS_INITIALIZERS_ID, context);
         this.applyDecoratorsToElementDefinition = initApplyDecoratorsToElementDefinitionNodes(context, memberNodes, memberDecorators);
         this.staticExtraInitializersCallNode = JSFunctionCallNode.createCall();
@@ -268,6 +271,8 @@ public final class ClassDefinitionNode extends NamedEvaluationTargetNode impleme
                         stateSlot,
                         realm);
 
+        JSObject metadata = createDecoratorMetadata == null ? null : createDecoratorMetadata.execute(classHeritageNode == null ? Null.instance : JSObject.getPrototype(constructor));
+
         // Create the instance-private brand before applying element decorators so their context
         // access closures can capture it without retaining the lexical class frame. Install the
         // same brand on the original constructor for subsequent instance initialization.
@@ -286,7 +291,7 @@ public final class ClassDefinitionNode extends NamedEvaluationTargetNode impleme
                         staticElements,
                         constructor,
                         proto,
-                        privateBrand);
+                        privateBrand, metadata);
 
         if (setElementsNode != null) {
             setElementsNode.setValue(constructor, instanceElements);
@@ -300,7 +305,10 @@ public final class ClassDefinitionNode extends NamedEvaluationTargetNode impleme
         }
 
         SimpleArrayList<Object> classExtraInitializers = SimpleArrayList.createEmpty();
-        Object newConstructor = applyDecoratorsToClassDefinition(getClassName(), constructor, decorators, classExtraInitializers);
+        Object newConstructor = applyDecoratorsToClassDefinition(getClassName(), constructor, decorators, classExtraInitializers, metadata);
+        if (metadata != null) {
+            CreateDecoratorMetadataNode.define(newConstructor, metadata);
+        }
 
         if (writeClassBindingNode != null) {
             writeClassBindingNode.executeWrite(frame, newConstructor);
@@ -328,14 +336,14 @@ public final class ClassDefinitionNode extends NamedEvaluationTargetNode impleme
                     ClassElementDefinitionRecord[] staticElements,
                     JSObject constructor,
                     JSObject proto,
-                    HiddenKey privateBrand) {
+                    HiddenKey privateBrand, JSObject metadata) {
         if (memberDecorators == null) {
             return;
         }
-        applyDecoratorsAndDefineMethods(frame, constructor, staticElements, staticExtraInitializers, true, constructor, privateBrand);
-        applyDecoratorsAndDefineMethods(frame, proto, instanceElements, instanceExtraInitializers, false, constructor, privateBrand);
-        applyDecoratorsToElements(frame, constructor, staticElements, staticExtraInitializers, true, constructor, privateBrand);
-        applyDecoratorsToElements(frame, proto, instanceElements, instanceExtraInitializers, false, constructor, privateBrand);
+        applyDecoratorsAndDefineMethods(frame, constructor, staticElements, staticExtraInitializers, true, constructor, privateBrand, metadata);
+        applyDecoratorsAndDefineMethods(frame, proto, instanceElements, instanceExtraInitializers, false, constructor, privateBrand, metadata);
+        applyDecoratorsToElements(frame, staticElements, staticExtraInitializers, true, constructor, privateBrand, metadata);
+        applyDecoratorsToElements(frame, instanceElements, instanceExtraInitializers, false, constructor, privateBrand, metadata);
     }
 
     private void executeStaticExtraInitializers(Object target, Object[] initializers) {
@@ -346,7 +354,7 @@ public final class ClassDefinitionNode extends NamedEvaluationTargetNode impleme
 
     @ExplodeLoop
     private void applyDecoratorsAndDefineMethods(VirtualFrame frame, JSObject homeObject, ClassElementDefinitionRecord[] elements, SimpleArrayList<Object> extraInitializers,
-                    boolean isStatic, JSObject constructor, HiddenKey privateBrand) {
+                    boolean isStatic, JSObject constructor, HiddenKey privateBrand, JSObject metadata) {
         if (elements == null) {
             return;
         }
@@ -359,7 +367,7 @@ public final class ClassDefinitionNode extends NamedEvaluationTargetNode impleme
                     ClassElementDefinitionRecord m = elements[elementIndex];
                     if (applyDecoratorsToElementDefinition != null && applyDecoratorsToElementDefinition[i] != null) {
                         captureDecoratorPrivateBrand(m, isStatic, constructor, privateBrand);
-                        applyDecoratorsToElementDefinition[i].executeDecorator(frame, homeObject, m, extraInitializers);
+                        applyDecoratorsToElementDefinition[i].executeDecorator(frame, metadata, m, extraInitializers);
                     }
                     member.defineClassElement(frame, homeObject, m);
                 }
@@ -370,8 +378,8 @@ public final class ClassDefinitionNode extends NamedEvaluationTargetNode impleme
     }
 
     @ExplodeLoop
-    private void applyDecoratorsToElements(VirtualFrame frame, JSObject homeObject, ClassElementDefinitionRecord[] elements, SimpleArrayList<Object> extraInitializers,
-                    boolean isStatic, JSObject constructor, HiddenKey privateBrand) {
+    private void applyDecoratorsToElements(VirtualFrame frame, ClassElementDefinitionRecord[] elements, SimpleArrayList<Object> extraInitializers,
+                    boolean isStatic, JSObject constructor, HiddenKey privateBrand, JSObject metadata) {
         if (elements == null) {
             return;
         }
@@ -384,7 +392,7 @@ public final class ClassDefinitionNode extends NamedEvaluationTargetNode impleme
                     ClassElementDefinitionRecord f = elements[elementIndex];
                     if (applyDecoratorsToElementDefinition != null && applyDecoratorsToElementDefinition[i] != null) {
                         captureDecoratorPrivateBrand(f, isStatic, constructor, privateBrand);
-                        applyDecoratorsToElementDefinition[i].executeDecorator(frame, homeObject, f, extraInitializers);
+                        applyDecoratorsToElementDefinition[i].executeDecorator(frame, metadata, f, extraInitializers);
                     }
                 }
                 elementIndex++;
@@ -417,7 +425,7 @@ public final class ClassDefinitionNode extends NamedEvaluationTargetNode impleme
         return nodes;
     }
 
-    private Object applyDecoratorsToClassDefinition(Object name, JSObject constructor, Object[] decorators, SimpleArrayList<Object> classExtraInitializers) {
+    private Object applyDecoratorsToClassDefinition(Object name, JSObject constructor, Object[] decorators, SimpleArrayList<Object> classExtraInitializers, JSObject metadata) {
         if (classDecorators == null) {
             return constructor;
         }
@@ -425,7 +433,7 @@ public final class ClassDefinitionNode extends NamedEvaluationTargetNode impleme
             CompilerDirectives.transferToInterpreterAndInvalidate();
             decorateClassDefinition = insert(ApplyDecoratorsToClassDefinitionNode.create(context));
         }
-        return decorateClassDefinition.executeDecorators(name, constructor, decorators, classExtraInitializers);
+        return decorateClassDefinition.executeDecorators(name, constructor, decorators, classExtraInitializers, metadata);
     }
 
     @ExplodeLoop

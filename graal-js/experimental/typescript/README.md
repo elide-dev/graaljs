@@ -197,7 +197,7 @@ example is a host decision. It is unnecessary for in-memory scripts.
 `./check.sh` checks Rust formatting, Clippy with warnings as errors, native
 tests, layout generator tests and the Java integration suite against debug and optimized native
 libraries. It also runs [Trufflecheck](TRUFFLECHECK.md) on 31 frontend and
-15 engine integration files. Changes to the 51 reviewed engine diagnostics
+30 engine integration files. Changes to the 79 reviewed engine diagnostics
 or any new findings fail the check. The script runs locally after the mx
 build. It is independent of the default JS build and CI. For rapid iteration,
 `./run.sh` runs just the Java suite against one build. Test sources are separate from the runner.
@@ -215,6 +215,8 @@ build. It is independent of the default JS build and CI. For rapid iteration,
 | Control flow and property operations preserve JS behavior | FlowTest compares 163 programs per eager AST, lazy AST and bytecode configuration. Cases include per-iteration captures, lexical `this`, short-circuit evaluation, receiver binding, evaluation order, Unicode strings and arrow name inference. It also checks thrown values, error classes and retained type spans. |
 | Bytecode updates use the right parser | FunctionTest upgrades three live roots to complete instrumentation and calls the existing closure again. BytecodeSourceUnitTest exercises the generic handoff with a display source that cannot be parsed as JS. |
 | Type information cannot change execution | GenericsTest compares detached metadata against typed erasure and checks that erasure preserves values, arity, receivers and evaluation order. FunctionTest passes a string to a number-annotated function and checks JS concatenation. |
+| Parameter hints are optional and guarded | TypeHintTest counts guards in translated functions, checks context isolation and reparses bytecode with instrumentation. RuntimeTest checks mismatches after Tier 2 compilation. |
+| Decorator metadata belongs to one class evaluation | DecoratorMetadataTest checks inheritance across JS and TS, replacement constructors, initializer order and reentrant evaluations. |
 | Type codes agree across the seam | Both paths use the generated Oxc AstType table. Rust asserts the discriminants and Java validates every ID before the lease expires. |
 | Module graphs preserve identity and ordering | ModuleTest compares paired JS and TS graphs, cycles, live exports, strictness, import.meta, errors, and denied I/O. ResolutionTest checks actual file paths, URI-only entries, source fallbacks, mixed JS graphs and unused imports. |
 | Static attributes travel with their requests | AttributeTest checks JSON identity through imports and re-exports, duplicate keys, disabled options, invalid data, mismatched module types and erased requests. |
@@ -317,13 +319,71 @@ with GraalJS CommonJS enabled. Both use the same Oxc parser and GraalJS translat
 
 This is a runtime frontend. Oxc checks syntax and binding rules. It does
 not check the assignability of TypeScript types. No downlevel target,
-legacy parameter decorators, emitted decorator metadata or V8 intrinsics
+legacy parameter decorators, legacy `emitDecoratorMetadata` or V8 intrinsics
 are implemented. Oxc rejects `with` in TypeScript, including scripts.
 Reserved import phases and unsupported syntax raise guest syntax errors.
 The frontend rejects named script arguments, forced strict mode on scripts,
 legacy const-as-var and ECMAScript versions before ES2021.
 Function source reflection preserves the original TypeScript
 text, including annotations.
+
+### Decorator metadata
+
+The Oxc frontend uses GraalJS's [TC39 decorator metadata](https://github.com/tc39/proposal-decorator-metadata)
+implementation. All decorators for one class evaluation share a fresh
+`context.metadata` object. Its prototype is the superclass's metadata, or
+`null` when absent. A decorator can store a value directly or use the object
+as a key in a private `WeakMap`.
+
+```ts
+function mark(_value: unknown, context: ClassDecoratorContext) {
+    context.metadata.answer = 42;
+}
+@mark class Example {}
+console.log(Example[Symbol.metadata].answer); // 42
+```
+
+GraalJS defines a non-enumerable own `[Symbol.metadata]` property on the
+final constructor, including a decorator replacement, before static and
+class initializers run. Undecorated subclasses inherit through the ordinary
+constructor chain. The well-known symbol is available in ES2015 and later.
+JavaScript decorator syntax and the `null` property on `Function.prototype`
+require `js.ecmascript-version=staging`. Oxc accepts TypeScript decorators
+with default JS settings. Decorators choose what to record. The engine
+does not emit `design:type` annotations.
+
+Regenerate GraalJS bytecode snapshots made with format version 1. The new
+decorator operations and operands require snapshot format version 2.
+
+### Experimental parameter hints
+
+Enable `ts.type-hints` on the context and select Oxc AST execution.
+
+```java
+try (var context = Context.newBuilder("js", "ts")
+        .allowExperimentalOptions(true)
+        .option("ts.type-hints", "true")
+        .build()) {
+    var source = Source.newBuilder("ts", "function inc(n: number) { return n + 1 } inc", "inc.ts")
+        .mimeType("application/typescript").buildLiteral();
+    var inc = context.eval(source);
+    assert inc.execute(41).asInt() == 42;
+    assert inc.execute("x").asString().equals("x1");
+}
+```
+
+The frontend reads direct `number`, `string`, `boolean` and `bigint` annotations
+from Oxc while the source arena is live. Both interpreters expose the
+prediction to the compiler through a guard on the incoming argument.
+The first mismatch retires that guard and the function receives the original
+value. A later assignment can change the parameter's type freely.
+
+Only required named parameters qualify. Optional and rest parameters,
+aliases, unions, generic references and signatures with defaults or
+destructuring are excluded. There are no predictions for locals or return
+values. The option defaults to false. Strip and typed erasure always use
+ordinary JS argument loads. Instrumentation reparses keep the original
+settings without retaining the context or native arena.
 
 ### TSX runtime
 
@@ -557,9 +617,14 @@ The smoke test links the Rust shared library and excludes the GraalJS engine.
 ### JIT and native allocation
 
 With the Elide toolchain, `./check.sh` runs `TS_RELEASE=1 ./run.sh --jit-check`.
-This verifies Tier 2 guest compilation on both interpreters on a virtual thread,
-including a type change after compilation. The JVM uses Shenandoah and compact
-object headers. The harness links one shared mimalloc from the toolchain
+This verifies Tier 2 guest compilation on both interpreters on a virtual thread
+with parameter hints enabled and disabled. The probe exercises all four
+primitive annotations, then supplies mismatched and missing arguments after
+compilation. A separate identity function runs with Truffle's argument and
+return speculation disabled. Alternating a string and an object must cause
+one recompilation with hints enabled and none with hints disabled.
+
+The JVM uses Shenandoah and compact object headers. The harness links one shared mimalloc from the toolchain
 and preloads it only into the test host. It verifies ownership of the FFM
 input, descriptor, program, arena chunks, type data and unused import offsets.
 Oxc uses the process allocator, so an embedder that already supplies mimalloc

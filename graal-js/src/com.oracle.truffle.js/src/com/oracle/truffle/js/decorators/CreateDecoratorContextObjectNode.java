@@ -126,6 +126,7 @@ public abstract class CreateDecoratorContextObjectNode extends JavaScriptBaseNod
     @Child private CreateDataPropertyNode defineKind;
     @Child private CreateDataPropertyNode defineName;
     @Child private CreateDataPropertyNode defineAddInitializer;
+    @Child private CreateDataPropertyNode defineMetadata;
     @Child private CreateDataPropertyNode defineAccess;
     @Child private CreateDataPropertyNode defineStatic;
     @Child private CreateDataPropertyNode definePrivate;
@@ -158,7 +159,7 @@ public abstract class CreateDecoratorContextObjectNode extends JavaScriptBaseNod
         return CreateDecoratorContextObjectNodeGen.create(context, false, false, true);
     }
 
-    public abstract JSObject executeContext(VirtualFrame frame, JSRealm realm, ClassElementDefinitionRecord record, Object initializers, DecorationState state);
+    protected abstract JSObject executeContext(VirtualFrame frame, JSRealm realm, ClassElementDefinitionRecord record, Object initializers, DecorationState state);
 
     CreateDecoratorContextObjectNode(JSContext context, boolean isStatic, boolean isPrivate, boolean classDef) {
         this.createObjectNode = CreateObjectNode.create(context);
@@ -168,6 +169,7 @@ public abstract class CreateDecoratorContextObjectNode extends JavaScriptBaseNod
         this.defineKind = CreateDataPropertyNode.create(context, KIND);
         this.defineName = CreateDataPropertyNode.create(context, NAME);
         this.defineAddInitializer = CreateDataPropertyNode.create(context, ADD_INITIALIZER);
+        this.defineMetadata = CreateDataPropertyNode.create(context, Strings.METADATA);
         if (!classDef) {
             this.defineAccess = CreateDataPropertyNode.create(context, ACCESS);
             this.defineStatic = CreateDataPropertyNode.create(context, Strings.STATIC);
@@ -182,8 +184,16 @@ public abstract class CreateDecoratorContextObjectNode extends JavaScriptBaseNod
         this.context = context;
     }
 
-    public final JSObject evaluateClass(JSRealm realm, Object className, Object initializers, DecorationState state) {
-        return createContextObject(realm, CLASS_KIND, className, initializers, state, null, null, null, true);
+    public final JSObject evaluateClass(JSRealm realm, Object className, Object initializers, DecorationState state, JSObject metadata) {
+        JSObject contextObj = createContextObject(realm, CLASS_KIND, className, initializers, state, null, null, null, true);
+        defineMetadata.executeVoid(contextObj, Strings.METADATA, metadata);
+        return contextObj;
+    }
+
+    public final JSObject evaluateElement(VirtualFrame frame, JSRealm realm, ClassElementDefinitionRecord record, Object initializers, DecorationState state, JSObject metadata) {
+        JSObject contextObj = executeContext(frame, realm, record, initializers, state);
+        defineMetadata.executeVoid(contextObj, Strings.METADATA, metadata);
+        return contextObj;
     }
 
     //

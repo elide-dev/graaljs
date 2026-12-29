@@ -6,7 +6,7 @@ after an edit, run `./trufflecheck.py` with the same environment. Run `./run.sh`
 first when the Myna seam changes so the generated FFM classes are current.
 
 The check recompiles 31 TypeScript implementation files under `java/` and
-15 GraalJS integration files with Error Prone 2.51.0. It enables all 38 Truffle rules in
+30 GraalJS integration files with Error Prone 2.51.0. It enables all 38 Truffle rules in
 0.2.0, including the two opt-in rules, with `com.oracle.truffle.js` as the
 language scope. The host CLI, benchmark, tests, generated bindings and unrelated
 engine files are outside this scope. The preceding build runs the Truffle DSL
@@ -22,8 +22,9 @@ that cache first. Full diagnostics go to
 `$MX_ALT_OUTPUT_ROOT/ts-trufflecheck/javac.log`.
 
 A new finding, compiler failure or stale baseline fails the check. There are no
-TypeScript exceptions. The baseline tracks 51 existing engine diagnostics at
-`4f62a908c5e` by file, rule, exact trimmed source line and occurrence count.
+TypeScript exceptions. The baseline tracks 79 existing engine diagnostics
+by file, rule, exact trimmed source line and occurrence count. The original
+51 were verified at `4f62a908c5e`.
 Six findings cover the language, bytecode and parser integration points.
 
 | File | Finding | Existing uses |
@@ -35,7 +36,7 @@ Six findings cover the language, bytecode and parser integration points.
 
 The CommonJS namespace marker extends coverage to `JSModuleNamespace.java`,
 `PropertyGetNode.java` and `HasPropertyCacheNode.java`. The two property
-caches account for the other 45 diagnostics, verified against their
+caches account for 45 of the original 51 diagnostics, verified against their
 unmodified sources at `4f62a908c5e`.
 
 | Rule | PropertyGetNode | HasPropertyCacheNode | Total |
@@ -51,6 +52,19 @@ unmodified sources at `4f62a908c5e`.
 [Issue #167](https://github.com/elide-dev/graaljs/issues/167) tracks child
 writes and parent links. [Issue #168](https://github.com/elide-dev/graaljs/issues/168)
 tracks the deprecated property access APIs.
+
+Decorator metadata and parameter hints add 15 engine files to the check.
+The same 28 diagnostics appeared in their unchanged sources at `865836b3a9d`.
+[Issue #171](https://github.com/elide-dev/graaljs/issues/171) tracks their review.
+
+| File | Existing diagnostics |
+| --- | ---: |
+| JSRealm.java | 10 |
+| JSBytecodeRootNode.java | 8 |
+| BytecodeTranslator.java | 5 |
+| GraalJSTranslator.java | 3 |
+| ClassDefinitionNode.java | 1 |
+| ApplyDecoratorsToClassDefinitionNode.java | 1 |
 
 The CommonJS loader is checked without exceptions. The branch addresses
 [loading boundaries](https://github.com/elide-dev/graaljs/issues/165) and

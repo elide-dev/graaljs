@@ -138,7 +138,7 @@ final class OxcFlow {
     private static Block branch(OxcScript script, Scope parent, long entry, int depth, boolean ifBranch) {
         int tag = script.memory.u8(entry);
         if (tag == OxcLayout.Statement.NONE || tag == OxcLayout.Statement.FunctionDeclaration &&
-                        (!ifBranch || !script.annexB || (script.frame.flags & FunctionNode.IS_STRICT) != 0)) {
+                        (!ifBranch || !script.options.annexB() || (script.frame.flags & FunctionNode.IS_STRICT) != 0)) {
             throw OxcScript.unsupported();
         }
         long node = script.memory.i64(entry + OxcLayout.Statement.PAYLOAD);
@@ -251,7 +251,7 @@ final class OxcFlow {
             boolean hasInitializer = memory.u8(init) != OxcLayout.Expression.NONE;
             // Annex B permits an initializer only on a simple, non-strict var in for-in.
             if (memory.u8(declarator + VariableDeclarator.definite) != 0 ||
-                            hasInitializer && (!script.annexB || of || kind != VariableDeclarationKind.Var || memory.u8(pattern) != BindingPattern.BindingIdentifier ||
+                            hasInitializer && (!script.options.annexB() || of || kind != VariableDeclarationKind.Var || memory.u8(pattern) != BindingPattern.BindingIdentifier ||
                                             (script.frame.flags & FunctionNode.IS_STRICT) != 0)) {
                 throw OxcScript.unsupported();
             }

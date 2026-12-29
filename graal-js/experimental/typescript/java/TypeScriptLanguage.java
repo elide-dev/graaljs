@@ -35,6 +35,10 @@ public final class TypeScriptLanguage extends TruffleLanguage<TypeScriptLanguage
                     help = "Base directory for tsconfig paths in the context filesystem.")
     static final OptionKey<String> DIRECTORY = new OptionKey<>(".");
 
+    @Option(name = "type-hints", category = OptionCategory.EXPERT, stability = OptionStability.EXPERIMENTAL,
+                    help = "Use guarded primitive parameter annotations in compiled TypeScript functions.")
+    static final OptionKey<Boolean> TYPE_HINTS = new OptionKey<>(false);
+
     @Option(name = "mode", category = OptionCategory.USER, stability = OptionStability.STABLE,
                     help = "Erasure for TypeScript sources without an explicit MIME type. One of strip or typed.")
     static final OptionKey<String> MODE = new OptionKey<>("strip", new OptionType<>("TypeScript mode", value -> switch (value) {

@@ -130,6 +130,8 @@ public final class Symbol implements TruffleObject {
      * excluded from the with environment bindings of the associated object.
      */
     public static final Symbol SYMBOL_UNSCOPABLES = Symbol.createWellKnown(Strings.constant("Symbol.unscopables"));
+    /** Metadata contributed by decorators to a class and its elements. */
+    public static final Symbol SYMBOL_METADATA = Symbol.createWellKnown(Strings.constant("Symbol.metadata"));
     /**
      * A method that performs explicit resource cleanup on an object. Called by the semantics of the
      * using declaration and DisposableStack objects.

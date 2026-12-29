@@ -44,6 +44,7 @@ import java.util.ArrayList;
 import java.util.Arrays;
 import java.util.List;
 
+import com.oracle.js.parser.ir.IdentNode.ParameterHint;
 import com.oracle.js.parser.ir.Module.ImportPhase;
 import com.oracle.js.parser.ir.Module.ModuleRequest;
 import com.oracle.truffle.api.CallTarget;
@@ -817,6 +818,10 @@ public class NodeFactory {
 
     public JavaScriptNode createAccessArgument(int index) {
         return AccessIndexedArgumentNode.create(index);
+    }
+
+    public JavaScriptNode createAccessArgument(int index, ParameterHint hint) {
+        return hint == ParameterHint.NONE ? createAccessArgument(index) : new AccessIndexedArgumentNode.Hinted(index, hint);
     }
 
     public JavaScriptNode createAccessVarArgs(int startIndex) {

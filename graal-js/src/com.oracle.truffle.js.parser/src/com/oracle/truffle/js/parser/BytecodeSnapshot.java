@@ -96,7 +96,9 @@ import com.oracle.truffle.js.runtime.util.InternalSlotId;
 public final class BytecodeSnapshot {
 
     public static final int MAGIC = 0x534A4789; // \x89GJS (in little-endian order)
-    private static final int VERSION = 1;
+    // Builder operations are serialized by index. Decorator metadata changed the operand
+    // lists and added operations, while the Truffle container version stayed the same.
+    private static final int VERSION = 2;
     private static final int HEADER_SIZE = 6 * Integer.BYTES;
 
     private static final byte TYPE_STRING = 1;

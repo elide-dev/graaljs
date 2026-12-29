@@ -46,30 +46,82 @@ public final class RuntimeTest {
         }
     }
 
-    private static void compile(boolean bci) {
-        var log = new ByteArrayOutputStream();
-        try (var context = Context.newBuilder("ts", "js").allowExperimentalOptions(true).logHandler(log)
-                        .option("js.bci", Boolean.toString(bci)).option("engine.Compilation", "true")
+    private static Context.Builder compiler(boolean bci, boolean hints, String function, ByteArrayOutputStream log) {
+        return Context.newBuilder("ts", "js").allowExperimentalOptions(true).logHandler(log)
+                        .option("js.bci", Boolean.toString(bci)).option("ts.type-hints", Boolean.toString(hints)).option("engine.Compilation", "true")
                         .option("engine.MultiTier", "false").option("engine.SingleTierCompilationThreshold", "100")
-                        .option("engine.CompileOnly", "addTs").option("engine.BackgroundCompilation", "false")
-                        .option("engine.CompilationFailureAction", "Throw").option("engine.TraceCompilation", "true").build()) {
-            var source = Source.newBuilder("ts", "function addTs(n: number) { return n + 1; } addTs", "jit.ts").mimeType("application/typescript").buildLiteral();
-            var add = context.eval(source);
+                        .option("engine.CompileOnly", function).option("engine.BackgroundCompilation", "false")
+                        .option("engine.CompilationFailureAction", "Throw").option("engine.TraceCompilation", "true");
+    }
+
+    private static long compilations(ByteArrayOutputStream log, String function) {
+        return log.toString(StandardCharsets.UTF_8).lines().filter(line -> line.contains("opt done") && line.contains(function) && line.contains("Tier 2")).count();
+    }
+
+    // Isolate the annotation from Truffle's own argument and return speculation. Both the
+    // string and the guest object use object slots and the identity function has no operations
+    // that could specialize on the value. Only the parameter guard should force a recompile.
+    private static void guardRetirement(boolean bci, boolean hints) {
+        var log = new ByteArrayOutputStream();
+        try (var context = compiler(bci, hints, "probeTs", log)
+                        .option("engine.ArgumentTypeSpeculation", "false").option("engine.ReturnTypeSpeculation", "false").build()) {
+            var source = Source.newBuilder("ts", "function probeTs(x: string) { return x; } probeTs", "probe.ts").mimeType("application/typescript").buildLiteral();
+            var identity = context.eval(source);
+            var object = context.eval("js", "({})");
             for (int i = 0; i < 2_000; i++) {
-                if (add.execute(i).asInt() != i + 1) {
+                if (!identity.execute("a").asString().equals("a")) {
+                    throw new AssertionError("Unexpected identity result");
+                }
+            }
+            if (compilations(log, "probeTs") == 0) {
+                throw new AssertionError("Uncompiled guard probe\n" + log);
+            }
+            log.reset();
+            for (int i = 0; i < 2_000; i++) {
+                if (!identity.execute(object).equals(object) || !identity.execute("b").asString().equals("b")) {
+                    throw new AssertionError("Guard changed identity");
+                }
+            }
+            if (compilations(log, "probeTs") != (hints ? 1 : 0)) {
+                throw new AssertionError("Unexpected recompilation after mismatch, bci=" + bci + ", hints=" + hints + "\n" + log);
+            }
+        }
+    }
+
+    private static void compile(boolean bci, boolean hints) {
+        var log = new ByteArrayOutputStream();
+        try (var context = compiler(bci, hints, "addTs", log).build()) {
+            var source = Source.newBuilder("ts", """
+                            function addTs(n: number, label: string, on: boolean, delta: bigint) {
+                                return on && label.length === 1 && delta === 1n ? n + 1 : n;
+                            }
+                            addTs
+                            """, "jit.ts").mimeType("application/typescript").buildLiteral();
+            var add = context.eval(source);
+            var one = context.eval("js", "1n");
+            for (int i = 0; i < 2_000; i++) {
+                if (add.execute(i, "x", true, one).asInt() != i + 1) {
                     throw new AssertionError("Unexpected compiled result");
                 }
             }
-            // Static annotations must never replace runtime guards, even after compilation.
-            if (!add.execute("a").asString().equals("a1")) {
+            if (compilations(log, "addTs") == 0) {
+                throw new AssertionError("No optimized guest compilation\n" + log);
+            }
+            // Exercise the first miss after compilation, then let the same call target warm up again.
+            var label = context.eval("js", "({length: 1})");
+            if (!add.execute("a", "x", true, one).asString().equals("a1") ||
+                            add.execute(41, label, 1, one).asInt() != 42 || add.execute(41, "x", true, 1).asInt() != 41 ||
+                            !add.execute().isNull()) {
                 throw new AssertionError("Unsound specialization");
             }
+            for (int i = 0; i < 2_000; i++) {
+                if (add.execute(41, "x", true, one).asInt() != 42 || !add.execute("x", "x", true, one).asString().equals("x1")) {
+                    throw new AssertionError("Lost generic argument behavior after a miss");
+                }
+            }
         }
-        String trace = log.toString(StandardCharsets.UTF_8);
-        if (trace.lines().noneMatch(line -> line.contains("opt done") && line.contains("addTs") && line.contains("Tier 2"))) {
-            throw new AssertionError("No optimized guest compilation\n" + trace);
-        }
-        System.out.println("PASS Oxc guest Tier 2 compilation, virtual thread and shared mimalloc, js.bci=" + bci);
+        guardRetirement(bci, hints);
+        System.out.println("PASS Oxc guest Tier 2 compilation, guard retirement, virtual thread and shared mimalloc, js.bci=" + bci + ", ts.type-hints=" + hints);
     }
 
     public static void main(String[] args) throws Exception {
@@ -78,8 +130,10 @@ public final class RuntimeTest {
                 throw new AssertionError("Expected a virtual thread");
             }
             allocator();
-            compile(false);
-            compile(true);
+            for (boolean bci : new boolean[]{false, true}) {
+                compile(bci, false);
+                compile(bci, true);
+            }
             return null;
         });
         Thread.startVirtualThread(task);

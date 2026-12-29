@@ -66,7 +66,29 @@ public final class IdentNode extends Expression implements PropertyKey, Function
     private static final int PRIVATE_IDENT     = 1 << 13;
     private static final int PRIVATE_IN_CHECK  = 1 << 14;
     private static final int IGNORED_PARAMETER = 1 << 15;
+    private static final int HINT_SHIFT        = 16;
+    private static final int HINT_MASK         = 7 << HINT_SHIFT;
     //@formatter:on
+
+    /**
+     * Optional frontend prediction for a formal parameter. The incoming argument always needs
+     * a runtime guard. No prediction applies to later writes or to a function's return value.
+     */
+    public enum ParameterHint {
+        NONE, NUMBER, STRING, BOOLEAN, BIGINT;
+
+        private static final ParameterHint[] VALUES = values();
+    }
+
+    public ParameterHint getParameterHint() {
+        return ParameterHint.VALUES[(flags & HINT_MASK) >>> HINT_SHIFT];
+    }
+
+    public IdentNode withParameterHint(ParameterHint hint) {
+        int bits = hint.ordinal() << HINT_SHIFT;
+        assert (bits & ~HINT_MASK) == 0;
+        return new IdentNode(this, name, nameTS, (flags & ~HINT_MASK) | bits);
+    }
 
     /** Identifier. */
     private final String name;

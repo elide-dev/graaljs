@@ -78,7 +78,6 @@ final class OxcScript {
 
     Frame frame = new Frame(FunctionNode.IS_SCRIPT | FunctionNode.IS_PROGRAM | FunctionNode.IS_ANONYMOUS);
     private OxcModules module;
-    String jsxImportSource;
     OxcEnums enums;
     OxcNamespaces namespace;
     MemorySegment links = MemorySegment.NULL;
@@ -93,15 +92,15 @@ final class OxcScript {
     final OxcMemory memory;
     final MemorySegment code;
     final TypeScript.Offsets offsets;
-    final boolean annexB;
+    final OxcProgram.Options options;
     private final OxcNames names;
 
     OxcScript(Source input, String text, TypeScript.Offsets offsets, OxcMemory memory, MemorySegment code) {
-        this(input, text, offsets, memory, code, new OxcNames(), com.oracle.truffle.js.runtime.JSConfig.AnnexB);
+        this(input, text, offsets, memory, code, new OxcNames(), new OxcProgram.Options(false, com.oracle.truffle.js.runtime.JSConfig.AnnexB, null, false));
     }
 
-    OxcScript(Source input, String text, TypeScript.Offsets offsets, OxcMemory memory, MemorySegment code, OxcNames names, boolean annexB) {
-        this.annexB = annexB;
+    OxcScript(Source input, String text, TypeScript.Offsets offsets, OxcMemory memory, MemorySegment code, OxcNames names, OxcProgram.Options options) {
+        this.options = options;
         this.names = names;
         this.input = input;
         this.text = text;
@@ -111,7 +110,7 @@ final class OxcScript {
         this.source = com.oracle.js.parser.Source.sourceFor(input.getName(), text);
     }
 
-    OxcProgram program(long root, MemorySegment facts, MemorySegment unused, boolean esm, boolean commonJS, boolean verbatim) {
+    OxcProgram program(long root, MemorySegment facts, MemorySegment unused, boolean esm, boolean commonJS) {
         memory.check(root, Program.SIZE, Program.ALIGN);
         unusedImports = unused;
         long directives = root + Program.directives;
@@ -132,7 +131,7 @@ final class OxcScript {
         var function = new FunctionNode(source, 1, token, text.length(), token, Token.toDesc(TokenType.EOF, text.length(), 0),
                         null, Strings.EMPTY_STRING, 0, 0, List.of(), frame.flags | body.functionFlags(), block, null,
                         esm ? module.finish(scope) : null, Strings.fromJavaString(esm ? GraalJSParserHelper.COLON_MODULE : input.getName()));
-        return new OxcProgram(function, OxcTypes.detach(offsets, facts), wrap, needsImportAttributes, needsExplicitResourceManagement, verbatim, jsxImportSource,
+        return new OxcProgram(function, OxcTypes.detach(offsets, facts), wrap, needsImportAttributes, needsExplicitResourceManagement, options,
                         regexes == null ? List.of() : List.copyOf(regexes));
     }
 

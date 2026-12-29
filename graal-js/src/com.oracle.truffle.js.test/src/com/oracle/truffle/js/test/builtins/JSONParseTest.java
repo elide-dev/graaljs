@@ -64,6 +64,67 @@ public class JSONParseTest {
     }
 
     @Test
+    public void testRepeatedObjectKeys() {
+        try (Context context = JSTest.newContextBuilder().build()) {
+            assertTrue(context.eval(ID, """
+                            (() => {
+                                const names = ["name", "name", "named", "nAme", "name", "🚀π", "🚀π",
+                                    "a".repeat(64), "a".repeat(65), "a".repeat(64), "", "x", "00"];
+                                const rows = names.map((name, i) => ({[name]: i, nested: {value: i}, text: name}));
+                                const text = JSON.stringify(rows);
+                                for (let i = 0; i < 3; i++) {
+                                    if (JSON.stringify(JSON.parse(text)) !== text) return false;
+                                }
+                                const wide = Object.fromEntries(Array.from({length: 40}, (_, i) => ["key" + i, i]));
+                                const pair = JSON.stringify([wide, wide]);
+                                return JSON.stringify(JSON.parse(pair)) === pair;
+                            })()
+                            """).asBoolean());
+        }
+    }
+
+    @Test
+    public void testKeyChangesAcrossCallsAndRows() {
+        try (Context context = JSTest.newContextBuilder().build()) {
+            assertTrue(context.eval(ID, """
+                            (() => {
+                                const changing = Array.from({length: 96}, (_, i) =>
+                                    ({["prop" + i]: i, ["field" + i]: 2 * i, ["value" + i]: {label: "row"}}));
+                                const same = Array(96).fill({property: 1, field: 2, value: {label: "row"}});
+                                for (const rows of [changing, same]) {
+                                    for (const row of rows) {
+                                        const json = JSON.stringify(row);
+                                        if (JSON.stringify(JSON.parse(json)) !== json) return false;
+                                    }
+                                    const text = JSON.stringify(rows);
+                                    if (JSON.stringify(JSON.parse(text)) !== text) return false;
+                                }
+                                return true;
+                            })()
+                            """).asBoolean());
+        }
+    }
+
+    @Test
+    public void testRepeatedKeysAfterEscapesAndErrors() {
+        try (Context context = JSTest.newContextBuilder().build()) {
+            assertTrue(context.eval(ID, """
+                            (() => {
+                                JSON.parse('{"name":1}');
+                                const obj = JSON.parse(String.raw`{"name":1,"na\\u006de":2,"__proto__":3}`);
+                                if (obj.name !== 2 || obj.__proto__ !== 3 || Object.getPrototypeOf(obj) !== Object.prototype) return false;
+                                for (const bad of ['{"na', '{"name', '{"name" 1}', '{"na\\tme":0}', String.raw`{"na\\qme":0}`]) {
+                                    try { JSON.parse(bad); return false; }
+                                    catch (e) { if (!(e instanceof SyntaxError)) throw e; }
+                                    if (JSON.parse('{"name":42}').name !== 42) return false;
+                                }
+                                return true;
+                            })()
+                            """).asBoolean());
+        }
+    }
+
+    @Test
     public void testJSONParseFail() {
         try (Context context = JSTest.newContextBuilder().build()) {
             context.eval(ID, "JSON.parse('- 43')");

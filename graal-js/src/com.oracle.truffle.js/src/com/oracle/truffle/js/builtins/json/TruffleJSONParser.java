@@ -72,6 +72,15 @@ public final class TruffleJSONParser {
 
     protected static final int MAX_PARSE_DEPTH = 100000;
 
+    // The realm loans its no-reviver parser exclusively, including across repeated calls.
+    // Keep only detached, unescaped keys. A lazy slice would pin the entire input.
+    private static final int KEY_SLOTS = 32;
+    private static final int MAX_KEY_LENGTH = 64;
+    private static final int MAX_KEY_MISSES = 8;
+    private static final int SKIP_OBJECTS = 32;
+    private TruffleString[] keys;
+    private int keyMisses; // Negative while skipping objects.
+
     private static final String MALFORMED_NUMBER = "malformed number";
 
     public enum Mode {
@@ -191,9 +200,30 @@ public final class TruffleJSONParser {
         return object;
     }
 
+    // Different shapes can arrive in one array or across many calls to JSON.parse.
+    // Back off for a bounded number of objects, then try again with the next shape.
+    private boolean reuseObjectKeys() {
+        if (mode != Mode.WithoutReviver) {
+            return false;
+        }
+        if (keyMisses >= MAX_KEY_MISSES) {
+            keyMisses = -SKIP_OBJECTS;
+        }
+        if (keyMisses < 0) {
+            keyMisses++;
+            return false;
+        }
+        return true;
+    }
+
     private void parseJSONMemberList(JSObject object, JSRealm realm, JSONParseRecord parseRecord) {
-        while (true) {
-            parseJSONMember(object, realm, parseRecord);
+        // Rows of the same shape usually present their fields in the same order. Offset
+        // nested rows so the first few fields of a parent and child can coexist.
+        int base = parseDepth * 7;
+        boolean reuseKeys = reuseObjectKeys();
+        for (int index = 0;; index++) {
+            int slot = reuseKeys && index < KEY_SLOTS ? (base + index) & (KEY_SLOTS - 1) : -1;
+            parseJSONMember(object, realm, parseRecord, slot);
 
             skipWhitespace();
             if (get() == ',') {
@@ -205,8 +235,8 @@ public final class TruffleJSONParser {
         }
     }
 
-    private void parseJSONMember(JSObject object, JSRealm realm, JSONParseRecord parseRecord) {
-        TruffleString jsonKey = getJSONString();
+    private void parseJSONMember(JSObject object, JSRealm realm, JSONParseRecord parseRecord, int slot) {
+        TruffleString jsonKey = getJSONString(slot);
         skipWhitespace();
         if (get(pos) != ':') {
             throw error("Expected ':' after property name in JSON");
@@ -299,7 +329,7 @@ public final class TruffleJSONParser {
 
     protected Object parseJSONString() {
         int startPos = pos;
-        TruffleString parsedString = getJSONString();
+        TruffleString parsedString = getJSONString(-1);
         if (withSource) {
             return parseRecordForLiteral(parsedString, startPos);
         } else {
@@ -307,7 +337,7 @@ public final class TruffleJSONParser {
         }
     }
 
-    protected TruffleString getJSONString() {
+    private TruffleString getJSONString(int slot) {
         if (!isStringQuote(get())) {
             if (isDigit(get())) {
                 throw unexpectedNumber();
@@ -316,7 +346,20 @@ public final class TruffleJSONParser {
             }
         }
         skipChar('"');
-        TruffleString str = parseJSONStringCharacters();
+        if (slot >= 0 && keys != null) {
+            TruffleString key = keys[slot];
+            if (key != null) {
+                int length = Strings.length(key);
+                // Exact matches against already validated raw characters can skip the scan.
+                if (length < len - pos && isStringQuote(get(pos + length)) && Strings.regionEquals(parseStr, pos, key, 0, length)) {
+                    keyMisses = 0;
+                    pos += length + 1;
+                    return key;
+                }
+                keyMisses++;
+            }
+        }
+        TruffleString str = parseJSONStringCharacters(slot);
         if (!isStringQuote(get())) {
             throw error("String quote expected");
         }
@@ -332,7 +375,7 @@ public final class TruffleJSONParser {
         return '0' <= c && c <= '9';
     }
 
-    protected TruffleString parseJSONStringCharacters() {
+    private TruffleString parseJSONStringCharacters(int slot) {
         int startPos = pos;
         boolean hasEscapes = false;
         int firstEscape = -1;
@@ -353,12 +396,18 @@ public final class TruffleJSONParser {
             c = get();
         }
         int sLength = pos - startPos;
-        TruffleString s = Strings.lazySubstring(parseStr, startPos, sLength);
         if (hasEscapes) {
-            return unquoteJSON(s, sLength, firstEscape - startPos);
-        } else {
-            return s;
+            return unquoteJSON(Strings.lazySubstring(parseStr, startPos, sLength), sLength, firstEscape - startPos);
         }
+        if (slot >= 0 && sLength > 1 && sLength <= MAX_KEY_LENGTH) {
+            if (keys == null) {
+                keys = new TruffleString[KEY_SLOTS];
+            }
+            TruffleString key = Strings.substring(false, TruffleString.SubstringByteIndexNode.getUncached(), parseStr, startPos, sLength);
+            keys[slot] = key;
+            return key;
+        }
+        return Strings.lazySubstring(parseStr, startPos, sLength);
     }
 
     protected TruffleString unquoteJSON(TruffleString string, int sLength, int posFirstBackslash) {

@@ -75,11 +75,29 @@ and the dedicated declaration parser for `.d.ts`, `.d.mts` and `.d.cts`.
 It reports accepted counts by extension, prints each rejection and fails on
 any rejection or an empty list. This does not test linking or execution.
 
+Add `--translate` to eagerly translate every executable input in four
+contexts, covering AST and bytecode with `ts.type-hints` both off and on.
+Use `--reject` on a separate list of invalid files. Each executable input
+must produce a guest syntax error under all four settings. Internal errors
+fail the run. Declaration files use Oxc's declaration grammar once in either
+mode. The translation checks enable CommonJS and host file access. Use
+trusted local corpora.
+
 ```sh
 find /path/to/sources -type f \
   \( -name '*.ts' -o -name '*.mts' -o -name '*.cts' -o -name '*.tsx' \) \
   -print | TS_RELEASE=1 ./run.sh --corpus
+TS_RELEASE=1 ./run.sh --corpus --translate < valid-files.txt
+TS_RELEASE=1 ./run.sh --corpus --reject < invalid-files.txt
 ```
+
+The Oxc fork at `45f05d2` includes focused grammar fixtures under
+`tasks/coverage/misc`. The four configurations reject all 207 TypeScript
+files in `fail`. Of the 102 files in `pass`, 96 are supported. Four use
+legacy parameter decorators. The remaining two exercise a generic named
+`await` in strict TSX (`jsx-await-yield-extends-attribute.tsx`) and 130 nested
+type arguments (`type-argument-speculation.tsx`), which exceeds the retained
+type depth limit. These counts cover parsing and translation only.
 
 The version pinned by the comparison suite is Bun 1.5.0. `./check.sh` uses
 the local mise installation when available. Set `TS_BUN` to an absolute path

@@ -58,19 +58,9 @@ public class JSONData {
 
     private static final int MAX_STACK_SIZE = 1000;
 
-    // Only initialize this table when an indexed property needs an observable string key.
-    private static final class IndexKeys {
-        static final TruffleString[] KEYS = new TruffleString[256];
-        static {
-            for (int i = 0; i < KEYS.length; i++) {
-                KEYS[i] = Strings.fromInt(i);
-            }
-        }
-    }
-
     static TruffleString indexKey(int index) {
         assert index >= 0;
-        return index < IndexKeys.KEYS.length ? IndexKeys.KEYS[index] : Strings.fromInt(index);
+        return Strings.fromInt(index);
     }
 
     public JSONData(TruffleString gap, Object replacerFnObj, List<Object> replacerList) {

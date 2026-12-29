@@ -53,10 +53,26 @@ for (const key of ['inferred', Symbol('inferred')]) {
     assertSame(46, Holder[key].name);
 
     let decoratorCalls = 0;
-    function freeze(constructor) {
+    // The inferred name is already visible to decorators. Freezing here prevents
+    // the subsequent definition of Symbol.metadata on the final constructor.
+    let frozenEarly;
+    function freezeEarly(constructor) {
         decoratorCalls++;
         assertSame(expectedName, constructor.name);
-        Object.freeze(constructor);
+        frozenEarly = Object.freeze(constructor);
+    }
+    assertThrows(() => ({ [key]: @freezeEarly class {} }), TypeError);
+    assertSame(expectedName, frozenEarly.name);
+    assertTrue(Object.isFrozen(frozenEarly));
+    assertFalse(Object.hasOwn(frozenEarly, Symbol.metadata));
+
+    function freeze(constructor, context) {
+        decoratorCalls++;
+        assertSame(expectedName, constructor.name);
+        context.addInitializer(function() {
+            assertSame(context.metadata, this[Symbol.metadata]);
+            Object.freeze(this);
+        });
     }
     const Frozen = { [key]: @freeze class {} }[key];
     assertSame(expectedName, Frozen.name);
@@ -69,5 +85,5 @@ for (const key of ['inferred', Symbol('inferred')]) {
     }
     const Replaced = { [key]: @replace class {} }[key];
     assertSame('Replacement', Replaced.name);
-    assertSame(2, decoratorCalls);
+    assertSame(3, decoratorCalls);
 }

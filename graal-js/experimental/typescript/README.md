@@ -596,8 +596,19 @@ wrapper permits top-level `new.target` and evaluates it to `undefined`.
   keys and the older `assert` form are rejected. An unused value import
   still checks the attributes option even when it issues no load. Explicit
   type-only requests disappear before that check.
+* To provide a custom module type or scheme, install a realm loader with
+  `JSEngine.setModuleLoaderFactory` and `js.module-loader-factory=handler`.
+  With import attributes enabled the loader receives `type`. Opt into extra
+  keys by overriding `JSModuleLoader.supportsImportAttribute`. Unsupported keys
+  are filtered before resolution. For example, a loader can resolve
+  `import msg from "app:greeting" with { type: "messages", locale: "fr" }`.
+  Override `DefaultESModuleLoader.resolveCustomModule` and return a cached,
+  unevaluated record keyed by canonical specifier and supported attributes,
+  or return `null` for normal resolution. This applies to static imports,
+  re-exports, dynamic imports and the dependency checks for synchronous
+  `require(esm)`. See [HostImportTest](test/HostImportTest.java).
 * For local paths, prefer an exact file. Try suffixes `.mts`, `.ts`, `.tsx`,
-  `.mjs`, `.js` in order. Map a missing `.js` to `.ts`, `.tsx` or `.mts`,
+  `.jsx`, `.mjs`, `.js` in order. Map a missing `.js` to `.ts`, `.tsx` or `.mts`,
   a missing `.jsx` to `.tsx`, and a missing `.mjs` to `.mts`. Try directory indexes last. A trailing slash selects the
   directory. With CommonJS enabled, `.cts` and `.cjs` follow the other
   suffixes, and a missing `.cjs` can select `.cts`. Unmapped packages and host

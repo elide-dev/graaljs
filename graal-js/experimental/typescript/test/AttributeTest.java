@@ -131,6 +131,7 @@ final class AttributeTest {
         Path dir = Files.createTempDirectory(Path.of("/tmp"), "graaljs-ts-attributes-");
         try {
             graph(bci, dir);
+            HostImportTest.run(bci, dir);
         } finally {
             try (var files = Files.list(dir)) {
                 for (var file : files.toList()) {

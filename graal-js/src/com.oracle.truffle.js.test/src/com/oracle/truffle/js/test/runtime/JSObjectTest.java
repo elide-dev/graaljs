@@ -117,6 +117,46 @@ public class JSObjectTest extends JSTest {
         checkCaches(get, has, set, b, 44, 46);
     }
 
+    @Test
+    public void testPropertyCacheSharedLayout() {
+        var context = testHelper.getJSContext();
+        var get = PropertyGetNode.create(X, context);
+        var has = HasPropertyCacheNode.create(X, context);
+        var set = PropertySetNode.create(X, false, context, false);
+        JSObject a = createOrdinaryObject();
+        JSObject b = createOrdinaryObject();
+        JSObject.set(a, X, 1);
+        JSObject.set(b, X, 2);
+        JSObject.set(b, Y, 3);
+        checkCaches(get, has, set, a, 1, 4);
+        checkCaches(get, has, set, b, 2, 5);
+        checkCaches(get, has, set, a, 4, 6.5);
+        checkCaches(get, has, set, b, 5, 7.5);
+        checkCaches(get, has, set, a, 6.5, 8.5);
+        assertEquals(3, JSObject.get(b, Y));
+    }
+
+    @Test
+    public void testPropertyCachePrototypeChanges() {
+        testHelper.runVoid("""
+                        const proto = {x: 1};
+                        const child = Object.create(proto);
+                        function check(expected) {
+                            if (child.x !== expected || ('x' in child) !== (expected !== undefined)) throw Error();
+                        }
+                        check(1);
+                        proto.y = 0;
+                        check(1);
+                        proto.x = 2.5;
+                        check(2.5);
+                        Object.defineProperty(proto, 'x', {get() { return this.y + 1; }});
+                        child.y = 41;
+                        check(42);
+                        delete proto.x;
+                        check(undefined);
+                        """);
+    }
+
     private static void checkCaches(PropertyGetNode get, HasPropertyCacheNode has, PropertySetNode set, JSObject obj, Object expected, Object replacement) {
         assertTrue(has.hasProperty(obj));
         assertTrue(NodeUtil.verify(has));

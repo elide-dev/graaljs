@@ -40,7 +40,6 @@
  */
 package com.oracle.truffle.js.nodes.access;
 
-import java.io.PrintStream;
 import java.util.Arrays;
 import java.util.Locale;
 import java.util.concurrent.locks.Lock;
@@ -181,7 +180,8 @@ public abstract class PropertyCacheNode<T extends PropertyCacheNode.CacheNode<T>
         public boolean accept(Object thisObj) {
             if (isDynamicObject(thisObj, shape1)) {
                 JSDynamicObject castObj = castDynamicObject(thisObj, shape1);
-                return (shape1.check(castObj) || shape2.check(castObj));
+                Shape actualShape = castObj.getShape();
+                return actualShape == shape1 || actualShape == shape2;
             } else {
                 return false;
             }
@@ -211,7 +211,7 @@ public abstract class PropertyCacheNode<T extends PropertyCacheNode.CacheNode<T>
         @Override
         public boolean accept(Object thisObj) {
             if (isDynamicObject(thisObj, shape)) {
-                return shape.check(castDynamicObject(thisObj, shape));
+                return castDynamicObject(thisObj, shape).getShape() == shape;
             } else {
                 return false;
             }
@@ -544,15 +544,13 @@ public abstract class PropertyCacheNode<T extends PropertyCacheNode.CacheNode<T>
                 return false;
             }
             JSDynamicObject current = castDynamicObject(thisObj, shape);
-            boolean result = getShape().check(current);
+            boolean result = current.getShape() == getShape();
             if (!result) {
                 return false;
             }
-            Shape[] shapeArray = protoShapes;
-            GetPrototypeNode[] getPrototypeArray = getPrototypeNodes;
-            for (int i = 0; i < shapeArray.length; i++) {
-                current = getPrototypeArray[i].execute(current);
-                result = shapeArray[i].check(current);
+            for (int i = 0; i < protoShapes.length; i++) {
+                current = getPrototypeNodes[i].execute(current);
+                result = current.getShape() == protoShapes[i];
                 if (!result) {
                     return false;
                 }
@@ -565,9 +563,8 @@ public abstract class PropertyCacheNode<T extends PropertyCacheNode.CacheNode<T>
         @Override
         public JSDynamicObject getStore(Object thisObj) {
             JSDynamicObject proto = (JSDynamicObject) thisObj;
-            GetPrototypeNode[] getPrototypeArray = getPrototypeNodes;
-            for (int i = 0; i < getPrototypeArray.length; i++) {
-                proto = getPrototypeArray[i].execute(proto);
+            for (int i = 0; i < getPrototypeNodes.length; i++) {
+                proto = getPrototypeNodes[i].execute(proto);
             }
             return proto;
         }
@@ -616,9 +613,9 @@ public abstract class PropertyCacheNode<T extends PropertyCacheNode.CacheNode<T>
         public boolean accept(Object thisObj) {
             if (isDynamicObject(thisObj, shape)) {
                 JSDynamicObject jsobj = castDynamicObject(thisObj, shape);
-                if (shape.check(jsobj)) {
+                if (jsobj.getShape() == shape) {
                     // Return the shape check of the prototype we're going to access.
-                    return protoShape.check(getPrototypeNode.execute(jsobj));
+                    return getPrototypeNode.execute(jsobj).getShape() == protoShape;
                 }
             }
             return false;
@@ -736,15 +733,13 @@ public abstract class PropertyCacheNode<T extends PropertyCacheNode.CacheNode<T>
             }
             JSDynamicObject current = jsclass.getIntrinsicDefaultProto(getRealm());
             boolean result = true;
-            Shape[] shapeArray = protoShapes;
-            GetPrototypeNode[] getPrototypeArray = getPrototypeNodes;
-            for (int i = 0; i < shapeArray.length; i++) {
-                result = shapeArray[i].check(current);
+            for (int i = 0; i < protoShapes.length; i++) {
+                result = current.getShape() == protoShapes[i];
                 if (!result) {
                     return false;
                 }
-                if (i < shapeArray.length - 1) {
-                    current = getPrototypeArray[i].execute(current);
+                if (i < protoShapes.length - 1) {
+                    current = getPrototypeNodes[i].execute(current);
                 }
             }
             // Return the shape check of the prototype we're going to access.
@@ -755,9 +750,8 @@ public abstract class PropertyCacheNode<T extends PropertyCacheNode.CacheNode<T>
         @Override
         public JSDynamicObject getStore(Object thisObj) {
             JSDynamicObject proto = jsclass.getIntrinsicDefaultProto(getRealm());
-            GetPrototypeNode[] getPrototypeArray = getPrototypeNodes;
-            for (int i = 0; i < getPrototypeArray.length; i++) {
-                proto = getPrototypeArray[i].execute(proto);
+            for (int i = 0; i < getPrototypeNodes.length; i++) {
+                proto = getPrototypeNodes[i].execute(proto);
             }
             return proto;
         }
@@ -903,6 +897,24 @@ public abstract class PropertyCacheNode<T extends PropertyCacheNode.CacheNode<T>
 
     protected abstract T getCacheNode();
 
+    // Combined shapes and prototype assumptions can guard a shared location without
+    // guarding a single exact shape. PropertyGetter requires one exact shape.
+    @SuppressWarnings({"deprecation", "TruffleDeprecatedApi"})
+    protected static Object readLocation(Location location, JSDynamicObject store, boolean guard) {
+        return location.get(store, guard);
+    }
+
+    // Location has no public non-deprecated test for its primitive storage kind.
+    @SuppressWarnings({"deprecation", "TruffleDeprecatedApi"})
+    protected static boolean isIntLocation(Property property) {
+        return property.getLocation() instanceof com.oracle.truffle.api.object.IntLocation;
+    }
+
+    @SuppressWarnings({"deprecation", "TruffleDeprecatedApi"})
+    protected static boolean isDoubleLocation(Property property) {
+        return property.getLocation() instanceof com.oracle.truffle.api.object.DoubleLocation;
+    }
+
     protected abstract void setCacheNode(T cache);
 
     protected abstract T createGenericPropertyNode();
@@ -991,6 +1003,7 @@ public abstract class PropertyCacheNode<T extends PropertyCacheNode.CacheNode<T>
         return res;
     }
 
+    @TruffleBoundary
     protected T createSpecialization(Object thisObj, T currentHead, int cachedCount, Object value) {
         int depth = 0;
         T specialized = null;
@@ -1083,7 +1096,6 @@ public abstract class PropertyCacheNode<T extends PropertyCacheNode.CacheNode<T>
         T newNode = createCombinedIcPropertyNode(parentShape, cacheShape, thisObj, depth, value, property);
         assert newNode != null;
         invalidateCache();
-        insert(newNode);
         this.setCacheNode(newNode);
         return newNode;
     }
@@ -1125,6 +1137,8 @@ public abstract class PropertyCacheNode<T extends PropertyCacheNode.CacheNode<T>
         CompilerDirectives.transferToInterpreterAndInvalidate();
     }
 
+    // Initialized once during a locked interpreter retry, before the assumption is used.
+    @SuppressWarnings("TruffleCompilationFinalWrite")
     protected T retryCache() {
         if (invalidationAssumption == null) {
             invalidationAssumption = Truffle.getRuntime().createAssumption("PropertyCacheNode");
@@ -1143,29 +1157,30 @@ public abstract class PropertyCacheNode<T extends PropertyCacheNode.CacheNode<T>
         }
     }
 
+    @TruffleBoundary
     protected T insertCached(T specialized, T currentHead, int cachedCount) {
         assert currentHead == this.getCacheNode();
         // insert specialization at the front
         invalidateCache();
         specialized.setNext(currentHead);
-        this.setCacheNode(insert(specialized));
+        this.setCacheNode(specialized);
 
         if (cachedCount > 0) {
             polymorphicCount.inc();
         }
         traceRewriteInsert(specialized, cachedCount);
         if (JSConfig.TracePolymorphicPropertyAccess && cachedCount > 0) {
-            System.out.printf("POLYMORPHIC PROPERTY ACCESS key='%s' %s\n%s\n---\n", key, getEncapsulatingSourceSection(), specialized.debugString());
+            getRealm().getOutputWriter().printf("POLYMORPHIC PROPERTY ACCESS key='%s' %s\n%s\n---\n", key, getEncapsulatingSourceSection(), specialized.debugString());
         }
         return specialized;
     }
 
+    @TruffleBoundary
     protected T rewriteToGeneric(T currentHead, int cachedCount, String reason) {
         assert currentHead == this.getCacheNode();
         // replace the entire cache with the generic case
         T newNode = createGenericPropertyNode();
         invalidateCache();
-        insert(newNode);
         this.setCacheNode(newNode);
 
         if (cachedCount > 0 && cachedCount >= context.getPropertyCacheLimit()) {
@@ -1174,7 +1189,7 @@ public abstract class PropertyCacheNode<T extends PropertyCacheNode.CacheNode<T>
         }
         traceRewriteMegamorphic(newNode, reason);
         if (JSConfig.TraceMegamorphicPropertyAccess) {
-            System.out.printf("MEGAMORPHIC PROPERTY ACCESS key='%s' reason='%s' %s\n%s\n---\n",
+            getRealm().getOutputWriter().printf("MEGAMORPHIC PROPERTY ACCESS key='%s' reason='%s' %s\n%s\n---\n",
                             key, reason, getEncapsulatingSourceSection(), currentHead == null ? "(empty)" : currentHead.debugString());
         }
         return newNode;
@@ -1184,7 +1199,7 @@ public abstract class PropertyCacheNode<T extends PropertyCacheNode.CacheNode<T>
         assert currentHead == this.getCacheNode();
         invalidateCache();
         // Pruning can promote a tail or shallow-copy entries whose children need reparenting.
-        this.setCacheNode(insert(newHead));
+        this.setCacheNode(newHead);
         return newHead;
     }
 
@@ -1243,6 +1258,7 @@ public abstract class PropertyCacheNode<T extends PropertyCacheNode.CacheNode<T>
         return cache.isConstantObjectSpecialization() && cache.getExpectedObject() != thisObj;
     }
 
+    @TruffleBoundary
     protected T filterValid(T cache) {
         if (cache == null) {
             return null;
@@ -1446,31 +1462,31 @@ public abstract class PropertyCacheNode<T extends PropertyCacheNode.CacheNode<T>
         return JSProperty.isProxy(property) && JSProperty.getConstantProxy(property) instanceof JSRegExp.LazyNamedCaptureGroupProperty;
     }
 
+    @TruffleBoundary
     private void traceRewriteInsert(Node newNode, int cacheDepth) {
         if (TruffleOptions.TraceRewrites) {
-            PrintStream out = System.out;
-            out.printf("[truffle]   rewrite %-50s |Property %s |Node %s (%d/%d)%n", this, key, newNode, cacheDepth, getContext().getPropertyCacheLimit());
+            getRealm().getOutputWriter().printf("[truffle]   rewrite %-50s |Property %s |Node %s (%d/%d)%n", this, key, newNode, cacheDepth, getContext().getPropertyCacheLimit());
         }
     }
 
+    @TruffleBoundary
     private void traceRewriteMegamorphic(Node newNode, String reason) {
         if (TruffleOptions.TraceRewrites) {
-            PrintStream out = System.out;
-            out.printf("[truffle]   rewrite %-50s |Property %s |Node %s |Reason %s (limit %d)%n", this, key, newNode, reason, getContext().getPropertyCacheLimit());
+            getRealm().getOutputWriter().printf("[truffle]   rewrite %-50s |Property %s |Node %s |Reason %s (limit %d)%n", this, key, newNode, reason, getContext().getPropertyCacheLimit());
         }
     }
 
+    @TruffleBoundary
     protected void traceRewriteEvictFinal(Node evicted) {
         if (TruffleOptions.TraceRewrites) {
-            PrintStream out = System.out;
-            out.printf("[truffle]   rewrite %-50s |Property %s |Node %s |Reason evict final%n", this, key, evicted);
+            getRealm().getOutputWriter().printf("[truffle]   rewrite %-50s |Property %s |Node %s |Reason evict final%n", this, key, evicted);
         }
     }
 
+    @TruffleBoundary
     private void traceAssumptionInvalidated() {
         if (TruffleOptions.TraceRewrites) {
-            PrintStream out = System.out;
-            out.printf("[truffle]   rewrite %-50s |Property %s |Reason assumption invalidated%n", this, key);
+            getRealm().getOutputWriter().printf("[truffle]   rewrite %-50s |Property %s |Reason assumption invalidated%n", this, key);
         }
     }
 

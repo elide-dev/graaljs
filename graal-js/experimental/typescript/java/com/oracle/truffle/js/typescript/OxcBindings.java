@@ -2,6 +2,7 @@ package com.oracle.truffle.js.typescript;
 
 import java.lang.foreign.Arena;
 import java.lang.foreign.MemorySegment;
+import java.lang.foreign.SymbolLookup;
 
 import org.graalvm.nativeimage.ImageSingletons;
 
@@ -11,7 +12,11 @@ class OxcBindings {
         if (ImageSingletons.contains(OxcBindings.class)) {
             return ImageSingletons.lookup(OxcBindings.class);
         }
-        System.loadLibrary("graaljs_typescript");
+        // A host can link the crate into an already loaded JNI library. Use the same lookup
+        // as Myna and verify the ABI before issuing any data-bearing call in either case.
+        if (SymbolLookup.loaderLookup().find("graaljs_ts_compatible").isEmpty()) {
+            System.loadLibrary("graaljs_typescript");
+        }
         return new OxcBindings();
     }
 

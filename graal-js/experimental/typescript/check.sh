@@ -23,6 +23,8 @@ python3 test/layout_test.py
 TS_RELEASE=0 ./run.sh
 ./trufflecheck.py
 TS_RELEASE=1 TS_CHECK_HINTS=1 ./run.sh
+(cd ../.. && mx build --dependencies GRAALJS_TYPESCRIPT,TRUFFLE_RUNTIME)
+./package-test.sh "$CARGO_TARGET_DIR/$ts_target/release/libgraaljs_typescript.so"
 if [[ -n $ELIDE_TOOLCHAIN_HOME ]]; then
     python3 check-lto.py
     TS_RELEASE=1 ./run.sh --jit-check

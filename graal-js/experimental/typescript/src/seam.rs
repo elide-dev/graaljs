@@ -4,10 +4,10 @@ use std::{ptr, slice, str};
 // safety comments. Keep the lint enabled for the entire handwritten seam.
 #[allow(dead_code, non_snake_case, clippy::undocumented_unsafe_blocks)]
 pub(super) mod bindings {
-    include!(concat!(env!("OUT_DIR"), "/myna/seam.rs"));
+    include!("generated/seam.rs");
 }
 bindings::assert_implementations!(bindings);
-include!(concat!(env!("OUT_DIR"), "/myna/layout.rs"));
+include!("generated/layout.rs");
 
 use crate::native::Goal;
 use bindings::{OxcRegion, OxcView, ParseArena, Workspace};

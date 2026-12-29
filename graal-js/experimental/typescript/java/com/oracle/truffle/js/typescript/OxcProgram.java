@@ -37,7 +37,7 @@ record OxcProgram(FunctionNode root, List<TypeNode> types, boolean commonJS, boo
     record Options(boolean verbatim, boolean annexB, String jsxImportSource, boolean typeHints) {
         static Options forSource(Source input, boolean verbatim, boolean annexB, OxcWorkspace pool) {
             String jsx = null;
-            if (fileName(input).endsWith(".tsx")) {
+            if (isJSX(input)) {
                 jsx = (pool == null ? TypeScriptConfig.DEFAULT.compilerOptions() : TypeScriptLanguage.paths().options()).jsxImportSource();
             }
             var env = pool == null ? null : TypeScriptLanguage.environment();
@@ -105,6 +105,12 @@ record OxcProgram(FunctionNode root, List<TypeNode> types, boolean commonJS, boo
         return parseForHost(input, false, false, JSConfig.AnnexB, null);
     }
 
+    static boolean isJSX(Source input) {
+        String name = fileName(input);
+        return name.endsWith(".tsx") || name.endsWith(".jsx") || "application/typescript+tsx".equals(input.getMimeType()) ||
+                        "application/javascript+jsx".equals(input.getMimeType());
+    }
+
     static String fileName(Source input) {
         if (input.getPath() != null) {
             return input.getPath();
@@ -123,7 +129,7 @@ record OxcProgram(FunctionNode root, List<TypeNode> types, boolean commonJS, boo
 
     private static OxcProgram parseEntry(Source input, boolean commonJS, Options options, OxcWorkspace pool) {
         String name = fileName(input);
-        if (name.endsWith(".tsx")) {
+        if (isJSX(input)) {
             return parse(input, MODULE, options, pool);
         }
         if ("application/typescript+module".equals(input.getMimeType())) {

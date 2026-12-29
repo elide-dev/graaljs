@@ -1,10 +1,63 @@
-# Experimental TypeScript frontend for GraalJS
+# TypeScript frontend for GraalJS
 
-This standalone Truffle language accepts explicit `ts` sources. The Oxc and
-Myna dependencies, generated AST layouts, readers and TypeScript tests live here.
-The engine exposes generic hooks for translated scripts, ES module records,
-CommonJS wrappers and rebuilding parser IR on bytecode updates. The ordinary GraalJS build
-has no Rust, Myna or TypeScript dependency.
+Add `org.graalvm.js:js-typescript` alongside the matching GraalJS runtime to
+register the `ts` Truffle language. This optional JAR contains the Oxc AST reader,
+the Java bindings, module support and file detector. The ordinary JavaScript
+artifact remains independent. The Java build uses JDK 25 and needs neither Cargo
+nor Myna. The native parser is supplied by the host and loaded on first use.
+
+## Embedding
+
+Use the same revision for the frontend, GraalJS and the Rust crate. Remove any
+existing `ts` language registration. Hosts with their own JavaScript module loader
+should install their import metadata and module delegation hooks when setting up
+JavaScript so that JS entries, dynamic imports and `require` share a module map.
+
+From the `graal-js` suite directory, build and check the JAR without a native parser.
+
+```sh
+mx build --dependencies GRAALJS_TYPESCRIPT,TRUFFLE_RUNTIME
+./experimental/typescript/package-test.sh
+```
+
+For the JVM, load a host library that exports the seam via `System.load` in the
+same class loader before parsing, or put `libgraaljs_typescript.so` on
+`java.library.path`. Enable native access for `org.graalvm.js.typescript` on
+the module path or `ALL-UNNAMED` on the class path. Pass a host library path
+to `package-test.sh` to exercise both. The frontend verifies the ABI before
+it passes source data across the boundary.
+
+For the Linux x86-64 GNU native build, use the Rust toolchain pinned in this
+directory. A host crate can import the parser directly with a path dependency.
+
+```toml
+[dependencies]
+graaljs-typescript = { path = "../graaljs/graal-js/experimental/typescript" }
+```
+
+Include `extern crate graaljs_typescript as _;` in the host library to retain the
+exported C functions. The checked-in Rust bindings and layout assertions support
+dependency builds without running Java, Python or nested Cargo. The embedding
+workspace controls its own release profile and linker. For a Native Image host,
+use the matching GraalVM SDK to build the Myna bridge from this checkout.
+
+```sh
+# From graal-js, using the same classpath as the host application
+./experimental/typescript/svm/bridge.sh "$HOST_CLASSPATH" js-typescript-svm.jar
+```
+
+Add the bridge JAR to the image classpath and pass the following options to
+`native-image`, linking the archive once with the rest of the host.
+
+```sh
+'--features=com.oracle.truffle.js.typescript.OxcImage$Register' \
+'--initialize-at-run-time=com.oracle.truffle.js.typescript.TypeScript$Native' \
+-H:NativeLinkerOption=/absolute/path/to/libhost.a
+```
+
+To run the full guest probe with the host archive, set `TS_HOST_ARCHIVE` to
+its absolute path and run `./svm/guest.sh` from this directory. The script also
+supports a standalone shared library when no archive is supplied.
 
 ## Quick cycle
 
@@ -18,7 +71,7 @@ From the graal-js suite directory run the following.
 ```sh
 export MX_ALT_OUTPUT_ROOT=/build/caches/mx/graaljs/ts-spike
 export CARGO_TARGET_DIR=/build/caches/cargo/graaljs-ts
-mx build --dependencies GRAALJS,TRUFFLE_RUNTIME
+mx build --dependencies GRAALJS_TYPESCRIPT,TRUFFLE_RUNTIME
 cd experimental/typescript
 ./run.sh example.ts --strip
 ./run.sh example.ts --typed
@@ -45,7 +98,10 @@ uses `await(42)` to select ES module execution even with CommonJS enabled.
 `--entry` enables host file access for dependency loading. Use it only on
 trusted programs. `--inspect` prints the type tree and three numeric guard
 candidates for `example.ts` without executing it. After frontend changes,
-rerun just the command of interest. Cargo generates Rust ABI checks and Java
+rerun just the command of interest. Standalone builds compare all seven committed
+binding files against freshly generated output. To update them after a seam or
+Oxc upgrade, run `GRAALJS_TS_GENERATE=update ./run.sh example.ts`, review the
+changes and run `./check.sh`. Cargo generates Rust ABI checks and Java
 FFM bindings from [typescript.seam](typescript.seam) (ABI 12).
 [generate-layout.py](generate-layout.py) uses offline Cargo metadata to find the
 exact Oxc Git dependency. It reads the fork's `ast_tools` layout assertions,
@@ -154,13 +210,18 @@ serialized AST. Oxc's AST crate still depends on regular expression types.
 
 ## Configure a context
 
-Use `application/typescript` for Oxc parsing with the original source positions.
+Use `application/typescript` or `text/typescript` for Oxc parsing with the original source positions.
 The CLI uses this MIME type by default. `application/typescript+module`
 forces module grammar. These entry points read Oxc's AST once and report
 unsupported syntax as a guest syntax error. There is no erasure retry.
 
+File detection maps `.ts` and `.cts` to `application/typescript`, `.mts` to
+`application/typescript+module`, `.tsx` to `application/typescript+tsx`, and
+`.jsx` to `application/javascript+jsx`. Both JSX MIME types enable JSX grammar
+for in-memory sources as well.
+
 Plain `ts` input with no MIME type keeps the stripping default for `.ts`,
-`.mts` and `.cts`. A `.tsx` filename selects the Oxc JSX grammar and a strict
+`.mts` and `.cts`. A `.tsx` or `.jsx` filename selects the Oxc JSX grammar and a strict
 module unless the caller explicitly requests an erasure MIME type. Use
 `ts.mode=typed` to retain type information during erasure or `ts.mode=strip`
 to omit it. Explicit MIME types take precedence. To migrate an embedder,

@@ -71,6 +71,31 @@ public final class FrontendTest {
         }
     }
 
+    private static void checkSyntaxLocation(Context context, String mime, String text, int line, int column, int index, String token) {
+        var source = Source.newBuilder("ts", text, "broken.ts").mimeType(mime).buildLiteral();
+        try {
+            context.eval(source);
+            throw new AssertionError(source);
+        } catch (PolyglotException error) {
+            check(error.isSyntaxError() && !error.isInternalError(), error);
+            check(error.getMessage().contains("broken.ts:" + line + ":" + column + ":"), error);
+            var section = error.getSourceLocation();
+            check(section != null && section.getSource().equals(source), error);
+            check(section.getStartLine() == line && section.getStartColumn() == column, section);
+            check(section.getCharIndex() == index && section.getCharacters().toString().equals(token), section);
+        }
+    }
+
+    private static void syntaxLocations(Context context) {
+        for (String mime : List.of("application/typescript", "application/typescript+module", "application/typescript+strip", "application/typescript+typed")) {
+            checkSyntaxLocation(context, mime, "let ok = 1;\nlet = ;\n", 2, 7, 18, ";");
+            String unicode = "let π = 1;\r\n/* 🚀 */ let = ;\n";
+            checkSyntaxLocation(context, mime, unicode, 2, 16, unicode.lastIndexOf(';'), ";");
+            String unfinished = "const a =\n";
+            checkSyntaxLocation(context, mime, unfinished, 2, 1, unfinished.length(), "");
+        }
+    }
+
     private static void sharedNames(Context context) {
         String code = "const κόσμος = 42; const box = {κόσμος}; box.κόσμος";
         var input = com.oracle.truffle.api.source.Source.newBuilder("ts", code, "names.ts").build();
@@ -125,6 +150,7 @@ public final class FrontendTest {
     private static void verifyEngine(boolean bci) throws IOException {
         try (var context = Context.newBuilder("js", "ts").allowExperimentalOptions(true)
                         .option("js.bci", Boolean.toString(bci)).build()) {
+            syntaxLocations(context);
             verifyDirect(context);
             differential(context);
             check(context.eval("js", "40 + 2").asInt() == 42, "ordinary JS");

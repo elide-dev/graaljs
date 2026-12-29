@@ -27,7 +27,7 @@ enum TypeScriptCommonJS implements CommonJSRequireBuiltin.ModuleParser {
         if (path.endsWith(".mjs")) {
             return ParsedModule.esm(TypeScriptResolver.javaScriptModule(realm.getContext(), source, realm.getModuleLoader(), null));
         }
-        if (!path.endsWith(".ts") && !path.endsWith(".tsx") && !path.endsWith(".cts") && !path.endsWith(".mts")) {
+        if (!path.endsWith(".ts") && !OxcProgram.isJSX(source) && !path.endsWith(".cts") && !path.endsWith(".mts")) {
             return null;
         }
         try {
@@ -38,7 +38,7 @@ enum TypeScriptCommonJS implements CommonJSRequireBuiltin.ModuleParser {
             }
             return ParsedModule.commonJS(result.translateScript(realm.getContext(), source));
         } catch (TypeScriptSyntaxError error) {
-            throw Errors.createSyntaxError(error.getMessage(), error, null);
+            throw Errors.createSyntaxError(error.getMessage(), error, error.section(), false);
         }
     }
 }

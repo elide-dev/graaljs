@@ -41,8 +41,19 @@
 package com.oracle.truffle.js.runtime.objects;
 
 import com.oracle.js.parser.ir.Module.ModuleRequest;
+import com.oracle.truffle.api.strings.TruffleString;
 
 public interface JSModuleLoader {
+    /**
+     * Opt in to an additional import attribute key. The built-in {@code type} key is already
+     * supported when import attributes are enabled. Keep this decision stable for the lifetime
+     * of the loader, since the selected attributes participate in module identity.
+     */
+    @SuppressWarnings("unused")
+    default boolean supportsImportAttribute(TruffleString key) {
+        return false;
+    }
+
     AbstractModuleRecord resolveImportedModule(ScriptOrModule referencingModule, ModuleRequest moduleRequest);
 
     @SuppressWarnings("unused")

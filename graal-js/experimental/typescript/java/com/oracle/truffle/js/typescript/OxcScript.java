@@ -228,7 +228,7 @@ final class OxcScript {
             if (existing.isVar() && (flags & Symbol.IS_HOISTABLE_DECLARATION) != 0) {
                 return;
             }
-            throw new TypeScriptSyntaxError("Duplicate declaration of " + id.getName());
+            throw new TypeScriptSyntaxError("Duplicate declaration of " + id.getName(), id.getStart());
         }
         if ((flags & Symbol.IS_VAR) != 0 && scope.isFunctionBodyScope() && !scope.isFunctionTopScope() && scope.getParent().hasSymbol(id.getName())) {
             // The body starts with its own copy, leaving closures over the parameter intact.

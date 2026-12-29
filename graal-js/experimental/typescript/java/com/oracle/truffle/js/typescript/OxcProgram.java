@@ -30,7 +30,8 @@ record OxcProgram(FunctionNode root, List<TypeNode> types, boolean commonJS, boo
     private static final int SCRIPT = 2;
     private static final int COMMON_JS = 4;
     private static final int VERBATIM = 8;
-    private static final int JSX = 64;
+    private static final int TSX = 64;
+    static final int JSX = 256;
 
     // Bytecode instrumentation can request a reparse outside the originating context.
     // Capture only immutable parser settings, never the context, workspace or arena.
@@ -106,9 +107,32 @@ record OxcProgram(FunctionNode root, List<TypeNode> types, boolean commonJS, boo
     }
 
     static boolean isJSX(Source input) {
-        String name = fileName(input);
-        return name.endsWith(".tsx") || name.endsWith(".jsx") || "application/typescript+tsx".equals(input.getMimeType()) ||
-                        "application/javascript+jsx".equals(input.getMimeType());
+        return jsxFlag(fileName(input), input.getMimeType()) != 0;
+    }
+
+    private static int jsxFlag(String name, String mime) {
+        // Explicit JSX MIME types also select the grammar for in-memory sources.
+        if ("application/javascript+jsx".equals(mime)) {
+            return JSX;
+        }
+        if ("application/typescript+tsx".equals(mime)) {
+            return TSX;
+        }
+        return name.endsWith(".jsx") ? JSX : name.endsWith(".tsx") ? TSX : 0;
+    }
+
+    private static int entryGoal(String name, boolean commonJS) {
+        int goal = name.endsWith(".mts") ? MODULE : name.endsWith(".cts") ? SCRIPT : AUTO;
+        return commonJS && goal != MODULE ? goal | COMMON_JS : goal;
+    }
+
+    static int analysisFlags(String name) {
+        if (name.endsWith(".d.ts") || name.endsWith(".d.mts") || name.endsWith(".d.cts")) {
+            throw new IllegalArgumentException("Use TypeScript.declarations for declaration files");
+        }
+        // Tools inspect the source as written, including unused imports.
+        int jsx = jsxFlag(name, null);
+        return VERBATIM | (jsx == 0 ? entryGoal(name, true) : MODULE | jsx);
     }
 
     static String fileName(Source input) {
@@ -128,10 +152,10 @@ record OxcProgram(FunctionNode root, List<TypeNode> types, boolean commonJS, boo
     }
 
     private static OxcProgram parseEntry(Source input, boolean commonJS, Options options, OxcWorkspace pool) {
-        String name = fileName(input);
-        if (isJSX(input)) {
+        if (options.jsxImportSource() != null) {
             return parse(input, MODULE, options, pool);
         }
+        String name = fileName(input);
         if ("application/typescript+module".equals(input.getMimeType())) {
             if (name.endsWith(".cts")) {
                 var result = parse(input, SCRIPT, options, pool);
@@ -142,8 +166,7 @@ record OxcProgram(FunctionNode root, List<TypeNode> types, boolean commonJS, boo
             }
             return parse(input, MODULE, options, pool);
         }
-        int goal = name.endsWith(".mts") ? MODULE : name.endsWith(".cts") ? SCRIPT : AUTO;
-        return parse(input, commonJS && goal != MODULE ? goal | COMMON_JS : goal, options, pool);
+        return parse(input, entryGoal(name, commonJS), options, pool);
     }
 
     static OxcProgram parseDependency(Source input, boolean verbatim) {
@@ -157,7 +180,8 @@ record OxcProgram(FunctionNode root, List<TypeNode> types, boolean commonJS, boo
             throw new TypeScriptSyntaxError("Source exceeds parser token range");
         }
         try {
-            int flags = goal | (options.verbatim() ? VERBATIM : 0) | (options.jsxImportSource() != null ? JSX : 0);
+            int jsx = options.jsxImportSource() == null ? 0 : jsxFlag(fileName(input), input.getMimeType());
+            int flags = goal | (options.verbatim() ? VERBATIM : 0) | jsx;
             var result = OxcParse.program(input, text, flags, (goal & COMMON_JS) != 0, options, pool);
             if ((goal & ~COMMON_JS) == SCRIPT) {
                 require(!result.root().isModule() || result.root().isAsync());

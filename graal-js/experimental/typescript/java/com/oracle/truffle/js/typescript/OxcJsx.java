@@ -84,7 +84,7 @@ final class OxcJsx {
                 Expression value = attribute(attr, depth + 1);
                 if ("key".equals(field)) {
                     if (key != null || classic || memory.u8(attr + JSXAttribute.value) == JSXAttributeValue.NONE) {
-                        throw new TypeScriptSyntaxError("Expected a single JSX key with a value");
+                        throw new TypeScriptSyntaxError("Expected a single JSX key with a value", script.start(attr));
                     }
                     // A spread can itself provide a key. Preserve last-write order by
                     // using the runtime's createElement when the explicit key comes last.
@@ -170,7 +170,7 @@ final class OxcJsx {
             case JSXAttributeValue.ExpressionContainer -> {
                 var expression = container(child, depth);
                 if (expression == null) {
-                    throw new TypeScriptSyntaxError("Empty JSX attribute expression");
+                    throw new TypeScriptSyntaxError("Empty JSX attribute expression", script.start(child));
                 }
                 yield expression;
             }

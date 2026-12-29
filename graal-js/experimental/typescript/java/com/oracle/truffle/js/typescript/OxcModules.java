@@ -21,8 +21,10 @@ import com.oracle.truffle.api.strings.TruffleString;
 
 /** Read static module entries before translating references, then execute declarations in source order. */
 final class OxcModules {
-    // A module may have only dynamic imports or top-level await. Its static entry lists are immutable.
-    private static final Module EMPTY = new Module(List.of(), List.of(), List.of(), List.of(), List.of(), List.of(), List.of());
+    // Avoid initializing parser IR and Truffle strings when tools only inspect import syntax.
+    private static final class Empty {
+        static final Module MODULE = new Module(List.of(), List.of(), List.of(), List.of(), List.of(), List.of(), List.of());
+    }
 
     private final OxcScript script;
     private final OxcMemory memory;
@@ -103,12 +105,11 @@ final class OxcModules {
     }
 
     Module finish(Scope scope) {
-        return entries == null ? EMPTY : entries.finish(scope);
+        return entries == null ? Empty.MODULE : entries.finish(scope);
     }
 
     // A script can also contain type-only imports and exports. Empty lists still request evaluation.
-    static boolean erased(OxcScript script, int tag, long node) {
-        var memory = script.memory;
+    static boolean typeOnly(OxcMemory memory, int tag, long node) {
         return switch (tag) {
             case Statement.ImportDeclaration -> memory.u8(node + ImportDeclaration.import_kind) == ImportOrExportKind.Type ||
                             typeImports(memory, node + ImportDeclaration.specifiers);
@@ -117,6 +118,13 @@ final class OxcModules {
                             typeExports(memory, node + ExportFromDeclaration.specifiers);
             case Statement.ExportNamedDeclaration -> memory.u8(node + ExportNamedDeclaration.export_kind) == ImportOrExportKind.Type ||
                             typeExports(memory, node + ExportNamedDeclaration.specifiers);
+            default -> false;
+        };
+    }
+
+    static boolean erased(OxcScript script, int tag, long node) {
+        var memory = script.memory;
+        return switch (tag) {
             case Statement.ExportDefaultDeclaration -> {
                 long value = node + ExportDefaultDeclaration.declaration;
                 yield memory.u8(value) == ExportDefaultDeclarationKind.TSInterfaceDeclaration ||
@@ -127,7 +135,7 @@ final class OxcModules {
                 int kind = memory.u8(node + ExportDeclaration.declaration);
                 yield script.erased(kind, memory.i64(node + ExportDeclaration.declaration + Declaration.PAYLOAD));
             }
-            default -> false;
+            default -> typeOnly(memory, tag, node);
         };
     }
 
@@ -259,7 +267,7 @@ final class OxcModules {
                 default -> throw OxcMemory.malformed();
             };
             if (values.putIfAbsent(attribute, string(entry + ImportAttribute.value)) != null) {
-                throw new TypeScriptSyntaxError("Duplicate import attribute " + attribute.toJavaStringUncached());
+                throw new TypeScriptSyntaxError("Duplicate import attribute " + attribute.toJavaStringUncached(), script.start(entry));
             }
         }
         return ModuleRequest.create(specifier, values);
@@ -272,7 +280,7 @@ final class OxcModules {
             case ModuleExportName.StringLiteral -> {
                 var exported = string(value);
                 if (!TruffleString.IsValidNode.getUncached().execute(exported, TruffleString.Encoding.UTF_16)) {
-                    throw new TypeScriptSyntaxError("Malformed export name");
+                    throw new TypeScriptSyntaxError("Malformed export name", script.start(value));
                 }
                 yield exported;
             }

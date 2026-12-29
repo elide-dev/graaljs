@@ -118,8 +118,23 @@ public class DefaultESModuleLoader implements JSModuleLoader {
         }
     }
 
+    /**
+     * Resolve a host-defined specifier or module type, or return {@code null} to continue normal
+     * resolution. Return the same record for the same canonical module and supported attributes.
+     * Do not evaluate the module here. The CommonJS loader also calls this method while checking
+     * whether the complete graph can be required synchronously.
+     */
+    @SuppressWarnings("unused")
+    protected AbstractModuleRecord resolveCustomModule(ScriptOrModule referrer, ModuleRequest moduleRequest) {
+        return null;
+    }
+
     @Override
     public AbstractModuleRecord resolveImportedModule(ScriptOrModule referrer, ModuleRequest moduleRequest) {
+        AbstractModuleRecord customModule = resolveCustomModule(referrer, moduleRequest);
+        if (customModule != null) {
+            return customModule;
+        }
         URI refURI = null;
         String refPath = null;
         String refPathOrName = null;
@@ -731,18 +746,26 @@ public class DefaultESModuleLoader implements JSModuleLoader {
     }
 
     public static ModuleRequest filterSupportedImportAttributes(JSContext context, ModuleRequest moduleRequest) {
-        if (moduleRequest.attributes().isEmpty() || context.getSupportedImportAttributes().containsAll(moduleRequest.attributes().keySet())) {
+        return filterSupportedImportAttributes(context, moduleRequest, null);
+    }
+
+    public static ModuleRequest filterSupportedImportAttributes(JSContext context, ModuleRequest moduleRequest, JSModuleLoader loader) {
+        if (moduleRequest.attributes().isEmpty()) {
             return moduleRequest;
         }
-        Map<TruffleString, TruffleString> supportedAttributes = new HashMap<>();
-        for (Map.Entry<TruffleString, TruffleString> attributes : moduleRequest.attributes().entrySet()) {
-            TruffleString key = attributes.getKey();
-            TruffleString value = attributes.getValue();
-            if (context.getSupportedImportAttributes().contains(key)) {
-                supportedAttributes.put(key, value);
+        if (!context.getLanguageOptions().importAttributes()) {
+            return moduleRequest.withAttributes(Map.of());
+        }
+        Map<TruffleString, TruffleString> filtered = null;
+        for (TruffleString key : moduleRequest.attributes().keySet()) {
+            if (!context.getSupportedImportAttributes().contains(key) && (loader == null || !loader.supportsImportAttribute(key))) {
+                if (filtered == null) {
+                    filtered = new HashMap<>(moduleRequest.attributes());
+                }
+                filtered.remove(key);
             }
         }
-        return moduleRequest.withAttributes(supportedAttributes);
+        return filtered == null ? moduleRequest : moduleRequest.withAttributes(Map.copyOf(filtered));
     }
 
     protected final AbstractModuleRecord lookupLoadedModule(CanonicalModuleKey moduleKey) {

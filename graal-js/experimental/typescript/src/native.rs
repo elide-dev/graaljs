@@ -19,6 +19,7 @@ pub(super) enum Goal {
     Auto,
     Module,
     Tsx,
+    Jsx,
     Script,
     AutoCommonJs,
     CommonJs,
@@ -44,7 +45,7 @@ pub(super) fn parse<'a>(
     // Unambiguous grammar parses await(42) as a call without an import or
     // export. Prefer module grammar for that ambiguity. A script-only binding
     // named await or a CommonJS return may require the ordinary grammar.
-    if !matches!(goal, Goal::Module | Goal::Tsx)
+    if !matches!(goal, Goal::Module | Goal::Tsx | Goal::Jsx)
         && text.contains("await")
         && let Ok(parsed) = parse_once(arena, text, goal, true, verbatim)
     {
@@ -65,6 +66,7 @@ fn parse_once<'a>(
         Goal::Auto | Goal::AutoCommonJs => SourceType::ts(),
         Goal::Module => SourceType::ts().with_module(true),
         Goal::Tsx => SourceType::tsx().with_module(true),
+        Goal::Jsx => SourceType::jsx(),
         Goal::Script => SourceType::ts().with_script(true),
         // An explicit CommonJS wrapper binds new.target, including through nested arrows.
         Goal::CommonJs => SourceType::ts().with_commonjs(true),
@@ -118,7 +120,8 @@ fn parse_once<'a>(
     if !module && has_await_reference && unresolved_await(scope) {
         return Err((INVALID, "unbound top-level await in a script".into()));
     }
-    let unused = if has_module_bindings || has_aliases {
+    // JSX is JavaScript. Its imports participate in linking and evaluation even if unused.
+    let unused = if goal != Goal::Jsx && (has_module_bindings || has_aliases) {
         erased_bindings(arena, program, scope, verbatim, has_aliases)?
     } else {
         &mut []
@@ -466,6 +469,26 @@ mod tests {
             matches!(parse(&arena, text, goal, false), Err((INVALID, _))),
             "{text} {goal:?}"
         );
+    }
+
+    #[test]
+    fn javascript_jsx_has_no_types_or_import_elision() {
+        let arena = Allocator::default();
+        let source = "import {unused} from './setup'; export default <a>{await 42}</a>;";
+        let jsx = parse(&arena, source, Goal::Jsx, false).unwrap();
+        assert!(jsx.program.source_type.is_javascript());
+        assert!(jsx.program.source_type.is_jsx());
+        assert!(jsx.unused.is_empty());
+        let tsx = parse(&arena, source, Goal::Tsx, false).unwrap();
+        assert_eq!(tsx.unused.len(), 1);
+        for text in [
+            "const n: number = 1; export default <i>{n}</i>;",
+            "export default <Card<number> />;",
+            "const n: number = await 1;",
+        ] {
+            invalid(text, Goal::Jsx);
+            assert_goal(text, Goal::Tsx, true);
+        }
     }
 
     #[test]

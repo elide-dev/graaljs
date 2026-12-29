@@ -33,9 +33,22 @@ else
     link=("-H:NativeLinkerOption=-L$libdir" -H:NativeLinkerOption=-lgraaljs_typescript)
 fi
 ./svm/bridge.sh "$cp" "$tmp/bridge.jar"
-javac -proc:none -Xlint:unchecked,rawtypes -Werror -d "$tmp/classes" -cp "$cp" svm/guest/OxcGuest.java
-
 pkg=com.oracle.truffle.js.typescript
+main=OxcGuest
+features="$pkg.OxcImage\$Register"
+preinit=()
+if [[ -n ${TS_PREINIT_LIBRARY:-} ]]; then
+    main=PreinitGuest
+    image+=-preinit
+    features+=",$pkg.guest.PreinitGuest\$Register"
+    printf %s 'function bakedAdd(n: number): number { return n + bakedAnswer; } bakedAdd' > "$tmp/baked.tsx"
+    preinit=("-J-Dgraaljs.test.hostLibrary=$(realpath -e "$TS_PREINIT_LIBRARY")"
+        -Dpolyglot.image-build-time.PreinitializeContexts=js,ts,regex
+        -Dpolyglot.image-build-time.PreinitializeAllowExperimentalOptions=true -Dpolyglot.ts.type-hints=true
+        "-Dpolyglot.image-build-time.PreinitializeSources=ts:$tmp/baked.tsx")
+fi
+javac -proc:none -Xlint:unchecked,rawtypes -Werror -d "$tmp/classes" -cp "$cp" "svm/guest/$main.java"
+
 cd "$tmp"
 native-image "-O$opt" -march=haswell -J-Xmx16g --parallelism=12 --gc=shenandoah \
     -H:+UnlockExperimentalVMOptions -H:+VMContinuations -H:+VMContinuationsWithRuntimeCompilation \
@@ -43,8 +56,8 @@ native-image "-O$opt" -march=haswell -J-Xmx16g --parallelism=12 --gc=shenandoah 
     "-H:CCompilerPath=$ts_cc" "-H:NativeLinkerOption=--ld-path=$ts_bin/ld.lld" \
     "${link[@]}" -H:-UnlockExperimentalVMOptions \
     --enable-native-access=ALL-UNNAMED -J--enable-native-access=ALL-UNNAMED \
-    "--features=$pkg.OxcImage\$Register" "--initialize-at-run-time=$pkg.TypeScript\$Native" \
-    -cp "$tmp/classes:$tmp/bridge.jar:$cp" -o "$tmp/$image.bin" "$pkg.guest.OxcGuest" > "$out/$image.log" 2>&1 || {
+    "--features=$features" "${preinit[@]}" "--initialize-at-run-time=$pkg.TypeScript\$Native" \
+    -cp "$tmp/classes:$tmp/bridge.jar:$cp" -o "$tmp/$image.bin" "$pkg.guest.$main" > "$out/$image.log" 2>&1 || {
         tail -80 "$out/$image.log" >&2
         exit 1
     }
@@ -61,4 +74,9 @@ mv "$tmp/$image.bin" "$out/"
 } > "$out/$image"
 chmod +x "$out/$image"
 cd "$caller"
-"$out/$image" "$@"
+if [[ $main == PreinitGuest ]]; then
+    "$out/$image" js
+    "$out/$image" ts
+else
+    "$out/$image" "$@"
+fi

@@ -41,6 +41,7 @@
 package com.oracle.truffle.js.test;
 
 import static org.junit.Assert.assertEquals;
+import static org.junit.Assert.assertSame;
 import static org.junit.Assert.assertTrue;
 import static org.junit.Assert.fail;
 
@@ -56,9 +57,46 @@ import org.graalvm.polyglot.Value;
 import org.graalvm.polyglot.io.IOAccess;
 import org.junit.Test;
 
+import com.oracle.js.parser.ir.Module.ImportPhase;
+import com.oracle.js.parser.ir.Module.ModuleRequest;
+import com.oracle.truffle.api.strings.TruffleString;
+import com.oracle.truffle.js.lang.JavaScriptLanguage;
+import com.oracle.truffle.js.runtime.Strings;
+import com.oracle.truffle.js.runtime.objects.DefaultESModuleLoader;
 import com.oracle.truffle.js.test.polyglot.MockFileSystem;
 
 public class ModuleTest {
+
+    @Test
+    public void testLoaderImportAttributes() {
+        var locale = Strings.constant("locale");
+        var accepted = Map.of(Strings.TYPE, Strings.JSON, locale, Strings.constant("fr"));
+        var request = ModuleRequest.create(Strings.constant("app:messages"), accepted, ImportPhase.Defer);
+        for (boolean enabled : new boolean[]{true, false}) {
+            try (Context context = JSTest.newContextBuilder().option("js.import-attributes", Boolean.toString(enabled)).build()) {
+                var realm = JavaScriptLanguage.getJSRealm(context);
+                var js = realm.getContext();
+                var loader = new DefaultESModuleLoader(realm) {
+                    @Override
+                    public boolean supportsImportAttribute(TruffleString key) {
+                        assertTrue(enabled);
+                        return locale.equals(key);
+                    }
+                };
+                var ordinary = DefaultESModuleLoader.filterSupportedImportAttributes(js, request);
+                assertEquals(enabled ? Map.of(Strings.TYPE, Strings.JSON) : Map.of(), ordinary.attributes());
+                assertEquals(ImportPhase.Defer, ordinary.phase());
+                assertSame(request.specifier(), ordinary.specifier());
+                var custom = DefaultESModuleLoader.filterSupportedImportAttributes(js, request, loader);
+                if (enabled) {
+                    assertSame(request, custom);
+                } else {
+                    assertTrue(custom.attributes().isEmpty());
+                }
+                assertEquals(accepted, request.attributes());
+            }
+        }
+    }
 
     @Test
     public void testModuleGlobalLexicalBindings() {

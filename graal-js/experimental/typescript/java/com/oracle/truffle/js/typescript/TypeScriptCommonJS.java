@@ -4,7 +4,6 @@ import com.oracle.truffle.api.TruffleFile;
 import com.oracle.truffle.api.source.Source;
 import com.oracle.truffle.js.builtins.commonjs.CommonJSRequireBuiltin;
 import com.oracle.truffle.js.builtins.commonjs.CommonJSRequireBuiltin.ParsedModule;
-import com.oracle.truffle.js.runtime.Errors;
 import com.oracle.truffle.js.runtime.JSRealm;
 
 /** The existing CommonJS loader owns execution and the per-realm require cache. */
@@ -38,7 +37,7 @@ enum TypeScriptCommonJS implements CommonJSRequireBuiltin.ModuleParser {
             }
             return ParsedModule.commonJS(result.translateScript(realm.getContext(), source));
         } catch (TypeScriptSyntaxError error) {
-            throw Errors.createSyntaxError(error.getMessage(), error, error.section(), false);
+            throw error.asJSException(source);
         }
     }
 }

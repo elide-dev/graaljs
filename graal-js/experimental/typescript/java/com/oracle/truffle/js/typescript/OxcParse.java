@@ -31,7 +31,7 @@ final class OxcParse {
 
     static <T> T read(String source, int flags, OxcWorkspace pool, Reader<T> reader) {
         int bytes = TypeScript.validate(source);
-        var bindings = TypeScript.Native.BINDINGS;
+        var bindings = OxcBindings.current();
         try (var scope = Arena.ofConfined()) {
             // A single native allocation holds the handle, descriptor and UTF-8 bytes.
             // Keep the source slice disjoint and read-only for the entire parse lease.
@@ -41,6 +41,9 @@ final class OxcParse {
             var view = storage.asSlice(ADDRESS.byteSize(), OxcView_LAYOUT);
             var workspace = pool == null ? MemorySegment.NULL : pool.take();
             int status = bindings.open(code, bytes, flags, workspace, outputs, view);
+            if (status == -1 && (flags & OxcProgram.JSX) != 0) {
+                throw new LinkageError("Oxc rejected the JavaScript JSX grammar. Link the matching graaljs-typescript crate.");
+            }
             var handle = outputs.get(ADDRESS, 0);
             if (status != 0 || handle.address() == 0) {
                 throw new IllegalStateException("Oxc open failed " + status);
@@ -48,7 +51,7 @@ final class OxcParse {
             boolean reuse = false;
             try {
                 checkLayout(view);
-                reuse = pool != null && view.get(JAVA_INT, OxcView_reusable_OFFSET) == 1;
+                reuse = pool != null && !pool.parsedDuringPreinit() && view.get(JAVA_INT, OxcView_reusable_OFFSET) == 1;
                 return reader.read(scope, bytes, code, view);
             } finally {
                 if (reuse) {
@@ -102,18 +105,42 @@ final class OxcParse {
         });
     }
 
+    private static String diagnostic(MemorySegment view, Arena scope) {
+        int status = view.get(JAVA_INT, OxcView_status_OFFSET);
+        if (status == 0) {
+            return null;
+        }
+        require(status == 1 || status == 2);
+        long size = OxcView_diagnostic_count(view);
+        require(size >= 0 && size <= Integer.MAX_VALUE);
+        return size == 0 ? "Unsupported TypeScript syntax" : StandardCharsets.UTF_8.decode(OxcView_diagnostic(view, scope).asByteBuffer()).toString();
+    }
+
+    static TypeScript.Analysis analyze(String text, String fileName) {
+        return read(text, OxcProgram.analysisFlags(fileName), (scope, bytes, code, view) -> {
+            String detail = diagnostic(view, scope);
+            if (detail != null) {
+                throw new TypeScript.AnalysisException(fileName, OxcDiagnostic.decode(text, detail));
+            }
+            long root = view.get(JAVA_LONG, OxcView_root_OFFSET);
+            int module = view.get(JAVA_INT, OxcView_isModule_OFFSET);
+            require(root != 0 && (module == 0 || module == 1));
+            var offsets = new TypeScript.Offsets(text, bytes);
+            try (var memory = OxcBindings.current().borrow(view, scope)) {
+                var reader = new OxcAnalysis(memory, text, code, offsets);
+                return reader.detach(root, module == 1, OxcTypes.detach(offsets, facts(view, bytes, scope)));
+            }
+        });
+    }
+
     static OxcProgram program(Source input, String text, int flags, boolean commonJS, boolean verbatim, OxcWorkspace pool) {
         return program(input, text, flags, commonJS, new OxcProgram.Options(verbatim, com.oracle.truffle.js.runtime.JSConfig.AnnexB, null, false), pool);
     }
 
     static OxcProgram program(Source input, String text, int flags, boolean commonJS, OxcProgram.Options options, OxcWorkspace pool) {
         return read(text, flags, pool, (scope, bytes, code, view) -> {
-            int status = view.get(JAVA_INT, OxcView_status_OFFSET);
-            if (status != 0) {
-                require(status == 1 || status == 2);
-                long size = OxcView_diagnostic_count(view);
-                require(size >= 0 && size <= Integer.MAX_VALUE);
-                String detail = size == 0 ? "Unsupported TypeScript syntax" : StandardCharsets.UTF_8.decode(OxcView_diagnostic(view, scope).asByteBuffer()).toString();
+            String detail = diagnostic(view, scope);
+            if (detail != null) {
                 throw TypeScriptSyntaxError.fromDiagnostic(input, detail);
             }
             long root = view.get(JAVA_LONG, OxcView_root_OFFSET);
@@ -122,7 +149,7 @@ final class OxcParse {
             require(root != 0 && (module == 0 || module == 1) && count >= 0 && count <= bytes && (count == 0 || module == 1 || !options.verbatim()));
             var unused = count == 0 ? MemorySegment.NULL : OxcView_unused(view, scope);
             var offsets = new TypeScript.Offsets(text, bytes);
-            try (var memory = TypeScript.Native.BINDINGS.borrow(view, scope)) {
+            try (var memory = OxcBindings.current().borrow(view, scope)) {
                 var names = pool == null ? new OxcNames() : pool.borrowNames();
                 try {
                     var script = new OxcScript(input, text, offsets, memory, code, names, options);

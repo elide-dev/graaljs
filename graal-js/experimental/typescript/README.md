@@ -20,6 +20,14 @@ mx build --dependencies GRAALJS_TYPESCRIPT,TRUFFLE_RUNTIME
 ./experimental/typescript/package-test.sh
 ```
 
+Entry parsing, TypeScript imports and CommonJS report guest `SyntaxError`
+objects. A located diagnostic normally shows the file, one-based line,
+zero-based column, source line and caret. With `js.v8-compat` the message
+contains only the parser detail. Use `PolyglotException.getSourceLocation()`
+for the original source section and its one-based line and column in either
+mode. The standalone analysis API reports `TypeScript.AnalysisException`
+without creating a realm.
+
 For the JVM, load a host library that exports the seam via `System.load` in the
 same class loader before parsing, or put `libgraaljs_typescript.so` on
 `java.library.path`. Enable native access for `org.graalvm.js.typescript` on
@@ -34,6 +42,18 @@ directory. A host crate can import the parser directly with a path dependency.
 [dependencies]
 graaljs-typescript = { path = "../graaljs/graal-js/experimental/typescript" }
 ```
+
+Use the same GraalJS tag for the JARs and native crate. For example, JSX
+requires a parser flag that earlier builds of ABI 12 do not recognize.
+
+If the host also uses Oxc for tooling, build both in one Cargo graph. Match
+the Git URL and exact `rev` in [Cargo.toml](Cargo.toml) across the host's
+Oxc dependencies and any workspace `[patch.crates-io]` entries. Cargo combines
+the requested features for each shared target dependency. The frontend can
+keep its minimal parser features even when the host enables code generation.
+Check `cargo tree --locked -e normal -i oxc_parser` with the host's target and
+features enabled. Both paths should reach one package. Link that host library
+once and omit a separate parser library.
 
 Include `extern crate graaljs_typescript as _;` in the host library to retain the
 exported C functions. The checked-in Rust bindings and layout assertions support
@@ -59,12 +79,74 @@ To run the full guest probe with the host archive, set `TS_HOST_ARCHIVE` to
 its absolute path and run `./svm/guest.sh` from this directory. The script also
 supports a standalone shared library when no archive is supplied.
 
+## Pre-initialize the realm and internal sources
+
+Register the hook before Truffle initializes any contexts. In a Native Image
+feature, use a method reference to a class available at runtime. An inline
+lambda declared inside the feature can make the hosted-only `Feature` class
+reachable from the image heap. See [PreinitGuest](svm/guest/PreinitGuest.java).
+
+```java
+public final class Install implements Feature {
+    @Override
+    public void afterRegistration(AfterRegistrationAccess access) {
+        JSEngine.setRealmInitializedHook(Bootstrap::initialize);
+    }
+}
+
+final class Bootstrap {
+    static void initialize(JSRealm realm) {
+        if (realm.getEnv().isPreInitialization()) {
+            installGlobals(realm);
+            realm.getEnv().parsePublic(internalSource);
+        }
+    }
+}
+```
+
+Keep a strong reference to internal sources whose cached targets must
+survive until first use. Use the realm's embedder data slot or an existing
+host object attached to the realm. The probe retains an internal source and
+checks call target identity after patching before it runs the source.
+
+The callback runs on the entered context thread once per new top-level JS
+realm, including when `ts` initializes its JS dependency. A failed callback
+aborts initialization. Child realms and adoption of a baked context skip the
+callback. Install only image-safe state and bind process resources at runtime.
+The hook is process-wide. Pass `null` to remove it. An embedder using an
+explicit module path needs access to `org.graalvm.js/com.oracle.truffle.js.runtime`.
+
+Set `-Dpolyglot.image-build-time.PreinitializeContexts=js,ts,regex` for a mixed
+image. Pre-initializing the languages alone requires no builder-side Oxc
+library. To parse TypeScript in the builder, also load a matching host shared
+library with `System.load` in the feature or provide `libgraaljs_typescript.so`
+on the builder JVM library path. The runtime can still link a static archive.
+Use `-Dpolyglot.image-build-time.PreinitializeSources=ts:/absolute/path/view.tsx`
+to cache an embedder source. Match its name, content and source options at
+runtime. Internal JS sources can use the realm's parser in the callback.
+
+The builder releases Oxc arenas after each parse. Adoption installs the new
+Truffle environment, project paths and an empty workspace. A context with
+pre-parsed TS code requires matching TS options. Incompatible options force a
+fresh context. Pre-initialization prepares function call targets, including
+nested module functions, without evaluating the module graph. Guest machine
+code specialization still happens at runtime.
+
+Run the end-to-end check from this directory with a host archive and a
+builder library. The check launches the resulting binary separately for JS
+and TS entries and verifies source cache reuse and Tier 2 compilation.
+
+```sh
+TS_HOST_ARCHIVE=/absolute/path/libhost.a TS_PREINIT_LIBRARY=/absolute/path/libhost.so ./svm/guest.sh
+```
+
 ## Quick cycle
 
 Use Linux x86-64 with Haswell features, a JDK 25, mx, rustup, Python 3 and a sibling
 Graal checkout at the suite pin. The frontend uses Elide's Myna 0.30.0
-and [elide-tools/oxc 0.165.1](https://github.com/elide-tools/oxc/commit/45f05d2d878349733d089394a0dc902b89fa4830).
-The tsconfig parser uses `oxc_resolver` 11.25.0, pinned to Elide's Rolldown integration.
+and [elide-tools/oxc 0.165.1](https://github.com/elide-tools/oxc/commit/07d542310e4275517b47d8117343a5b052ec76a8).
+The standalone lockfile selects `oxc_resolver` 11.25.1. The manifest accepts
+the same compatible versions as Elide's Rolldown integration.
 Set MYNA_JAR to the absolute path of the generator from Elide's toolchain.
 From the graal-js suite directory run the following.
 
@@ -147,7 +229,7 @@ TS_RELEASE=1 ./run.sh --corpus --translate < valid-files.txt
 TS_RELEASE=1 ./run.sh --corpus --reject < invalid-files.txt
 ```
 
-The Oxc fork at `45f05d2` includes focused grammar fixtures under
+The Oxc fork at `07d5423` includes focused grammar fixtures under
 `tasks/coverage/misc`. The four configurations reject all 207 TypeScript
 files in `fail`. Of the 102 files in `pass`, 96 are supported. Four use
 legacy parameter decorators. The remaining two exercise a generic named
@@ -472,9 +554,15 @@ guards. The option defaults to false. Strip and typed erasure never emit
 guards. Instrumentation reparses keep the original settings without
 retaining the context or native arena.
 
-### TSX runtime
+### JSX and TSX runtime
 
-Use a `.tsx` filename for JSX. The frontend generates ordinary GraalJS
+Use `.jsx` for JavaScript with JSX and `.tsx` for TypeScript with JSX.
+The explicit MIME types `application/javascript+jsx` and `application/typescript+tsx`
+take precedence over the extension. JavaScript JSX preserves unused imports
+and rejects TypeScript annotations. TSX applies the configured TypeScript
+import policy. The new JavaScript JSX grammar requires the matching Rust crate.
+
+The frontend generates ordinary GraalJS
 calls to the automatic runtime and imports only the helpers in use from
 `<jsxImportSource>/jsx-runtime`. Single children use `jsx`, multiple or
 spread children use `jsxs`, and fragments use `Fragment`. A `key` after
@@ -485,6 +573,34 @@ are installed. JSX text and attributes use Oxc's named entity table.
 The automatic runtime is fixed for this frontend. Classic factory settings,
 development helpers and per-file JSX pragmas are outside this configuration.
 See [JsxTest](test/JsxTest.java) for a minimal standalone runtime.
+
+### Parse for tooling
+
+```java
+var analysis = TypeScript.analyze(text, "component.tsx");
+for (var ref : analysis.references()) {
+    System.out.println(ref.specifier() + " " + ref.literal().text(text));
+}
+```
+
+This entry point needs the native parser and accepts source text in memory.
+The name selects the grammar. It creates no polyglot context, executable
+GraalJS tree or call target and performs no module resolution. Results
+survive arena release. The same API works in a build tool or a Native Image
+builder with a matching shared library loaded.
+
+* `module()` describes the parsed module goal. `types()` retains the original
+  Oxc type spans and their owners.
+* `references()` lists top-level static imports, re-exports and external
+  import-equals declarations before elision. It includes both the decoded
+  specifier and original literal and statement ranges. `typeOnly()` records
+  explicit type-only syntax. Dynamic imports and ordinary calls are excluded.
+* `comments()` gives the original comment ranges, including delimiters.
+  All ranges are half-open UTF-16 indices. `AnalysisException.offset()`
+  locates syntax diagnostics and returns -1 for unlocated errors.
+
+Use these facts for dependency scanning and source-preserving edits.
+Formatting, full token traversal and type checking require additional tooling.
 
 ### Erasure and retained type information
 
@@ -551,8 +667,19 @@ wrapper permits top-level `new.target` and evaluates it to `undefined`.
   keys and the older `assert` form are rejected. An unused value import
   still checks the attributes option even when it issues no load. Explicit
   type-only requests disappear before that check.
+* To provide a custom module type or scheme, install a realm loader with
+  `JSEngine.setModuleLoaderFactory` and `js.module-loader-factory=handler`.
+  With import attributes enabled the loader receives `type`. Opt into extra
+  keys by overriding `JSModuleLoader.supportsImportAttribute`. Unsupported keys
+  are filtered before resolution. For example, a loader can resolve
+  `import msg from "app:greeting" with { type: "messages", locale: "fr" }`.
+  Override `DefaultESModuleLoader.resolveCustomModule` and return a cached,
+  unevaluated record keyed by canonical specifier and supported attributes,
+  or return `null` for normal resolution. This applies to static imports,
+  re-exports, dynamic imports and the dependency checks for synchronous
+  `require(esm)`. See [HostImportTest](test/HostImportTest.java).
 * For local paths, prefer an exact file. Try suffixes `.mts`, `.ts`, `.tsx`,
-  `.mjs`, `.js` in order. Map a missing `.js` to `.ts`, `.tsx` or `.mts`,
+  `.jsx`, `.mjs`, `.js` in order. Map a missing `.js` to `.ts`, `.tsx` or `.mts`,
   a missing `.jsx` to `.tsx`, and a missing `.mjs` to `.mts`. Try directory indexes last. A trailing slash selects the
   directory. With CommonJS enabled, `.cts` and `.cjs` follow the other
   suffixes, and a missing `.cjs` can select `.cts`. Unmapped packages and host

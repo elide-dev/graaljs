@@ -5,6 +5,7 @@ import static com.oracle.truffle.js.typescript.TypeScript.require;
 
 import java.math.BigInteger;
 import java.util.Arrays;
+import java.util.function.ObjIntConsumer;
 
 import com.oracle.js.parser.Token;
 import com.oracle.js.parser.TokenType;
@@ -174,9 +175,16 @@ final class OxcLiterals {
             require(to - from <= maxUnits && flags == 0);
             return slice(script.text, from, to);
         }
+        var string = Strings.builderCreate(Math.min(size, maxUnits));
+        appendWtf8(memory, ptr, size, flags, string, (out, code) -> out.appendCodePointUncached(code, 1, true));
+        require(Strings.builderLength(string) <= maxUnits);
+        return TruffleStringBuilder.ToStringNode.getUncached().execute(string, true);
+    }
+
+    // Tools can decode into an ordinary Java string without initializing Truffle strings.
+    static <T> void appendWtf8(OxcMemory memory, long ptr, int size, int flags, T string, ObjIntConsumer<T> append) {
         memory.check(ptr, size, 1);
         long end = ptr + size;
-        var string = Strings.builderCreate(Math.min(size, maxUnits));
         while (ptr < end) {
             int code = memory.u8(ptr++);
             if (code >= 0x80) {
@@ -192,9 +200,7 @@ final class OxcLiterals {
                 require(extra == 1 || (extra == 2 ? code >= 0x800 : code >= 0x10000 && code <= Character.MAX_CODE_POINT));
                 require(flags == 1 || code < 0xd800 || code > 0xdfff);
             }
-            string.appendCodePointUncached(code, 1, true);
+            append.accept(string, code);
         }
-        require(Strings.builderLength(string) <= maxUnits);
-        return TruffleStringBuilder.ToStringNode.getUncached().execute(string, true);
     }
 }

@@ -55,6 +55,11 @@ import com.oracle.truffle.js.runtime.builtins.JSFunctionObject;
 
 public final class ScriptNode {
 
+    /** An entry wrapper whose translated module body is not a child of the wrapper's AST. */
+    public interface ModuleRoot {
+        JSFunctionData getModuleFunctionData();
+    }
+
     private final JSFunctionData functionData;
     private final RootCallTarget callTarget;
 

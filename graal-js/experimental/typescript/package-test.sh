@@ -18,7 +18,17 @@ run() {
 }
 run js -cp "$root:$cp" PackagedFrontend js
 run discovery -cp "$root:$ts" PackagedFrontend discovery
+javac -proc:none -d "$root" -cp "$ts" drivers/PreinitTest.java
+preinit=com.oracle.truffle.js.typescript.PreinitTest
+for mode in ts js,ts,regex failed; do
+    run "preinit-$mode" -ea -cp "$root:$ts" "$preinit" "$mode"
+done
 if [[ $# != 0 ]]; then
+    javac -proc:none -d "$root" -cp "$ts" drivers/PackagedAnalysis.java
+    run analysis --enable-native-access=ALL-UNNAMED -cp "$root:$ts" PackagedAnalysis "$lib"
+    run analysis-modules --module-path "$ts" --add-modules org.graalvm.js.typescript \
+        --illegal-native-access=deny --enable-native-access=ALL-UNNAMED,org.graalvm.js.typescript -cp "$root" PackagedAnalysis "$lib"
+    run changed -ea --enable-native-access=ALL-UNNAMED -cp "$root:$ts" "$preinit" changed "$lib"
     run classpath --enable-native-access=ALL-UNNAMED -cp "$root:$ts" PackagedFrontend eval "$lib"
     run modules --module-path "$ts" --add-modules org.graalvm.js.typescript,org.graalvm.truffle.runtime \
         --enable-native-access=ALL-UNNAMED,org.graalvm.js.typescript,org.graalvm.truffle -cp "$root" PackagedFrontend eval "$lib"

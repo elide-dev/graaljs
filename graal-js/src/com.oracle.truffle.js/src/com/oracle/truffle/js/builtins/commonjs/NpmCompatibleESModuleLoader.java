@@ -172,6 +172,11 @@ public class NpmCompatibleESModuleLoader extends DefaultESModuleLoader {
     public interface ModuleFormatResolver extends SourceTextModuleFactory {
         CommonJSRequireBuiltin.ModuleParser commonJSParser(TruffleFile file);
 
+        /** An optional mapping for a bare specifier before package lookup. */
+        default TruffleFile resolveBareSpecifier(String specifier) {
+            return null;
+        }
+
         /** Optional source parser for the global require function when called from this source. */
         default CommonJSRequireBuiltin.ModuleParser requireParser() {
             return null;
@@ -275,14 +280,20 @@ public class NpmCompatibleESModuleLoader extends DefaultESModuleLoader {
         }
         try {
             TruffleLanguage.Env env = realm.getEnv();
-            if (referencingModule instanceof ModuleFormatResolver resolver && env.isFileIOAllowed() && moduleRequest.attributes().isEmpty() &&
-                            referencingModule.getSource().getPath() != null && (specifier.startsWith("./") || specifier.startsWith("../") || specifier.startsWith("/"))) {
-                TruffleFile literal = getFullPath(referencingModule).resolveSibling(specifier);
-                TruffleFile file = resolver.resolveSourceFile(literal, moduleRequest);
-                if (file.isRegularFile()) {
+            if (referencingModule instanceof ModuleFormatResolver resolver && env.isFileIOAllowed()) {
+                TruffleFile file = null;
+                if (specifier.startsWith("./") || specifier.startsWith("../") || specifier.startsWith("/")) {
+                    if (referencingModule.getSource().getPath() != null) {
+                        file = resolver.resolveSourceFile(getFullPath(referencingModule).resolveSibling(specifier), moduleRequest);
+                    }
+                } else {
+                    file = resolver.resolveBareSpecifier(specifier);
+                }
+                if (file != null && file.isRegularFile()) {
                     TruffleFile canonical = file.getCanonicalFile();
                     String path = canonical.getPath();
-                    var parser = resolver.commonJSParser(canonical);
+                    // Attributed imports must go through the normal module type checks.
+                    var parser = moduleRequest.attributes().isEmpty() ? resolver.commonJSParser(canonical) : null;
                     if (parser != null) {
                         return tryLoadingAsCommonjsModule(referencingModule, moduleRequest, path, new CanonicalModuleKey(path, moduleRequest.attributes()), parser, preflight);
                     }

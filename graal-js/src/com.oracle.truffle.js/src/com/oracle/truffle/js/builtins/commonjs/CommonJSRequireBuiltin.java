@@ -121,6 +121,11 @@ public abstract class CommonJSRequireBuiltin extends GlobalBuiltins.JSFileLoadin
         /** Return a CommonJS wrapper or an ES module, or null for the standard JS wrapper. */
         ParsedModule parse(JSRealm realm, Source source);
 
+        /** Optionally map a bare specifier before package lookup. An unmapped name returns null. */
+        default TruffleFile resolveBareSpecifier(String specifier) {
+            return null;
+        }
+
         /** Select a candidate for an explicit relative or absolute path before regular resolution. */
         default TruffleFile resolveSourceFile(TruffleFile literal, String specifier) {
             return literal;
@@ -351,9 +356,11 @@ public abstract class CommonJSRequireBuiltin extends GlobalBuiltins.JSFileLoadin
     }
 
     private static TruffleFile resolveFile(JSRealm realm, String identifier, TruffleFile entryPath, ModuleParser parser) {
-        if (parser != null && (identifier.startsWith("./") || identifier.startsWith("../") || identifier.startsWith("/"))) {
-            TruffleFile candidate = parser.resolveSourceFile(CommonJSResolution.joinPaths(entryPath, identifier), identifier);
-            if (candidate.isRegularFile()) {
+        if (parser != null && realm.getEnv().isFileIOAllowed()) {
+            boolean isPath = identifier.startsWith("./") || identifier.startsWith("../") || identifier.startsWith("/");
+            TruffleFile candidate = isPath ? parser.resolveSourceFile(CommonJSResolution.joinPaths(entryPath, identifier), identifier)
+                            : parser.resolveBareSpecifier(identifier);
+            if (candidate != null && candidate.isRegularFile()) {
                 return candidate;
             }
         }

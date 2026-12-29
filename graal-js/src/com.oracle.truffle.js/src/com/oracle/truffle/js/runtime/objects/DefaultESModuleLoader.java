@@ -290,7 +290,7 @@ public class DefaultESModuleLoader implements JSModuleLoader {
              * the lookup may still succeed if the module was loaded already (as literal source).
              */
             TruffleFile file = moduleFile;
-            if (referrer instanceof SourceTextModuleFactory factory && env.isFileIOAllowed() && moduleRequest.attributes().isEmpty()) {
+            if (referrer instanceof SourceTextModuleFactory factory && env.isFileIOAllowed()) {
                 file = factory.resolveSourceFile(moduleFile, moduleRequest);
             }
             canonicalFile = getCanonicalFileIfExists(file, env);

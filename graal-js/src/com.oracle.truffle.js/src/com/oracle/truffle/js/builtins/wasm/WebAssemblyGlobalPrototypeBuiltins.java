@@ -40,7 +40,10 @@
  */
 package com.oracle.truffle.js.builtins.wasm;
 
+import org.jspecify.annotations.Nullable;
+
 import com.oracle.truffle.api.CompilerDirectives.TruffleBoundary;
+import com.oracle.truffle.api.dsl.Bind;
 import com.oracle.truffle.api.dsl.Cached;
 import com.oracle.truffle.api.dsl.Fallback;
 import com.oracle.truffle.api.dsl.ImportStatic;
@@ -49,6 +52,7 @@ import com.oracle.truffle.api.exception.AbstractTruffleException;
 import com.oracle.truffle.api.interop.InteropException;
 import com.oracle.truffle.api.interop.InteropLibrary;
 import com.oracle.truffle.api.library.CachedLibrary;
+import com.oracle.truffle.api.nodes.Node;
 import com.oracle.truffle.api.profiles.InlinedBranchProfile;
 import com.oracle.truffle.js.builtins.JSBuiltinsContainer;
 import com.oracle.truffle.js.builtins.wasm.WebAssemblyGlobalPrototypeBuiltinsFactory.WebAssemblyGlobalGetValueNodeGen;
@@ -113,7 +117,7 @@ public class WebAssemblyGlobalPrototypeBuiltins extends JSBuiltinsContainer.Swit
     }
 
     @Override
-    protected Object createNode(JSContext context, JSBuiltin builtin, boolean construct, boolean newTarget, WebAssemblyGlobalPrototype builtinEnum) {
+    protected @Nullable Object createNode(JSContext context, JSBuiltin builtin, boolean construct, boolean newTarget, WebAssemblyGlobalPrototype builtinEnum) {
         switch (builtinEnum) {
             case valueOf:
             case value:
@@ -135,9 +139,10 @@ public class WebAssemblyGlobalPrototypeBuiltins extends JSBuiltinsContainer.Swit
         protected Object getValue(JSWebAssemblyGlobalObject object,
                         @Cached InlinedBranchProfile errorBranch,
                         @Cached ToJSValueNode toJSValueNode,
-                        @CachedLibrary(limit = "InteropLibraryLimit") InteropLibrary globalReadLib) {
+                        @CachedLibrary(limit = "InteropLibraryLimit") InteropLibrary globalReadLib,
+                        @Bind Node profileTarget) {
             if (object.getValueType() == WebAssemblyType.v128 || object.getValueType() == WebAssemblyType.exnref) {
-                errorBranch.enter(this);
+                errorBranch.enter(profileTarget);
                 valueTypeError(object.getValueType());
             }
             Object wasmGlobal = object.getWASMGlobal();
@@ -172,20 +177,21 @@ public class WebAssemblyGlobalPrototypeBuiltins extends JSBuiltinsContainer.Swit
         protected Object setValue(JSWebAssemblyGlobalObject global, Object[] args,
                         @Cached InlinedBranchProfile errorBranch,
                         @Cached ToWebAssemblyValueNode toWebAssemblyValueNode,
-                        @CachedLibrary(limit = "InteropLibraryLimit") InteropLibrary globalWriteLib) {
+                        @CachedLibrary(limit = "InteropLibraryLimit") InteropLibrary globalWriteLib,
+                        @Bind Node profileTarget) {
             if (!global.isMutable()) {
-                errorBranch.enter(this);
+                errorBranch.enter(profileTarget);
                 throw Errors.createTypeError("set WebAssembly.Global.value: Can't set the value of an immutable global");
             }
             if (global.getValueType() == WebAssemblyType.v128 || global.getValueType() == WebAssemblyType.exnref) {
-                errorBranch.enter(this);
+                errorBranch.enter(profileTarget);
                 valueTypeError(global.getValueType());
             }
             Object wasmGlobal = global.getWASMGlobal();
             try {
                 Object value;
                 if (args.length == 0) {
-                    errorBranch.enter(this);
+                    errorBranch.enter(profileTarget);
                     throw Errors.createTypeError("set WebAssembly.Global.value: Argument 0 is required");
                 } else {
                     value = args[0];
@@ -197,7 +203,7 @@ public class WebAssemblyGlobalPrototypeBuiltins extends JSBuiltinsContainer.Swit
             } catch (InteropException ex) {
                 throw Errors.shouldNotReachHere(ex);
             } catch (AbstractTruffleException ex) {
-                errorBranch.enter(this);
+                errorBranch.enter(profileTarget);
                 throw Errors.createTypeError(ex, this);
             }
         }

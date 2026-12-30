@@ -50,6 +50,8 @@ import java.util.ArrayList;
 import java.util.List;
 import java.util.Objects;
 
+import org.jspecify.annotations.Nullable;
+
 import com.oracle.truffle.api.CompilerDirectives;
 import com.oracle.truffle.api.TruffleFile;
 import com.oracle.truffle.api.TruffleLanguage;
@@ -86,12 +88,12 @@ public final class CommonJSResolution {
     private CommonJSResolution() {
     }
 
-    public static String getCoreModuleReplacement(JSRealm realm, String moduleIdentifier) {
+    public static @Nullable String getCoreModuleReplacement(JSRealm realm, String moduleIdentifier) {
         String identifier = moduleIdentifier.startsWith(NODE_PREFIX) ? moduleIdentifier.substring(NODE_PREFIX.length()) : moduleIdentifier;
         return realm.getContextOptions().getCommonJSRequireBuiltins().get(identifier);
     }
 
-    static String getCurrentFileNameFromStack() {
+    static @Nullable String getCurrentFileNameFromStack() {
         Source callerSource = JSFunction.getCallerSource();
         if (callerSource != null) {
             return callerSource.getPath();
@@ -126,7 +128,7 @@ public final class CommonJSResolution {
      * @return A {@link TruffleFile} for the module executable file, or {@code null} if the module cannot be resolved.
      */
     @CompilerDirectives.TruffleBoundary
-    static TruffleFile resolve(JSRealm realm, String moduleIdentifier, TruffleFile entryPath) {
+    static @Nullable TruffleFile resolve(JSRealm realm, String moduleIdentifier, TruffleFile entryPath) {
         // 1. If X is an empty module
         if (moduleIdentifier.isEmpty()) {
             return null;
@@ -153,7 +155,7 @@ public final class CommonJSResolution {
         return loadNodeModulesOrSelfReference(realm, moduleIdentifier, currentWorkingPath);
     }
 
-    private static TruffleFile loadNodeModulesOrSelfReference(JSRealm realm, String moduleIdentifier, TruffleFile startFolder) {
+    private static @Nullable TruffleFile loadNodeModulesOrSelfReference(JSRealm realm, String moduleIdentifier, TruffleFile startFolder) {
         /* @formatter:off
          *
          * 1. let DIRS = NODE_MODULES_PATHS(START)
@@ -173,7 +175,7 @@ public final class CommonJSResolution {
         return null;
     }
 
-    public static TruffleFile loadIndex(TruffleFile modulePath) {
+    public static @Nullable TruffleFile loadIndex(TruffleFile modulePath) {
         /* @formatter:off
          *
          * LOAD_INDEX(X)
@@ -197,7 +199,7 @@ public final class CommonJSResolution {
         return null;
     }
 
-    static TruffleFile loadAsFile(TruffleLanguage.Env env, TruffleFile modulePath) {
+    static @Nullable TruffleFile loadAsFile(TruffleLanguage.Env env, TruffleFile modulePath) {
         /* @formatter:off
          *
          * LOAD_AS_FILE(X)
@@ -240,7 +242,7 @@ public final class CommonJSResolution {
         return list;
     }
 
-    static TruffleFile loadAsFileOrDirectory(JSRealm realm, TruffleFile modulePath) {
+    static @Nullable TruffleFile loadAsFileOrDirectory(JSRealm realm, TruffleFile modulePath) {
         TruffleFile maybeFile = loadAsFile(realm.getEnv(), modulePath);
         if (maybeFile == null) {
             return loadAsDirectory(realm, modulePath);
@@ -259,7 +261,7 @@ public final class CommonJSResolution {
         return paths;
     }
 
-    private static TruffleFile loadAsDirectory(JSRealm realm, TruffleFile modulePath) {
+    private static @Nullable TruffleFile loadAsDirectory(JSRealm realm, TruffleFile modulePath) {
         TruffleFile packageJson = joinPaths(modulePath, PACKAGE_JSON);
         if (fileExists(packageJson)) {
             JSObject jsonObj = loadJsonObject(packageJson, realm);
@@ -282,7 +284,7 @@ public final class CommonJSResolution {
         return null;
     }
 
-    public static JSObject loadJsonObject(TruffleFile jsonFile, JSRealm realm) {
+    public static @Nullable JSObject loadJsonObject(TruffleFile jsonFile, JSRealm realm) {
         try {
             if (fileExists(jsonFile)) {
                 Source source = null;
@@ -306,7 +308,7 @@ public final class CommonJSResolution {
         }
     }
 
-    private static Source sourceFromTruffleFile(TruffleFile file) {
+    private static @Nullable Source sourceFromTruffleFile(TruffleFile file) {
         try {
             return Source.newBuilder(JavaScriptLanguage.ID, file).build();
         } catch (IOException | SecurityException | IllegalArgumentException | UnsupportedOperationException e) {

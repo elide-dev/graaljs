@@ -40,10 +40,14 @@
  */
 package com.oracle.truffle.js.builtins.intl;
 
+import org.jspecify.annotations.Nullable;
+
+import com.oracle.truffle.api.dsl.Bind;
 import com.oracle.truffle.api.dsl.Cached;
 import com.oracle.truffle.api.dsl.Fallback;
 import com.oracle.truffle.api.dsl.Specialization;
 import com.oracle.truffle.api.frame.VirtualFrame;
+import com.oracle.truffle.api.nodes.Node;
 import com.oracle.truffle.api.object.HiddenKey;
 import com.oracle.truffle.api.profiles.InlinedBranchProfile;
 import com.oracle.truffle.api.strings.TruffleString;
@@ -118,7 +122,7 @@ public final class NumberFormatPrototypeBuiltins extends JSBuiltinsContainer.Swi
     }
 
     @Override
-    protected Object createNode(JSContext context, JSBuiltin builtin, boolean construct, boolean newTarget, NumberFormatPrototype builtinEnum) {
+    protected @Nullable Object createNode(JSContext context, JSBuiltin builtin, boolean construct, boolean newTarget, NumberFormatPrototype builtinEnum) {
         switch (builtinEnum) {
             case resolvedOptions:
                 return JSNumberFormatResolvedOptionsNodeGen.create(context, builtin, args().withThis().createArgumentNodes(context));
@@ -205,9 +209,10 @@ public final class NumberFormatPrototypeBuiltins extends JSBuiltinsContainer.Swi
         public TruffleString doFormatRange(JSNumberFormatObject numberFormat, Object start, Object end,
                         @Cached("create(true)") ToIntlMathematicalValue startToIntlMVNode,
                         @Cached("create(true)") ToIntlMathematicalValue endToIntlMVNode,
-                        @Cached InlinedBranchProfile errorBranch) {
+                        @Cached InlinedBranchProfile errorBranch,
+                        @Bind Node profileTarget) {
             if (start == Undefined.instance || end == Undefined.instance) {
-                errorBranch.enter(this);
+                errorBranch.enter(profileTarget);
                 throw Errors.createTypeError("invalid range");
             }
             Number x = startToIntlMVNode.executeNumber(start);
@@ -232,9 +237,10 @@ public final class NumberFormatPrototypeBuiltins extends JSBuiltinsContainer.Swi
         public Object doFormatRangeToParts(JSNumberFormatObject numberFormat, Object start, Object end,
                         @Cached("create(true)") ToIntlMathematicalValue startToIntlMVNode,
                         @Cached("create(true)") ToIntlMathematicalValue endToIntlMVNode,
-                        @Cached InlinedBranchProfile errorBranch) {
+                        @Cached InlinedBranchProfile errorBranch,
+                        @Bind Node profileTarget) {
             if (start == Undefined.instance || end == Undefined.instance) {
-                errorBranch.enter(this);
+                errorBranch.enter(profileTarget);
                 throw Errors.createTypeError("invalid range");
             }
             Number x = startToIntlMVNode.executeNumber(start);
@@ -262,12 +268,13 @@ public final class NumberFormatPrototypeBuiltins extends JSBuiltinsContainer.Swi
 
         @Specialization
         public Object doNumberFormat(Object numberFormat,
-                        @Cached InlinedBranchProfile errorBranch) {
+                        @Cached InlinedBranchProfile errorBranch,
+                        @Bind Node profileTarget) {
             JSNumberFormatObject numberFormatObj = unwrapNumberFormat(numberFormat, errorBranch);
             JSNumberFormat.InternalState state = numberFormatObj.getInternalState();
 
             if (state == null) {
-                errorBranch.enter(this);
+                errorBranch.enter(profileTarget);
                 throw Errors.createTypeErrorMethodCalledOnNonObjectOrWrongType("format");
             }
 
@@ -278,6 +285,7 @@ public final class NumberFormatPrototypeBuiltins extends JSBuiltinsContainer.Swi
                 state.setBoundFormatFunction(formatFn);
             }
 
+            assert state.getBoundFormatFunction() != null;
             return state.getBoundFormatFunction();
         }
 

@@ -44,6 +44,8 @@ import static com.oracle.truffle.js.nodes.JSGuards.isString;
 
 import java.util.Set;
 
+import org.jspecify.annotations.Nullable;
+
 import com.oracle.truffle.api.HostCompilerDirectives.InliningCutoff;
 import com.oracle.truffle.api.dsl.Bind;
 import com.oracle.truffle.api.dsl.Cached;
@@ -98,12 +100,12 @@ public abstract class JSAddNode extends JSBinaryNode {
                 long value = (long) leftValue + (long) rightValue;
                 return JSRuntime.longIsRepresentableAsInt(value) ? JSConstantNode.createInt((int) value) : JSConstantNode.createDouble(value);
             } else if (right instanceof JSConstantIntegerNode || right instanceof JSConstantDoubleNode) {
-                Object rightValue = right.execute(null);
+                Object rightValue = ((JSConstantNode) right).getValue();
                 return JSAddConstantRightNumberNodeGen.create(left, (Number) rightValue, truncate);
-            } else if (left instanceof JSConstantStringNode && right instanceof JSConstantStringNode) {
-                return JSConstantNode.createString(((TruffleString) left.execute(null)).concatUncached((TruffleString) right.execute(null), TruffleString.Encoding.UTF_16, false));
+            } else if (left instanceof JSConstantStringNode leftString && right instanceof JSConstantStringNode rightString) {
+                return JSConstantNode.createString(((TruffleString) leftString.getValue()).concatUncached((TruffleString) rightString.getValue(), TruffleString.Encoding.UTF_16, false));
             } else if (left instanceof JSConstantIntegerNode || left instanceof JSConstantDoubleNode) {
-                Object leftValue = left.execute(null);
+                Object leftValue = ((JSConstantNode) left).getValue();
                 return JSAddConstantLeftNumberNodeGen.create((Number) leftValue, right, truncate);
             }
         }
@@ -181,7 +183,7 @@ public abstract class JSAddNode extends JSBinaryNode {
         return create(left, right, false);
     }
 
-    public static JSAddNode createUnoptimized(JavaScriptNode left, JavaScriptNode right, boolean truncate) {
+    public static JSAddNode createUnoptimized(@Nullable JavaScriptNode left, @Nullable JavaScriptNode right, boolean truncate) {
         if (truncate) {
             return JSAddTruncNodeGen.create(left, right);
         } else {

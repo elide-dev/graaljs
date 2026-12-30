@@ -4,6 +4,7 @@ import java.io.IOException;
 import java.nio.file.Files;
 import java.nio.file.Path;
 import java.util.List;
+import java.util.Objects;
 
 import org.graalvm.polyglot.Context;
 import org.graalvm.polyglot.PolyglotException;
@@ -55,13 +56,13 @@ final class AttributeTest {
                         """, "requests.mts").build();
         var parsed = OxcProgram.parse(source);
         var module = parsed.root().getModule();
-        var requests = module.getRequestedModules();
+        var requests = Objects.requireNonNull(module).getRequestedModules();
         check(parsed.needsImportAttributes() && requests.size() == 3, requests);
         var attributes = requests.getFirst().attributes();
-        check(attributes.size() == 2 && "🚀".equals(attributes.get(Strings.fromJavaString("π")).toJavaStringUncached()), attributes);
+        check(attributes.size() == 2 && "🚀".equals(Objects.requireNonNull(attributes.get(Strings.fromJavaString("π"))).toJavaStringUncached()), attributes);
         check(requests.get(1).attributes().isEmpty(), requests);
-        check(module.getStarExportEntries().getFirst().getModuleRequest().equals(requests.get(1)), module);
-        check(module.getIndirectExportEntries().getFirst().getModuleRequest().equals(requests.get(2)), module);
+        check(Objects.requireNonNull(module.getStarExportEntries().getFirst().getModuleRequest()).equals(requests.get(1)), module);
+        check(Objects.requireNonNull(module.getIndirectExportEntries().getFirst().getModuleRequest()).equals(requests.get(2)), module);
     }
 
     private static void options(boolean bci) {
@@ -94,7 +95,7 @@ final class AttributeTest {
             ts.eval(source);
             throw new AssertionError("Expected " + expected + " for " + source.getCharacters());
         } catch (PolyglotException error) {
-            check(error.isGuestException() && !error.isInternalError() && error.getMessage().contains(expected), error);
+            check(error.isGuestException() && !error.isInternalError() && Objects.requireNonNull(error.getMessage()).contains(expected), error);
         }
     }
 

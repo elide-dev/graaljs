@@ -40,6 +40,8 @@
  */
 package com.oracle.truffle.js.runtime.builtins;
 
+import org.jspecify.annotations.Nullable;
+
 import com.oracle.truffle.api.object.Shape;
 import com.oracle.truffle.js.runtime.JSContext;
 import com.oracle.truffle.js.runtime.JSRealm;
@@ -64,7 +66,7 @@ public class JSUncheckedProxyHandler extends JSNonProxy implements PrototypeSupp
     }
 
     @Override
-    public Shape makeInitialShape(JSContext context, JSDynamicObject prototype) {
+    public Shape makeInitialShape(JSContext context, @Nullable JSDynamicObject prototype) {
         Shape initialShape = JSObjectUtil.getProtoChildShape(prototype, INSTANCE, context);
         return initialShape;
     }

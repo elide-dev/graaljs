@@ -40,6 +40,8 @@
  */
 package com.oracle.truffle.js.runtime.builtins;
 
+import org.jspecify.annotations.Nullable;
+
 import com.oracle.truffle.api.CompilerDirectives.TruffleBoundary;
 import com.oracle.truffle.api.dsl.Cached;
 import com.oracle.truffle.api.dsl.Cached.Shared;
@@ -79,7 +81,7 @@ import com.oracle.truffle.js.runtime.objects.Undefined;
 public final class JSArrayObject extends JSArrayBase implements JSCopyableObject {
 
     protected JSArrayObject(Shape shape, JSDynamicObject proto, DynamicArray arrayType,
-                    Object array, ArrayAllocationSite site, long length, int usedLength, int indexOffset, int arrayOffset, int holeCount) {
+                    Object array, @Nullable ArrayAllocationSite site, long length, int usedLength, int indexOffset, int arrayOffset, int holeCount) {
         super(shape, proto, arrayType, array, site, length, usedLength, indexOffset, arrayOffset, holeCount);
     }
 
@@ -160,7 +162,7 @@ public final class JSArrayObject extends JSArrayBase implements JSCopyableObject
         if (readNode == null) {
             result = JSObject.getOrDefault(this, index, this, Undefined.instance);
         } else {
-            result = readNode.executeWithTargetAndIndexOrDefault(this, index, Undefined.instance);
+            result = readNode.executeWithTargetAndIndex(this, index);
         }
         return exportNode.execute(result);
     }

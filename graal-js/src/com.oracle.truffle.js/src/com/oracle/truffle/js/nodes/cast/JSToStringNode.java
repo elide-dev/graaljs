@@ -187,6 +187,13 @@ public abstract class JSToStringNode extends JavaScriptBaseNode {
     }
 
     static class Uncached extends JSToStringNode {
+        @Override
+        public boolean isAdoptable() {
+            return false;
+        }
+
+        // Stateless non-adoptable singleton shared across contexts.
+        @SuppressWarnings("TruffleStaticContextState")
         static final Uncached INSTANCE = new Uncached();
 
         @Override
@@ -218,7 +225,7 @@ public abstract class JSToStringNode extends JavaScriptBaseNode {
 
         @Override
         protected JavaScriptNode copyUninitialized(Set<Class<? extends Tag>> materializedTags) {
-            return JSToStringWrapperNodeGen.create(cloneUninitialized(getOperand(), materializedTags));
+            return JSToStringWrapperNodeGen.create(cloneUninitializedOptional(getOperand(), materializedTags));
         }
     }
 }

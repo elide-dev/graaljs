@@ -155,7 +155,7 @@ public class ParseResultTest extends JSTest {
             assertSequence((first, second) -> {
                 BytecodeLocal[] local = new BytecodeLocal[1];
                 ParseResult.Expr initialize = b -> {
-                    local[0] = b.createLocal("sequence local", null);
+                    local[0] = b.createLocal();
                     b.beginStoreLocal(local[0]);
                     first.accept(b);
                     b.endStoreLocal();

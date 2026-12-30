@@ -45,11 +45,14 @@ import static org.junit.Assert.assertTrue;
 
 import java.util.LinkedHashMap;
 import java.util.Map;
+import java.util.Objects;
 
 import org.graalvm.polyglot.Context;
 import org.junit.Before;
 import org.junit.Test;
 
+import com.oracle.truffle.api.CompilerDirectives;
+import com.oracle.truffle.api.CompilerDirectives.TruffleBoundary;
 import com.oracle.truffle.api.frame.VirtualFrame;
 import com.oracle.truffle.api.instrumentation.ExecutionEventNode;
 import com.oracle.truffle.api.instrumentation.Instrumenter;
@@ -71,8 +74,8 @@ public class GR35314 {
     @Before
     public void initTest() {
         context = TestUtil.newContextBuilder().option("engine.WarnInterpreterOnly", "false").build();
-        instrument = context.getEngine().getInstruments().get(TestingExecutionInstrument.ID).lookup(TestingExecutionInstrument.class);
-        instrumenter = instrument.getEnvironment().getInstrumenter();
+        instrument = Objects.requireNonNull(context.getEngine().getInstruments().get(TestingExecutionInstrument.ID)).lookup(TestingExecutionInstrument.class);
+        instrumenter = Objects.requireNonNull(instrument.getEnvironment()).getInstrumenter();
     }
 
     @Test
@@ -120,6 +123,16 @@ public class GR35314 {
             protected void onEnter(VirtualFrame frame) {
                 try {
                     Object scope = nodeLib.getScope(eventContext.getInstrumentedNode(), frame.materialize(), true);
+                    readScope(scope);
+                } catch (UnsupportedMessageException e) {
+                    CompilerDirectives.transferToInterpreter();
+                    throw new AssertionError(e);
+                }
+            }
+
+            @TruffleBoundary
+            private void readScope(Object scope) {
+                try {
                     Object members = interopLib.getMembers(scope, true);
                     if (interopLib.hasArrayElements(members)) {
                         long arraySize = interopLib.getArraySize(members);

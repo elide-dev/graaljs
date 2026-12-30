@@ -40,6 +40,8 @@
  */
 package com.oracle.truffle.js.runtime.builtins.wasm;
 
+import org.jspecify.annotations.Nullable;
+
 import com.oracle.truffle.js.runtime.Errors;
 import com.oracle.truffle.js.runtime.JSRealm;
 import com.oracle.truffle.js.runtime.objects.Undefined;
@@ -80,7 +82,7 @@ public enum WebAssemblyType {
      * Parses one of the values of the Wasm JS API {@code ValueType} enum as a
      * {@link WebAssemblyType}.
      */
-    public static WebAssemblyType lookupValueType(String valueType) {
+    public static @Nullable WebAssemblyType lookupValueType(String valueType) {
         return switch (valueType) {
             case "i32" -> i32;
             case "i64" -> i64;
@@ -97,7 +99,7 @@ public enum WebAssemblyType {
      * Parses one of the values of the Wasm JS API {@code ElementKind} enum as a
      * {@link WebAssemblyType}.
      */
-    public static WebAssemblyType lookupElementKind(String elementKind) {
+    public static @Nullable WebAssemblyType lookupElementKind(String elementKind) {
         return switch (elementKind) {
             case "anyfunc" -> funcref;
             case "externref" -> externref;

@@ -43,8 +43,11 @@ package com.oracle.truffle.js.nodes.intl;
 import java.util.List;
 import java.util.MissingResourceException;
 
+import com.oracle.truffle.api.dsl.Bind;
+import com.oracle.truffle.api.dsl.Cached;
 import com.oracle.truffle.api.dsl.Specialization;
-import com.oracle.truffle.api.profiles.BranchProfile;
+import com.oracle.truffle.api.nodes.Node;
+import com.oracle.truffle.api.profiles.InlinedBranchProfile;
 import com.oracle.truffle.js.nodes.JavaScriptBaseNode;
 import com.oracle.truffle.js.runtime.Errors;
 import com.oracle.truffle.js.runtime.JSContext;
@@ -65,7 +68,6 @@ public abstract class InitializeListFormatNode extends JavaScriptBaseNode {
 
     @Child GetStringOptionNode getTypeOption;
     @Child GetStringOptionNode getStyleOption;
-    private final BranchProfile errorBranch = BranchProfile.create();
 
     protected InitializeListFormatNode(JSContext context) {
         this.context = context;
@@ -83,7 +85,9 @@ public abstract class InitializeListFormatNode extends JavaScriptBaseNode {
     }
 
     @Specialization
-    public JSListFormatObject initializeListFormat(JSListFormatObject listFormatObj, Object localesArg, Object optionsArg) {
+    public JSListFormatObject initializeListFormat(JSListFormatObject listFormatObj, Object localesArg, Object optionsArg,
+                    @Bind Node profileTarget,
+                    @Cached InlinedBranchProfile errorBranch) {
 
         // must be invoked before any code that tries to access ICU library data
         try {
@@ -104,7 +108,7 @@ public abstract class InitializeListFormatNode extends JavaScriptBaseNode {
             JSListFormat.setupInternalListFormatter(state);
 
         } catch (MissingResourceException e) {
-            errorBranch.enter();
+            errorBranch.enter(profileTarget);
             throw Errors.createICU4JDataError(e);
         }
 

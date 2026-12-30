@@ -42,6 +42,8 @@ package com.oracle.truffle.js.nodes.control;
 
 import java.util.ArrayDeque;
 
+import org.jspecify.annotations.Nullable;
+
 import com.oracle.truffle.api.CompilerDirectives;
 import com.oracle.truffle.api.exception.AbstractTruffleException;
 import com.oracle.truffle.api.frame.VirtualFrame;
@@ -64,10 +66,10 @@ import com.oracle.truffle.js.runtime.objects.Undefined;
 public class AsyncGeneratorAwaitReturnNode extends AsyncGeneratorCompleteStepNode {
 
     protected final JSContext context;
-    @Child private TryCatchNode.GetErrorObjectNode getErrorObjectNode;
-    @Child private PromiseResolveNode promiseResolveNode;
-    @Child private PerformPromiseThenNode performPromiseThenNode;
-    @Child private PropertySetNode setGeneratorNode;
+    @Child private TryCatchNode.@Nullable GetErrorObjectNode getErrorObjectNode;
+    @Child private @Nullable PromiseResolveNode promiseResolveNode;
+    @Child private @Nullable PerformPromiseThenNode performPromiseThenNode;
+    @Child private @Nullable PropertySetNode setGeneratorNode;
 
     AsyncGeneratorAwaitReturnNode(JSContext context) {
         super(context);
@@ -129,6 +131,7 @@ public class AsyncGeneratorAwaitReturnNode extends AsyncGeneratorCompleteStepNod
         JSFunctionData functionData = context.getOrCreateBuiltinFunctionData(JSContext.BuiltinFunctionKey.AsyncGeneratorAwaitReturnFulfilled,
                         (c) -> createAsyncGeneratorAwaitReturnProcessorImpl(c, Completion.Type.Normal));
         JSFunctionObject function = JSFunction.create(getRealm(), functionData);
+        assert setGeneratorNode != null;
         setGeneratorNode.setValue(function, generator);
         return function;
     }
@@ -137,6 +140,7 @@ public class AsyncGeneratorAwaitReturnNode extends AsyncGeneratorCompleteStepNod
         JSFunctionData functionData = context.getOrCreateBuiltinFunctionData(JSContext.BuiltinFunctionKey.AsyncGeneratorAwaitReturnRejected,
                         (c) -> createAsyncGeneratorAwaitReturnProcessorImpl(c, Completion.Type.Throw));
         JSFunctionObject function = JSFunction.create(getRealm(), functionData);
+        assert setGeneratorNode != null;
         setGeneratorNode.setValue(function, generator);
         return function;
     }

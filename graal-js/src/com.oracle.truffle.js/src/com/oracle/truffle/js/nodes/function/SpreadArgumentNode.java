@@ -43,17 +43,18 @@ package com.oracle.truffle.js.nodes.function;
 import java.util.Set;
 
 import com.oracle.truffle.api.TruffleSafepoint;
+import com.oracle.truffle.api.dsl.Bind;
 import com.oracle.truffle.api.dsl.Cached;
 import com.oracle.truffle.api.dsl.Specialization;
 import com.oracle.truffle.api.frame.VirtualFrame;
 import com.oracle.truffle.api.instrumentation.Tag;
+import com.oracle.truffle.api.nodes.Node;
 import com.oracle.truffle.api.nodes.UnexpectedResultException;
 import com.oracle.truffle.api.profiles.InlinedBranchProfile;
 import com.oracle.truffle.js.nodes.JavaScriptNode;
 import com.oracle.truffle.js.nodes.access.GetIteratorUnaryNode;
 import com.oracle.truffle.js.nodes.access.IterableToListNode;
 import com.oracle.truffle.js.nodes.access.IteratorGetNextValueNode;
-import com.oracle.truffle.js.nodes.access.JSConstantNode;
 import com.oracle.truffle.js.runtime.Errors;
 import com.oracle.truffle.js.runtime.JSContext;
 import com.oracle.truffle.js.runtime.builtins.JSArray;
@@ -69,7 +70,7 @@ public abstract class SpreadArgumentNode extends JavaScriptNode {
     protected SpreadArgumentNode(JSContext context, GetIteratorUnaryNode getIteratorNode) {
         this.context = context;
         this.getIteratorNode = getIteratorNode;
-        this.iteratorStepNode = IteratorGetNextValueNode.create(context, null, JSConstantNode.create(null), false);
+        this.iteratorStepNode = IteratorGetNextValueNode.create(context, null, null, false);
     }
 
     @Override
@@ -113,7 +114,8 @@ public abstract class SpreadArgumentNode extends JavaScriptNode {
     @Specialization
     protected final void doSpread(VirtualFrame frame, SimpleArrayList<Object> argList,
                     @Cached InlinedBranchProfile growBranch,
-                    @Cached InlinedBranchProfile errorBranch) {
+                    @Cached InlinedBranchProfile errorBranch,
+                    @Bind Node profileTarget) {
         IteratorRecord iteratorRecord = getIteratorNode.execute(frame);
         // Check after GetIterator. Its method and next getter can expose or advance the iterator.
         JSArrayObject packed = IterableToListNode.tryConsumePackedInts(iteratorRecord, getRealm(), context.getFunctionArgumentsLimit() - argList.size());
@@ -132,7 +134,7 @@ public abstract class SpreadArgumentNode extends JavaScriptNode {
                 break;
             }
             if (argList.size() >= context.getFunctionArgumentsLimit()) {
-                errorBranch.enter(this);
+                errorBranch.enter(profileTarget);
                 throw Errors.createRangeError("spread function argument count exceeds limit");
             }
             argList.add(nextArg, this, growBranch);

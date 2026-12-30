@@ -53,18 +53,19 @@ import javax.script.ScriptEngine;
 import javax.script.ScriptEngineManager;
 import javax.script.ScriptException;
 
+import org.jspecify.annotations.Nullable;
 import org.junit.Test;
 
 public class TestNashornTypeConversion {
 
     public static class ValueHolder {
-        private String value;
+        private @Nullable String value;
 
         public void setValue(String value) {
             this.value = value;
         }
 
-        public String getValue() {
+        public @Nullable String getValue() {
             return value;
         }
     }

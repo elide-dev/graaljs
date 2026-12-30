@@ -50,6 +50,7 @@ import org.graalvm.polyglot.Context;
 import org.graalvm.polyglot.HostAccess;
 import org.graalvm.polyglot.Source;
 import org.graalvm.polyglot.io.IOAccess;
+import org.jspecify.annotations.Nullable;
 
 import com.oracle.truffle.js.lang.JavaScriptLanguage;
 import com.oracle.truffle.js.runtime.JSContextOptions;
@@ -58,13 +59,13 @@ import com.oracle.truffle.js.test.external.suite.TestSuite;
 
 public class TestNashornCallable extends TestCallable {
 
-    private String resultOut;
-    private String resultErr;
+    private @Nullable String resultOut;
+    private @Nullable String resultErr;
 
     // Options read from test file
     private boolean forceStrictMode;
-    private String timezone;
-    private String locale;
+    private @Nullable String timezone;
+    private @Nullable String locale;
     private boolean scripting;
     private boolean syntaxExtensions;
     private boolean constAsVar;
@@ -180,11 +181,11 @@ public class TestNashornCallable extends TestCallable {
         return (spaceIndex >= 0 && spaceIndex < lineEndIndex) ? spaceIndex : lineEndIndex;
     }
 
-    public String getResultOutput() {
+    public @Nullable String getResultOutput() {
         return resultOut;
     }
 
-    public String getResultError() {
+    public @Nullable String getResultError() {
         return resultErr;
     }
 }

@@ -9,6 +9,8 @@ import java.lang.foreign.MemorySegment;
 import java.util.LinkedHashMap;
 import java.util.List;
 
+import org.jspecify.annotations.Nullable;
+
 import com.oracle.js.parser.Token;
 import com.oracle.js.parser.TokenType;
 import com.oracle.js.parser.ir.IdentNode;
@@ -29,7 +31,7 @@ final class OxcModules {
     private final OxcScript script;
     private final OxcMemory memory;
     private final MemorySegment unused;
-    private ModuleEntries entries;
+    private @Nullable ModuleEntries entries;
     private final Scope moduleScope;
     private final java.util.Set<String> declarations = new java.util.HashSet<>();
     private long cursor;
@@ -72,12 +74,12 @@ final class OxcModules {
                 entries = new ModuleEntries();
             }
             switch (tag) {
-                case Statement.ImportDeclaration -> imports(scope, node);
-                case Statement.ExportNamedDeclaration -> exports(node + ExportNamedDeclaration.specifiers, null);
+                case Statement.ImportDeclaration -> imports(scope, node, entries);
+                case Statement.ExportNamedDeclaration -> exports(node + ExportNamedDeclaration.specifiers, null, entries);
                 case Statement.ExportFromDeclaration -> {
                     var request = request(node + ExportFromDeclaration.source, memory.i64(node + ExportFromDeclaration.with_clause));
                     entries.request(request);
-                    exports(node + ExportFromDeclaration.specifiers, request);
+                    exports(node + ExportFromDeclaration.specifiers, request, entries);
                 }
                 case Statement.ExportAllDeclaration -> {
                     var request = request(node + ExportAllDeclaration.source, memory.i64(node + ExportAllDeclaration.with_clause));
@@ -85,7 +87,7 @@ final class OxcModules {
                     long exported = node + ExportAllDeclaration.exported;
                     entries.indirect(request, Module.STAR_NAME, memory.u8(exported) == ModuleExportName.NONE ? null : external(exported));
                 }
-                case Statement.ExportDeclaration -> declaration(node + ExportDeclaration.declaration);
+                case Statement.ExportDeclaration -> declaration(node + ExportDeclaration.declaration, entries);
                 case Statement.ExportDefaultDeclaration -> {
                     if (consumeUnused(node + ExportDefaultDeclaration.span)) {
                         erasedDefault = node;
@@ -128,8 +130,8 @@ final class OxcModules {
             case Statement.ExportDefaultDeclaration -> {
                 long value = node + ExportDefaultDeclaration.declaration;
                 yield memory.u8(value) == ExportDefaultDeclarationKind.TSInterfaceDeclaration ||
-                                memory.u8(value) == ExportDefaultDeclarationKind.FunctionDeclaration &&
-                                                memory.i64(memory.i64(value + ExportDefaultDeclarationKind.PAYLOAD) + Function.body) == 0;
+                                (memory.u8(value) == ExportDefaultDeclarationKind.FunctionDeclaration &&
+                                                memory.i64(memory.i64(value + ExportDefaultDeclarationKind.PAYLOAD) + Function.body) == 0);
             }
             case Statement.ExportDeclaration -> {
                 int kind = memory.u8(node + ExportDeclaration.declaration);
@@ -175,7 +177,7 @@ final class OxcModules {
         return false;
     }
 
-    private void imports(Scope scope, long node) {
+    private void imports(Scope scope, long node, ModuleEntries entries) {
         if (memory.u8(node + ImportDeclaration.phase) != ImportPhase.NONE) {
             throw unsupported();
         }
@@ -223,11 +225,11 @@ final class OxcModules {
         }
     }
 
-    private void exports(long specs, ModuleRequest request) {
+    private void exports(long specs, @Nullable ModuleRequest request, ModuleEntries entries) {
         int count = memory.length(specs);
         long spec = memory.elements(specs, count, ExportSpecifier.SIZE, ExportSpecifier.ALIGN);
         for (int i = 0; i < count; i++, spec += ExportSpecifier.SIZE) {
-            if (memory.u8(spec + ExportSpecifier.export_kind) == ImportOrExportKind.Type || request == null && consumeUnused(spec + ExportSpecifier.span)) {
+            if (memory.u8(spec + ExportSpecifier.export_kind) == ImportOrExportKind.Type || (request == null && consumeUnused(spec + ExportSpecifier.span))) {
                 continue;
             }
             long local = spec + ExportSpecifier.local;
@@ -318,7 +320,7 @@ final class OxcModules {
         return memory.i64(id + BindingIdentifier.name) == 0 ? Module.DEFAULT_EXPORT_BINDING_NAME : name(id);
     }
 
-    private void declaration(long declaration) {
+    private void declaration(long declaration, ModuleEntries entries) {
         long node = memory.i64(declaration + Declaration.PAYLOAD);
         switch (memory.u8(declaration)) {
             case Declaration.TSEnumDeclaration, Declaration.TSNamespaceDeclaration -> {
@@ -356,7 +358,7 @@ final class OxcModules {
     }
 
     boolean statement(Scope scope, int tag, long node, int depth, OxcScript.Statements result) {
-        if (tag == Statement.ExportDefaultDeclaration && node == erasedDefault || erased(script, tag, node)) {
+        if ((tag == Statement.ExportDefaultDeclaration && node == erasedDefault) || erased(script, tag, node)) {
             return true;
         }
         switch (tag) {

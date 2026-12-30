@@ -44,6 +44,8 @@ package com.oracle.js.parser.ir;
 import java.util.Map;
 import java.util.Objects;
 
+import org.jspecify.annotations.Nullable;
+
 import com.oracle.js.parser.ir.visitor.NodeVisitor;
 import com.oracle.js.parser.ir.visitor.TranslatorNodeVisitor;
 import com.oracle.truffle.api.strings.TruffleString;
@@ -52,7 +54,7 @@ public class ImportNode extends Node {
 
     private final LiteralNode<TruffleString> moduleSpecifier;
 
-    private final ImportClauseNode importClause;
+    private final @Nullable ImportClauseNode importClause;
 
     private final Map<TruffleString, TruffleString> attributes;
 
@@ -66,14 +68,14 @@ public class ImportNode extends Node {
         this(token, start, finish, moduleSpecifier, importClause, attributes);
     }
 
-    private ImportNode(long token, int start, int finish, LiteralNode<TruffleString> moduleSpecifier, ImportClauseNode importClause, Map<TruffleString, TruffleString> attributes) {
+    private ImportNode(long token, int start, int finish, LiteralNode<TruffleString> moduleSpecifier, @Nullable ImportClauseNode importClause, Map<TruffleString, TruffleString> attributes) {
         super(token, start, finish);
         this.moduleSpecifier = Objects.requireNonNull(moduleSpecifier);
         this.importClause = importClause;
         this.attributes = Objects.requireNonNull(attributes);
     }
 
-    private ImportNode(final ImportNode node, final LiteralNode<TruffleString> moduleSpecifier, ImportClauseNode importClause) {
+    private ImportNode(final ImportNode node, final LiteralNode<TruffleString> moduleSpecifier, @Nullable ImportClauseNode importClause) {
         super(node);
         this.moduleSpecifier = Objects.requireNonNull(moduleSpecifier);
         this.importClause = importClause;
@@ -84,7 +86,7 @@ public class ImportNode extends Node {
         return moduleSpecifier;
     }
 
-    public ImportClauseNode getImportClause() {
+    public @Nullable ImportClauseNode getImportClause() {
         return importClause;
     }
 
@@ -99,7 +101,7 @@ public class ImportNode extends Node {
         return new ImportNode(this, moduleSpecifier, importClause);
     }
 
-    public ImportNode setImportClause(ImportClauseNode importClause) {
+    public ImportNode setImportClause(@Nullable ImportClauseNode importClause) {
         if (this.importClause == importClause) {
             return this;
         }

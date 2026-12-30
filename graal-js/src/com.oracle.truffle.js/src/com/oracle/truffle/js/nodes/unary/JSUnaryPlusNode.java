@@ -42,6 +42,9 @@ package com.oracle.truffle.js.nodes.unary;
 
 import java.util.Set;
 
+import org.jspecify.annotations.Nullable;
+
+import com.oracle.truffle.api.CompilerDirectives.TruffleBoundary;
 import com.oracle.truffle.api.HostCompilerDirectives.InliningCutoff;
 import com.oracle.truffle.api.bytecode.OperationProxy;
 import com.oracle.truffle.api.dsl.Cached;
@@ -109,11 +112,13 @@ public abstract class JSUnaryPlusNode extends JSUnaryNode {
 
     @Override
     protected JavaScriptNode copyUninitialized(Set<Class<? extends Tag>> materializedTags) {
-        return JSUnaryPlusNodeGen.create(cloneUninitialized(getOperand(), materializedTags));
+        return JSUnaryPlusNodeGen.create(cloneUninitializedOptional(getOperand(), materializedTags));
     }
 
+    @TruffleBoundary
     @Override
-    public String expressionToString() {
-        return "(" + "+" + getOperand().expressionToString() + ")";
+    public @Nullable String expressionToString() {
+        JavaScriptNode operand = getOperand();
+        return operand == null ? null : "(+" + operand.expressionToString() + ")";
     }
 }

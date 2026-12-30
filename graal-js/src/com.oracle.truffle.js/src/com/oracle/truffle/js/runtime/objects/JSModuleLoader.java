@@ -40,6 +40,8 @@
  */
 package com.oracle.truffle.js.runtime.objects;
 
+import org.jspecify.annotations.Nullable;
+
 import com.oracle.js.parser.ir.Module.ModuleRequest;
 import com.oracle.truffle.api.strings.TruffleString;
 
@@ -54,7 +56,7 @@ public interface JSModuleLoader {
         return false;
     }
 
-    AbstractModuleRecord resolveImportedModule(ScriptOrModule referencingModule, ModuleRequest moduleRequest);
+    AbstractModuleRecord resolveImportedModule(@Nullable ScriptOrModule referencingModule, ModuleRequest moduleRequest);
 
     @SuppressWarnings("unused")
     default AbstractModuleRecord addLoadedModule(ModuleRequest moduleRequest, AbstractModuleRecord moduleRecord) {

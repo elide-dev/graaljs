@@ -49,11 +49,13 @@ import java.io.ByteArrayOutputStream;
 import java.util.Collection;
 import java.util.EnumSet;
 import java.util.List;
+import java.util.Objects;
 
 import org.graalvm.polyglot.Context;
 import org.graalvm.polyglot.PolyglotException;
 import org.graalvm.polyglot.SandboxPolicy;
 import org.graalvm.polyglot.Value;
+import org.jspecify.annotations.Nullable;
 import org.junit.Assert;
 import org.junit.Assume;
 import org.junit.Rule;
@@ -73,8 +75,8 @@ public class SandboxPolicyOptionsTest {
     private record Option(String name, String value, SandboxPolicy strictestPolicy) {
     }
 
-    @Parameter(value = 0) public SandboxPolicy policy;
-    @Parameter(value = 1) public Option option;
+    @Parameter(value = 0) public @Nullable SandboxPolicy policy;
+    @Parameter(value = 1) public @Nullable Option option;
 
     @Parameters(name = "{0} {1}")
     public static Collection<Object[]> parameters() {
@@ -107,16 +109,16 @@ public class SandboxPolicyOptionsTest {
         var out = new ByteArrayOutputStream();
         var cb = Context.newBuilder("js").out(out).err(out);
         cb.sandbox(policy);
-        cb.option(option.name, option.value);
+        cb.option(Objects.requireNonNull(option).name, option.value);
 
-        boolean shouldFailSandboxValidation = policy.isStricterThan(option.strictestPolicy);
+        boolean shouldFailSandboxValidation = Objects.requireNonNull(policy).isStricterThan(option.strictestPolicy);
 
         try (Context context = cb.build()) {
             // Make sure we can evaluate regular expressions in sandboxed mode.
             Value result = context.eval("js", "'  ok  '.replace(/\\s+/g, ' ').trim();");
             Assert.assertEquals("ok", result.asString());
         } catch (IllegalArgumentException ex) {
-            if (ex.getMessage().contains("option engine.")) {
+            if (Objects.requireNonNull(ex.getMessage()).contains("option engine.")) {
                 // Ignore failures due to engine options not being available in sandboxed mode.
                 shouldFailSandboxValidation = false;
                 Assume.assumeTrue("Ignore failures due to engine options", false);

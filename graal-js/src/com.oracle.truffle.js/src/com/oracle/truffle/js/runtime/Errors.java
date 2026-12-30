@@ -42,6 +42,8 @@ package com.oracle.truffle.js.runtime;
 
 import java.util.Locale;
 
+import org.jspecify.annotations.Nullable;
+
 import com.oracle.js.parser.ParserException;
 import com.oracle.truffle.api.CompilerAsserts;
 import com.oracle.truffle.api.CompilerDirectives;
@@ -76,7 +78,7 @@ public final class Errors {
     }
 
     @TruffleBoundary
-    public static JSException createAggregateError(Object errors, String message, Node originatingNode) {
+    public static JSException createAggregateError(Object errors, @Nullable String message, @Nullable Node originatingNode) {
         JSContext context = JavaScriptLanguage.get(originatingNode).getJSContext();
         JSRealm realm = JSRealm.get(originatingNode);
         JSErrorObject errorObj = JSError.createErrorObject(context, realm, JSErrorType.AggregateError);
@@ -95,7 +97,7 @@ public final class Errors {
     }
 
     @TruffleBoundary
-    public static JSException createError(String message) {
+    public static JSException createError(@Nullable String message) {
         return JSException.create(JSErrorType.Error, message);
     }
 
@@ -105,17 +107,17 @@ public final class Errors {
     }
 
     @TruffleBoundary
-    public static JSException createRangeError(String message) {
+    public static JSException createRangeError(@Nullable String message) {
         return JSException.create(JSErrorType.RangeError, message);
     }
 
     @TruffleBoundary
-    public static JSException createRangeError(String message, Node originatingNode) {
+    public static JSException createRangeError(String message, @Nullable Node originatingNode) {
         return JSException.create(JSErrorType.RangeError, message, originatingNode);
     }
 
     @TruffleBoundary
-    public static JSException createRangeErrorFormat(String message, Node originatingNode, Object... args) {
+    public static JSException createRangeErrorFormat(String message, @Nullable Node originatingNode, Object... args) {
         return JSException.create(JSErrorType.RangeError, String.format(Locale.ROOT, message, args), originatingNode);
     }
 
@@ -135,12 +137,12 @@ public final class Errors {
     }
 
     @TruffleBoundary
-    public static JSException createTypeError(String message, Node originatingNode) {
+    public static JSException createTypeError(String message, @Nullable Node originatingNode) {
         return JSException.create(JSErrorType.TypeError, message, originatingNode);
     }
 
     @TruffleBoundary
-    public static JSException createTypeError(String message, Throwable cause, Node originatingNode) {
+    public static JSException createTypeError(@Nullable String message, Throwable cause, @Nullable Node originatingNode) {
         return JSException.create(JSErrorType.TypeError, message, cause, originatingNode);
     }
 
@@ -165,7 +167,7 @@ public final class Errors {
     }
 
     @TruffleBoundary
-    public static JSException createTypeErrorNotAFunction(Object functionObj, Node originatingNode) {
+    public static JSException createTypeErrorNotAFunction(Object functionObj, @Nullable Node originatingNode) {
         assert !JSFunction.isJSFunction(functionObj); // don't lie to me
         return JSException.create(JSErrorType.TypeError, String.format("%s is not a function", JSRuntime.safeToString(functionObj)), originatingNode);
     }
@@ -176,7 +178,7 @@ public final class Errors {
     }
 
     @TruffleBoundary
-    public static JSException createTypeErrorNotAConstructor(Object object, Node originatingNode, JSContext context) {
+    public static JSException createTypeErrorNotAConstructor(Object object, @Nullable Node originatingNode, JSContext context) {
         String msg = String.format(context.isOptionNashornCompatibilityMode() ? "%s is not a constructor function" : "%s is not a constructor", JSRuntime.safeToString(object));
         return JSException.create(JSErrorType.TypeError, msg, originatingNode);
     }
@@ -249,12 +251,12 @@ public final class Errors {
     }
 
     @TruffleBoundary
-    public static JSException createSyntaxError(String message, Throwable cause, Node originatingNode) {
+    public static JSException createSyntaxError(String message, Throwable cause, @Nullable Node originatingNode) {
         return JSException.create(JSErrorType.SyntaxError, message, cause, originatingNode);
     }
 
     @TruffleBoundary
-    public static JSException createSyntaxError(String message) {
+    public static JSException createSyntaxError(@Nullable String message) {
         return JSException.create(JSErrorType.SyntaxError, message);
     }
 
@@ -269,7 +271,7 @@ public final class Errors {
     }
 
     @TruffleBoundary
-    public static JSException createSyntaxError(String message, Throwable cause, SourceSection sourceLocation, boolean isIncompleteSource) {
+    public static JSException createSyntaxError(@Nullable String message, @Nullable Throwable cause, @Nullable SourceSection sourceLocation, boolean isIncompleteSource) {
         return JSException.create(JSErrorType.SyntaxError, message, cause, sourceLocation, isIncompleteSource);
     }
 
@@ -279,12 +281,12 @@ public final class Errors {
     }
 
     @TruffleBoundary
-    public static JSException createReferenceError(String message, Node originatingNode) {
+    public static JSException createReferenceError(String message, @Nullable Node originatingNode) {
         return JSException.create(JSErrorType.ReferenceError, message, originatingNode);
     }
 
     @TruffleBoundary
-    public static JSException createReferenceError(String message, Throwable cause, Node originatingNode) {
+    public static JSException createReferenceError(String message, Throwable cause, @Nullable Node originatingNode) {
         return JSException.create(JSErrorType.ReferenceError, message, cause, originatingNode);
     }
 
@@ -294,7 +296,7 @@ public final class Errors {
     }
 
     @TruffleBoundary
-    public static JSException createReferenceError(String message, SourceSection sourceLocation) {
+    public static JSException createReferenceError(String message, @Nullable SourceSection sourceLocation) {
         return JSException.create(JSErrorType.ReferenceError, message, sourceLocation, false);
     }
 
@@ -317,7 +319,7 @@ public final class Errors {
     }
 
     @TruffleBoundary
-    public static JSException createTypeErrorNotObjectCoercible(Object value, Node originatingNode) {
+    public static JSException createTypeErrorNotObjectCoercible(Object value, @Nullable Node originatingNode) {
         JavaScriptLanguage language = JavaScriptLanguage.get(originatingNode);
         if (language.getJSContext().isOptionNashornCompatibilityMode()) {
             return Errors.createTypeErrorNotAnObject(value, originatingNode);
@@ -331,17 +333,17 @@ public final class Errors {
     }
 
     @TruffleBoundary
-    public static JSException createTypeErrorNotAnObject(Object value, Node originatingNode) {
+    public static JSException createTypeErrorNotAnObject(Object value, @Nullable Node originatingNode) {
         return Errors.createTypeError(JSRuntime.safeToString(value) + " is not an Object", originatingNode);
     }
 
     @TruffleBoundary
-    public static JSException createTypeErrorIterResultNotAnObject(Object value, Node originatingNode) {
+    public static JSException createTypeErrorIterResultNotAnObject(Object value, @Nullable Node originatingNode) {
         return Errors.createTypeErrorNotAnObject(value, originatingNode);
     }
 
     @TruffleBoundary
-    public static JSException createTypeErrorNotIterable(Object value, Node originatingNode) {
+    public static JSException createTypeErrorNotIterable(Object value, @Nullable Node originatingNode) {
         return Errors.createTypeError(JSRuntime.safeToString(value) + " is not iterable", originatingNode);
     }
 
@@ -356,7 +358,7 @@ public final class Errors {
     }
 
     @TruffleBoundary
-    public static JSException createTypeErrorInvalidPropertyDescriptor(Object descriptor, Node originatingNode) {
+    public static JSException createTypeErrorInvalidPropertyDescriptor(Object descriptor, @Nullable Node originatingNode) {
         if (isV8CompatibilityMode()) {
             return Errors.createTypeError("Invalid property descriptor. Cannot both specify accessors and a value or writable attribute, " + noSideEffectsToString(descriptor), originatingNode);
         }
@@ -396,7 +398,7 @@ public final class Errors {
     }
 
     @TruffleBoundary
-    public static JSException createTypeErrorCannotConvertToString(String what, Node originatingNode) {
+    public static JSException createTypeErrorCannotConvertToString(String what, @Nullable Node originatingNode) {
         return Errors.createTypeError("Cannot convert " + what + " to a string", originatingNode);
     }
 
@@ -406,7 +408,7 @@ public final class Errors {
     }
 
     @TruffleBoundary
-    public static JSException createTypeErrorCannotConvertToNumber(String what, Node originatingNode) {
+    public static JSException createTypeErrorCannotConvertToNumber(String what, @Nullable Node originatingNode) {
         return Errors.createTypeError("Cannot convert " + what + " to a number", originatingNode);
     }
 
@@ -439,7 +441,7 @@ public final class Errors {
     }
 
     @TruffleBoundary
-    public static JSException createTypeErrorNotWritableProperty(Object key, Object thisObj, Node originatingNode) {
+    public static JSException createTypeErrorNotWritableProperty(Object key, Object thisObj, @Nullable Node originatingNode) {
         String message;
         JavaScriptLanguage language = JavaScriptLanguage.get(originatingNode);
         JSContext context = language.getJSContext();
@@ -454,7 +456,7 @@ public final class Errors {
     }
 
     @TruffleBoundary
-    public static JSException createTypeErrorNotWritableProperty(long index, Object thisObj, Node originatingNode) {
+    public static JSException createTypeErrorNotWritableProperty(long index, Object thisObj, @Nullable Node originatingNode) {
         return createTypeErrorNotWritableProperty(Strings.fromLong(index), thisObj, originatingNode);
     }
 
@@ -495,7 +497,7 @@ public final class Errors {
     }
 
     @TruffleBoundary
-    public static JSException createReferenceErrorNotDefined(Object key, Node originatingNode) {
+    public static JSException createReferenceErrorNotDefined(Object key, @Nullable Node originatingNode) {
         String format = JavaScriptLanguage.get(originatingNode).getJSContext().isOptionNashornCompatibilityMode()
                         ? "\"%s\" is not defined"
                         : "%s is not defined";
@@ -518,7 +520,7 @@ public final class Errors {
     }
 
     @TruffleBoundary
-    public static JSException createTypeErrorCannotSetProperty(Object keyOrIndex, Object object, Node originatingNode) {
+    public static JSException createTypeErrorCannotSetProperty(Object keyOrIndex, Object object, @Nullable Node originatingNode) {
         String key = keyToString(keyOrIndex);
         String errorMessage;
         if (JavaScriptLanguage.get(originatingNode).getJSContext().isOptionNashornCompatibilityMode()) {
@@ -530,7 +532,7 @@ public final class Errors {
     }
 
     @TruffleBoundary
-    public static JSException createTypeErrorCannotSetAccessorProperty(Object key, JSDynamicObject store, Node originatingNode) {
+    public static JSException createTypeErrorCannotSetAccessorProperty(Object key, JSDynamicObject store, @Nullable Node originatingNode) {
         JavaScriptLanguage language = JavaScriptLanguage.get(originatingNode);
         JSContext context = language.getJSContext();
         String message = context.isOptionNashornCompatibilityMode()
@@ -548,7 +550,7 @@ public final class Errors {
     }
 
     @TruffleBoundary
-    public static JSException createTypeErrorCannotGetProperty(Object keyOrIndex, Object object, boolean isGetMethod, Node originatingNode) {
+    public static JSException createTypeErrorCannotGetProperty(Object keyOrIndex, Object object, boolean isGetMethod, @Nullable Node originatingNode) {
         String key = keyToString(keyOrIndex);
         String errorMessage;
         if (JavaScriptLanguage.get(originatingNode).getJSContext().isOptionNashornCompatibilityMode()) {
@@ -743,7 +745,7 @@ public final class Errors {
     }
 
     @TruffleBoundary
-    public static JSException createRangeErrorStackOverflow(Throwable cause, Node originatingNode) {
+    public static JSException createRangeErrorStackOverflow(@Nullable Throwable cause, @Nullable Node originatingNode) {
         return JSException.createWasmUncatchableError(JSErrorType.RangeError, "Maximum call stack size exceeded", cause, originatingNode, JSRealm.get(originatingNode));
     }
 
@@ -758,7 +760,7 @@ public final class Errors {
     }
 
     @TruffleBoundary
-    public static JSException createRangeErrorInvalidArrayLength(Node originatingNode) {
+    public static JSException createRangeErrorInvalidArrayLength(@Nullable Node originatingNode) {
         return Errors.createRangeError("Invalid array length", originatingNode);
     }
 
@@ -807,32 +809,32 @@ public final class Errors {
     }
 
     public static RuntimeException unsupported(String message) {
-        CompilerDirectives.transferToInterpreterAndInvalidate();
+        CompilerDirectives.transferToInterpreter();
         throw new UnsupportedOperationException(message);
     }
 
     public static RuntimeException notImplemented(String message) {
-        CompilerDirectives.transferToInterpreterAndInvalidate();
+        CompilerDirectives.transferToInterpreter();
         throw new UnsupportedOperationException("not implemented: " + message);
     }
 
     public static RuntimeException shouldNotReachHere() {
-        CompilerDirectives.transferToInterpreterAndInvalidate();
+        CompilerDirectives.transferToInterpreter();
         throw new IllegalStateException("should not reach here");
     }
 
     public static RuntimeException shouldNotReachHere(String message) {
-        CompilerDirectives.transferToInterpreterAndInvalidate();
+        CompilerDirectives.transferToInterpreter();
         throw new IllegalStateException("should not reach here: " + message);
     }
 
     public static RuntimeException shouldNotReachHere(Throwable exception) {
-        CompilerDirectives.transferToInterpreterAndInvalidate();
+        CompilerDirectives.transferToInterpreter();
         throw new IllegalStateException("should not reach here", exception);
     }
 
     public static RuntimeException shouldNotReachHereUnexpectedValue(Object value) {
-        CompilerDirectives.transferToInterpreterAndInvalidate();
+        CompilerDirectives.transferToInterpreter();
         throw shouldNotReachHere("unexpected value: " + value);
     }
 
@@ -900,7 +902,7 @@ public final class Errors {
         return JSRuntime.safeToString(value);
     }
 
-    private static TruffleString noSideEffectsToMaybeString(Object value) {
+    private static @Nullable TruffleString noSideEffectsToMaybeString(Object value) {
         if (JSProxy.isJSProxy(value)) {
             return noSideEffectsToTruffleString(JSProxy.getTargetNonProxy((JSDynamicObject) value));
         } else if (!(value instanceof JSObject)) {
@@ -949,7 +951,7 @@ public final class Errors {
         return createTypeErrorPrivateSymbolInProxy(null);
     }
 
-    public static JSException createTypeErrorPrivateSymbolInProxy(Node originatingNode) {
+    public static JSException createTypeErrorPrivateSymbolInProxy(@Nullable Node originatingNode) {
         return createTypeError("Cannot pass private property name to proxy trap", originatingNode);
     }
 
@@ -963,7 +965,7 @@ public final class Errors {
     }
 
     @TruffleBoundary
-    public static JSException createTypeErrorProxyRevoked(TruffleString trap, Node originatingNode) {
+    public static JSException createTypeErrorProxyRevoked(@Nullable TruffleString trap, @Nullable Node originatingNode) {
         return createTypeError(trap != null ? "Cannot perform '" + trap + "' on a proxy that has been revoked" : "proxy has been revoked", originatingNode);
     }
 
@@ -984,12 +986,12 @@ public final class Errors {
                         "' is a read-only and non-configurable data property on the proxy target but the proxy did not return its actual value (expected '" + expected + "' but got '" + actual + "')");
     }
 
-    public static JSException createTypeErrorInteropException(Object receiver, InteropException cause, String message, Node originatingNode) {
+    public static JSException createTypeErrorInteropException(Object receiver, InteropException cause, String message, @Nullable Node originatingNode) {
         return createTypeErrorInteropException(receiver, cause, message, null, originatingNode);
     }
 
     @TruffleBoundary
-    public static JSException createTypeErrorInteropException(Object receiver, InteropException cause, String message, Object messageDetails, Node originatingNode) {
+    public static JSException createTypeErrorInteropException(Object receiver, InteropException cause, String message, @Nullable Object messageDetails, @Nullable Node originatingNode) {
         String reason = cause.getMessage();
         if (reason == null) {
             reason = cause.getClass().getSimpleName();
@@ -1065,7 +1067,7 @@ public final class Errors {
     }
 
     @TruffleBoundary
-    public static JSException createTypeErrorIteratorResultNotObject(Object value, Node originatingNode) {
+    public static JSException createTypeErrorIteratorResultNotObject(Object value, @Nullable Node originatingNode) {
         return Errors.createTypeError("Iterator result " + JSRuntime.safeToString(value) + " is not an object", originatingNode);
     }
 
@@ -1096,7 +1098,7 @@ public final class Errors {
     }
 
     @TruffleBoundary
-    public static JSException createRangeError(Throwable cause, Node originatingNode) {
+    public static JSException createRangeError(Throwable cause, @Nullable Node originatingNode) {
         return JSException.create(JSErrorType.RangeError, cause.getMessage(), cause, originatingNode);
     }
 
@@ -1121,7 +1123,7 @@ public final class Errors {
     }
 
     @TruffleBoundary
-    public static JSException createWasmLinkError(Throwable cause, Node originatingNode) {
+    public static JSException createWasmLinkError(Throwable cause, @Nullable Node originatingNode) {
         return JSException.create(JSErrorType.LinkError, cause.getMessage(), cause, originatingNode);
     }
 

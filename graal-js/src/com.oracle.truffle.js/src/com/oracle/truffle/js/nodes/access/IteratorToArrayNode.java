@@ -42,6 +42,8 @@ package com.oracle.truffle.js.nodes.access;
 
 import java.util.Set;
 
+import org.jspecify.annotations.Nullable;
+
 import com.oracle.truffle.api.CompilerDirectives;
 import com.oracle.truffle.api.CompilerDirectives.CompilationFinal;
 import com.oracle.truffle.api.dsl.Cached;
@@ -80,11 +82,13 @@ public abstract class IteratorToArrayNode extends JavaScriptNode {
     }
 
     @NeverDefault
-    public static IteratorToArrayNode create(JSContext context, JavaScriptNode iterator) {
-        IteratorGetNextValueNode iteratorStep = IteratorGetNextValueNode.create(context, null, JSConstantNode.create(null), true);
+    public static IteratorToArrayNode create(JSContext context, @Nullable JavaScriptNode iterator) {
+        IteratorGetNextValueNode iteratorStep = IteratorGetNextValueNode.create(context, null, null, true);
         return IteratorToArrayNodeGen.create(context, iterator, iteratorStep);
     }
 
+    // Only the interpreter samples capacity. Compiled code can safely keep the old allocation hint.
+    @SuppressWarnings("TruffleCompilationFinalWrite")
     @Specialization(guards = "!iteratorRecord.isDone()")
     protected Object doIterator(VirtualFrame frame, IteratorRecord iteratorRecord,
                     @Cached InlinedBranchProfile firstGrowProfile,

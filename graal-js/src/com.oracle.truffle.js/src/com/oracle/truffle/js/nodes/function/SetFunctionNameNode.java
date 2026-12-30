@@ -40,6 +40,8 @@
  */
 package com.oracle.truffle.js.nodes.function;
 
+import org.jspecify.annotations.Nullable;
+
 import com.oracle.truffle.api.CompilerDirectives.TruffleBoundary;
 import com.oracle.truffle.api.dsl.Fallback;
 import com.oracle.truffle.api.dsl.ImportStatic;
@@ -69,7 +71,7 @@ public abstract class SetFunctionNameNode extends JavaScriptBaseNode {
         execute(callable, propertyKey, null);
     }
 
-    public abstract void execute(Object callable, Object propertyKey, TruffleString prefix);
+    public abstract void execute(Object callable, Object propertyKey, @Nullable TruffleString prefix);
 
     @Specialization(guards = {"prefix == null || isEmpty(prefix)"})
     protected static void doJSFunctionNoPrefix(JSFunctionObject function, TruffleString propertyKey, @SuppressWarnings("unused") TruffleString prefix) {

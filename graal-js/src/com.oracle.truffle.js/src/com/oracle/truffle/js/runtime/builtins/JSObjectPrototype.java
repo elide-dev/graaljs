@@ -42,6 +42,8 @@ package com.oracle.truffle.js.runtime.builtins;
 
 import java.util.List;
 
+import org.jspecify.annotations.Nullable;
+
 import com.oracle.truffle.api.CompilerDirectives.TruffleBoundary;
 import com.oracle.truffle.api.nodes.Node;
 import com.oracle.truffle.api.object.Shape;
@@ -97,7 +99,7 @@ public final class JSObjectPrototype extends JSNonProxy {
 
     @TruffleBoundary
     @Override
-    public Object getOwnHelper(JSDynamicObject store, Object thisObj, long index, Node encapsulatingNode) {
+    public @Nullable Object getOwnHelper(JSDynamicObject store, Object thisObj, long index, @Nullable Node encapsulatingNode) {
         ScriptArray array = JSObject.getArray(store);
         if (array.hasElement(store, index)) {
             return array.getElement(store, index);
@@ -107,7 +109,7 @@ public final class JSObjectPrototype extends JSNonProxy {
 
     @TruffleBoundary
     @Override
-    public Object getOwnHelper(JSDynamicObject store, Object thisObj, Object key, Node encapsulatingNode) {
+    public @Nullable Object getOwnHelper(JSDynamicObject store, Object thisObj, Object key, @Nullable Node encapsulatingNode) {
         long idx = JSRuntime.propertyKeyToArrayIndex(key);
         if (JSRuntime.isArrayIndex(idx)) {
             return getOwnHelper(store, thisObj, idx, encapsulatingNode);
@@ -156,7 +158,7 @@ public final class JSObjectPrototype extends JSNonProxy {
     }
 
     @Override
-    public PropertyDescriptor getOwnProperty(JSDynamicObject thisObj, Object key) {
+    public @Nullable PropertyDescriptor getOwnProperty(JSDynamicObject thisObj, Object key) {
         assert JSRuntime.isPropertyKey(key);
         // Most Object.prototype lookups only need the shape. Avoid parsing a property
         // key as an array index when there cannot be any backing array elements.
@@ -180,14 +182,14 @@ public final class JSObjectPrototype extends JSNonProxy {
     }
 
     @Override
-    public boolean set(JSDynamicObject thisObj, long index, Object value, Object receiver, boolean isStrict, Node encapsulatingNode) {
+    public boolean set(JSDynamicObject thisObj, long index, Object value, Object receiver, boolean isStrict, @Nullable Node encapsulatingNode) {
         boolean result = super.set(thisObj, index, value, receiver, isStrict, encapsulatingNode);
         JSObject.getJSContext(thisObj).getArrayPrototypeNoElementsAssumption().invalidate(JSAbstractArray.ARRAY_PROTOTYPE_NO_ELEMENTS_INVALIDATION);
         return result;
     }
 
     @Override
-    public boolean set(JSDynamicObject thisObj, Object key, Object value, Object receiver, boolean isStrict, Node encapsulatingNode) {
+    public boolean set(JSDynamicObject thisObj, Object key, Object value, Object receiver, boolean isStrict, @Nullable Node encapsulatingNode) {
         boolean result = super.set(thisObj, key, value, receiver, isStrict, encapsulatingNode);
         if (JSRuntime.isArrayIndex(key)) {
             JSObject.getJSContext(thisObj).getArrayPrototypeNoElementsAssumption().invalidate(JSAbstractArray.ARRAY_PROTOTYPE_NO_ELEMENTS_INVALIDATION);

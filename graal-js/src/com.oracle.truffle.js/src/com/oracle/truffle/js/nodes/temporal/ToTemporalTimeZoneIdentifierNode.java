@@ -40,10 +40,12 @@
  */
 package com.oracle.truffle.js.nodes.temporal;
 
+import com.oracle.truffle.api.dsl.Bind;
 import com.oracle.truffle.api.dsl.Cached;
 import com.oracle.truffle.api.dsl.GenerateUncached;
 import com.oracle.truffle.api.dsl.NeverDefault;
 import com.oracle.truffle.api.dsl.Specialization;
+import com.oracle.truffle.api.nodes.Node;
 import com.oracle.truffle.api.profiles.InlinedBranchProfile;
 import com.oracle.truffle.api.profiles.InlinedConditionProfile;
 import com.oracle.truffle.api.strings.TruffleString;
@@ -66,6 +68,8 @@ public abstract class ToTemporalTimeZoneIdentifierNode extends JavaScriptBaseNod
 
     public abstract TruffleString execute(Object temporalTimeZoneLike);
 
+    // Factory for explicit uncached use by callers without an AST.
+    @SuppressWarnings("TruffleUncachedOnFastPath")
     @NeverDefault
     public static ToTemporalTimeZoneIdentifierNode getUncached() {
         return ToTemporalTimeZoneIdentifierNodeGen.getUncached();
@@ -76,12 +80,13 @@ public abstract class ToTemporalTimeZoneIdentifierNode extends JavaScriptBaseNod
                     @Cached IsObjectNode isObjectNode,
                     @Cached InlinedBranchProfile errorBranch,
                     @Cached InlinedConditionProfile isObjectProfile,
-                    @Cached InlinedConditionProfile isTimeZoneProfile) {
-        if (isObjectProfile.profile(this, isObjectNode.executeBoolean(temporalTimeZoneLike))) {
-            if (isTimeZoneProfile.profile(this, TemporalUtil.isTemporalZonedDateTime(temporalTimeZoneLike))) {
+                    @Cached InlinedConditionProfile isTimeZoneProfile,
+                    @Bind Node profileTarget) {
+        if (isObjectProfile.profile(profileTarget, isObjectNode.executeBoolean(temporalTimeZoneLike))) {
+            if (isTimeZoneProfile.profile(profileTarget, TemporalUtil.isTemporalZonedDateTime(temporalTimeZoneLike))) {
                 return ((JSTemporalZonedDateTimeObject) temporalTimeZoneLike).getTimeZone();
             } else {
-                errorBranch.enter(this);
+                errorBranch.enter(profileTarget);
                 throw TemporalErrors.createTypeErrorTemporalZonedDateTimeExpected();
             }
         }
@@ -92,14 +97,18 @@ public abstract class ToTemporalTimeZoneIdentifierNode extends JavaScriptBaseNod
             if (offsetMinutes != null && name == null) {
                 return TemporalUtil.formatTimeZoneOffsetString(TemporalUtil.parseTimeZoneOffsetString(offsetMinutes));
             }
+            if (name == null) {
+                errorBranch.enter(profileTarget);
+                throw TemporalErrors.createRangeErrorInvalidTimeZoneString();
+            }
             TruffleString timeZone = TemporalUtil.getAvailableNamedTimeZoneIdentifier(name, getLanguageOptions().zoneRulesBasedTimeZones());
             if (timeZone == null) {
-                errorBranch.enter(this);
+                errorBranch.enter(profileTarget);
                 throw TemporalErrors.createRangeErrorInvalidTimeZoneString();
             }
             return timeZone;
         } else {
-            errorBranch.enter(this);
+            errorBranch.enter(profileTarget);
             throw Errors.createTypeErrorNotAString(temporalTimeZoneLike);
         }
     }

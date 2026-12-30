@@ -42,6 +42,8 @@ package com.oracle.truffle.trufflenode.buffer;
 
 import java.nio.ByteBuffer;
 
+import org.jspecify.annotations.Nullable;
+
 import com.oracle.truffle.api.CompilerDirectives;
 import com.oracle.truffle.api.CompilerDirectives.TruffleBoundary;
 import com.oracle.truffle.api.dsl.ImportStatic;
@@ -72,9 +74,9 @@ public abstract class NIOBufferAccessNode extends JSBuiltinNode {
         super(context, builtin);
     }
 
-    protected static ByteBuffer getDirectByteBuffer(JSArrayBufferObject arrayBuffer) {
-        if (JSArrayBuffer.isJSDirectArrayBuffer(arrayBuffer)) {
-            return JSArrayBuffer.getDirectByteBuffer(arrayBuffer);
+    protected static @Nullable ByteBuffer getDirectByteBuffer(JSArrayBufferObject arrayBuffer) {
+        if (arrayBuffer instanceof JSArrayBufferObject.Direct direct) {
+            return direct.getByteBuffer();
         } else if (JSSharedArrayBuffer.isJSSharedArrayBuffer(arrayBuffer)) {
             return JSSharedArrayBuffer.getDirectByteBuffer(arrayBuffer);
         } else {

@@ -42,7 +42,10 @@ package com.oracle.truffle.js.nodes.access;
 
 import java.util.Set;
 
+import org.jspecify.annotations.Nullable;
+
 import com.oracle.truffle.api.CompilerDirectives;
+import com.oracle.truffle.api.CompilerDirectives.TruffleBoundary;
 import com.oracle.truffle.api.frame.VirtualFrame;
 import com.oracle.truffle.api.instrumentation.InstrumentableNode;
 import com.oracle.truffle.api.instrumentation.StandardTags;
@@ -63,9 +66,9 @@ public class GlobalPropertyNode extends JSTargetableNode implements ReadNode {
     private final TruffleString propertyName;
     private final JSContext context;
     @Child private PropertyGetNode cache;
-    @Child private JavaScriptNode globalObjectNode;
+    @Child private @Nullable JavaScriptNode globalObjectNode;
 
-    protected GlobalPropertyNode(JSContext context, TruffleString propertyName, JavaScriptNode globalObjectNode) {
+    protected GlobalPropertyNode(JSContext context, TruffleString propertyName, @Nullable JavaScriptNode globalObjectNode) {
         this.propertyName = propertyName;
         this.context = context;
         this.globalObjectNode = globalObjectNode;
@@ -115,6 +118,7 @@ public class GlobalPropertyNode extends JSTargetableNode implements ReadNode {
         return JSTags.createNodeObjectDescriptor("key", getPropertyKey());
     }
 
+    @TruffleBoundary
     @Override
     public InstrumentableNode materializeInstrumentableNodes(Set<Class<? extends Tag>> materializedTags) {
         if (materializedTags.contains(ReadPropertyTag.class) && !isScopeAccess() && globalObjectNode == null) {
@@ -181,13 +185,14 @@ public class GlobalPropertyNode extends JSTargetableNode implements ReadNode {
 
     @Override
     protected JavaScriptNode copyUninitialized(Set<Class<? extends Tag>> materializedTags) {
-        GlobalPropertyNode copy = new GlobalPropertyNode(context, propertyName, cloneUninitialized(globalObjectNode, materializedTags));
+        GlobalPropertyNode copy = new GlobalPropertyNode(context, propertyName, cloneUninitializedOptional(globalObjectNode, materializedTags));
         if (this.cache != null && this.cache.isMethod()) {
             copy.cache.setMethod();
         }
         return copy;
     }
 
+    @TruffleBoundary
     @Override
     public String expressionToString() {
         return getPropertyKey().toString();

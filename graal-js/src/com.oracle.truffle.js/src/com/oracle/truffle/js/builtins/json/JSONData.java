@@ -43,18 +43,20 @@ package com.oracle.truffle.js.builtins.json;
 import java.util.ArrayList;
 import java.util.List;
 
+import org.jspecify.annotations.Nullable;
+
 import com.oracle.truffle.api.strings.TruffleString;
 import com.oracle.truffle.js.runtime.Strings;
 
 public class JSONData {
 
     // Most records have no nested containers. Allocate the remaining path only on descent.
-    private Object root;
-    private List<Object> nested;
+    private @Nullable Object root;
+    private @Nullable List<Object> nested;
     private int indent;
     private final TruffleString gap;
-    private final List<Object> propertyList;
-    private final Object replacerFnObj;
+    private final @Nullable List<Object> propertyList;
+    private final @Nullable Object replacerFnObj;
 
     private static final int MAX_STACK_SIZE = 1000;
 
@@ -63,7 +65,7 @@ public class JSONData {
         return Strings.fromInt(index);
     }
 
-    public JSONData(TruffleString gap, Object replacerFnObj, List<Object> replacerList) {
+    public JSONData(TruffleString gap, @Nullable Object replacerFnObj, @Nullable List<Object> replacerList) {
         this.gap = gap;
         this.replacerFnObj = replacerFnObj;
         this.propertyList = replacerList;
@@ -81,11 +83,11 @@ public class JSONData {
         this.indent = indentCount;
     }
 
-    public List<Object> getPropertyList() {
+    public @Nullable List<Object> getPropertyList() {
         return propertyList;
     }
 
-    public Object getReplacerFnObj() {
+    public @Nullable Object getReplacerFnObj() {
         return replacerFnObj;
     }
 

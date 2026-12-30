@@ -40,10 +40,12 @@
  */
 package com.oracle.truffle.js.nodes.cast;
 
+import com.oracle.truffle.api.dsl.Bind;
 import com.oracle.truffle.api.dsl.Cached;
 import com.oracle.truffle.api.dsl.Cached.Shared;
 import com.oracle.truffle.api.dsl.NeverDefault;
 import com.oracle.truffle.api.dsl.Specialization;
+import com.oracle.truffle.api.nodes.Node;
 import com.oracle.truffle.api.profiles.InlinedBranchProfile;
 import com.oracle.truffle.js.nodes.JavaScriptBaseNode;
 import com.oracle.truffle.js.runtime.JSRuntime;
@@ -64,9 +66,10 @@ public abstract class JSToLengthNode extends JavaScriptBaseNode {
 
     @Specialization
     protected final long doInt(int value,
-                    @Cached @Shared InlinedBranchProfile negativeBranch) {
+                    @Cached @Shared InlinedBranchProfile negativeBranch,
+                    @Bind Node profileTarget) {
         if (value < 0) {
-            negativeBranch.enter(this);
+            negativeBranch.enter(profileTarget);
             return 0;
         }
         return value;
@@ -74,10 +77,11 @@ public abstract class JSToLengthNode extends JavaScriptBaseNode {
 
     @Specialization
     protected final long doSafeInteger(SafeInteger value,
-                    @Cached @Shared InlinedBranchProfile negativeBranch) {
+                    @Cached @Shared InlinedBranchProfile negativeBranch,
+                    @Bind Node profileTarget) {
         long longValue = value.longValue();
         if (longValue < 0) {
-            negativeBranch.enter(this);
+            negativeBranch.enter(profileTarget);
             return 0;
         }
         return longValue;

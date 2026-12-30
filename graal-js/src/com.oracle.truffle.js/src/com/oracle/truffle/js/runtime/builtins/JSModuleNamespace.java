@@ -44,6 +44,7 @@ import java.util.List;
 import java.util.Map;
 
 import org.graalvm.collections.EconomicMap;
+import org.jspecify.annotations.Nullable;
 
 import com.oracle.js.parser.ir.Module.ImportPhase;
 import com.oracle.truffle.api.CompilerAsserts;
@@ -136,7 +137,7 @@ public final class JSModuleNamespace extends JSNonProxy {
 
     @Override
     @TruffleBoundary
-    public Object getHelper(JSDynamicObject store, Object thisObj, Object key, Node encapsulatingNode) {
+    public @Nullable Object getHelper(JSDynamicObject store, Object thisObj, Object key, @Nullable Node encapsulatingNode) {
         if (hasCommonJSMarker((JSModuleNamespaceObject) store, key)) {
             return true;
         }
@@ -145,7 +146,7 @@ public final class JSModuleNamespace extends JSNonProxy {
 
     @Override
     @TruffleBoundary
-    public Object getOwnHelper(JSDynamicObject store, Object thisObj, Object key, Node encapsulatingNode) {
+    public @Nullable Object getOwnHelper(JSDynamicObject store, Object thisObj, Object key, @Nullable Node encapsulatingNode) {
         var ns = (JSModuleNamespaceObject) store;
         if (ns.isSymbolLikeNamespaceKey(key)) {
             return super.getOwnHelper(store, thisObj, key, encapsulatingNode);
@@ -267,7 +268,7 @@ public final class JSModuleNamespace extends JSNonProxy {
 
     @Override
     @TruffleBoundary
-    public PropertyDescriptor getOwnProperty(JSDynamicObject thisObj, Object key) {
+    public @Nullable PropertyDescriptor getOwnProperty(JSDynamicObject thisObj, Object key) {
         var ns = (JSModuleNamespaceObject) thisObj;
         if (ns.isSymbolLikeNamespaceKey(key)) {
             return super.getOwnProperty(thisObj, key);
@@ -288,7 +289,7 @@ public final class JSModuleNamespace extends JSNonProxy {
 
     @TruffleBoundary
     @Override
-    public boolean set(JSDynamicObject thisObj, Object key, Object value, Object receiver, boolean isStrict, Node encapsulatingNode) {
+    public boolean set(JSDynamicObject thisObj, Object key, Object value, Object receiver, boolean isStrict, @Nullable Node encapsulatingNode) {
         if (isStrict) {
             throw Errors.createTypeErrorNotExtensible(thisObj, key);
         }
@@ -297,7 +298,7 @@ public final class JSModuleNamespace extends JSNonProxy {
 
     @TruffleBoundary
     @Override
-    public boolean set(JSDynamicObject thisObj, long index, Object value, Object receiver, boolean isStrict, Node encapsulatingNode) {
+    public boolean set(JSDynamicObject thisObj, long index, Object value, Object receiver, boolean isStrict, @Nullable Node encapsulatingNode) {
         if (isStrict) {
             throw Errors.createTypeErrorNotExtensible(thisObj, Strings.fromLong(index));
         }

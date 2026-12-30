@@ -42,6 +42,9 @@ package com.oracle.truffle.js.nodes.binary;
 
 import java.util.Objects;
 
+import org.jspecify.annotations.Nullable;
+
+import com.oracle.truffle.api.CompilerDirectives.TruffleBoundary;
 import com.oracle.truffle.api.dsl.Executed;
 import com.oracle.truffle.api.frame.VirtualFrame;
 import com.oracle.truffle.api.instrumentation.Tag;
@@ -102,8 +105,9 @@ public abstract class JSLogicalNode extends JavaScriptNode implements ResumableN
         return getLeft().isResultAlwaysOfType(clazz) && getRight().isResultAlwaysOfType(clazz);
     }
 
+    @TruffleBoundary
     @Override
-    public String expressionToString() {
+    public @Nullable String expressionToString() {
         if (getLeft() != null && getRight() != null) {
             NodeInfo annotation = getClass().getAnnotation(NodeInfo.class);
             if (annotation != null && !annotation.shortName().isEmpty()) {
@@ -124,7 +128,7 @@ public abstract class JSLogicalNode extends JavaScriptNode implements ResumableN
     }
 
     @Override
-    public Object getNodeObject() {
+    public @Nullable Object getNodeObject() {
         NodeInfo annotation = getClass().getAnnotation(NodeInfo.class);
         if (annotation != null) {
             String shortName = annotation.shortName();

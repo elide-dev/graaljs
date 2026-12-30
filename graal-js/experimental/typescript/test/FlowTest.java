@@ -1,6 +1,7 @@
 package com.oracle.truffle.js.typescript;
 
 import java.util.List;
+import java.util.Objects;
 
 import org.graalvm.polyglot.Context;
 import org.graalvm.polyglot.PolyglotException;
@@ -187,7 +188,7 @@ final class FlowTest {
             context.eval(source);
             throw new AssertionError("Expected a TypeError for " + source.getCharacters());
         } catch (PolyglotException e) {
-            if (!e.isGuestException() || e.isSyntaxError() || !e.getMessage().contains("TypeError")) {
+            if (!e.isGuestException() || e.isSyntaxError() || !Objects.requireNonNull(e.getMessage()).contains("TypeError")) {
                 throw new AssertionError(source.getCharacters().toString(), e);
             }
         }

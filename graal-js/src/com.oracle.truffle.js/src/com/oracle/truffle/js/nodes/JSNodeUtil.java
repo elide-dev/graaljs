@@ -70,6 +70,8 @@ public final class JSNodeUtil {
         // this class should not be instantiated
     }
 
+    // The caller rewrites the specialization when it catches this exception.
+    @SuppressWarnings("TruffleDeoptLoop")
     public static SlowPathException slowPathException() {
         CompilerDirectives.transferToInterpreterAndInvalidate();
         return SLOW_PATH_EXCEPTION;

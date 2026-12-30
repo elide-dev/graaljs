@@ -42,6 +42,8 @@ package com.oracle.truffle.js.nodes.access;
 
 import java.util.Set;
 
+import org.jspecify.annotations.Nullable;
+
 import com.oracle.truffle.api.frame.VirtualFrame;
 import com.oracle.truffle.api.instrumentation.Tag;
 import com.oracle.truffle.js.nodes.JavaScriptNode;
@@ -54,23 +56,24 @@ import com.oracle.truffle.js.runtime.util.CompilableFunction;
 
 public class GetPrototypeFromConstructorNode extends JavaScriptNode {
     private final CompilableFunction<JSRealm, JSDynamicObject> intrinsicDefaultProto;
-    @Child private JavaScriptNode constructorNode;
+    @Child private @Nullable JavaScriptNode constructorNode;
     @Child private PropertyGetNode getPrototypeNode;
     @Child private IsJSObjectNode isObjectNode;
 
-    protected GetPrototypeFromConstructorNode(JSContext context, JavaScriptNode constructorNode, CompilableFunction<JSRealm, JSDynamicObject> intrinsicDefaultProto) {
+    protected GetPrototypeFromConstructorNode(JSContext context, @Nullable JavaScriptNode constructorNode, CompilableFunction<JSRealm, JSDynamicObject> intrinsicDefaultProto) {
         this.constructorNode = constructorNode;
         this.intrinsicDefaultProto = intrinsicDefaultProto;
         this.getPrototypeNode = PropertyGetNode.create(JSObject.PROTOTYPE, false, context);
         this.isObjectNode = IsJSObjectNode.create();
     }
 
-    public static GetPrototypeFromConstructorNode create(JSContext context, JavaScriptNode constructorNode, CompilableFunction<JSRealm, JSDynamicObject> intrinsicDefaultProto) {
+    public static GetPrototypeFromConstructorNode create(JSContext context, @Nullable JavaScriptNode constructorNode, CompilableFunction<JSRealm, JSDynamicObject> intrinsicDefaultProto) {
         return new GetPrototypeFromConstructorNode(context, constructorNode, intrinsicDefaultProto);
     }
 
     @Override
     public JSDynamicObject execute(VirtualFrame frame) {
+        assert constructorNode != null;
         Object constructor = constructorNode.execute(frame);
         return executeWithConstructor((JSDynamicObject) constructor);
     }
@@ -94,6 +97,6 @@ public class GetPrototypeFromConstructorNode extends JavaScriptNode {
 
     @Override
     protected JavaScriptNode copyUninitialized(Set<Class<? extends Tag>> materializedTags) {
-        return new GetPrototypeFromConstructorNode(getPrototypeNode.getContext(), cloneUninitialized(constructorNode, materializedTags), intrinsicDefaultProto);
+        return new GetPrototypeFromConstructorNode(getPrototypeNode.getContext(), cloneUninitializedOptional(constructorNode, materializedTags), intrinsicDefaultProto);
     }
 }

@@ -42,6 +42,8 @@ package com.oracle.truffle.js.runtime.builtins;
 
 import java.lang.ref.WeakReference;
 
+import org.jspecify.annotations.Nullable;
+
 import com.oracle.truffle.api.object.Shape;
 import com.oracle.truffle.api.strings.TruffleString;
 import com.oracle.truffle.js.builtins.WeakRefPrototypeBuiltins;
@@ -87,7 +89,7 @@ public final class JSWeakRef extends JSNonProxy implements JSConstructorFactory.
     }
 
     @Override
-    public Shape makeInitialShape(JSContext context, JSDynamicObject prototype) {
+    public Shape makeInitialShape(JSContext context, @Nullable JSDynamicObject prototype) {
         Shape initialShape = JSObjectUtil.getProtoChildShape(prototype, JSWeakRef.INSTANCE, context);
         return initialShape;
     }

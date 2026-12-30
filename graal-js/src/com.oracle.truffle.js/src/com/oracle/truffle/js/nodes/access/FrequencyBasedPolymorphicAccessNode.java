@@ -46,8 +46,11 @@ import java.util.HashMap;
 import java.util.Map;
 import java.util.concurrent.locks.Lock;
 
+import org.jspecify.annotations.Nullable;
+
 import com.oracle.truffle.api.CompilerAsserts;
 import com.oracle.truffle.api.CompilerDirectives;
+import com.oracle.truffle.api.CompilerDirectives.TruffleBoundary;
 import com.oracle.truffle.api.dsl.NeverDefault;
 import com.oracle.truffle.api.nodes.ExplodeLoop;
 import com.oracle.truffle.api.strings.TruffleString;
@@ -71,10 +74,16 @@ abstract class FrequencyBasedPolymorphicAccessNode<T extends PropertyCacheNode<?
      */
     private static final short MAX_SAMPLED_ACCESSES = 1000;
 
+    // Interpreter-only sampling state, updated under the node lock.
+    @SuppressWarnings("TruffleMutableNodeField")
     private int totalHits;
+    // Interpreter-only sampling state, updated under the node lock.
+    @SuppressWarnings("TruffleMutableNodeField")
     private short maxHitsPerKey;
     private final short size;
-    private Map<Object, HitsCount> hitsDistributionMap = new HashMap<>();
+    // Interpreter-only sampling state, updated under the node lock.
+    @SuppressWarnings("TruffleMutableNodeField")
+    private @Nullable Map<Object, HitsCount> hitsDistributionMap;
 
     private FrequencyBasedPolymorphicAccessNode(short size) {
         this.size = size;
@@ -85,6 +94,7 @@ abstract class FrequencyBasedPolymorphicAccessNode<T extends PropertyCacheNode<?
 
     protected abstract void setHighFrequencyNode(int position, Object key);
 
+    @TruffleBoundary
     protected final void interpreterSample(Object key) {
         if (hitsDistributionMap == null) {
             // already bailed out, no need to acquire the lock
@@ -182,6 +192,8 @@ abstract class FrequencyBasedPolymorphicAccessNode<T extends PropertyCacheNode<?
         protected final boolean strict;
         protected final boolean superProperty;
 
+        // Stateless non-adoptable singleton shared across contexts.
+        @SuppressWarnings("TruffleStaticContextState")
         private static final FrequencyBasedPropertySetNode DISABLED = new FrequencyBasedPropertySetNode(false, false, false, (short) 0);
 
         @NeverDefault
@@ -251,6 +263,8 @@ abstract class FrequencyBasedPolymorphicAccessNode<T extends PropertyCacheNode<?
 
         @Children private PropertyGetNode[] highFrequencyKeys;
 
+        // Stateless non-adoptable singleton shared across contexts.
+        @SuppressWarnings("TruffleStaticContextState")
         private static final FrequencyBasedPropertyGetNode DISABLED = new FrequencyBasedPropertyGetNode((short) 0);
 
         @NeverDefault
@@ -278,7 +292,7 @@ abstract class FrequencyBasedPolymorphicAccessNode<T extends PropertyCacheNode<?
             highFrequencyKeys[position] = insert(PropertyGetNode.create(key, getJSContext()));
         }
 
-        public Object executeFastGet(Object key, Object target, Object receiver, TruffleString.EqualNode equalsNode) {
+        public @Nullable Object executeFastGet(Object key, Object target, Object receiver, TruffleString.EqualNode equalsNode) {
             if (CompilerDirectives.inInterpreter()) {
                 interpreterSample(key);
             }
@@ -286,7 +300,7 @@ abstract class FrequencyBasedPolymorphicAccessNode<T extends PropertyCacheNode<?
         }
 
         @ExplodeLoop(kind = FULL_UNROLL_UNTIL_RETURN)
-        private Object readFromCaches(Object key, Object target, Object receiver, TruffleString.EqualNode equalsNode) {
+        private @Nullable Object readFromCaches(Object key, Object target, Object receiver, TruffleString.EqualNode equalsNode) {
             for (PropertyGetNode highFrequencyKey : highFrequencyKeys) {
                 if (highFrequencyKey == null) {
                     // subsequent slots must be null, too, since we fill in order and never remove.

@@ -40,6 +40,8 @@
  */
 package com.oracle.truffle.js.builtins;
 
+import org.jspecify.annotations.Nullable;
+
 import com.oracle.truffle.api.dsl.Specialization;
 import com.oracle.truffle.js.builtins.WeakRefPrototypeBuiltinsFactory.JSWeakRefDerefNodeGen;
 import com.oracle.truffle.js.nodes.function.JSBuiltin;
@@ -78,7 +80,7 @@ public final class WeakRefPrototypeBuiltins extends JSBuiltinsContainer.SwitchEn
     }
 
     @Override
-    protected Object createNode(JSContext context, JSBuiltin builtin, boolean construct, boolean newTarget, WeakRefPrototype builtinEnum) {
+    protected @Nullable Object createNode(JSContext context, JSBuiltin builtin, boolean construct, boolean newTarget, WeakRefPrototype builtinEnum) {
         switch (builtinEnum) {
             case deref:
                 return JSWeakRefDerefNodeGen.create(context, builtin, args().withThis().createArgumentNodes(context));

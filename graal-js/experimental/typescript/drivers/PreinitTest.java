@@ -41,7 +41,7 @@ public final class PreinitTest {
             try {
                 preinitialize.invoke(null);
             } catch (InvocationTargetException e) {
-                if (!failed || !e.getCause().toString().contains("aborted bake")) {
+                if (!failed || e.getCause() == null || !e.getCause().toString().contains("aborted bake")) {
                     throw e;
                 }
                 System.out.println("PASS failed realm hook aborted pre-initialization");
@@ -61,7 +61,7 @@ public final class PreinitTest {
                 context.enter();
                 try {
                     var env = TypeScriptLanguage.environment();
-                    if (env.isPreInitialization() || !"typed".equals(env.getOptions().get(TypeScriptLanguage.MODE)) ||
+                    if (env == null || env.isPreInitialization() || !"typed".equals(env.getOptions().get(TypeScriptLanguage.MODE)) ||
                                     !"runtime".equals(env.getOptions().get(TypeScriptLanguage.DIRECTORY))) {
                         throw new AssertionError("Stale TypeScript environment");
                     }

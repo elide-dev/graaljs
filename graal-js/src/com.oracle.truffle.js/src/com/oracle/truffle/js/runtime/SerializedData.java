@@ -50,6 +50,7 @@ import java.util.Map;
 import java.util.concurrent.atomic.AtomicInteger;
 
 import org.graalvm.collections.EconomicSet;
+import org.jspecify.annotations.Nullable;
 
 import com.oracle.truffle.api.interop.InteropException;
 import com.oracle.truffle.api.interop.InteropLibrary;
@@ -103,18 +104,18 @@ import com.oracle.truffle.js.runtime.util.TRegexUtil;
 public class SerializedData {
     private final List<Object> data = new ArrayList<>();
     private int nextId;
-    private Map<Object, Integer> memory;
+    private @Nullable Map<Object, Integer> memory;
 
     public SerializedData(Object value) {
         this(value, null);
     }
 
-    public SerializedData(Object value, EconomicSet<JSArrayBufferObject> transferSet) {
+    public SerializedData(Object value, @Nullable EconomicSet<JSArrayBufferObject> transferSet) {
         memory = new IdentityHashMap<>();
 
         int transferableCount = (transferSet == null) ? 0 : transferSet.size();
         data.add(transferableCount);
-        if (transferableCount != 0) {
+        if (transferSet != null && transferableCount != 0) {
             for (JSArrayBufferObject transferable : transferSet) {
                 if (transferable instanceof JSArrayBufferObject.Shared) {
                     throw Errors.createError("Cannot transfer SharedArrayBuffer");
@@ -125,7 +126,7 @@ public class SerializedData {
 
         serializeValue(value);
 
-        if (transferableCount != 0) {
+        if (transferSet != null && transferableCount != 0) {
             for (JSArrayBufferObject transferable : transferSet) {
                 JSArrayBuffer.detachArrayBuffer(transferable);
             }
@@ -144,6 +145,7 @@ public class SerializedData {
             throw couldNotBeClonedError(value);
         }
 
+        assert memory != null;
         Integer id = memory.get(value);
         if (id != null) {
             data.add(Type.Duplicate);
@@ -204,6 +206,7 @@ public class SerializedData {
     }
 
     private void assignId(Object value) {
+        assert memory != null;
         memory.put(value, nextId++);
     }
 
@@ -216,6 +219,9 @@ public class SerializedData {
             content = directBuffer.getByteBuffer();
         } else {
             content = ((JSArrayBufferObject.Interop) arrayBuffer).getInteropBuffer();
+        }
+        if (content == null) {
+            throw couldNotBeClonedError(arrayBuffer);
         }
         serializeArrayBufferImpl(content, arrayBuffer.getByteLength(), arrayBuffer.getMaxByteLength());
     }
@@ -247,12 +253,17 @@ public class SerializedData {
     }
 
     private void serializeArrayBuffer(JSArrayBufferObject arrayBuffer) {
+        if (arrayBuffer.isDetached()) {
+            throw couldNotBeClonedError(arrayBuffer);
+        }
         Object content;
         if (arrayBuffer instanceof JSArrayBufferObject.Heap heapBuffer) {
             byte[] original = heapBuffer.getByteArray();
+            assert original != null;
             content = Arrays.copyOf(original, original.length);
         } else if (arrayBuffer instanceof JSArrayBufferObject.Direct directBuffer) {
             ByteBuffer original = directBuffer.getByteBuffer();
+            assert original != null;
             ByteBuffer copy = ByteBuffer.allocateDirect(original.capacity());
             copy.put(0, original, 0, original.limit());
             content = copy;
@@ -341,7 +352,7 @@ public class SerializedData {
         Object message;
         PropertyDescriptor desc = JSObject.getOwnProperty(errorObject, Strings.MESSAGE);
         if (desc != null && desc.isDataDescriptor()) {
-            message = JSRuntime.toString(desc.getValue());
+            message = JSRuntime.toString(desc.getValueRequired());
         } else {
             message = Undefined.instance;
         }
@@ -454,8 +465,8 @@ public class SerializedData {
         Object content = iter.next();
         int byteLength = (int) iter.next();
         long maxByteLength = (Long) iter.next();
-        if (content instanceof byte[] || content == null) {
-            return JSArrayBuffer.createArrayBuffer(context, realm, (byte[]) content, byteLength, maxByteLength);
+        if (content instanceof byte[] bytes) {
+            return JSArrayBuffer.createArrayBuffer(context, realm, bytes, byteLength, maxByteLength);
         } else if (content instanceof ByteBuffer buffer) {
             return JSArrayBuffer.createDirectArrayBuffer(context, realm, buffer, byteLength, maxByteLength);
         } else {

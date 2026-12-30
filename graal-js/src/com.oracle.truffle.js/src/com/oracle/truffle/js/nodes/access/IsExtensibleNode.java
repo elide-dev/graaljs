@@ -40,6 +40,8 @@
  */
 package com.oracle.truffle.js.nodes.access;
 
+import org.jspecify.annotations.Nullable;
+
 import com.oracle.truffle.api.CompilerDirectives;
 import com.oracle.truffle.api.dsl.Cached;
 import com.oracle.truffle.api.dsl.Fallback;
@@ -74,7 +76,7 @@ public abstract class IsExtensibleNode extends JavaScriptBaseNode {
         return result;
     }
 
-    static Class<? extends JSNonProxyObject> getClassIfJSNonProxyObject(Object object) {
+    static @Nullable Class<? extends JSNonProxyObject> getClassIfJSNonProxyObject(Object object) {
         if (object instanceof JSNonProxyObject nonProxyObject) {
             return nonProxyObject.getClass();
         } else {

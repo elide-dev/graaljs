@@ -43,6 +43,8 @@ package com.oracle.truffle.js.runtime.builtins;
 import java.util.HashMap;
 import java.util.Map;
 
+import org.jspecify.annotations.Nullable;
+
 import com.oracle.truffle.api.CompilerDirectives.TruffleBoundary;
 import com.oracle.truffle.api.dsl.Cached;
 import com.oracle.truffle.api.dsl.Cached.Shared;
@@ -91,13 +93,13 @@ public class JSArgumentsObject extends JSArrayBase {
         }
 
         protected final int connectedArgumentCount;
-        protected Map<Long, Object> disconnectedIndices;
+        protected @Nullable Map<Long, Object> disconnectedIndices;
 
         public int getConnectedArgumentCount() {
             return connectedArgumentCount;
         }
 
-        public Map<Long, Object> getDisconnectedIndices() {
+        public @Nullable Map<Long, Object> getDisconnectedIndices() {
             assert JSAbstractArgumentsArray.hasDisconnectedIndices(this);
             return disconnectedIndices;
         }
@@ -171,7 +173,7 @@ public class JSArgumentsObject extends JSArrayBase {
         if (readNode == null) {
             result = JSObject.getOrDefault(this, index, this, Undefined.instance);
         } else {
-            result = readNode.executeWithTargetAndIndexOrDefault(this, index, Undefined.instance);
+            result = readNode.executeWithTargetAndIndex(this, index);
         }
         return exportNode.execute(result);
     }

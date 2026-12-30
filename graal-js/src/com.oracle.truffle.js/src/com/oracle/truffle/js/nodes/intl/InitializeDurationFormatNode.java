@@ -51,9 +51,12 @@ import static com.oracle.truffle.js.nodes.intl.GetDurationUnitOptionsNode.Unit.S
 import static com.oracle.truffle.js.nodes.intl.GetDurationUnitOptionsNode.Unit.WEEKS;
 import static com.oracle.truffle.js.nodes.intl.GetDurationUnitOptionsNode.Unit.YEARS;
 
+import com.oracle.truffle.api.dsl.Bind;
+import com.oracle.truffle.api.dsl.Cached;
 import com.oracle.truffle.api.dsl.NeverDefault;
 import com.oracle.truffle.api.dsl.Specialization;
-import com.oracle.truffle.api.profiles.BranchProfile;
+import com.oracle.truffle.api.nodes.Node;
+import com.oracle.truffle.api.profiles.InlinedBranchProfile;
 import com.oracle.truffle.js.nodes.JavaScriptBaseNode;
 import com.oracle.truffle.js.runtime.JSContext;
 import com.oracle.truffle.js.runtime.builtins.intl.JSDurationFormat;
@@ -82,7 +85,6 @@ public abstract class InitializeDurationFormatNode extends JavaScriptBaseNode {
 
     @Child GetNumberOptionNode getFractionalDigitsOption;
 
-    private final BranchProfile errorBranch = BranchProfile.create();
 
     protected InitializeDurationFormatNode(JSContext context) {
         this.canonicalizedLocaleList = JSToCanonicalizedLocaleListNode.create();
@@ -113,7 +115,9 @@ public abstract class InitializeDurationFormatNode extends JavaScriptBaseNode {
     }
 
     @Specialization
-    public JSDurationFormatObject initialize(JSDurationFormatObject durationFormat, Object locales, Object optionsArg) {
+    public JSDurationFormatObject initialize(JSDurationFormatObject durationFormat, Object locales, Object optionsArg,
+                    @Bind Node profileTarget,
+                    @Cached InlinedBranchProfile errorBranch) {
         JSDurationFormat.InternalState state = durationFormat.getInternalState();
 
         String[] requestedLocales = canonicalizedLocaleList.executeLanguageTags(locales);
@@ -123,7 +127,7 @@ public abstract class InitializeDurationFormatNode extends JavaScriptBaseNode {
 
         String numberingSystem = getNumberingSystemOption.executeValue(options);
         if (numberingSystem != null) {
-            IntlUtil.validateUnicodeLocaleIdentifierType(numberingSystem, errorBranch);
+            IntlUtil.validateUnicodeLocaleIdentifierType(numberingSystem, profileTarget, errorBranch);
         }
 
         state.resolveLocaleAndNumberingSystem(getJSContext(), requestedLocales, numberingSystem);

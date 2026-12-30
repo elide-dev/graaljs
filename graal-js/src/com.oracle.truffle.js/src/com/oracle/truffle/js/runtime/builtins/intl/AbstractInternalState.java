@@ -43,6 +43,8 @@ package com.oracle.truffle.js.runtime.builtins.intl;
 import java.util.Locale;
 import java.util.Objects;
 
+import org.jspecify.annotations.Nullable;
+
 import com.oracle.truffle.api.CompilerDirectives.TruffleBoundary;
 import com.oracle.truffle.js.runtime.JSContext;
 import com.oracle.truffle.js.runtime.util.IntlUtil;
@@ -52,12 +54,12 @@ import com.oracle.truffle.js.runtime.util.IntlUtil;
  * systems.
  */
 public abstract class AbstractInternalState {
-    protected Locale javaLocale;
-    protected String locale;
-    protected String numberingSystem;
+    protected @Nullable Locale javaLocale;
+    protected @Nullable String locale;
+    protected @Nullable String numberingSystem;
 
     @TruffleBoundary
-    public void resolveLocaleAndNumberingSystem(JSContext ctx, String[] locales, String numberingSystemOpt) {
+    public void resolveLocaleAndNumberingSystem(JSContext ctx, String[] locales, @Nullable String numberingSystemOpt) {
         Locale selectedLocale = IntlUtil.selectedLocale(ctx, locales);
         Locale strippedLocale = selectedLocale.stripExtensions();
         if (strippedLocale.toLanguageTag().equals(IntlUtil.UND)) {

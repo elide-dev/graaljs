@@ -42,6 +42,8 @@ package com.oracle.truffle.js.nodes.function;
 
 import java.util.Objects;
 
+import org.jspecify.annotations.Nullable;
+
 import com.oracle.truffle.js.runtime.JSContext;
 
 @FunctionalInterface
@@ -56,5 +58,5 @@ public interface BuiltinNodeFactory {
      *
      * @see #createNode(JSContext, JSBuiltin)
      */
-    Object createObject(JSContext context, JSBuiltin builtin);
+    @Nullable Object createObject(JSContext context, JSBuiltin builtin);
 }

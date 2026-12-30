@@ -5,6 +5,8 @@ import static com.oracle.truffle.js.typescript.TypeScript.require;
 import java.util.ArrayList;
 import java.util.List;
 
+import org.jspecify.annotations.Nullable;
+
 import com.oracle.js.parser.Token;
 import com.oracle.js.parser.TokenType;
 import com.oracle.js.parser.ir.BinaryNode;
@@ -81,7 +83,7 @@ record OxcParameters(Scope bodyScope, int length, int count, List<IdentNode> nam
         }
         var scope = hasExpressions ? Scope.createFunctionParameter(parent, flags) : Scope.createFunctionBody(parent, flags, true);
         List<IdentNode> names = hasExpressions || count == 0 ? List.of() : new ArrayList<>(count);
-        List<Statement> initializers = hasExpressions ? new ArrayList<>(count + 1) : null;
+        List<Statement> initializers = hasExpressions ? new ArrayList<>(count + 1) : List.of();
         item = first;
         for (int i = 0; i < count; i++, item += FormalParameter.SIZE) {
             boolean isRest = i == ordinary;
@@ -127,7 +129,7 @@ record OxcParameters(Scope bodyScope, int length, int count, List<IdentNode> nam
         return new OxcParameters(body, length, count, names, initializers);
     }
 
-    private static Expression value(OxcScript script, Scope scope, long token, int end, int index, boolean rest, long initializer, IdentNode id, int depth) {
+    private static Expression value(OxcScript script, Scope scope, long token, int end, int index, boolean rest, long initializer, @Nullable IdentNode id, int depth) {
         var argument = new ParameterNode(token, end, index, rest);
         if (initializer == 0) {
             return argument;
@@ -139,12 +141,13 @@ record OxcParameters(Scope bodyScope, int length, int count, List<IdentNode> nam
     }
 
     Block wrap(OxcScript script, long token, Block body) {
-        if (initializers == null) {
+        if (initializers.isEmpty()) {
             return body;
         }
         // Defaults see the parameter scope, including later bindings in their TDZ,
         // while the inner body is free to introduce its own local variables.
         var scope = bodyScope.getParent();
+        assert scope != null;
         script.finishFunctionScope(scope);
         scope.close();
         initializers.add(new BlockStatement(body.getFirstStatementLineNumber(), body));

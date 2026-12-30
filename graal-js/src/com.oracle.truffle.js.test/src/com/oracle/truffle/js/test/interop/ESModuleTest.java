@@ -74,6 +74,7 @@ import java.util.Deque;
 import java.util.LinkedHashMap;
 import java.util.List;
 import java.util.Map;
+import java.util.Objects;
 import java.util.Set;
 
 import org.graalvm.polyglot.Context;
@@ -81,6 +82,7 @@ import org.graalvm.polyglot.Source;
 import org.graalvm.polyglot.Value;
 import org.graalvm.polyglot.io.FileSystem;
 import org.graalvm.polyglot.io.IOAccess;
+import org.jspecify.annotations.Nullable;
 import org.junit.After;
 import org.junit.Assert;
 import org.junit.Assume;
@@ -106,7 +108,7 @@ public class ESModuleTest {
 
     @Parameter(value = 0) public boolean url;
 
-    private Path tempDir;
+    private @Nullable Path tempDir;
     private final Deque<Path> filesToDelete = new ArrayDeque<>();
 
     @After
@@ -257,7 +259,7 @@ public class ESModuleTest {
                 if (Files.exists(parent)) {
                     break;
                 } else {
-                    parent = parent.getParent();
+                    parent = Objects.requireNonNull(parent).getParent();
                 }
             }
             if (parent != null) {
@@ -309,7 +311,7 @@ public class ESModuleTest {
         return createContextWithIOAccess(null);
     }
 
-    private Context createContextWithIOAccess(FileSystem fileSystemOpt) {
+    private Context createContextWithIOAccess(@Nullable FileSystem fileSystemOpt) {
         var io = IOAccess.newBuilder();
         if (fileSystemOpt != null) {
             io.fileSystem(fileSystemOpt);

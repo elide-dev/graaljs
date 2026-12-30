@@ -47,6 +47,7 @@ import java.util.EnumSet;
 import java.util.concurrent.atomic.AtomicReference;
 
 import org.graalvm.polyglot.io.ByteSequence;
+import org.jspecify.annotations.Nullable;
 
 import com.oracle.truffle.api.Assumption;
 import com.oracle.truffle.api.CompilerAsserts;
@@ -55,6 +56,7 @@ import com.oracle.truffle.api.CompilerDirectives.CompilationFinal;
 import com.oracle.truffle.api.CompilerDirectives.TruffleBoundary;
 import com.oracle.truffle.api.Truffle;
 import com.oracle.truffle.api.TruffleFile;
+import com.oracle.truffle.api.TruffleSafepoint;
 import com.oracle.truffle.api.dsl.Bind;
 import com.oracle.truffle.api.dsl.Cached;
 import com.oracle.truffle.api.dsl.Cached.Exclusive;
@@ -483,7 +485,7 @@ public final class ConstructorBuiltins extends JSBuiltinsContainer.SwitchEnum<Co
     }
 
     @Override
-    protected Object createNode(JSContext context, JSBuiltin builtin, boolean construct, boolean newTarget, Constructor builtinEnum) {
+    protected @Nullable Object createNode(JSContext context, JSBuiltin builtin, boolean construct, boolean newTarget, Constructor builtinEnum) {
         switch (builtinEnum) {
             case Array:
                 return ConstructArrayNodeGen.create(context, builtin, newTarget, args().functionOrNewTarget(newTarget).varArgs().createArgumentNodes(context));
@@ -810,7 +812,7 @@ public final class ConstructorBuiltins extends JSBuiltinsContainer.SwitchEnum<Co
 
     public abstract static class ConstructWithNewTargetNode extends JSBuiltinNode {
         protected final boolean isNewTargetCase;
-        @Child private PropertyGetNode getPrototypeNode;
+        @Child private @Nullable PropertyGetNode getPrototypeNode;
 
         protected ConstructWithNewTargetNode(JSContext context, JSBuiltin builtin, boolean isNewTargetCase) {
             super(context, builtin);
@@ -844,6 +846,7 @@ public final class ConstructorBuiltins extends JSBuiltinsContainer.SwitchEnum<Co
         }
 
         private JSDynamicObject getPrototypeFromNewTarget(JSDynamicObject newTarget) {
+            assert getPrototypeNode != null;
             Object prototype = getPrototypeNode.getValue(newTarget);
             if (!JSRuntime.isObject(prototype)) {
                 prototype = getIntrinsicDefaultProto(getRealmFromNewTarget(newTarget));
@@ -865,7 +868,7 @@ public final class ConstructorBuiltins extends JSBuiltinsContainer.SwitchEnum<Co
             super(context, builtin, isNewTargetCase);
         }
 
-        @CompilationFinal private ConstructArrayAllocationSite arrayAllocationSite = createAllocationSite();
+        @CompilationFinal private @Nullable ConstructArrayAllocationSite arrayAllocationSite = createAllocationSite();
 
         protected static boolean isOneNumberArg(Object[] args) {
             return args.length == 1 && (JSRuntime.isNumber(args[0]) || args[0] instanceof Long);
@@ -954,21 +957,22 @@ public final class ConstructorBuiltins extends JSBuiltinsContainer.SwitchEnum<Co
                         @Cached @Exclusive InlinedBranchProfile isIntegerCase,
                         @Cached @Exclusive InlinedBranchProfile isDoubleCase,
                         @Cached @Exclusive InlinedBranchProfile isObjectCase,
-                        @Cached @Exclusive InlinedConditionProfile isLengthZero) {
+                        @Cached @Exclusive InlinedConditionProfile isLengthZero,
+                        @Bind Node profileTarget) {
             JSRealm realm = getRealm();
             JSDynamicObject proto = getPrototype(realm, newTarget);
-            if (isLengthZero.profile(this, args == null || args.length == 0)) {
+            if (isLengthZero.profile(profileTarget, args == null || args.length == 0)) {
                 return JSArray.create(getContext(), realm, proto, ScriptArray.createConstantEmptyArray(), args, 0);
             } else {
                 ArrayContentType type = ArrayLiteralNode.identifyPrimitiveContentType(args, false);
                 if (type == ArrayContentType.Integer) {
-                    isIntegerCase.enter(this);
+                    isIntegerCase.enter(profileTarget);
                     return JSArray.createZeroBasedIntArray(getContext(), realm, proto, ArrayLiteralNode.createIntArray(args));
                 } else if (type == ArrayContentType.Double) {
-                    isDoubleCase.enter(this);
+                    isDoubleCase.enter(profileTarget);
                     return JSArray.createZeroBasedDoubleArray(getContext(), realm, proto, ArrayLiteralNode.createDoubleArray(args));
                 } else {
-                    isObjectCase.enter(this);
+                    isObjectCase.enter(profileTarget);
                     return JSArray.create(getContext(), realm, proto, ConstantObjectArray.createConstantObjectArray(), args, args.length);
                 }
             }
@@ -995,6 +999,8 @@ public final class ConstructorBuiltins extends JSBuiltinsContainer.SwitchEnum<Co
             return prototype;
         }
 
+        // The allocation site belongs to a fresh clone that has not yet been published.
+        @SuppressWarnings("TruffleCompilationFinalWrite")
         @Override
         public JavaScriptNode copy() {
             ConstructArrayNode copy = (ConstructArrayNode) super.copy();
@@ -1002,7 +1008,7 @@ public final class ConstructorBuiltins extends JSBuiltinsContainer.SwitchEnum<Co
             return copy;
         }
 
-        private static ConstructArrayAllocationSite createAllocationSite() {
+        private static @Nullable ConstructArrayAllocationSite createAllocationSite() {
             return JSConfig.TrackArrayAllocationSites ? new ConstructArrayAllocationSite() : null;
         }
 
@@ -1013,7 +1019,7 @@ public final class ConstructorBuiltins extends JSBuiltinsContainer.SwitchEnum<Co
 
         private static final class ConstructArrayAllocationSite implements ArrayAllocationSite {
             private static final DynamicArray UNINIT_ARRAY_TYPE = ScriptArray.createConstantEmptyArray();
-            @CompilationFinal private DynamicArray concreteArrayType = UNINIT_ARRAY_TYPE;
+            @CompilationFinal private @Nullable DynamicArray concreteArrayType = UNINIT_ARRAY_TYPE;
             @CompilationFinal private Assumption assumption = Truffle.getRuntime().createAssumption("Array allocation site (untyped)");
 
             public boolean isTyped() {
@@ -1037,7 +1043,7 @@ public final class ConstructorBuiltins extends JSBuiltinsContainer.SwitchEnum<Co
             }
 
             @Override
-            public DynamicArray getInitialArrayType() {
+            public @Nullable DynamicArray getInitialArrayType() {
                 if (isTyped()) {
                     return concreteArrayType;
                 }
@@ -1053,8 +1059,9 @@ public final class ConstructorBuiltins extends JSBuiltinsContainer.SwitchEnum<Co
 
         @Specialization
         protected boolean callBoolean(Object value,
-                        @Cached(inline = true) JSToBooleanNode toBoolean) {
-            return toBoolean.executeBoolean(this, value);
+                        @Cached(inline = true) JSToBooleanNode toBoolean,
+                        @Bind Node profileTarget) {
+            return toBoolean.executeBoolean(profileTarget, value);
         }
     }
 
@@ -1065,8 +1072,9 @@ public final class ConstructorBuiltins extends JSBuiltinsContainer.SwitchEnum<Co
 
         @Specialization
         protected JSBooleanObject constructBoolean(JSDynamicObject newTarget, Object value,
-                        @Cached(inline = true) JSToBooleanNode toBoolean) {
-            boolean booleanValue = toBoolean.executeBoolean(this, value);
+                        @Cached(inline = true) JSToBooleanNode toBoolean,
+                        @Bind Node profileTarget) {
+            boolean booleanValue = toBoolean.executeBoolean(profileTarget, value);
             JSRealm realm = getRealm();
             JSDynamicObject proto = getPrototype(realm, newTarget);
             return JSBoolean.create(getContext(), realm, proto, booleanValue);
@@ -1126,7 +1134,8 @@ public final class ConstructorBuiltins extends JSBuiltinsContainer.SwitchEnum<Co
                         @CachedLibrary(limit = "InteropLibraryLimit") InteropLibrary interop,
                         @Cached InlinedConditionProfile stringOrNumberProfile,
                         @Cached JSToPrimitiveNode toPrimitiveNode,
-                        @Cached @Shared JSToDoubleNode toDoubleNode) {
+                        @Cached @Shared JSToDoubleNode toDoubleNode,
+                        @Bind Node profileTarget) {
             JSRealm realm = getRealm();
             Object arg0 = args[0];
             double rawDateValue;
@@ -1134,7 +1143,7 @@ public final class ConstructorBuiltins extends JSBuiltinsContainer.SwitchEnum<Co
                 rawDateValue = JSDate.getDateValueFromInstant(arg0, interop);
             } else {
                 Object value = toPrimitiveNode.executeHintDefault(arg0);
-                if (stringOrNumberProfile.profile(this, value instanceof TruffleString)) {
+                if (stringOrNumberProfile.profile(profileTarget, value instanceof TruffleString)) {
                     rawDateValue = parseDate(getContext(), realm, (TruffleString) value);
                 } else {
                     rawDateValue = toDoubleNode.executeDouble(value);
@@ -1207,7 +1216,8 @@ public final class ConstructorBuiltins extends JSBuiltinsContainer.SwitchEnum<Co
                         @Cached JSToIntegerWithTruncationNode toIntegerNode,
                         @Cached TruffleString.ToJavaStringNode toJavaString,
                         @Cached TruffleString.FromJavaStringNode fromJavaString,
-                        @Cached InlinedBranchProfile errorBranch) {
+                        @Cached InlinedBranchProfile errorBranch,
+                        @Bind Node profileTarget) {
             double y = toIntegerNode.executeDouble(isoYear);
             double m = toIntegerNode.executeDouble(isoMonth);
             double d = toIntegerNode.executeDouble(isoDay);
@@ -1218,11 +1228,11 @@ public final class ConstructorBuiltins extends JSBuiltinsContainer.SwitchEnum<Co
                 String calendarJLS = toJavaString.execute(calendarTS);
                 calendar = Strings.fromJavaString(fromJavaString, IntlUtil.canonicalizeCalendar(calendarJLS));
             } else {
-                errorBranch.enter(this);
+                errorBranch.enter(profileTarget);
                 throw Errors.createTypeErrorNotAString(calendarLike);
             }
             if (!TemporalUtil.isValidISODate(y, m, d)) {
-                errorBranch.enter(this);
+                errorBranch.enter(profileTarget);
                 throw TemporalErrors.createRangeErrorDateTimeOutsideRange();
             }
             JSRealm realm = getRealm();
@@ -1279,7 +1289,8 @@ public final class ConstructorBuiltins extends JSBuiltinsContainer.SwitchEnum<Co
                         @Cached JSToIntegerWithTruncationNode toIntegerNode,
                         @Cached TruffleString.ToJavaStringNode toJavaString,
                         @Cached TruffleString.FromJavaStringNode fromJavaString,
-                        @Cached InlinedBranchProfile errorBranch) {
+                        @Cached InlinedBranchProfile errorBranch,
+                        @Bind Node profileTarget) {
             int isoYear = toIntegerNode.executeIntOrThrow(yearObj);
             int isoMonth = toIntegerNode.executeIntOrThrow(monthObj);
             int isoDay = toIntegerNode.executeIntOrThrow(dayObj);
@@ -1298,17 +1309,17 @@ public final class ConstructorBuiltins extends JSBuiltinsContainer.SwitchEnum<Co
                 String calendarJLS = toJavaString.execute(calendarTS);
                 calendar = Strings.fromJavaString(fromJavaString, IntlUtil.canonicalizeCalendar(calendarJLS));
             } else {
-                errorBranch.enter(this);
+                errorBranch.enter(profileTarget);
                 throw Errors.createTypeErrorNotAString(calendarLike);
             }
 
             if (!TemporalUtil.isValidISODate(isoYear, isoMonth, isoDay)) {
-                errorBranch.enter(this);
+                errorBranch.enter(profileTarget);
                 throw TemporalErrors.createRangeErrorDateTimeOutsideRange();
             }
 
             if (!TemporalUtil.isValidTime(hour, minute, second, millisecond, microsecond, nanosecond)) {
-                errorBranch.enter(this);
+                errorBranch.enter(profileTarget);
                 throw TemporalErrors.createRangeErrorDateTimeOutsideRange();
             }
 
@@ -1370,7 +1381,8 @@ public final class ConstructorBuiltins extends JSBuiltinsContainer.SwitchEnum<Co
                         @Cached InlinedBranchProfile errorBranch,
                         @Cached JSToIntegerWithTruncationNode toInteger,
                         @Cached TruffleString.ToJavaStringNode toJavaString,
-                        @Cached TruffleString.FromJavaStringNode fromJavaString) {
+                        @Cached TruffleString.FromJavaStringNode fromJavaString,
+                        @Bind Node profileTarget) {
 
             Object referenceISODay = refISODay;
             if (referenceISODay == Undefined.instance) {
@@ -1385,12 +1397,12 @@ public final class ConstructorBuiltins extends JSBuiltinsContainer.SwitchEnum<Co
                 String calendarJLS = toJavaString.execute(calendarTS);
                 calendar = Strings.fromJavaString(fromJavaString, IntlUtil.canonicalizeCalendar(calendarJLS));
             } else {
-                errorBranch.enter(this);
+                errorBranch.enter(profileTarget);
                 throw Errors.createTypeErrorNotAString(calendarLike);
             }
             int ref = toInteger.executeIntOrThrow(referenceISODay);
             if (!TemporalUtil.isValidISODate(y, m, ref)) {
-                errorBranch.enter(this);
+                errorBranch.enter(profileTarget);
                 throw TemporalErrors.createRangeErrorYearMonthOutsideRange();
             }
             JSRealm realm = getRealm();
@@ -1416,7 +1428,8 @@ public final class ConstructorBuiltins extends JSBuiltinsContainer.SwitchEnum<Co
                         @Cached InlinedBranchProfile errorBranch,
                         @Cached JSToIntegerWithTruncationNode toInt,
                         @Cached TruffleString.ToJavaStringNode toJavaString,
-                        @Cached TruffleString.FromJavaStringNode fromJavaString) {
+                        @Cached TruffleString.FromJavaStringNode fromJavaString,
+                        @Bind Node profileTarget) {
             int m = toInt.executeIntOrThrow(isoMonth);
             int d = toInt.executeIntOrThrow(isoDay);
 
@@ -1427,7 +1440,7 @@ public final class ConstructorBuiltins extends JSBuiltinsContainer.SwitchEnum<Co
                 String calendarJLS = IntlUtil.canonicalizeCalendar(toJavaString.execute(calendarTS));
                 calendar = Strings.fromJavaString(fromJavaString, calendarJLS);
             } else {
-                errorBranch.enter(this);
+                errorBranch.enter(profileTarget);
                 throw Errors.createTypeErrorNotAString(calendarParam);
             }
 
@@ -1439,7 +1452,7 @@ public final class ConstructorBuiltins extends JSBuiltinsContainer.SwitchEnum<Co
             }
 
             if (!TemporalUtil.isValidISODate(y, m, d)) {
-                errorBranch.enter(this);
+                errorBranch.enter(profileTarget);
                 throw TemporalErrors.createRangeErrorMonthDayOutsideRange();
             }
 
@@ -1462,10 +1475,11 @@ public final class ConstructorBuiltins extends JSBuiltinsContainer.SwitchEnum<Co
 
         @Specialization
         protected JSDynamicObject constructTemporalInstant(JSDynamicObject newTarget, Object epochNanoseconds,
-                        @Cached InlinedBranchProfile errorBranch) {
+                        @Cached InlinedBranchProfile errorBranch,
+                        @Bind Node profileTarget) {
             BigInt bi = JSRuntime.toBigInt(epochNanoseconds);
             if (!TemporalUtil.isValidEpochNanoseconds(bi)) {
-                errorBranch.enter(this);
+                errorBranch.enter(profileTarget);
                 throw TemporalErrors.createRangeErrorInvalidNanoseconds();
             }
             JSRealm realm = getRealm();
@@ -1490,20 +1504,21 @@ public final class ConstructorBuiltins extends JSBuiltinsContainer.SwitchEnum<Co
                         @Cached JSToBigIntNode toBigIntNode,
                         @Cached TruffleString.ToJavaStringNode toJavaString,
                         @Cached TruffleString.FromJavaStringNode fromJavaString,
-                        @Cached InlinedBranchProfile errorBranch) {
+                        @Cached InlinedBranchProfile errorBranch,
+                        @Bind Node profileTarget) {
             BigInt ns = toBigIntNode.executeBigInteger(epochNanoseconds);
             if (!TemporalUtil.isValidEpochNanoseconds(ns)) {
-                errorBranch.enter(this);
+                errorBranch.enter(profileTarget);
                 throw TemporalErrors.createRangeErrorInvalidNanoseconds();
             }
             if (!(timeZoneLike instanceof TruffleString)) {
-                errorBranch.enter(this);
+                errorBranch.enter(profileTarget);
                 throw Errors.createTypeErrorNotAString(timeZoneLike);
             }
 
             JSTemporalParserRecord timeZoneParse = TemporalUtil.parseTemporalTimeZoneIdentifier((TruffleString) timeZoneLike);
             if (timeZoneParse == null) {
-                errorBranch.enter(this);
+                errorBranch.enter(profileTarget);
                 throw TemporalErrors.createRangeErrorInvalidTimeZoneString();
             }
 
@@ -1513,7 +1528,7 @@ public final class ConstructorBuiltins extends JSBuiltinsContainer.SwitchEnum<Co
             } else {
                 timeZone = TemporalUtil.getAvailableNamedTimeZoneIdentifier(timeZoneParse.getTimeZoneIANAName(), getContext().getLanguageOptions().zoneRulesBasedTimeZones());
                 if (timeZone == null) {
-                    errorBranch.enter(this);
+                    errorBranch.enter(profileTarget);
                     throw TemporalErrors.createRangeErrorInvalidTimeZoneString();
                 }
             }
@@ -1525,7 +1540,7 @@ public final class ConstructorBuiltins extends JSBuiltinsContainer.SwitchEnum<Co
                 String calendarJLS = toJavaString.execute(calendarTS);
                 calendar = Strings.fromJavaString(fromJavaString, IntlUtil.canonicalizeCalendar(calendarJLS));
             } else {
-                errorBranch.enter(this);
+                errorBranch.enter(profileTarget);
                 throw Errors.createTypeErrorNotAString(calendarLike);
             }
 
@@ -1548,13 +1563,13 @@ public final class ConstructorBuiltins extends JSBuiltinsContainer.SwitchEnum<Co
             this.isCall = isCall;
         }
 
-        @Child private JSToStringNode patternToStringNode;
-        @Child private JSToStringNode flagsToStringNode;
-        @Child private CompileRegexNode compileRegexNode;
-        @Child private CreateRegExpNode createRegExpNode;
-        @Child private PropertyGetNode getConstructorNode;
-        @Child private PropertyGetNode getSourceNode;
-        @Child private PropertyGetNode getFlagsNode;
+        @Child private @Nullable JSToStringNode patternToStringNode;
+        @Child private @Nullable JSToStringNode flagsToStringNode;
+        @Child private @Nullable CompileRegexNode compileRegexNode;
+        @Child private @Nullable CreateRegExpNode createRegExpNode;
+        @Child private @Nullable PropertyGetNode getConstructorNode;
+        @Child private @Nullable PropertyGetNode getSourceNode;
+        @Child private @Nullable PropertyGetNode getFlagsNode;
 
         @SuppressWarnings("truffle-static-method")
         @Specialization
@@ -2201,11 +2216,12 @@ public final class ConstructorBuiltins extends JSBuiltinsContainer.SwitchEnum<Co
         @Specialization
         protected final JSFunctionObject constructFunction(JSDynamicObject newTarget, Object[] args,
                         @Cached InlinedConditionProfile hasArgsProfile,
-                        @Cached InlinedConditionProfile hasParamsProfile) {
+                        @Cached InlinedConditionProfile hasParamsProfile,
+                        @Bind Node profileTarget) {
             int argc = args.length;
             TruffleString[] params;
             TruffleString body;
-            if (hasArgsProfile.profile(this, argc > 0)) {
+            if (hasArgsProfile.profile(profileTarget, argc > 0)) {
                 params = new TruffleString[argc - 1];
                 for (int i = 0; i < argc - 1; i++) {
                     params[i] = toStringNode.executeString(args[i]);
@@ -2215,7 +2231,7 @@ public final class ConstructorBuiltins extends JSBuiltinsContainer.SwitchEnum<Co
                 params = new TruffleString[0];
                 body = Strings.EMPTY_STRING;
             }
-            TruffleString paramList = hasParamsProfile.profile(this, argc > 1) ? join(params) : Strings.EMPTY_STRING;
+            TruffleString paramList = hasParamsProfile.profile(profileTarget, argc > 1) ? join(params) : Strings.EMPTY_STRING;
             assert isCallerSensitive();
             Node callNode = EvalNode.findCallNode(getRealm());
             String sourceName = EvalNode.formatEvalOrigin(callNode, getContext(), Evaluator.FUNCTION_SOURCE_NAME);
@@ -2269,7 +2285,7 @@ public final class ConstructorBuiltins extends JSBuiltinsContainer.SwitchEnum<Co
             this.context = context;
         }
 
-        protected abstract JSFunctionObject executeFunction(String paramList, String body, String sourceName, ScriptOrModule activeScriptOrModule);
+        protected abstract JSFunctionObject executeFunction(String paramList, String body, String sourceName, @Nullable ScriptOrModule activeScriptOrModule);
 
         protected static boolean equals(String a, String b) {
             return a.equals(b);
@@ -2282,7 +2298,7 @@ public final class ConstructorBuiltins extends JSBuiltinsContainer.SwitchEnum<Co
 
         @SuppressWarnings("unused")
         @Specialization(guards = {"equals(cachedParamList, paramList)", "equals(cachedBody, body)", "equals(cachedSourceName, sourceName)"}, limit = "1")
-        protected final JSFunctionObject doCached(String paramList, String body, String sourceName, ScriptOrModule activeScriptOrModule,
+        protected final JSFunctionObject doCached(String paramList, String body, String sourceName, @Nullable ScriptOrModule activeScriptOrModule,
                         @Cached(value = "paramList") String cachedParamList,
                         @Cached(value = "body") String cachedBody,
                         @Cached(value = "sourceName") String cachedSourceName,
@@ -2297,7 +2313,7 @@ public final class ConstructorBuiltins extends JSBuiltinsContainer.SwitchEnum<Co
         }
 
         @Specialization(replaces = "doCached")
-        protected final JSFunctionObject doUncached(String paramList, String body, String sourceName, ScriptOrModule activeScriptOrModule,
+        protected final JSFunctionObject doUncached(String paramList, String body, String sourceName, @Nullable ScriptOrModule activeScriptOrModule,
                         @Cached("createCache()") LRUCache<CachedSourceKey, CachedScript> cache) {
             CachedSourceKey key = new CachedSourceKey(paramList, body, sourceName, activeScriptOrModule);
             ScriptNode cached = cacheLookup(cache, key);
@@ -2310,7 +2326,7 @@ public final class ConstructorBuiltins extends JSBuiltinsContainer.SwitchEnum<Co
         }
 
         @TruffleBoundary
-        protected ScriptNode cacheLookup(LRUCache<CachedSourceKey, CachedScript> cache, CachedSourceKey sourceKey) {
+        protected @Nullable ScriptNode cacheLookup(LRUCache<CachedSourceKey, CachedScript> cache, CachedSourceKey sourceKey) {
             synchronized (cache) {
                 CachedScript entry = cache.get(sourceKey);
                 return entry == null ? null : entry.reuse();
@@ -2318,7 +2334,7 @@ public final class ConstructorBuiltins extends JSBuiltinsContainer.SwitchEnum<Co
         }
 
         @TruffleBoundary(transferToInterpreterOnException = false)
-        protected final ScriptNode parseFunction(String paramList, String body, String sourceName, ScriptOrModule activeScriptOrModule) {
+        protected final ScriptNode parseFunction(String paramList, String body, String sourceName, @Nullable ScriptOrModule activeScriptOrModule) {
             CompilerAsserts.neverPartOfCompilation();
             return context.getEvaluator().parseFunction(context, paramList, body, generatorFunction, asyncFunction, sourceName, activeScriptOrModule);
         }
@@ -2343,7 +2359,7 @@ public final class ConstructorBuiltins extends JSBuiltinsContainer.SwitchEnum<Co
          * only after reuse. Both lookup and promotion are protected by the cache lock.
          */
         protected static final class CachedScript extends WeakReference<ScriptNode> {
-            private ScriptNode retained;
+            private @Nullable ScriptNode retained;
 
             CachedScript(ScriptNode script, boolean reused) {
                 super(script);
@@ -2352,7 +2368,7 @@ public final class ConstructorBuiltins extends JSBuiltinsContainer.SwitchEnum<Co
                 }
             }
 
-            ScriptNode reuse() {
+            @Nullable ScriptNode reuse() {
                 if (retained == null) {
                     retained = get();
                 }
@@ -2364,7 +2380,7 @@ public final class ConstructorBuiltins extends JSBuiltinsContainer.SwitchEnum<Co
             return new AssumedValue<>("parsedFunction", null);
         }
 
-        protected record CachedSourceKey(String paramList, String body, String sourceName, ScriptOrModule activeScriptOrModule) {
+        protected record CachedSourceKey(String paramList, String body, String sourceName, @Nullable ScriptOrModule activeScriptOrModule) {
         }
     }
 
@@ -2421,13 +2437,14 @@ public final class ConstructorBuiltins extends JSBuiltinsContainer.SwitchEnum<Co
                         @Cached @Shared JSToIndexNode toIndexNode,
                         @Cached @Shared GetArrayBufferMaxByteLengthOption getMaxByteLengthOption,
                         @Cached @Shared InlinedBranchProfile errorBranch,
-                        @CachedLibrary(limit = "InteropLibraryLimit") @Shared @SuppressWarnings("unused") InteropLibrary bufferInterop) {
+                        @CachedLibrary(limit = "InteropLibraryLimit") @Shared @SuppressWarnings("unused") @Nullable InteropLibrary bufferInterop,
+                        @Bind Node profileTarget) {
             long byteLength = toIndexNode.executeLong(length);
             long maxByteLength = getMaxByteLengthOption.execute(options);
 
             boolean allocatingResizableBuffer = (maxByteLength != JSArrayBuffer.FIXED_LENGTH);
             if (allocatingResizableBuffer && (byteLength > maxByteLength)) {
-                errorBranch.enter(this);
+                errorBranch.enter(profileTarget);
                 throw Errors.createRangeError("byteLength exceeds maxByteLength");
             }
 
@@ -2435,7 +2452,7 @@ public final class ConstructorBuiltins extends JSBuiltinsContainer.SwitchEnum<Co
             JSDynamicObject proto = getPrototype(realm, newTarget);
 
             if (Math.max(maxByteLength, byteLength) > getContext().getLanguageOptions().maxTypedArrayLength()) {
-                errorBranch.enter(this);
+                errorBranch.enter(profileTarget);
                 throw Errors.createRangeError("Array buffer allocation failed");
             }
             int byteLengthInt = (int) byteLength;
@@ -2459,14 +2476,15 @@ public final class ConstructorBuiltins extends JSBuiltinsContainer.SwitchEnum<Co
         protected JSDynamicObject constructFromJSArrayBuffer(JSDynamicObject newTarget, JSArrayBufferObject length, Object options,
                         @Cached @Shared JSToIndexNode toIndexNode,
                         @Cached @Shared GetArrayBufferMaxByteLengthOption getMaxByteLengthOption,
-                        @Cached @Shared InlinedBranchProfile errorBranch) {
-            return constructFromLength(newTarget, length, options, toIndexNode, getMaxByteLengthOption, errorBranch, null);
+                        @Cached @Shared InlinedBranchProfile errorBranch,
+                        @Bind Node profileTarget) {
+            return constructFromLength(newTarget, length, options, toIndexNode, getMaxByteLengthOption, errorBranch, null, profileTarget);
         }
 
         @Specialization(guards = {"!isJSAbstractBuffer(buffer)", "bufferInterop.hasBufferElements(buffer)"})
         protected JSDynamicObject constructFromInteropBuffer(JSDynamicObject newTarget, Object buffer, @SuppressWarnings("unused") Object options,
                         @Cached @Shared InlinedBranchProfile errorBranch,
-                        @CachedLibrary(limit = "InteropLibraryLimit") @Shared @SuppressWarnings("unused") InteropLibrary bufferInterop) {
+                        @CachedLibrary(limit = "InteropLibraryLimit") @Shared @SuppressWarnings("unused") @Nullable InteropLibrary bufferInterop) {
             getBufferSizeSafe(buffer, bufferInterop, this, errorBranch);
             JSRealm realm = getRealm();
             JSDynamicObject proto = getPrototype(realm, newTarget);
@@ -2478,8 +2496,9 @@ public final class ConstructorBuiltins extends JSBuiltinsContainer.SwitchEnum<Co
             return useShared ? realm.getSharedArrayBufferPrototype() : realm.getArrayBufferPrototype();
         }
 
-        static int getBufferSizeSafe(Object buffer, InteropLibrary bufferInterop, Node node, InlinedBranchProfile errorBranch) {
+        static int getBufferSizeSafe(Object buffer, @Nullable InteropLibrary bufferInterop, Node node, InlinedBranchProfile errorBranch) {
             try {
+                assert bufferInterop != null;
                 long bufferSize = bufferInterop.getBufferSize(buffer);
                 if (bufferSize < 0 || bufferSize > Integer.MAX_VALUE) {
                     errorBranch.enter(node);
@@ -2520,7 +2539,7 @@ public final class ConstructorBuiltins extends JSBuiltinsContainer.SwitchEnum<Co
             return constructErrorImpl(newTarget, message == Undefined.instance ? null : toStringNode.executeString(message), options, realm, proto);
         }
 
-        private JSDynamicObject constructErrorImpl(JSDynamicObject newTarget, TruffleString messageOpt, Object options, JSRealm realm, JSDynamicObject proto) {
+        private JSDynamicObject constructErrorImpl(JSDynamicObject newTarget, @Nullable TruffleString messageOpt, Object options, JSRealm realm, JSDynamicObject proto) {
             JSErrorObject errorObj = JSError.createErrorObject(getContext(), realm, errorType, proto);
 
             int stackTraceLimit = stackTraceLimitNode.executeInt();
@@ -2550,7 +2569,7 @@ public final class ConstructorBuiltins extends JSBuiltinsContainer.SwitchEnum<Co
         @Child private ErrorStackTraceLimitNode stackTraceLimitNode;
         @Child private InitErrorObjectNode initErrorObjectNode;
         @Child private DynamicObject.PutNode setMessage;
-        @Child private InstallErrorCauseNode installErrorCauseNode;
+        @Child private @Nullable InstallErrorCauseNode installErrorCauseNode;
 
         public ConstructAggregateErrorNode(JSContext context, JSBuiltin builtin, boolean isNewTargetCase) {
             super(context, builtin, isNewTargetCase);
@@ -2563,7 +2582,8 @@ public final class ConstructorBuiltins extends JSBuiltinsContainer.SwitchEnum<Co
         protected JSDynamicObject constructError(JSDynamicObject newTarget, Object errorsObj, Object messageObj, Object options,
                         @Cached JSToStringNode toStringNode,
                         @Cached(inline = true) GetIteratorNode getIteratorNode,
-                        @Cached IterableToListNode iterableToListNode) {
+                        @Cached IterableToListNode iterableToListNode,
+                        @Bind Node profileTarget) {
             JSContext context = getContext();
             JSRealm realm = getRealm();
             JSDynamicObject proto = getPrototype(realm, newTarget);
@@ -2584,7 +2604,7 @@ public final class ConstructorBuiltins extends JSBuiltinsContainer.SwitchEnum<Co
                 installErrorCause(errorObj, options);
             }
 
-            IteratorRecord iterator = getIteratorNode.execute(this, errorsObj);
+            IteratorRecord iterator = getIteratorNode.execute(profileTarget, errorsObj);
             SimpleArrayList<Object> errors = iterableToListNode.execute(iterator);
             JSArrayObject errorsArray = JSArray.createConstantObjectArray(context, getRealm(), errors.toArray());
 
@@ -2771,7 +2791,7 @@ public final class ConstructorBuiltins extends JSBuiltinsContainer.SwitchEnum<Co
                         InlinedConditionProfile byteLengthCondition,
                         JSToIndexNode offsetToIndexNode,
                         JSToIndexNode lengthToIndexNode,
-                        InteropLibrary bufferInterop) {
+                        @Nullable InteropLibrary bufferInterop) {
             long offset = offsetToIndexNode.executeLong(byteOffset);
 
             checkDetachedBuffer(arrayBuffer, errorBranch);
@@ -2904,12 +2924,13 @@ public final class ConstructorBuiltins extends JSBuiltinsContainer.SwitchEnum<Co
         @Specialization
         protected final JSObject constructJSProxy(Object target, Object handler,
                         @Cached InlinedConditionProfile targetNonObject,
-                        @Cached InlinedConditionProfile handlerNonObject) {
-            if (targetNonObject.profile(this, !JSGuards.isTruffleObject(target) || target instanceof Symbol || target == Undefined.instance || target == Null.instance ||
+                        @Cached InlinedConditionProfile handlerNonObject,
+                        @Bind Node profileTarget) {
+            if (targetNonObject.profile(profileTarget, !JSGuards.isTruffleObject(target) || target instanceof Symbol || target == Undefined.instance || target == Null.instance ||
                             target instanceof TruffleString || target instanceof SafeInteger || target instanceof BigInt)) {
                 throw Errors.createTypeError("target expected to be an object");
             }
-            if (handlerNonObject.profile(this, !JSGuards.isJSObject(handler))) {
+            if (handlerNonObject.profile(profileTarget, !JSGuards.isJSObject(handler))) {
                 throw Errors.createTypeError("handler expected to be an object");
             }
             JSDynamicObject handlerObj = (JSDynamicObject) handler;
@@ -2949,11 +2970,11 @@ public final class ConstructorBuiltins extends JSBuiltinsContainer.SwitchEnum<Co
             super(context, builtin, isNewTargetCase);
         }
 
-        @Child private IteratorCloseNode iteratorCloseNode;
-        @Child private IteratorValueNode getIteratorValueNode;
-        @Child private IteratorStepNode iteratorStepNode;
-        @Child private JSFunctionCallNode callAdderNode;
-        @Child private PropertyGetNode getAdderFnNode;
+        @Child private @Nullable IteratorCloseNode iteratorCloseNode;
+        @Child private @Nullable IteratorValueNode getIteratorValueNode;
+        @Child private @Nullable IteratorStepNode iteratorStepNode;
+        @Child private @Nullable JSFunctionCallNode callAdderNode;
+        @Child private @Nullable PropertyGetNode getAdderFnNode;
 
         protected void iteratorCloseAbrupt(IteratorRecord iterator) {
             if (iteratorCloseNode == null) {
@@ -3029,6 +3050,7 @@ public final class ConstructorBuiltins extends JSBuiltinsContainer.SwitchEnum<Co
             IteratorRecord iter = getIteratorNode.execute(node, iterable);
 
             while (true) {
+                TruffleSafepoint.poll(this);
                 Object next = iteratorStep(iter);
                 if (next == Boolean.FALSE) {
                     break;
@@ -3369,6 +3391,8 @@ public final class ConstructorBuiltins extends JSBuiltinsContainer.SwitchEnum<Co
         @Child ExportByteSourceNode exportByteSourceNode;
         @Child WebAssemblyCompileOptionsNode compileOptionsNode;
         @Child WebAssemblyModuleDecodeNode moduleDecodeNode;
+        // The WebAssembly compile options API accepts a BranchProfile.
+        @SuppressWarnings("TruffleLegacyProfile")
         private final BranchProfile errorBranch = BranchProfile.create();
 
         public ConstructWebAssemblyModuleNode(JSContext context, JSBuiltin builtin, boolean newTargetCase) {
@@ -3474,9 +3498,10 @@ public final class ConstructorBuiltins extends JSBuiltinsContainer.SwitchEnum<Co
                         @Cached JSToStringNode toStringNode,
                         @Cached TruffleString.ToJavaStringNode toJavaString,
                         @Cached InlinedConditionProfile isShared,
-                        @Cached InlinedBranchProfile errorBranch) {
+                        @Cached InlinedBranchProfile errorBranch,
+                        @Bind Node profileTarget) {
             if (!isObjectNode.executeBoolean(descriptor)) {
-                errorBranch.enter(this);
+                errorBranch.enter(profileTarget);
                 throw Errors.createTypeError("WebAssembly.Memory(): Argument 0 must be a memory descriptor", this);
             }
             Object address = getAddressNode.getValue(descriptor);
@@ -3487,18 +3512,18 @@ public final class ConstructorBuiltins extends JSBuiltinsContainer.SwitchEnum<Co
             } else if ("i64".equals(addressType)) {
                 addressType64 = true;
             } else {
-                errorBranch.enter(this);
+                errorBranch.enter(profileTarget);
                 throw Errors.createTypeError("WebAssembly.Memory(): Descriptor property 'address' must be 'i32' or 'i64'", this);
             }
             Object initial = getInitialNode.getValue(descriptor);
             if (initial == Undefined.instance) {
-                errorBranch.enter(this);
+                errorBranch.enter(profileTarget);
                 throw Errors.createTypeError("WebAssembly.Memory(): Property 'initial' is required", this);
             }
             long initialSize = toInitialSizeNode.execute(initial, addressType64);
             long memorySizeLimit = addressType64 ? JSWebAssemblyMemory.MAX_MEMORY_64_SIZE : JSWebAssemblyMemory.MAX_MEMORY_SIZE;
             if (Long.compareUnsigned(initialSize, memorySizeLimit) > 0) {
-                errorBranch.enter(this);
+                errorBranch.enter(profileTarget);
                 throw Errors.createRangeErrorFormat("WebAssembly.Memory(): Property 'initial': value %s is above the upper bound %d", this,
                                 JSRuntime.longToUnsignedString(initialSize), memorySizeLimit);
             }
@@ -3509,20 +3534,20 @@ public final class ConstructorBuiltins extends JSBuiltinsContainer.SwitchEnum<Co
             } else {
                 declaredMaximum = toMaximumSizeNode.execute(maximum, addressType64);
                 if (Long.compareUnsigned(initialSize, declaredMaximum) > 0) {
-                    errorBranch.enter(this);
+                    errorBranch.enter(profileTarget);
                     throw Errors.createRangeErrorFormat("WebAssembly.Memory(): Property 'maximum': value %s is below the lower bound %s", this,
                                     JSRuntime.longToUnsignedString(declaredMaximum), JSRuntime.longToUnsignedString(initialSize));
                 }
                 if (Long.compareUnsigned(declaredMaximum, memorySizeLimit) > 0) {
-                    errorBranch.enter(this);
+                    errorBranch.enter(profileTarget);
                     throw Errors.createRangeErrorFormat("WebAssembly.Memory(): Property 'maximum': value %s is above the upper bound %d", this,
                                     JSRuntime.longToUnsignedString(declaredMaximum), memorySizeLimit);
                 }
             }
             Boolean shared = getSharedNode.executeValue(descriptor);
-            boolean sharedBoolean = isShared.profile(this, Boolean.TRUE.equals(shared));
+            boolean sharedBoolean = isShared.profile(profileTarget, Boolean.TRUE.equals(shared));
             if (sharedBoolean && maximum == Undefined.instance) {
-                errorBranch.enter(this);
+                errorBranch.enter(profileTarget);
                 throw Errors.createTypeError("WebAssembly.Memory(): Property 'maximum' is required for shared memory", this);
             }
             JSRealm realm = getRealm();
@@ -3531,7 +3556,7 @@ public final class ConstructorBuiltins extends JSBuiltinsContainer.SwitchEnum<Co
                 Object createMemory = realm.getWASMMemAlloc();
                 wasmMemory = memAllocLib.execute(createMemory, initialSize, declaredMaximum, sharedBoolean, addressType64);
             } catch (AbstractTruffleException tex) {
-                errorBranch.enter(this);
+                errorBranch.enter(profileTarget);
                 throw createCouldNotAllocateMemoryError(tex);
             } catch (InteropException ex) {
                 throw Errors.shouldNotReachHere(ex);
@@ -3547,7 +3572,7 @@ public final class ConstructorBuiltins extends JSBuiltinsContainer.SwitchEnum<Co
 
         @TruffleBoundary
         private JSException createCouldNotAllocateMemoryError(AbstractTruffleException cause) {
-            return Errors.createRangeErrorFormat("WebAssembly.Memory(): %s", this, cause.getMessage());
+            return Errors.createRangeErrorFormat("WebAssembly.Memory(): %s", this, String.valueOf(cause.getMessage()));
         }
 
     }
@@ -3661,11 +3686,12 @@ public final class ConstructorBuiltins extends JSBuiltinsContainer.SwitchEnum<Co
                         @Cached(inline = true) JSToBooleanNode toBooleanNode,
                         @Cached JSToStringNode toStringNode,
                         @Cached TruffleString.ToJavaStringNode toJavaString,
-                        @Cached ToWebAssemblyValueNode toWebAssemblyValueNode) {
+                        @Cached ToWebAssemblyValueNode toWebAssemblyValueNode,
+                        @Bind Node profileTarget) {
             if (!isObjectNode.executeBoolean(descriptor)) {
                 throw Errors.createTypeError("WebAssembly.Global(): Argument 0 must be a global descriptor", this);
             }
-            boolean mutable = toBooleanNode.executeBoolean(this, getMutableNode.getValue(descriptor));
+            boolean mutable = toBooleanNode.executeBoolean(profileTarget, getMutableNode.getValue(descriptor));
             String valueTypeStr = toJavaString.execute(toStringNode.executeString(getValueNode.getValue(descriptor)));
             WebAssemblyType valueType = WebAssemblyType.lookupValueType(valueTypeStr);
             if (valueType == null) {
@@ -3723,19 +3749,20 @@ public final class ConstructorBuiltins extends JSBuiltinsContainer.SwitchEnum<Co
                         @Cached(parameters = "getContext()") ReadElementNode readElementNode,
                         @Cached JSToStringNode toStringNode,
                         @Cached TruffleString.ToJavaStringNode toJavaString,
-                        @Cached InlinedBranchProfile errorBranch) {
+                        @Cached InlinedBranchProfile errorBranch,
+                        @Bind Node profileTarget) {
             if (!isObjectNode.executeBoolean(options)) {
-                errorBranch.enter(this);
+                errorBranch.enter(profileTarget);
                 throw Errors.createTypeError("WebAssembly.Tag(): Argument 0 must be a tag type", this);
             }
             Object parameters = getParameters.getValue(options);
             if (!isObjectNode.executeBoolean(parameters)) {
-                errorBranch.enter(this);
+                errorBranch.enter(profileTarget);
                 throw Errors.createTypeError("WebAssembly.Tag(): Argument 0 must be a tag type with 'parameters'", this);
             }
             Object length = getLength.getValueOrDefault(parameters, null);
             if (length == null) {
-                errorBranch.enter(this);
+                errorBranch.enter(profileTarget);
                 throw Errors.createTypeError("WebAssembly.Tag(): Argument 0 contains parameters without 'length'", this);
             }
             long lengthAsLong = toLengthNode.executeLong(length);
@@ -3750,7 +3777,7 @@ public final class ConstructorBuiltins extends JSBuiltinsContainer.SwitchEnum<Co
                 String valueTypeStr = toJavaString.execute(toStringNode.executeString(valueTypeRaw));
                 WebAssemblyType valueType = WebAssemblyType.lookupValueType(valueTypeStr);
                 if (valueType == null) {
-                    errorBranch.enter(this);
+                    errorBranch.enter(profileTarget);
                     throw Errors.createTypeError("WebAssembly.Tag(): Parameter type must be a WebAssembly value type (i32, i64, f32, f64, v128, anyfunc, externref)", this);
                 }
                 parameterTypes[i] = valueType;
@@ -3799,40 +3826,41 @@ public final class ConstructorBuiltins extends JSBuiltinsContainer.SwitchEnum<Co
                         @Cached(inline = true) JSToBooleanNode toBooleanNode,
                         @Cached ErrorStackTraceLimitNode stackTraceLimitNode,
                         @Cached ToWebAssemblyValueNode toWebAssemblyValueNode,
-                        @Cached InlinedBranchProfile errorBranch) {
+                        @Cached InlinedBranchProfile errorBranch,
+                        @Bind Node profileTarget) {
             if (!(exceptionTag instanceof JSWebAssemblyTagObject exnTagObj)) {
-                errorBranch.enter(this);
+                errorBranch.enter(profileTarget);
                 throw Errors.createTypeError("WebAssembly.Exception(): Argument 0 must be a WebAssembly tag", this);
             }
             final JSRealm realm = getRealm();
             if (exceptionTag == realm.getJSTagObj()) {
-                errorBranch.enter(this);
+                errorBranch.enter(profileTarget);
                 throw Errors.createTypeError("WebAssembly.Exception(): Argument 0 cannot be WebAssembly.JSTag", this);
             }
             Object length = getLength.getValueOrDefault(payload, null);
             if (length == null) {
-                errorBranch.enter(this);
+                errorBranch.enter(profileTarget);
                 throw Errors.createTypeError("WebAssembly.Exception(): Exception values argument has no length", this);
             }
             int size;
             try {
                 size = Math.toIntExact(toLengthNode.executeLong(length));
             } catch (ArithmeticException e) {
-                errorBranch.enter(this);
+                errorBranch.enter(profileTarget);
                 throw Errors.createRangeError("WebAssembly.Exception(): Too many exception values", this);
             }
             if (size != exnTagObj.parameterTypes().length) {
-                errorBranch.enter(this);
+                errorBranch.enter(profileTarget);
                 throw Errors.createTypeError("WebAssembly.Exception(): Number of exception values does not match signature length", this);
             }
             Object[] wasmPayload = new Object[size];
             for (int i = 0; i < size; i++) {
                 WebAssemblyType type = exnTagObj.parameterTypes()[i];
                 if (type == WebAssemblyType.v128) {
-                    errorBranch.enter(this);
+                    errorBranch.enter(profileTarget);
                     throw Errors.createTypeError("WebAssembly.Exception(): Invalid type v128", this);
                 } else if (type == WebAssemblyType.exnref) {
-                    errorBranch.enter(this);
+                    errorBranch.enter(profileTarget);
                     throw Errors.createTypeError("WebAssembly.Exception(): Invalid type exnref", this);
                 }
                 wasmPayload[i] = toWebAssemblyValueNode.execute(readElementNode.executeWithTargetAndIndex(payload, i), type);
@@ -3843,11 +3871,11 @@ public final class ConstructorBuiltins extends JSBuiltinsContainer.SwitchEnum<Co
 
             if (options != Undefined.instance) {
                 if (!isObjectNode.executeBoolean(options)) {
-                    errorBranch.enter(this);
+                    errorBranch.enter(profileTarget);
                     throw Errors.createTypeError("WebAssembly.Exception(): Argument 2 is not an object", this);
                 }
                 Object traceStack = getTraceStack.getValue(options);
-                if (toBooleanNode.executeBoolean(this, traceStack)) {
+                if (toBooleanNode.executeBoolean(profileTarget, traceStack)) {
                     exnObj.setStack(captureStackTrace(exnObj, stackTraceLimitNode.executeInt(), newTarget, realm));
                 }
             }
@@ -3928,7 +3956,7 @@ public final class ConstructorBuiltins extends JSBuiltinsContainer.SwitchEnum<Co
         }
 
         @TruffleBoundary
-        private static String codeFromFileName(JSRealm realm, Object fileNameParam) {
+        private static @Nullable String codeFromFileName(JSRealm realm, Object fileNameParam) {
             if (fileNameParam instanceof TruffleString fileName) {
                 try {
                     TruffleFile file = GlobalBuiltins.resolveRelativeFilePath(Strings.toJavaString(fileName), realm.getEnv());
@@ -3950,7 +3978,7 @@ public final class ConstructorBuiltins extends JSBuiltinsContainer.SwitchEnum<Co
         }
 
         @TruffleBoundary
-        private static String codeFromFunction(JSRealm realm, Object functionParam, Object arguments) {
+        private static @Nullable String codeFromFunction(JSRealm realm, Object functionParam, Object arguments) {
             if (!JSFunction.isJSFunction(functionParam)) {
                 return null;
             }

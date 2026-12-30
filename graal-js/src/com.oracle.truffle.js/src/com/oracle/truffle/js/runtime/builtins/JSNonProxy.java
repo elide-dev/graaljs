@@ -43,6 +43,8 @@ package com.oracle.truffle.js.runtime.builtins;
 import java.util.ArrayList;
 import java.util.List;
 
+import org.jspecify.annotations.Nullable;
+
 import com.oracle.truffle.api.CompilerAsserts;
 import com.oracle.truffle.api.CompilerDirectives.TruffleBoundary;
 import com.oracle.truffle.api.nodes.Node;
@@ -107,7 +109,7 @@ public abstract class JSNonProxy extends JSClass {
      */
     @TruffleBoundary
     @Override
-    public Object getOwnHelper(JSDynamicObject store, Object thisObj, Object key, Node encapsulatingNode) {
+    public @Nullable Object getOwnHelper(JSDynamicObject store, Object thisObj, Object key, @Nullable Node encapsulatingNode) {
         Property entry = DefinePropertyUtil.getPropertyByKey(store, key);
         if (entry != null) {
             return JSProperty.getValue(entry, store, thisObj, encapsulatingNode);
@@ -121,13 +123,13 @@ public abstract class JSNonProxy extends JSClass {
      */
     @TruffleBoundary
     @Override
-    public Object getOwnHelper(JSDynamicObject store, Object thisObj, long index, Node encapsulatingNode) {
+    public @Nullable Object getOwnHelper(JSDynamicObject store, Object thisObj, long index, @Nullable Node encapsulatingNode) {
         return getOwnHelper(store, thisObj, Strings.fromLong(index), encapsulatingNode);
     }
 
     @TruffleBoundary
     @Override
-    public Object getHelper(JSDynamicObject store, Object thisObj, Object key, Node encapsulatingNode) {
+    public @Nullable Object getHelper(JSDynamicObject store, Object thisObj, Object key, @Nullable Node encapsulatingNode) {
         Object value = getOwnHelper(store, thisObj, key, encapsulatingNode);
         if (value != null || JSRuntime.isPrivateSymbol(key)) {
             return value;
@@ -137,7 +139,7 @@ public abstract class JSNonProxy extends JSClass {
     }
 
     @TruffleBoundary
-    private static Object getPropertyHelperGeneric(Object thisObj, JSDynamicObject store, Object key, Node encapsulatingNode) {
+    private static @Nullable Object getPropertyHelperGeneric(Object thisObj, JSDynamicObject store, Object key, @Nullable Node encapsulatingNode) {
         JSDynamicObject prototype = JSObject.getPrototype(store);
         if (prototype != Null.instance) {
             return JSObject.getJSClass(prototype).getHelper(prototype, thisObj, key, encapsulatingNode);
@@ -147,7 +149,7 @@ public abstract class JSNonProxy extends JSClass {
 
     @TruffleBoundary
     @Override
-    public Object getHelper(JSDynamicObject store, Object thisObj, long index, Node encapsulatingNode) {
+    public @Nullable Object getHelper(JSDynamicObject store, Object thisObj, long index, @Nullable Node encapsulatingNode) {
         Object value = getOwnHelper(store, thisObj, index, encapsulatingNode);
         if (value != null) {
             return value;
@@ -157,7 +159,7 @@ public abstract class JSNonProxy extends JSClass {
     }
 
     @TruffleBoundary
-    private static Object getPropertyHelperGeneric(Object thisObj, JSDynamicObject store, long index, Node encapsulatingNode) {
+    private static @Nullable Object getPropertyHelperGeneric(Object thisObj, JSDynamicObject store, long index, @Nullable Node encapsulatingNode) {
         JSDynamicObject prototype = JSObject.getPrototype(store);
         if (prototype != Null.instance) {
             return JSObject.getJSClass(prototype).getHelper(prototype, thisObj, index, encapsulatingNode);
@@ -166,7 +168,7 @@ public abstract class JSNonProxy extends JSClass {
     }
 
     @Override
-    public Object getMethodHelper(JSDynamicObject store, Object thisObj, Object name, Node encapsulatingNode) {
+    public @Nullable Object getMethodHelper(JSDynamicObject store, Object thisObj, Object name, @Nullable Node encapsulatingNode) {
         return getHelper(store, thisObj, name, encapsulatingNode);
     }
 
@@ -276,17 +278,17 @@ public abstract class JSNonProxy extends JSClass {
 
     @TruffleBoundary
     @Override
-    public boolean set(JSDynamicObject thisObj, long index, Object value, Object receiver, boolean isStrict, Node encapsulatingNode) {
+    public boolean set(JSDynamicObject thisObj, long index, Object value, Object receiver, boolean isStrict, @Nullable Node encapsulatingNode) {
         return ordinarySetIndex(thisObj, index, value, receiver, isStrict, encapsulatingNode);
     }
 
     @TruffleBoundary
     @Override
-    public boolean set(JSDynamicObject thisObj, Object key, Object value, Object receiver, boolean isStrict, Node encapsulatingNode) {
+    public boolean set(JSDynamicObject thisObj, Object key, Object value, Object receiver, boolean isStrict, @Nullable Node encapsulatingNode) {
         return ordinarySet(thisObj, key, value, receiver, isStrict, encapsulatingNode);
     }
 
-    protected static boolean ordinarySetIndex(JSDynamicObject thisObj, long index, Object value, Object receiver, boolean isStrict, Node encapsulatingNode) {
+    protected static boolean ordinarySetIndex(JSDynamicObject thisObj, long index, Object value, Object receiver, boolean isStrict, @Nullable Node encapsulatingNode) {
         Object key = Strings.fromLong(index);
         if (receiver != thisObj) {
             // OrdinarySet: set the property on the receiver instead
@@ -299,7 +301,7 @@ public abstract class JSNonProxy extends JSClass {
         return setPropertySlow(thisObj, key, value, receiver, isStrict, true, encapsulatingNode);
     }
 
-    protected static boolean ordinarySet(JSDynamicObject thisObj, Object key, Object value, Object receiver, boolean isStrict, Node encapsulatingNode) {
+    protected static boolean ordinarySet(JSDynamicObject thisObj, Object key, Object value, Object receiver, boolean isStrict, @Nullable Node encapsulatingNode) {
         if (receiver != thisObj) {
             // OrdinarySet: set the property on the receiver instead
             return ordinarySetWithReceiver(thisObj, key, value, receiver, isStrict, encapsulatingNode);
@@ -311,7 +313,7 @@ public abstract class JSNonProxy extends JSClass {
         return setPropertySlow(thisObj, key, value, receiver, isStrict, false, encapsulatingNode);
     }
 
-    protected static boolean ordinarySetWithReceiver(JSDynamicObject target, Object key, Object value, Object receiver, boolean isStrict, Node encapsulatingNode) {
+    protected static boolean ordinarySetWithReceiver(JSDynamicObject target, Object key, Object value, Object receiver, boolean isStrict, @Nullable Node encapsulatingNode) {
         assert JSRuntime.isPropertyKey(key);
         PropertyDescriptor descriptor = JSObject.getOwnProperty(target, key);
         boolean result = performOrdinarySetWithOwnDescriptor(target, key, value, receiver, descriptor, isStrict, encapsulatingNode);
@@ -320,7 +322,7 @@ public abstract class JSNonProxy extends JSClass {
     }
 
     @TruffleBoundary
-    protected static boolean performOrdinarySetWithOwnDescriptor(JSDynamicObject target, Object key, Object value, Object receiver, PropertyDescriptor desc, boolean isStrict, Node encapsulatingNode) {
+    protected static boolean performOrdinarySetWithOwnDescriptor(JSDynamicObject target, Object key, Object value, Object receiver, @Nullable PropertyDescriptor desc, boolean isStrict, @Nullable Node encapsulatingNode) {
         PropertyDescriptor descriptor = desc;
         if (descriptor == null) {
             JSDynamicObject parent = JSObject.getPrototype(target);
@@ -378,7 +380,7 @@ public abstract class JSNonProxy extends JSClass {
     }
 
     @TruffleBoundary
-    protected static boolean setPropertySlow(JSDynamicObject thisObj, Object key, Object value, Object receiver, boolean isStrict, boolean isIndex, Node encapsulatingNode) {
+    protected static boolean setPropertySlow(JSDynamicObject thisObj, Object key, Object value, Object receiver, boolean isStrict, boolean isIndex, @Nullable Node encapsulatingNode) {
         // check prototype chain for accessors
         assert JSRuntime.isPropertyKey(key);
         JSDynamicObject current = JSObject.getPrototype(thisObj);
@@ -436,10 +438,10 @@ public abstract class JSNonProxy extends JSClass {
         return true;
     }
 
-    protected static boolean invokeAccessorPropertySetter(PropertyDescriptor desc, JSDynamicObject thisObj, Object key, Object value, Object receiver, boolean isStrict, Node encapsulatingNode) {
+    protected static boolean invokeAccessorPropertySetter(PropertyDescriptor desc, JSDynamicObject thisObj, Object key, Object value, Object receiver, boolean isStrict, @Nullable Node encapsulatingNode) {
         CompilerAsserts.neverPartOfCompilation();
         assert desc.isAccessorDescriptor();
-        Object setter = desc.getSet();
+        Object setter = desc.getSetterRequired();
         if (setter != Undefined.instance) {
             JSRuntime.call(setter, receiver, new Object[]{value}, encapsulatingNode);
             return true;
@@ -464,14 +466,14 @@ public abstract class JSNonProxy extends JSClass {
     }
 
     @Override
-    public PropertyDescriptor getOwnProperty(JSDynamicObject thisObj, Object key) {
+    public @Nullable PropertyDescriptor getOwnProperty(JSDynamicObject thisObj, Object key) {
         return ordinaryGetOwnProperty(thisObj, key);
     }
 
     /**
      * 9.1.5.1 OrdinaryGetOwnProperty (O, P).
      */
-    public static PropertyDescriptor ordinaryGetOwnProperty(JSDynamicObject thisObj, Object key) {
+    public static @Nullable PropertyDescriptor ordinaryGetOwnProperty(JSDynamicObject thisObj, Object key) {
         assert JSRuntime.isPropertyKey(key);
         Property prop = thisObj.getShape().getProperty(key);
         if (prop == null) {
@@ -522,6 +524,7 @@ public abstract class JSNonProxy extends JSClass {
             }
         }
         if (changedCount == 1) {
+            assert lastChanged != null;
             int newFlags = applyIntegrityLevelPropertyFlags(lastChanged.getFlags(), freeze);
             JSDynamicObject.setPropertyFlags(thisObj, lastChanged.getKey(), newFlags);
         } else if (changedCount > 1) {

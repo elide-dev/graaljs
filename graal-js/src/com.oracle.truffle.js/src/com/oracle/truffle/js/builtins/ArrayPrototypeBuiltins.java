@@ -46,6 +46,9 @@ import static com.oracle.truffle.js.runtime.builtins.JSAbstractArray.arraySetArr
 
 import java.util.Arrays;
 import java.util.Comparator;
+import java.util.Objects;
+
+import org.jspecify.annotations.Nullable;
 
 import com.oracle.truffle.api.CompilerDirectives;
 import com.oracle.truffle.api.CompilerDirectives.CompilationFinal;
@@ -282,7 +285,7 @@ public final class ArrayPrototypeBuiltins extends JSBuiltinsContainer.SwitchEnum
     }
 
     @Override
-    protected Object createNode(JSContext context, JSBuiltin builtin, boolean construct, boolean newTarget, ArrayPrototype builtinEnum) {
+    protected @Nullable Object createNode(JSContext context, JSBuiltin builtin, boolean construct, boolean newTarget, ArrayPrototype builtinEnum) {
         switch (builtinEnum) {
             case push:
                 return JSArrayPushNodeGen.create(context, builtin, args().withThis().createArgumentNodes(context));
@@ -372,11 +375,11 @@ public final class ArrayPrototypeBuiltins extends JSBuiltinsContainer.SwitchEnum
     public abstract static class BasicArrayOperation extends JSBuiltinNode {
 
         protected final boolean isTypedArrayImplementation; // for reusing array code on TypedArrays
-        @Child private JSToObjectNode toObjectNode;
-        @Child private JSGetLengthNode getLengthNode;
-        @Child private TypedArrayLengthNode typedArrayLengthNode;
-        @Child private ArraySpeciesConstructorNode arraySpeciesCreateNode;
-        @Child private IsCallableNode isCallableNode;
+        @Child private @Nullable JSToObjectNode toObjectNode;
+        @Child private @Nullable JSGetLengthNode getLengthNode;
+        @Child private @Nullable TypedArrayLengthNode typedArrayLengthNode;
+        @Child private @Nullable ArraySpeciesConstructorNode arraySpeciesCreateNode;
+        @Child private @Nullable IsCallableNode isCallableNode;
         protected final BranchProfile errorBranch = BranchProfile.create();
 
         public BasicArrayOperation(JSContext context, JSBuiltin builtin, boolean isTypedArrayImplementation) {
@@ -480,9 +483,9 @@ public final class ArrayPrototypeBuiltins extends JSBuiltinsContainer.SwitchEnum
     public static class ArraySpeciesConstructorNode extends JavaScriptBaseNode {
         private final boolean isTypedArrayImplementation; // for reusing array code on TypedArrays
         @Child private JSFunctionCallNode constructorCall;
-        @Child private ArraySpeciesCreateNode arraySpeciesCreate;
-        @Child private SpeciesConstructorNode speciesConstructor;
-        @Child private TypedArrayLengthNode typedArrayLengthNode;
+        @Child private @Nullable ArraySpeciesCreateNode arraySpeciesCreate;
+        @Child private @Nullable SpeciesConstructorNode speciesConstructor;
+        @Child private @Nullable TypedArrayLengthNode typedArrayLengthNode;
         private final BranchProfile errorBranch = BranchProfile.create();
 
         protected ArraySpeciesConstructorNode(boolean isTypedArrayImplementation) {
@@ -562,6 +565,7 @@ public final class ArrayPrototypeBuiltins extends JSBuiltinsContainer.SwitchEnum
                 throw Errors.createTypeErrorOutOfBoundsTypedArray();
             }
             if (args.length == 1 && JSRuntime.isNumber(args[0])) {
+                assert typedArrayLengthNode != null;
                 if (typedArrayLengthNode.execute(null, newTypedArray, context) < JSRuntime.doubleValue((Number) args[0])) {
                     errorBranch.enter();
                     throw Errors.createTypeError("invalid TypedArray created");
@@ -620,15 +624,15 @@ public final class ArrayPrototypeBuiltins extends JSBuiltinsContainer.SwitchEnum
 
         protected static final boolean THROW_ERROR = true;
 
-        @Child private JSSetLengthNode setLengthNode;
-        @Child private WriteElementNode writeNode;
-        @Child private WriteElementNode writeOwnNode;
-        @Child private ReadElementNode readNode;
-        @Child private JSHasPropertyNode hasPropertyNode;
-        @Child private JSArrayNextElementIndexNode nextElementIndexNode;
-        @Child private JSArrayPreviousElementIndexNode previousElementIndexNode;
+        @Child private @Nullable JSSetLengthNode setLengthNode;
+        @Child private @Nullable WriteElementNode writeNode;
+        @Child private @Nullable WriteElementNode writeOwnNode;
+        @Child private @Nullable ReadElementNode readNode;
+        @Child private @Nullable JSHasPropertyNode hasPropertyNode;
+        @Child private @Nullable JSArrayNextElementIndexNode nextElementIndexNode;
+        @Child private @Nullable JSArrayPreviousElementIndexNode previousElementIndexNode;
 
-        @Child private ArrayCreateNode arrayCreateNode;
+        @Child private @Nullable ArrayCreateNode arrayCreateNode;
 
         protected void setLength(Object thisObject, int length) {
             // Keep the length unboxed while letting the interpreter specialize every array type
@@ -763,7 +767,7 @@ public final class ArrayPrototypeBuiltins extends JSBuiltinsContainer.SwitchEnum
             this(context, builtin, false);
         }
 
-        @Child private JSToIntegerAsLongNode toIntegerAsLongNode;
+        @Child private @Nullable JSToIntegerAsLongNode toIntegerAsLongNode;
 
         protected long toIntegerAsLong(Object target) {
             if (toIntegerAsLongNode == null) {
@@ -892,10 +896,11 @@ public final class ArrayPrototypeBuiltins extends JSBuiltinsContainer.SwitchEnum
         @Specialization
         protected Object popGeneric(Object thisObj,
                         @Cached("create(getContext())") DeleteAndSetLengthNode deleteAndSetLength,
-                        @Cached InlinedConditionProfile lengthIsZero) {
+                        @Cached InlinedConditionProfile lengthIsZero,
+                        @Bind Node profileTarget) {
             final Object thisObject = toObject(thisObj);
             final long length = getLength(thisObject);
-            if (lengthIsZero.profile(this, length > 0)) {
+            if (lengthIsZero.profile(profileTarget, length > 0)) {
                 long newLength = length - 1;
                 Object result = read(thisObject, newLength);
                 deleteAndSetLength.executeVoid(thisObject, newLength);
@@ -945,8 +950,9 @@ public final class ArrayPrototypeBuiltins extends JSBuiltinsContainer.SwitchEnum
         protected void setLength(JSObject object, long longLength,
                         @Shared @Cached("create(THROW_ERROR)") DeletePropertyNode deletePropertyNode,
                         @Shared @Cached("createSetLengthProperty()") PropertySetNode setLengthProperty,
-                        @Cached(inline = true) LongToIntOrDoubleNode indexToNumber) {
-            Object boxedLength = indexToNumber.fromIndex(this, longLength);
+                        @Cached(inline = true) LongToIntOrDoubleNode indexToNumber,
+                        @Bind Node profileTarget) {
+            Object boxedLength = indexToNumber.fromIndex(profileTarget, longLength);
             deletePropertyNode.executeEvaluated(object, boxedLength);
             setLengthProperty.setValue(object, boxedLength);
         }
@@ -973,7 +979,8 @@ public final class ArrayPrototypeBuiltins extends JSBuiltinsContainer.SwitchEnum
                         @Cached JSToIntegerAsLongNode toIntegerAsLong,
                         @Cached InlinedConditionProfile sizeIsZero,
                         @Cached InlinedConditionProfile offsetProfile1,
-                        @Cached InlinedConditionProfile offsetProfile2) {
+                        @Cached InlinedConditionProfile offsetProfile2,
+                        @Bind Node profileTarget) {
             Object thisArrayObj = toObject(thisObj);
             long len = getLength(thisArrayObj);
             long startPos = begin != Undefined.instance ? JSRuntime.getOffset(toIntegerAsLong.executeLong(begin), len, this, offsetProfile1) : 0;
@@ -987,8 +994,8 @@ public final class ArrayPrototypeBuiltins extends JSBuiltinsContainer.SwitchEnum
 
             long size = startPos <= endPos ? endPos - startPos : 0;
             Object resultArray = getArraySpeciesConstructorNode().createEmptyContainer(thisArrayObj, size);
-            if (sizeIsZero.profile(this, size > 0)) {
-                forEachIndexCall(thisArrayObj, null, startPos, startPos, endPos, resultArray);
+            if (sizeIsZero.profile(profileTarget, size > 0)) {
+                forEachIndexCall(thisArrayObj, Undefined.instance, startPos, startPos, endPos, resultArray);
             }
             setLength(resultArray, size);
             return resultArray;
@@ -1010,7 +1017,7 @@ public final class ArrayPrototypeBuiltins extends JSBuiltinsContainer.SwitchEnum
         }
 
         @Override
-        protected CallbackNode makeCallbackNode() {
+        protected @Nullable CallbackNode makeCallbackNode() {
             return null;
         }
     }
@@ -1037,15 +1044,16 @@ public final class ArrayPrototypeBuiltins extends JSBuiltinsContainer.SwitchEnum
                         @Shared @Cached("createIsSealed()") @SuppressWarnings("unused") TestArrayNode isSealedNode,
                         @Shared @Cached ShiftJSArrayNode shiftJSArrayNode,
                         @Shared @Cached InlinedConditionProfile lengthIsZero,
-                        @Shared @Cached InlinedConditionProfile lengthLargerOne) {
+                        @Shared @Cached InlinedConditionProfile lengthLargerOne,
+                        @Bind Node profileTarget) {
             long len = getLength(thisObj);
 
-            if (lengthIsZero.profile(this, len == 0)) {
+            if (lengthIsZero.profile(profileTarget, len == 0)) {
                 setLength(thisObj, 0);
                 return Undefined.instance;
             } else {
                 Object firstElement = read(thisObj, 0);
-                if (lengthLargerOne.profile(this, len > 1)) {
+                if (lengthLargerOne.profile(profileTarget, len > 1)) {
                     arraySetArrayType(thisObj, shiftJSArrayNode.execute(this, thisObj, arrayGetArrayType(thisObj)));
                 }
                 setLength(thisObj, len - 1);
@@ -1075,9 +1083,10 @@ public final class ArrayPrototypeBuiltins extends JSBuiltinsContainer.SwitchEnum
                         @Shared @Cached("createHasHolesOrUnused()") @SuppressWarnings("unused") TestArrayNode hasHolesNode,
                         @Shared @Cached("createIsSealed()") @SuppressWarnings("unused") TestArrayNode isSealedNode,
                         @Shared @Cached("create(THROW_ERROR)") DeletePropertyNode deletePropertyNode,
-                        @Shared @Cached InlinedConditionProfile lengthIsZero) {
+                        @Shared @Cached InlinedConditionProfile lengthIsZero,
+                        @Bind Node profileTarget) {
             long len = getLength(thisObj);
-            if (lengthIsZero.profile(this, len > 0)) {
+            if (lengthIsZero.profile(profileTarget, len > 0)) {
                 Object firstElement = read(thisObj, 0);
 
                 for (long i = 0; i < len - 1; i++) {
@@ -1102,12 +1111,14 @@ public final class ArrayPrototypeBuiltins extends JSBuiltinsContainer.SwitchEnum
                         @Shared @Cached("create(THROW_ERROR)") DeletePropertyNode deletePropertyNode,
                         @Shared @Cached InlinedConditionProfile lengthIsZero,
                         @Cached("create(getContext())") JSArrayFirstElementIndexNode firstElementIndexNode,
-                        @Cached("create(getContext())") JSArrayLastElementIndexNode lastElementIndexNode) {
+                        @Cached("create(getContext())") JSArrayLastElementIndexNode lastElementIndexNode,
+                        @Bind Node profileTarget) {
             long len = getLength(thisObj);
-            if (lengthIsZero.profile(this, len > 0)) {
+            if (lengthIsZero.profile(profileTarget, len > 0)) {
                 Object firstElement = read(thisObj, 0);
                 long count = 0;
                 for (long i = firstElementIndexNode.executeLong(thisObj, len); i <= lastElementIndexNode.executeLong(thisObj, len); i = nextElementIndex(thisObj, i, len)) {
+                    TruffleSafepoint.poll(this);
                     if (i > 0) {
                         write(thisObj, i - 1, read(thisObj, i));
                     }
@@ -1128,11 +1139,12 @@ public final class ArrayPrototypeBuiltins extends JSBuiltinsContainer.SwitchEnum
         @Specialization(guards = {"!isJSArray(thisObj)", "!isForeignObject(thisObj)"})
         protected Object shiftGeneric(Object thisObj,
                         @Shared @Cached("create(THROW_ERROR)") DeletePropertyNode deletePropertyNode,
-                        @Shared @Cached InlinedConditionProfile lengthIsZero) {
+                        @Shared @Cached InlinedConditionProfile lengthIsZero,
+                        @Bind Node profileTarget) {
             Object thisJSObj = toObject(thisObj);
             long len = getLength(thisJSObj);
 
-            if (lengthIsZero.profile(this, len == 0)) {
+            if (lengthIsZero.profile(profileTarget, len == 0)) {
                 setLength(thisJSObj, 0);
                 return Undefined.instance;
             }
@@ -1155,9 +1167,10 @@ public final class ArrayPrototypeBuiltins extends JSBuiltinsContainer.SwitchEnum
         @Specialization(guards = {"isForeignObject(thisObj)"})
         protected Object shiftForeign(Object thisObj,
                         @CachedLibrary(limit = "InteropLibraryLimit") InteropLibrary arrays,
-                        @Shared @Cached InlinedConditionProfile lengthIsZero) {
+                        @Shared @Cached InlinedConditionProfile lengthIsZero,
+                        @Bind Node profileTarget) {
             long len = JSInteropUtil.getArraySize(thisObj, arrays, this);
-            if (lengthIsZero.profile(this, len == 0)) {
+            if (lengthIsZero.profile(profileTarget, len == 0)) {
                 return Undefined.instance;
             }
 
@@ -1211,7 +1224,6 @@ public final class ArrayPrototypeBuiltins extends JSBuiltinsContainer.SwitchEnum
             if (JSRuntime.longIsRepresentableAsInt(newLen)) {
                 return (int) newLen;
             } else {
-                CompilerDirectives.transferToInterpreterAndInvalidate();
                 throw new UnexpectedResultException((double) newLen);
             }
         }
@@ -1261,12 +1273,12 @@ public final class ArrayPrototypeBuiltins extends JSBuiltinsContainer.SwitchEnum
 
     public abstract static class JSArrayToStringNode extends BasicArrayOperation {
         @Child private PropertyNode joinPropertyNode;
-        @Child private PropertyNode toStringPropertyNode;
-        @Child private JSFunctionCallNode callJoinNode;
-        @Child private JSFunctionCallNode callToStringNode;
-        @Child private ForeignObjectPrototypeNode foreignObjectPrototypeNode;
-        @Child private InteropLibrary interopLibrary;
-        @Child private ImportValueNode importValueNode;
+        @Child private @Nullable PropertyNode toStringPropertyNode;
+        @Child private @Nullable JSFunctionCallNode callJoinNode;
+        @Child private @Nullable JSFunctionCallNode callToStringNode;
+        @Child private @Nullable ForeignObjectPrototypeNode foreignObjectPrototypeNode;
+        @Child private @Nullable InteropLibrary interopLibrary;
+        @Child private @Nullable ImportValueNode importValueNode;
 
         public JSArrayToStringNode(JSContext context, JSBuiltin builtin) {
             super(context, builtin);
@@ -1326,6 +1338,8 @@ public final class ArrayPrototypeBuiltins extends JSBuiltinsContainer.SwitchEnum
             return importValueNode.executeWithTarget(value);
         }
 
+        // The uncached library classifies an exception only after the foreign call has failed.
+        @SuppressWarnings("TruffleUncachedOnFastPath")
         private Object toStringForeign(Object arrayObj) {
             InteropLibrary interop = getInterop();
             if (shouldTryOwnJoin(arrayObj) && interop.isMemberInvocable(arrayObj, Strings.JOIN_JLS)) {
@@ -1372,9 +1386,10 @@ public final class ArrayPrototypeBuiltins extends JSBuiltinsContainer.SwitchEnum
 
         @Specialization
         protected Object toString(Object thisObj,
-                        @Cached InlinedConditionProfile isJSObjectProfile) {
+                        @Cached InlinedConditionProfile isJSObjectProfile,
+                        @Bind Node profileTarget) {
             Object arrayObj = toObject(thisObj);
-            if (isJSObjectProfile.profile(this, JSObject.isJSObject(arrayObj))) {
+            if (isJSObjectProfile.profile(profileTarget, JSObject.isJSObject(arrayObj))) {
                 Object join = getJoinProperty(arrayObj, arrayObj);
                 if (isCallable(join)) {
                     return callJoin(arrayObj, join);
@@ -1389,11 +1404,11 @@ public final class ArrayPrototypeBuiltins extends JSBuiltinsContainer.SwitchEnum
 
     public abstract static class JSArrayConcatNode extends JSArrayOperation {
 
-        @Child private JSToBooleanNode toBooleanNode;
-        @Child private JSArrayFirstElementIndexNode firstElementIndexNode;
-        @Child private JSArrayLastElementIndexNode lastElementIndexNode;
+        @Child private @Nullable JSToBooleanNode toBooleanNode;
+        @Child private @Nullable JSArrayFirstElementIndexNode firstElementIndexNode;
+        @Child private @Nullable JSArrayLastElementIndexNode lastElementIndexNode;
         @Child private PropertyGetNode getSpreadableNode;
-        @Child private JSIsArrayNode isArrayNode;
+        @Child private @Nullable JSIsArrayNode isArrayNode;
 
         public JSArrayConcatNode(JSContext context, JSBuiltin builtin) {
             super(context, builtin);
@@ -1419,16 +1434,17 @@ public final class ArrayPrototypeBuiltins extends JSBuiltinsContainer.SwitchEnum
                         @Cached InlinedConditionProfile lengthErrorProfile,
                         @Cached InlinedConditionProfile hasOneArg,
                         @Cached InlinedConditionProfile hasMultipleArgs,
-                        @Cached InlinedConditionProfile optimizationsObservable) {
+                        @Cached InlinedConditionProfile optimizationsObservable,
+                        @Bind Node profileTarget) {
             Object thisJSObj = toObject(thisObj);
             Object retObj = getArraySpeciesConstructorNode().createEmptyContainer(thisJSObj, 0);
 
             long resultLen = concatElementIntl(retObj, thisJSObj, 0,
                             isFirstSpreadable, hasFirstElements, hasFirstOneElement, lengthErrorProfile, optimizationsObservable);
-            if (hasOneArg.profile(this, args.length == 1)) {
+            if (hasOneArg.profile(profileTarget, args.length == 1)) {
                 resultLen = concatElementIntl(retObj, args[0], resultLen,
                                 isSecondSpreadable, hasSecondElements, hasSecondOneElement, lengthErrorProfile, optimizationsObservable);
-            } else if (hasMultipleArgs.profile(this, args.length > 1)) {
+            } else if (hasMultipleArgs.profile(profileTarget, args.length > 1)) {
                 for (int i = 0; i < args.length; i++) {
                     resultLen = concatElementIntl(retObj, args[i], resultLen,
                                     isSecondSpreadable, hasSecondElements, hasSecondOneElement, lengthErrorProfile, optimizationsObservable);
@@ -1539,13 +1555,14 @@ public final class ArrayPrototypeBuiltins extends JSBuiltinsContainer.SwitchEnum
         @Specialization
         protected Object indexOf(Object thisObj, Object[] args,
                         @Cached InlinedBranchProfile arrayWithContentBranch,
-                        @Cached JSToIntegerAsLongNode toInteger) {
+                        @Cached JSToIntegerAsLongNode toInteger,
+                        @Bind Node profileTarget) {
             Object thisJSObject = toObjectOrValidateTypedArray(thisObj);
             long len = getLength(thisJSObject);
             if (len == 0) {
                 return -1;
             }
-            arrayWithContentBranch.enter(this);
+            arrayWithContentBranch.enter(profileTarget);
             Object searchElement = JSRuntime.getArgOrUndefined(args, 0);
             Object fromIndex = JSRuntime.getArgOrUndefined(args, 1);
 
@@ -1619,20 +1636,20 @@ public final class ArrayPrototypeBuiltins extends JSBuiltinsContainer.SwitchEnum
         }
 
         @Override
-        protected final CallbackNode makeCallbackNode() {
+        protected final @Nullable CallbackNode makeCallbackNode() {
             return null;
         }
     }
 
     public abstract static class JSArrayJoinNode extends JSArrayOperation {
-        @Child private JSToStringNode separatorToStringNode;
+        @Child private @Nullable JSToStringNode separatorToStringNode;
         @Child private JSToStringNode elementToStringNode;
-        @Child private TruffleString.ConcatNode stringConcatNode;
-        @Child private InteropLibrary interopLibrary;
+        @Child private TruffleString.@Nullable ConcatNode stringConcatNode;
+        @Child private @Nullable InteropLibrary interopLibrary;
         private final StringBuilderProfile stringBuilderProfile;
 
-        @Child private TruffleStringBuilder.AppendStringNode appendStringNode;
-        @Child private TruffleStringBuilder.ToStringNode builderToStringNode;
+        @Child private TruffleStringBuilder.@Nullable AppendStringNode appendStringNode;
+        @Child private TruffleStringBuilder.@Nullable ToStringNode builderToStringNode;
 
         public JSArrayJoinNode(JSContext context, JSBuiltin builtin, boolean isTypedArrayImplementation) {
             super(context, builtin, isTypedArrayImplementation);
@@ -1648,7 +1665,8 @@ public final class ArrayPrototypeBuiltins extends JSBuiltinsContainer.SwitchEnum
                         @Cached InlinedConditionProfile isTwo,
                         @Cached InlinedConditionProfile isSparse,
                         @Cached InlinedBranchProfile growProfile,
-                        @Cached InlinedBranchProfile stackGrowProfile) {
+                        @Cached InlinedBranchProfile stackGrowProfile,
+                        @Bind Node profileTarget) {
             final Object thisJSObject = toObjectOrValidateTypedArray(thisObj);
             final long length = getLength(thisJSObject);
             final TruffleString joinSeparator = joinStr == Undefined.instance ? Strings.COMMA : getSeparatorToString().executeString(joinStr);
@@ -1659,15 +1677,15 @@ public final class ArrayPrototypeBuiltins extends JSBuiltinsContainer.SwitchEnum
                 return Strings.EMPTY_STRING;
             }
             try {
-                if (isZero.profile(this, length == 0)) {
+                if (isZero.profile(profileTarget, length == 0)) {
                     return Strings.EMPTY_STRING;
-                } else if (isOne.profile(this, length == 1)) {
+                } else if (isOne.profile(profileTarget, length == 1)) {
                     return joinOne(thisJSObject);
                 } else {
-                    final boolean appendSep = separatorNotEmpty.profile(this, Strings.length(joinSeparator) > 0);
-                    if (isTwo.profile(this, length == 2)) {
+                    final boolean appendSep = separatorNotEmpty.profile(profileTarget, Strings.length(joinSeparator) > 0);
+                    if (isTwo.profile(profileTarget, length == 2)) {
                         return joinTwo(thisJSObject, joinSeparator, appendSep);
-                    } else if (isSparse.profile(this, JSArray.isJSArray(thisJSObject) && arrayGetArrayType((JSDynamicObject) thisJSObject) instanceof SparseArray)) {
+                    } else if (isSparse.profile(profileTarget, JSArray.isJSArray(thisJSObject) && arrayGetArrayType((JSDynamicObject) thisJSObject) instanceof SparseArray)) {
                         return joinSparse(thisJSObject, length, joinSeparator, appendSep, this, growProfile);
                     } else {
                         return joinLoop(thisJSObject, length, joinSeparator, appendSep);
@@ -1838,8 +1856,8 @@ public final class ArrayPrototypeBuiltins extends JSBuiltinsContainer.SwitchEnum
     public abstract static class JSArrayToLocaleStringNode extends JSArrayOperation {
         private final boolean passArguments;
         private final StringBuilderProfile stringBuilderProfile;
-        @Child private PropertyGetNode getToLocaleStringNode;
-        @Child private JSFunctionCallNode callToLocaleStringNode;
+        @Child private @Nullable PropertyGetNode getToLocaleStringNode;
+        @Child private @Nullable JSFunctionCallNode callToLocaleStringNode;
 
         public JSArrayToLocaleStringNode(JSContext context, JSBuiltin builtin, boolean isTypedArrayImplementation) {
             super(context, builtin, isTypedArrayImplementation);
@@ -1911,10 +1929,16 @@ public final class ArrayPrototypeBuiltins extends JSBuiltinsContainer.SwitchEnum
     public abstract static class JSArraySpliceNode extends JSArrayOperationWithToInt {
 
         @Child private DeletePropertyNode deletePropertyNode; // DeletePropertyOrThrow
+        // Shared across the handwritten splice paths.
+        @SuppressWarnings("TruffleLegacyProfile")
         private final BranchProfile branchA = BranchProfile.create();
+        // Shared across the handwritten splice paths.
+        @SuppressWarnings("TruffleLegacyProfile")
         private final BranchProfile branchB = BranchProfile.create();
+        // Shared across the handwritten splice paths.
+        @SuppressWarnings("TruffleLegacyProfile")
         private final BranchProfile needMoveDeleteBranch = BranchProfile.create();
-        @Child private InteropLibrary arrayInterop;
+        @Child private @Nullable InteropLibrary arrayInterop;
 
         public JSArraySpliceNode(JSContext context, JSBuiltin builtin) {
             super(context, builtin);
@@ -1929,17 +1953,18 @@ public final class ArrayPrototypeBuiltins extends JSBuiltinsContainer.SwitchEnum
                         @Cached InlinedConditionProfile argsLength0Profile,
                         @Cached InlinedConditionProfile argsLength1Profile,
                         @Cached InlinedConditionProfile offsetProfile,
-                        @Cached InlinedBranchProfile needInsertBranch) {
+                        @Cached InlinedBranchProfile needInsertBranch,
+                        @Bind Node profileTarget) {
             Object thisObj = toObject(thisArg);
             long len = getLength(thisObj);
 
             long actualStart = JSRuntime.getOffset(toIntegerAsLong(JSRuntime.getArgOrUndefined(args, 0)), len, this, offsetProfile);
             long itemCount;
             long actualDeleteCount;
-            if (argsLength0Profile.profile(this, args.length == 0)) {
+            if (argsLength0Profile.profile(profileTarget, args.length == 0)) {
                 itemCount = 0;
                 actualDeleteCount = 0;
-            } else if (argsLength1Profile.profile(this, args.length == 1)) {
+            } else if (argsLength1Profile.profile(profileTarget, args.length == 1)) {
                 itemCount = 0;
                 actualDeleteCount = len - actualStart;
             } else {
@@ -1958,7 +1983,7 @@ public final class ArrayPrototypeBuiltins extends JSBuiltinsContainer.SwitchEnum
 
             if (actualDeleteCount > 0) {
                 // copy deleted elements into result array
-                branchDelete.enter(this);
+                branchDelete.enter(profileTarget);
                 spliceRead(thisObj, actualStart, actualDeleteCount, aObj);
             }
             setLength(aObj, actualDeleteCount);
@@ -1967,7 +1992,7 @@ public final class ArrayPrototypeBuiltins extends JSBuiltinsContainer.SwitchEnum
                 ScriptArray arrayType = arrayGetArrayType(arrayObj);
                 spliceJSArray.execute(arrayObj, len, actualStart, actualDeleteCount, itemCount, arrayType, this);
             } else if (thisObj instanceof JSObject jsObj) {
-                objectBranch.enter(this);
+                objectBranch.enter(profileTarget);
                 spliceJSObject(jsObj, len, actualStart, actualDeleteCount, itemCount);
             } else {
                 assert !JSRuntime.isJSPrimitive(thisObj) : thisObj;
@@ -1975,7 +2000,7 @@ public final class ArrayPrototypeBuiltins extends JSBuiltinsContainer.SwitchEnum
             }
 
             if (itemCount > 0) {
-                needInsertBranch.enter(this);
+                needInsertBranch.enter(profileTarget);
                 spliceInsert(thisObj, actualStart, args);
             }
 
@@ -2139,7 +2164,8 @@ public final class ArrayPrototypeBuiltins extends JSBuiltinsContainer.SwitchEnum
             InteropLibrary arrays = arrayInterop;
             if (arrays == null) {
                 CompilerDirectives.transferToInterpreterAndInvalidate();
-                this.arrayInterop = arrays = insert(InteropLibrary.getFactory().createDispatched(JSConfig.InteropLibraryLimit));
+                this.arrayInterop = insert(InteropLibrary.getFactory().createDispatched(JSConfig.InteropLibraryLimit));
+                arrays = this.arrayInterop;
             }
             try {
                 if (itemCount < actualDeleteCount) {
@@ -2202,7 +2228,7 @@ public final class ArrayPrototypeBuiltins extends JSBuiltinsContainer.SwitchEnum
             }
         }
 
-        @Child private ForEachIndexCallNode forEachIndexNode;
+        @Child private @Nullable ForEachIndexCallNode forEachIndexNode;
 
         protected final Object forEachIndexCall(Object arrayObj, Object callbackObj, Object thisArg, long fromIndex, long length, Object initialResult) {
             if (forEachIndexNode == null) {
@@ -2224,7 +2250,7 @@ public final class ArrayPrototypeBuiltins extends JSBuiltinsContainer.SwitchEnum
             return !isTypedArrayImplementation;
         }
 
-        protected CallbackNode makeCallbackNode() {
+        protected @Nullable CallbackNode makeCallbackNode() {
             return new DefaultCallbackNode();
         }
 
@@ -2258,9 +2284,13 @@ public final class ArrayPrototypeBuiltins extends JSBuiltinsContainer.SwitchEnum
     }
 
     public abstract static class JSArrayFilterNode extends ArrayForEachIndexCallOperation {
+        // Profiles the storage type in the handwritten typed array filter path.
+        @SuppressWarnings("TruffleLegacyProfile")
         private final ValueProfile arrayTypeProfile = ValueProfile.createClassProfile();
+        // Profiles the storage type in the handwritten typed array filter path.
+        @SuppressWarnings("TruffleLegacyProfile")
         private final ValueProfile resultArrayTypeProfile = ValueProfile.createClassProfile();
-        @Child private DefaultCallbackNode intCallback;
+        @Child private @Nullable DefaultCallbackNode intCallback;
         @Child private JSToBooleanNode predicateToBoolean = JSToBooleanNode.create();
         @CompilationFinal private int capacityHint = -1;
 
@@ -2322,7 +2352,7 @@ public final class ArrayPrototypeBuiltins extends JSBuiltinsContainer.SwitchEnum
                 } else {
                     break;
                 }
-                if (predicateToBoolean.executeBoolean(intCallback.apply(i, value, array, callback, thisArg, null))) {
+                if (predicateToBoolean.executeBoolean(intCallback.apply(i, value, array, callback, thisArg, Undefined.instance))) {
                     if (storage == null) {
                         storage = new int[halfLength];
                     } else if (kept == storage.length) {
@@ -2338,7 +2368,7 @@ public final class ArrayPrototypeBuiltins extends JSBuiltinsContainer.SwitchEnum
             }
             reportLoopCount(i);
             JSArrayObject result = kept == 0 ? JSArray.createEmptyZeroLength(getContext(), getRealm())
-                            : JSArray.create(getContext(), getRealm(), ZeroBasedIntArray.createZeroBasedIntArray(), storage, kept, kept);
+                            : JSArray.create(getContext(), getRealm(), ZeroBasedIntArray.createZeroBasedIntArray(), Objects.requireNonNull(storage), kept, kept);
             if (i < length) {
                 // Continue from the first unread index with the already selected values.
                 forEachIndexCall(array, callback, thisArg, i, length, new FilterState(result, kept));
@@ -2442,8 +2472,8 @@ public final class ArrayPrototypeBuiltins extends JSBuiltinsContainer.SwitchEnum
     }
 
     public abstract static class JSArrayMapNode extends ArrayForEachIndexCallOperation {
-        @Child private DefaultCallbackNode intCallback;
-        @Child private WriteElementNode writeOwnNode;
+        @Child private @Nullable DefaultCallbackNode intCallback;
+        @Child private @Nullable WriteElementNode writeOwnNode;
 
         public JSArrayMapNode(JSContext context, JSBuiltin builtin, boolean isTypedArrayImplementation) {
             super(context, builtin, isTypedArrayImplementation);
@@ -2478,7 +2508,7 @@ public final class ArrayPrototypeBuiltins extends JSBuiltinsContainer.SwitchEnum
                 intCallback = insert(new DefaultCallbackNode());
             }
             // Wait for the first result before committing to integer storage.
-            Object firstValue = intCallback.apply(0, first.getInBoundsFastInt(array, 0), array, callback, thisArg, null);
+            Object firstValue = intCallback.apply(0, first.getInBoundsFastInt(array, 0), array, callback, thisArg, Undefined.instance);
             if (!(firstValue instanceof Integer firstInt)) {
                 return resumeMap(array, callback, thisArg, length, 0, null, firstValue);
             }
@@ -2488,7 +2518,7 @@ public final class ArrayPrototypeBuiltins extends JSBuiltinsContainer.SwitchEnum
                 if (!JSArray.isJSFastArray(array) || !(arrayGetArrayType(array) instanceof ZeroBasedIntArray type) || i >= JSArray.arrayGetUsedLength(array)) {
                     return resumeMap(array, callback, thisArg, length, i, storage, null);
                 }
-                Object mapped = intCallback.apply(i, type.getInBoundsFastInt(array, i), array, callback, thisArg, null);
+                Object mapped = intCallback.apply(i, type.getInBoundsFastInt(array, i), array, callback, thisArg, Undefined.instance);
                 if (!(mapped instanceof Integer value)) {
                     return resumeMap(array, callback, thisArg, length, i, storage, mapped);
                 }
@@ -2498,10 +2528,10 @@ public final class ArrayPrototypeBuiltins extends JSBuiltinsContainer.SwitchEnum
             return JSArray.createZeroBasedIntArray(getContext(), getRealm(), storage);
         }
 
-        private Object resumeMap(JSArrayObject array, Object callback, Object thisArg, int length, int i, int[] storage, Object pending) {
+        private Object resumeMap(JSArrayObject array, Object callback, Object thisArg, int length, int i, int @Nullable [] storage, @Nullable Object pending) {
             // Preserve only the completed prefix. Never replay the callback that widened the result.
             JSArrayObject result = i == 0 ? JSArray.createEmptyChecked(getContext(), getRealm(), length)
-                            : JSArray.create(getContext(), getRealm(), ZeroBasedIntArray.createZeroBasedIntArray(), storage, length, i);
+                            : JSArray.create(getContext(), getRealm(), ZeroBasedIntArray.createZeroBasedIntArray(), Objects.requireNonNull(storage), length, i);
             if (pending != null) {
                 if (writeOwnNode == null) {
                     CompilerDirectives.transferToInterpreterAndInvalidate();
@@ -2563,7 +2593,7 @@ public final class ArrayPrototypeBuiltins extends JSBuiltinsContainer.SwitchEnum
             return FlattenIntoArrayNodeGen.create(context, withCallback);
         }
 
-        protected abstract long executeLong(Object target, Object source, long sourceLen, long start, long depth, Object callback, Object thisArg);
+        protected abstract long executeLong(Object target, Object source, long sourceLen, long start, long depth, @Nullable Object callback, @Nullable Object thisArg);
 
         @Specialization
         protected long flatten(Object resultArray, Object source, long sourceLen, long start, long depth, Object callback, Object thisArg,
@@ -2601,9 +2631,9 @@ public final class ArrayPrototypeBuiltins extends JSBuiltinsContainer.SwitchEnum
                 protected final BranchProfile errorBranch = BranchProfile.create();
 
                 @Child private WriteElementNode writeOwnNode = WriteElementNode.create(context, true, true);
-                @Child private DirectCallNode innerFlattenCall;
-                @Child private JSToObjectNode toObjectNode;
-                @Child private JSGetLengthNode getLengthNode;
+                @Child private @Nullable DirectCallNode innerFlattenCall;
+                @Child private @Nullable JSToObjectNode toObjectNode;
+                @Child private @Nullable JSGetLengthNode getLengthNode;
 
                 @Override
                 public Object apply(long index, Object originalValue, Object callbackResult, Object resultState) {
@@ -2682,7 +2712,7 @@ public final class ArrayPrototypeBuiltins extends JSBuiltinsContainer.SwitchEnum
     }
 
     public abstract static class JSArrayFlatNode extends JSArrayOperation {
-        @Child private JSToIntegerAsIntNode toIntegerNode;
+        @Child private @Nullable JSToIntegerAsIntNode toIntegerNode;
 
         public JSArrayFlatNode(JSContext context, JSBuiltin builtin) {
             super(context, builtin, false);
@@ -2730,6 +2760,7 @@ public final class ArrayPrototypeBuiltins extends JSBuiltinsContainer.SwitchEnum
             Object callbackFn = checkCallbackIsFunction(callback);
             long idx = isLast ? length - 1 : 0;
             while (isLast ? idx >= 0 : idx < length) {
+                TruffleSafepoint.poll(this);
                 Object value = read(thisObj, idx);
                 Object callbackResult = callPredicate(callbackFn, thisArg, value, idx, thisJSObj);
                 boolean testResult = toBooleanNode.executeBoolean(callbackResult);
@@ -2765,6 +2796,7 @@ public final class ArrayPrototypeBuiltins extends JSBuiltinsContainer.SwitchEnum
             Object callbackFn = checkCallbackIsFunction(callback);
             long idx = isLast ? length - 1 : 0;
             while (isLast ? idx >= 0 : idx < length) {
+                TruffleSafepoint.poll(this);
                 Object value = read(thisObj, idx);
                 Object callbackResult = callPredicate(callbackFn, thisArg, value, idx, thisJSObj);
                 boolean testResult = toBooleanNode.executeBoolean(callbackResult);
@@ -2815,8 +2847,8 @@ public final class ArrayPrototypeBuiltins extends JSBuiltinsContainer.SwitchEnum
     public abstract static class JSArrayComparisonSortNode extends AbstractArraySortNode {
         protected static final int MIN_MERGE_SORT_LENGTH = 32;
 
-        @Child private JSFunctionCallNode compareCall;
-        @Child private JSToNumberNode compareNumber;
+        @Child private @Nullable JSFunctionCallNode compareCall;
+        @Child private @Nullable JSToNumberNode compareNumber;
 
         protected JSArrayComparisonSortNode(JSContext context, JSBuiltin builtin) {
             super(context, builtin, false);
@@ -2946,6 +2978,7 @@ public final class ArrayPrototypeBuiltins extends JSBuiltinsContainer.SwitchEnum
             } else if (left == Undefined.instance) {
                 return true;
             }
+            assert compareCall != null;
             Object result = compareCall.executeCall(JSArguments.create(Undefined.instance, compare, left, right));
             if (result instanceof Integer i) {
                 return i > 0;
@@ -2954,6 +2987,7 @@ public final class ArrayPrototypeBuiltins extends JSBuiltinsContainer.SwitchEnum
             if (result instanceof Double d) {
                 return d > 0;
             }
+            assert compareNumber != null;
             return JSRuntime.doubleValue((Number) compareNumber.execute(result)) > 0;
         }
     }
@@ -3001,9 +3035,9 @@ public final class ArrayPrototypeBuiltins extends JSBuiltinsContainer.SwitchEnum
 
     public abstract static class JSArraySortNode extends JSArrayComparisonSortNode {
 
-        @Child private DeletePropertyNode deletePropertyNode; // DeletePropertyOrThrow
-        @Child private InteropLibrary interopNode;
-        @Child private ImportValueNode importValueNode;
+        @Child private @Nullable DeletePropertyNode deletePropertyNode; // DeletePropertyOrThrow
+        @Child private @Nullable InteropLibrary interopNode;
+        @Child private @Nullable ImportValueNode importValueNode;
 
         public JSArraySortNode(JSContext context, JSBuiltin builtin) {
             super(context, builtin);
@@ -3014,7 +3048,8 @@ public final class ArrayPrototypeBuiltins extends JSBuiltinsContainer.SwitchEnum
                         @Cached JSArrayToDenseObjectArrayNode arrayToObjectArrayNode,
                         @Cached("create(getContext(), true)") JSArrayDeleteRangeNode arrayDeleteRangeNode,
                         @Shared @Cached InlinedConditionProfile isSparse,
-                        @Shared @Cached InlinedConditionProfile compareProfile) {
+                        @Shared @Cached InlinedConditionProfile compareProfile,
+                        @Bind Node profileTarget) {
             checkCompareCallableOrUndefined(compare);
             long len = getLength(thisObj);
 
@@ -3028,7 +3063,7 @@ public final class ArrayPrototypeBuiltins extends JSBuiltinsContainer.SwitchEnum
 
             sortAndWriteBack(array, thisObj, compare, compareProfile);
 
-            if (isSparse.profile(this, array.length < len)) {
+            if (isSparse.profile(profileTarget, array.length < len)) {
                 arrayDeleteRangeNode.execute(thisObj, scriptArray, array.length, len);
             }
             return thisObj;
@@ -3047,10 +3082,11 @@ public final class ArrayPrototypeBuiltins extends JSBuiltinsContainer.SwitchEnum
                         @Shared @Cached InlinedConditionProfile isJSObject,
                         @Shared @Cached InlinedBranchProfile growProfile,
                         @Shared @Cached InlinedConditionProfile isSparse,
-                        @Shared @Cached InlinedConditionProfile compareProfile) {
+                        @Shared @Cached InlinedConditionProfile compareProfile,
+                        @Bind Node profileTarget) {
             checkCompareCallableOrUndefined(comparefn);
             Object obj = toObject(thisObj);
-            if (isJSObject.profile(this, obj instanceof JSObject)) {
+            if (isJSObject.profile(profileTarget, obj instanceof JSObject)) {
                 return sortJSObject(comparefn, (JSObject) obj, growProfile, isSparse, compareProfile);
             } else {
                 return sortForeignObject(comparefn, obj, compareProfile);
@@ -3130,8 +3166,10 @@ public final class ArrayPrototypeBuiltins extends JSBuiltinsContainer.SwitchEnum
             ImportValueNode importValue = importValueNode;
             if (interop == null || importValue == null) {
                 CompilerDirectives.transferToInterpreterAndInvalidate();
-                interopNode = interop = insert(InteropLibrary.getFactory().createDispatched(JSConfig.InteropLibraryLimit));
-                importValueNode = importValue = insert(ImportValueNode.create());
+                interopNode = insert(InteropLibrary.getFactory().createDispatched(JSConfig.InteropLibraryLimit));
+                interop = interopNode;
+                importValueNode = insert(ImportValueNode.create());
+                importValue = importValueNode;
             }
             Object[] array = new Object[len];
             for (int index = 0; index < len; index++) {
@@ -3141,7 +3179,7 @@ public final class ArrayPrototypeBuiltins extends JSBuiltinsContainer.SwitchEnum
             return array;
         }
 
-        private Comparator<Object> getComparator(Object thisObj, Object compare, InlinedConditionProfile compareProfile) {
+        private @Nullable Comparator<Object> getComparator(Object thisObj, Object compare, InlinedConditionProfile compareProfile) {
             if (compareProfile.profile(this, compare == Undefined.instance)) {
                 return getDefaultComparator(thisObj);
             } else {
@@ -3150,7 +3188,7 @@ public final class ArrayPrototypeBuiltins extends JSBuiltinsContainer.SwitchEnum
             }
         }
 
-        private Comparator<Object> getDefaultComparator(Object thisObj) {
+        private @Nullable Comparator<Object> getDefaultComparator(Object thisObj) {
             return SortComparator.getDefaultComparator(getContext(), thisObj, isTypedArrayImplementation);
         }
 
@@ -3174,11 +3212,12 @@ public final class ArrayPrototypeBuiltins extends JSBuiltinsContainer.SwitchEnum
             this.isForward = isForward;
         }
 
-        @Child private ForEachIndexCallNode forEachIndexFindInitialNode;
+        @Child private @Nullable ForEachIndexCallNode forEachIndexFindInitialNode;
 
         @Specialization
         protected Object reduce(Object thisObj, Object callback, Object[] initialValueOpt,
-                        @Cached InlinedBranchProfile findInitialValueBranch) {
+                        @Cached InlinedBranchProfile findInitialValueBranch,
+                        @Bind Node profileTarget) {
             Object thisJSObj = toObjectOrValidateTypedArray(thisObj);
             long length = getLength(thisJSObj);
             Object callbackFn = checkCallbackIsFunction(callback);
@@ -3186,7 +3225,7 @@ public final class ArrayPrototypeBuiltins extends JSBuiltinsContainer.SwitchEnum
             Object currentValue = initialValueOpt.length > 0 ? initialValueOpt[0] : null;
             long currentIndex = isForward() ? 0 : length - 1;
             if (currentValue == null) {
-                findInitialValueBranch.enter(this);
+                findInitialValueBranch.enter(profileTarget);
                 Pair<Long, Object> res = findInitialValue(thisJSObj, currentIndex, length);
                 currentIndex = res.getFirst() + (isForward() ? 1 : -1);
                 currentValue = res.getSecond();
@@ -3203,9 +3242,9 @@ public final class ArrayPrototypeBuiltins extends JSBuiltinsContainer.SwitchEnum
         @SuppressWarnings("unchecked")
         protected final Pair<Long, Object> findInitialValue(Object arrayObj, long fromIndex, long length) {
             if (length >= 0) {
-                Pair<Long, Object> res = (Pair<Long, Object>) getForEachIndexFindInitialNode().executeForEachIndex(arrayObj, null, null, fromIndex, length, null);
-                if (res != null) {
-                    return res;
+                Object res = getForEachIndexFindInitialNode().executeForEachIndex(arrayObj, Undefined.instance, Undefined.instance, fromIndex, length, Undefined.instance);
+                if (res != Undefined.instance) {
+                    return (Pair<Long, Object>) res;
                 }
             }
             errorBranch.enter();
@@ -3373,7 +3412,7 @@ public final class ArrayPrototypeBuiltins extends JSBuiltinsContainer.SwitchEnum
     }
 
     public abstract static class JSArrayReverseNode extends JSArrayOperation {
-        @Child private DeletePropertyNode deletePropertyNode;
+        @Child private @Nullable DeletePropertyNode deletePropertyNode;
 
         public JSArrayReverseNode(JSContext context, JSBuiltin builtin) {
             super(context, builtin);
@@ -3421,8 +3460,8 @@ public final class ArrayPrototypeBuiltins extends JSBuiltinsContainer.SwitchEnum
             while (lower < upper) {
                 boolean lowerExists;
                 boolean upperExists;
-                Object lowerValue = null;
-                Object upperValue = null;
+                Object lowerValue = Undefined.instance;
+                Object upperValue = Undefined.instance;
 
                 if (getContext().getEcmaScriptVersion() < 6) { // ES5 expects GET before HAS
                     lowerValue = read(array, lower);
@@ -3526,9 +3565,9 @@ public final class ArrayPrototypeBuiltins extends JSBuiltinsContainer.SwitchEnum
 
     public abstract static class JSArrayToSplicedNode extends JSArrayOperationWithToInt {
 
-        @Child private InteropLibrary arrayInterop;
+        @Child private @Nullable InteropLibrary arrayInterop;
 
-        @Child private ImportValueNode importValueNode;
+        @Child private @Nullable ImportValueNode importValueNode;
 
         public JSArrayToSplicedNode(JSContext context, JSBuiltin builtin) {
             super(context, builtin);
@@ -3539,17 +3578,18 @@ public final class ArrayPrototypeBuiltins extends JSBuiltinsContainer.SwitchEnum
                         @Cached InlinedConditionProfile offsetProfile,
                         @Cached InlinedConditionProfile argsLength0Profile,
                         @Cached InlinedConditionProfile argsLength1Profile,
-                        @Cached InlinedBranchProfile objectBranch) {
+                        @Cached InlinedBranchProfile objectBranch,
+                        @Bind Node profileTarget) {
             Object thisObj = toObject(thisArg);
             long len = getLength(thisObj);
             long actualStart = JSRuntime.getOffset(toIntegerAsLong(JSRuntime.getArgOrUndefined(args, 0)), len, this, offsetProfile);
 
             long insertCount;
             long actualDeleteCount;
-            if (argsLength0Profile.profile(this, args.length == 0)) {
+            if (argsLength0Profile.profile(profileTarget, args.length == 0)) {
                 insertCount = 0;
                 actualDeleteCount = 0;
-            } else if (argsLength1Profile.profile(this, args.length == 1)) {
+            } else if (argsLength1Profile.profile(profileTarget, args.length == 1)) {
                 insertCount = 0;
                 actualDeleteCount = len - actualStart;
             } else {
@@ -3568,7 +3608,7 @@ public final class ArrayPrototypeBuiltins extends JSBuiltinsContainer.SwitchEnum
             JSArrayObject resObj = arrayCreate(newLen);
 
             if (JSDynamicObject.isJSDynamicObject(thisObj)) {
-                objectBranch.enter(this);
+                objectBranch.enter(profileTarget);
                 spliceJSObject(resObj, thisObj, len, actualStart, actualDeleteCount, args);
             } else {
                 spliceForeignArray(resObj, thisObj, len, actualStart, actualDeleteCount, args);
@@ -3602,7 +3642,8 @@ public final class ArrayPrototypeBuiltins extends JSBuiltinsContainer.SwitchEnum
             InteropLibrary arrays = arrayInterop;
             if (arrays == null) {
                 CompilerDirectives.transferToInterpreterAndInvalidate();
-                this.arrayInterop = arrays = insert(InteropLibrary.getFactory().createDispatched(JSConfig.InteropLibraryLimit));
+                this.arrayInterop = insert(InteropLibrary.getFactory().createDispatched(JSConfig.InteropLibraryLimit));
+                arrays = this.arrayInterop;
             }
             long dstIdx = 0;
             for (long srcIdx = 0; srcIdx < actualStart; srcIdx++) {
@@ -3626,8 +3667,8 @@ public final class ArrayPrototypeBuiltins extends JSBuiltinsContainer.SwitchEnum
 
     public abstract static class JSArrayWithNode extends JSArrayOperationWithToInt {
 
-        @Child private JSToNumberNode toNumberNode;
-        @Child private JSToBigIntNode toBigIntNode;
+        @Child private @Nullable JSToNumberNode toNumberNode;
+        @Child private @Nullable JSToBigIntNode toBigIntNode;
 
         public JSArrayWithNode(JSContext context, JSBuiltin builtin, boolean isTypedArrayImplementation) {
             super(context, builtin, isTypedArrayImplementation);

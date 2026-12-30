@@ -1,6 +1,7 @@
 package com.oracle.truffle.js.typescript;
 
 import java.util.List;
+import java.util.Objects;
 import java.util.Set;
 
 import org.graalvm.polyglot.Context;
@@ -102,7 +103,7 @@ final class DestructuringTest {
         check(elements.size() == 3 && elements.getFirst() == null, elements);
         var object = (ObjectNode) elements.get(1);
         var nested = (LiteralNode.ArrayLiteralNode) object.getElements().getFirst().getValue();
-        var init = (BinaryNode) nested.getElementExpressions().getFirst();
+        var init = (BinaryNode) Objects.requireNonNull(nested).getElementExpressions().getFirst();
         check(text.substring(init.getStart(), init.getFinish()).equals("左 /* = */ = 42"), init);
         var rest = elements.getLast();
         check(text.substring(rest.getStart(), rest.getFinish()).equals("...尾"), rest);
@@ -114,7 +115,7 @@ final class DestructuringTest {
             context.eval(source);
             throw new AssertionError("Expected " + kind + " for " + source.getCharacters());
         } catch (PolyglotException e) {
-            check(e.isGuestException() && !e.isSyntaxError() && e.getMessage().contains(kind), e);
+            check(e.isGuestException() && !e.isSyntaxError() && Objects.requireNonNull(e.getMessage()).contains(kind), e);
         }
     }
 
@@ -226,6 +227,13 @@ final class DestructuringTest {
             check(nested.getMemberKeys().equals(Set.of("one", "right", "other", "tail")), nested.getMemberKeys());
             check(nested.getMember("one").asInt() + nested.getMember("right").asInt() == 42, nested);
             check(nested.getMember("tail").getArrayElement(0).asInt() == 2 && nested.getMember("other").getMemberKeys().isEmpty(), nested);
+            var computed = ts.eval(oxc("""
+                            export let count = 0;
+                            export const { [++count]: [, answer = ++count + 40, ...tail], ...other } = {1: [7, undefined, 2], spare: 3};
+                            """));
+            check(computed.getMemberKeys().equals(Set.of("count", "answer", "tail", "other")), computed.getMemberKeys());
+            check(computed.getMember("count").asInt() == 2 && computed.getMember("answer").asInt() == 42, computed);
+            check(computed.getMember("tail").getArrayElement(0).asInt() == 2 && computed.getMember("other").getMember("spare").asInt() == 3, computed);
             var awaited = ts.eval(oxc("const { default: answer } = await Promise.resolve({default: 42}); export { answer };"));
             check(awaited.getMember("answer").asInt() == 42, awaited);
         }

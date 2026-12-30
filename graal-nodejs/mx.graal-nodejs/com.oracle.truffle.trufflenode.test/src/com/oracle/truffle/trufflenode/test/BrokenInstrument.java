@@ -50,6 +50,7 @@ import java.io.IOException;
 import org.graalvm.options.OptionCategory;
 import org.graalvm.options.OptionDescriptors;
 import org.graalvm.options.OptionKey;
+import org.jspecify.annotations.Nullable;
 
 /**
  * Instrument that triggers an exception from {@code context.close()}. It resembles {@code insight}
@@ -59,7 +60,7 @@ import org.graalvm.options.OptionKey;
 @TruffleInstrument.Registration(id = BrokenInstrument.ID, name = "Broken Instrument")
 public class BrokenInstrument extends TruffleInstrument implements ContextsListener {
     static final String ID = "broken-instrument";
-    private TruffleInstrument.Env env;
+    private TruffleInstrument.@Nullable Env env;
 
     @Option(name = "", help = "Enable broken instrument.", category = OptionCategory.USER) //
     static final OptionKey<Boolean> ENABLED = new OptionKey<>(true);
@@ -94,6 +95,7 @@ public class BrokenInstrument extends TruffleInstrument implements ContextsListe
     @Override
     public void onLanguageContextFinalized(TruffleContext context, LanguageInfo language) {
         try {
+            assert env != null;
             env.parse(Source.newBuilder("js", "throw new Error('surprise');", "<surprise>").build()).call();
         } catch (IOException ioex) {
             throw new RuntimeException(ioex);

@@ -64,6 +64,7 @@ import java.nio.file.attribute.FileAttribute;
 import java.util.HashMap;
 import java.util.HashSet;
 import java.util.Map;
+import java.util.Objects;
 import java.util.Set;
 
 import org.graalvm.polyglot.Context;
@@ -106,7 +107,7 @@ public class GH1147 {
                 assertEquals(specifier, 42, answer.asInt());
                 context.eval(ID, "globalThis.dynamicAnswer = 0; import('" + specifier + "').then(m => globalThis.dynamicAnswer = m.answer);");
                 assertEquals(specifier, 42, context.getBindings(ID).getMember("dynamicAnswer").asInt());
-                assertEquals(specifier, 1, fs.uriCalls.get(specifier).intValue());
+                assertEquals(specifier, 1, Objects.requireNonNull(fs.uriCalls.get(specifier)).intValue());
                 assertFalse(fs.stringPaths.contains(specifier));
             }
         }
@@ -129,7 +130,7 @@ public class GH1147 {
                 assertEquals(42, evalModule(context, "import * as m from 'myapp:first'; globalThis.first = m; m.answer;", "first.mjs").asInt());
                 assertTrue(evalModule(context, "import * as m from 'myapp:first'; m === globalThis.first;", "repeat.mjs").asBoolean());
                 assertEquals(1, context.getBindings(ID).getMember("evaluations").asInt());
-                assertEquals(1, fs.uriCalls.get("myapp:first").intValue());
+                assertEquals(1, Objects.requireNonNull(fs.uriCalls.get("myapp:first")).intValue());
                 assertEquals(fs.path("modules with spaces/sdk.mjs").toUri().toString(), context.getBindings(ID).getMember("first").getMember("url").asString());
                 assertTrue(evalModule(context, "import * as m from 'myapp:second'; m !== globalThis.first;", "alias.mjs").asBoolean());
                 assertEquals(2, context.getBindings(ID).getMember("evaluations").asInt());
@@ -150,7 +151,7 @@ public class GH1147 {
         try (Context context = newContext(fs, true)) {
             assertEquals(42, evalModule(context, "import * as m from 'myapp:first'; globalThis.first = m; m.answer;", "first.mjs").asInt());
             assertTrue(evalModule(context, "import * as m from 'myapp:first'; m === globalThis.first;", "repeat.mjs").asBoolean());
-            assertEquals(1, fs.uriCalls.get("myapp:first").intValue());
+            assertEquals(1, Objects.requireNonNull(fs.uriCalls.get("myapp:first")).intValue());
             assertTrue(evalModule(context, "import * as m from 'myapp:second'; m !== globalThis.first && m.default === globalThis.first.default;", "alias.mjs").asBoolean());
             assertEquals(1, context.getBindings(ID).getMember("evaluations").asInt());
         }
@@ -227,7 +228,7 @@ public class GH1147 {
                 JSTest.assertThrows(() -> context.eval(source), exception -> {
                     assertTrue(exception.getMessage(), exception.isGuestException());
                     assertFalse(exception.getMessage(), exception.isInternalError());
-                    assertTrue(exception.getMessage(), exception.getMessage().contains(entry.getValue()));
+                    assertTrue(exception.getMessage(), Objects.requireNonNull(exception.getMessage()).contains(entry.getValue()));
                 });
             }
         }
@@ -249,7 +250,7 @@ public class GH1147 {
             JSTest.assertThrows(() -> context.eval(source), exception -> {
                 assertTrue(exception.getMessage(), exception.isGuestException());
                 assertFalse(exception.getMessage(), exception.isInternalError());
-                assertTrue(exception.getMessage(), exception.getMessage().contains("Access denied to mapped module"));
+                assertTrue(exception.getMessage(), Objects.requireNonNull(exception.getMessage()).contains("Access denied to mapped module"));
             });
         }
     }

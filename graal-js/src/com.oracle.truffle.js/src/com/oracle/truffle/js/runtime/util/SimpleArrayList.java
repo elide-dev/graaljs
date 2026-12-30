@@ -43,6 +43,8 @@ package com.oracle.truffle.js.runtime.util;
 import java.util.Arrays;
 import java.util.StringJoiner;
 
+import org.jspecify.annotations.Nullable;
+
 import com.oracle.truffle.api.CompilerAsserts;
 import com.oracle.truffle.api.CompilerDirectives;
 import com.oracle.truffle.api.nodes.Node;
@@ -55,12 +57,12 @@ import com.oracle.truffle.js.runtime.array.ScriptArray;
  * A simple array-based quasi list. Prepared for use-cases in Graal/Truffle to avoid
  * TruffleBoundaries.
  */
-public class SimpleArrayList<E> {
+public class SimpleArrayList<E extends @Nullable Object> {
 
     private static final int MAX_ARRAY_SIZE = JSConfig.SOFT_MAX_ARRAY_LENGTH;
     private static final int DEFAULT_CAPACITY = 8;
 
-    private Object[] elements;
+    private E[] elements;
     private int size;
 
     public SimpleArrayList() {
@@ -70,20 +72,21 @@ public class SimpleArrayList<E> {
         this(DEFAULT_CAPACITY);
     }
 
+    @SuppressWarnings("unchecked")
     public SimpleArrayList(int capacity) {
-        elements = capacity != 0 ? new Object[capacity] : ScriptArray.EMPTY_OBJECT_ARRAY;
+        elements = (E[]) (capacity != 0 ? new Object[capacity] : ScriptArray.EMPTY_OBJECT_ARRAY);
     }
 
-    public static <E> SimpleArrayList<E> create(long maxAssumedLength) {
+    public static <E extends @Nullable Object> SimpleArrayList<E> create(long maxAssumedLength) {
         // simple heuristic: take provided assumption, but cap at limit.
         return new SimpleArrayList<>((int) Math.min(maxAssumedLength, 100));
     }
 
-    public static <E> SimpleArrayList<E> createEmpty() {
+    public static <E extends @Nullable Object> SimpleArrayList<E> createEmpty() {
         return new SimpleArrayList<>(0);
     }
 
-    public void add(E e, Node node, InlinedBranchProfile growProfile) {
+    public void add(E e, @Nullable Node node, InlinedBranchProfile growProfile) {
         ensureCapacity(size + 1, node, growProfile);
         elements[size++] = e;
     }
@@ -97,10 +100,9 @@ public class SimpleArrayList<E> {
         elements[size++] = e;
     }
 
-    @SuppressWarnings("unchecked")
     public E get(int index) {
         assert index < size : "out of bounds";
-        return (E) elements[index];
+        return elements[index];
     }
 
     public void set(int index, E elem) {
@@ -108,7 +110,7 @@ public class SimpleArrayList<E> {
         elements[index] = elem;
     }
 
-    public Object pop() {
+    public E pop() {
         assert size > 0;
         return elements[--size];
     }
@@ -128,18 +130,19 @@ public class SimpleArrayList<E> {
     }
 
     @SuppressWarnings("unchecked")
-    public <T> T[] toArray(T[] a) {
+    public <T extends @Nullable Object> T[] toArray(T[] a) {
         if (a.length < size) {
             return (T[]) Arrays.copyOf(elements, size, a.getClass());
         }
         System.arraycopy(elements, 0, a, 0, size);
         if (a.length > size) {
-            a[size] = null;
+            @Nullable Object[] padded = a;
+            padded[size] = null;
         }
         return a;
     }
 
-    private void ensureCapacity(int minCapacity, Node node, InlinedBranchProfile growProfile) {
+    private void ensureCapacity(int minCapacity, @Nullable Node node, InlinedBranchProfile growProfile) {
         if (CompilerDirectives.injectBranchProbability(CompilerDirectives.UNLIKELY_PROBABILITY, elements.length < minCapacity)) {
             growProfile.enter(node);
             ensureCapacityIntl(minCapacity);

@@ -42,6 +42,8 @@ package com.oracle.truffle.js.nodes;
 
 import java.util.Set;
 
+import org.jspecify.annotations.Nullable;
+
 import com.oracle.truffle.api.CompilerAsserts;
 import com.oracle.truffle.api.CompilerDirectives;
 import com.oracle.truffle.api.CompilerDirectives.TruffleBoundary;
@@ -76,8 +78,14 @@ import com.oracle.truffle.js.runtime.objects.JSModuleRecord;
 @ExportLibrary(NodeLibrary.class)
 public abstract class JavaScriptNode extends JavaScriptBaseNode implements InstrumentableNode {
     /** Source or SourceSection. */
-    private Object source;
+    // Mutable source and tag metadata used by instrumentation.
+    @SuppressWarnings("TruffleMutableNodeField")
+    private @Nullable Object source;
+    // Mutable source and tag metadata used by instrumentation.
+    @SuppressWarnings("TruffleMutableNodeField")
     private int charIndex;
+    // Mutable source and tag metadata used by instrumentation.
+    @SuppressWarnings("TruffleMutableNodeField")
     private int charLength;
 
     private static final int STATEMENT_TAG_BIT = 1 << 31;
@@ -129,6 +137,8 @@ public abstract class JavaScriptNode extends JavaScriptBaseNode implements Instr
      * @throws UnexpectedResultException if a loss-free conversion of the result to int is not
      *             possible
      */
+    // UnexpectedResultException rewrites the caller to a more general result type.
+    @SuppressWarnings("TruffleDeoptLoop")
     public int executeInt(VirtualFrame frame) throws UnexpectedResultException {
         Object o = execute(frame);
         if (o instanceof Integer) {
@@ -149,6 +159,8 @@ public abstract class JavaScriptNode extends JavaScriptBaseNode implements Instr
      * @throws UnexpectedResultException if a loss-free conversion of the result to double is not
      *             possible
      */
+    // UnexpectedResultException rewrites the caller to a more general result type.
+    @SuppressWarnings("TruffleDeoptLoop")
     public double executeDouble(VirtualFrame frame) throws UnexpectedResultException {
         Object o = execute(frame);
         if (o instanceof Double) {
@@ -169,6 +181,8 @@ public abstract class JavaScriptNode extends JavaScriptBaseNode implements Instr
      * @throws UnexpectedResultException if a loss-free conversion of the result to double is not
      *             possible
      */
+    // UnexpectedResultException rewrites the caller to a more general result type.
+    @SuppressWarnings("TruffleDeoptLoop")
     public boolean executeBoolean(VirtualFrame frame) throws UnexpectedResultException {
         Object o = execute(frame);
         if (o instanceof Boolean) {
@@ -256,9 +270,9 @@ public abstract class JavaScriptNode extends JavaScriptBaseNode implements Instr
     }
 
     @Override
-    public final SourceSection getSourceSection() {
-        if (hasSourceSection()) {
-            Object src = source;
+    public final @Nullable SourceSection getSourceSection() {
+        Object src = source;
+        if (src != null) {
             if (src instanceof SourceSection) {
                 return (SourceSection) src;
             } else {
@@ -291,6 +305,7 @@ public abstract class JavaScriptNode extends JavaScriptBaseNode implements Instr
     }
 
     /** @see Source#createSection(int, int) */
+    @TruffleBoundary
     private static void checkValidSourceSection(Source source, int charIndex, int charLength) {
         if (charIndex < 0) {
             throw new IllegalArgumentException("charIndex < 0");
@@ -300,6 +315,7 @@ public abstract class JavaScriptNode extends JavaScriptBaseNode implements Instr
         assert charIndex + charLength <= source.getCharacters().length();
     }
 
+    @TruffleBoundary
     private void checkSameSourceSection(SourceSection newSection) {
         SourceSection sourceSection = getSourceSection();
         if (sourceSection != null && !sourceSection.equals(newSection) && !equivalentUnavailableSections(sourceSection, newSection)) {
@@ -353,6 +369,7 @@ public abstract class JavaScriptNode extends JavaScriptBaseNode implements Instr
                         (charLength & CALL_TAG_BIT) != 0);
     }
 
+    @TruffleBoundary
     protected JavaScriptNode copyUninitialized(Set<Class<? extends Tag>> materializedTags) {
         if (this instanceof WrapperNode) {
             WrapperNode wrapperNode = (WrapperNode) this;
@@ -362,38 +379,49 @@ public abstract class JavaScriptNode extends JavaScriptBaseNode implements Instr
         throw Errors.notImplemented(getClass().getSimpleName() + ".copyUninitialized()");
     }
 
-    @SuppressWarnings("unchecked")
-    public static <T extends JavaScriptNode> T cloneUninitialized(T node, Set<Class<? extends Tag>> materializedTags) {
-        if (node == null) {
-            return null;
-        } else {
-            T copy = node;
-            if (materializedTags != null && node.isInstrumentable()) {
-                copy = (T) node.materializeInstrumentableNodes(materializedTags);
-            }
-            if (node == copy) {
-                copy = (T) node.copyUninitialized(materializedTags);
-                // Assertion might not always hold and fail spuriously.
-                assert copy.getClass() == node.getClass() || node instanceof JSBuiltinNode || node instanceof WrapperNode : node.getClass() + " => " + copy.getClass();
-                transferSourceSectionAndTags(node, copy);
-            }
-            return copy;
-        }
+    public static <T extends JavaScriptNode> @Nullable T cloneUninitializedOptional(@Nullable T node, @Nullable Set<Class<? extends Tag>> materializedTags) {
+        return node == null ? null : cloneUninitialized(node, materializedTags);
     }
 
-    public static <T extends JavaScriptNode> T[] cloneUninitialized(T[] nodeArray, Set<Class<? extends Tag>> materializedTags) {
+    @TruffleBoundary
+    @SuppressWarnings("unchecked")
+    public static <T extends @Nullable JavaScriptNode> T cloneUninitialized(T node, @Nullable Set<Class<? extends Tag>> materializedTags) {
+        if (node == null) {
+            return node;
+        }
+        T copy = node;
+        if (materializedTags != null && !materializedTags.isEmpty() && node.isInstrumentable()) {
+            copy = (T) node.materializeInstrumentableNodes(materializedTags);
+        }
+        if (node == copy) {
+            copy = (T) node.copyUninitialized(materializedTags != null ? materializedTags : Set.of());
+            // Assertion might not always hold and fail spuriously.
+            assert copy.getClass() == node.getClass() || node instanceof JSBuiltinNode || node instanceof WrapperNode : node.getClass() + " => " + copy.getClass();
+            transferSourceSectionAndTags(node, copy);
+        }
+        return copy;
+    }
+
+    public static <T extends JavaScriptNode> T[] cloneUninitialized(T[] nodeArray, @Nullable Set<Class<? extends Tag>> materializedTags) {
+        T[] copy = nodeArray.clone();
+        for (int i = 0; i < copy.length; i++) {
+            copy[i] = cloneUninitialized(copy[i], materializedTags);
+        }
+        return copy;
+    }
+
+    public static <T extends JavaScriptNode> @Nullable T @Nullable [] cloneUninitializedOptional(@Nullable T @Nullable [] nodeArray, @Nullable Set<Class<? extends Tag>> materializedTags) {
         if (nodeArray == null) {
             return null;
-        } else {
-            T[] copy = nodeArray.clone();
-            for (int i = 0; i < copy.length; i++) {
-                copy[i] = cloneUninitialized(copy[i], materializedTags);
-            }
-            return copy;
         }
+        @Nullable T[] copy = nodeArray.clone();
+        for (int i = 0; i < copy.length; i++) {
+            copy[i] = cloneUninitializedOptional(copy[i], materializedTags);
+        }
+        return copy;
     }
 
-    public String expressionToString() {
+    public @Nullable String expressionToString() {
         if (this instanceof WrapperNode wrapperNode) {
             return ((JavaScriptNode) wrapperNode.getDelegateNode()).expressionToString();
         } else {
@@ -429,7 +457,7 @@ public abstract class JavaScriptNode extends JavaScriptBaseNode implements Instr
                 } else {
                     functionFrame = frame.materialize();
                 }
-                if (frameBlockNode instanceof BlockScopeNode.FrameBlockScopeNode) {
+                if (functionFrame != null && frameBlockNode instanceof BlockScopeNode.FrameBlockScopeNode) {
                     Object maybeScopeFrame = ((BlockScopeNode.FrameBlockScopeNode) frameBlockNode).getBlockScope((VirtualFrame) functionFrame);
                     if (maybeScopeFrame instanceof Frame) {
                         scopeFrame = (Frame) maybeScopeFrame;
@@ -480,7 +508,7 @@ public abstract class JavaScriptNode extends JavaScriptBaseNode implements Instr
     }
 
     @TruffleBoundary
-    public static Node findBlockScopeNode(Node node) {
+    public static @Nullable Node findBlockScopeNode(Node node) {
         if (node == null) {
             return null;
         }
@@ -495,7 +523,7 @@ public abstract class JavaScriptNode extends JavaScriptBaseNode implements Instr
     }
 
     @TruffleBoundary
-    static Node findFrameScopeNode(Node node) {
+    static @Nullable Node findFrameScopeNode(Node node) {
         if (node == null) {
             return null;
         }

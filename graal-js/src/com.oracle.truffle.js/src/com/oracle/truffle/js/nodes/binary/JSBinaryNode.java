@@ -42,7 +42,10 @@ package com.oracle.truffle.js.nodes.binary;
 
 import java.util.Objects;
 
+import org.jspecify.annotations.Nullable;
+
 import com.oracle.truffle.api.CompilerDirectives;
+import com.oracle.truffle.api.CompilerDirectives.TruffleBoundary;
 import com.oracle.truffle.api.dsl.Executed;
 import com.oracle.truffle.api.instrumentation.Tag;
 import com.oracle.truffle.api.nodes.Node;
@@ -72,8 +75,9 @@ public abstract class JSBinaryNode extends JavaScriptNode {
         return rightNode;
     }
 
+    @TruffleBoundary
     @Override
-    public String expressionToString() {
+    public @Nullable String expressionToString() {
         if (getLeft() != null && getRight() != null) {
             NodeInfo annotation = getClass().getAnnotation(NodeInfo.class);
             if (annotation != null && !annotation.shortName().isEmpty()) {
@@ -95,6 +99,8 @@ public abstract class JSBinaryNode extends JavaScriptNode {
         }
     }
 
+    // The caller rewrites the specialization when it catches this exception.
+    @SuppressWarnings("TruffleDeoptLoop")
     protected static ArithmeticException arithmeticException() {
         CompilerDirectives.transferToInterpreterAndInvalidate();
         throw new ArithmeticException();
@@ -110,7 +116,7 @@ public abstract class JSBinaryNode extends JavaScriptNode {
     }
 
     @Override
-    public Object getNodeObject() {
+    public @Nullable Object getNodeObject() {
         NodeInfo annotation = getClass().getAnnotation(NodeInfo.class);
         if (annotation != null) {
             String shortName = annotation.shortName();

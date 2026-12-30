@@ -1,6 +1,7 @@
 package com.oracle.truffle.js.typescript;
 
 import java.util.List;
+import java.util.Objects;
 
 import org.graalvm.polyglot.Context;
 import org.graalvm.polyglot.PolyglotException;
@@ -84,7 +85,7 @@ final class FunctionExpressionTest {
             for (int i = 0; i < 2; i++) {
                 var fn = (FunctionNode) ((VarNode) statements.get(i)).getInit();
                 var source = i == 0 ? NAMED : ANONYMOUS;
-                check(!fn.isDeclared() && fn.isNamedFunctionExpression() == (i == 0) && fn.isAnonymous() == (i == 1), fn);
+                check(!Objects.requireNonNull(fn).isDeclared() && fn.isNamedFunctionExpression() == (i == 0) && fn.isAnonymous() == (i == 1), fn);
                 check(text.substring(fn.getStart(), fn.getFinish()).equals(source), fn);
                 check(ir.types().stream().anyMatch(type -> type.ownerKind().equals("Function") && type.owner().text(text).equals(source)), source);
             }
@@ -97,7 +98,7 @@ final class FunctionExpressionTest {
             ts.eval(oxc(text));
             throw new AssertionError("Expected " + kind + " for " + text);
         } catch (PolyglotException e) {
-            check(e.isGuestException() && !e.isSyntaxError() && e.getMessage().contains(kind), e);
+            check(e.isGuestException() && !e.isSyntaxError() && Objects.requireNonNull(e.getMessage()).contains(kind), e);
         }
     }
 

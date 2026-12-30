@@ -40,6 +40,8 @@
  */
 package com.oracle.truffle.js.test.regress;
 
+import static org.hamcrest.CoreMatchers.containsString;
+import static org.hamcrest.MatcherAssert.assertThat;
 import static org.junit.Assert.assertTrue;
 
 import org.graalvm.polyglot.Context;
@@ -63,7 +65,7 @@ public class GR22458 {
         } catch (Exception ex) {
             assertTrue(ex instanceof PolyglotException);
             assertTrue(((PolyglotException) ex).isSyntaxError());
-            assertTrue(ex.getMessage().contains("Invalid left hand side for assignment"));
+            assertThat(ex.getMessage(), containsString("Invalid left hand side for assignment"));
         }
     }
 

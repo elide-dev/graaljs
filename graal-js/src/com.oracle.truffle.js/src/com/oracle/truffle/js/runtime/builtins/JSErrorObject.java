@@ -40,6 +40,8 @@
  */
 package com.oracle.truffle.js.runtime.builtins;
 
+import org.jspecify.annotations.Nullable;
+
 import com.oracle.truffle.api.CompilerDirectives.TruffleBoundary;
 import com.oracle.truffle.api.dsl.Cached.Shared;
 import com.oracle.truffle.api.dsl.Fallback;
@@ -69,7 +71,7 @@ import com.oracle.truffle.js.runtime.objects.JSObject;
 @ExportLibrary(InteropLibrary.class)
 public final class JSErrorObject extends JSNonProxyObject implements JSCopyableObject {
 
-    private GraalJSException exception;
+    private @Nullable GraalJSException exception;
 
     protected JSErrorObject(Shape shape, JSDynamicObject proto) {
         super(shape, proto);
@@ -93,7 +95,7 @@ public final class JSErrorObject extends JSNonProxyObject implements JSCopyableO
         return exception;
     }
 
-    public void setException(GraalJSException exception) {
+    public void setException(@Nullable GraalJSException exception) {
         this.exception = exception;
     }
 
@@ -191,7 +193,8 @@ public final class JSErrorObject extends JSNonProxyObject implements JSCopyableO
         if (JavaScriptLanguage.get(null).getJSContext().isOptionNashornCompatibilityMode()) {
             return super.toDisplayStringImpl(allowSideEffects, format, depth);
         } else {
-            return Strings.fromJavaString(getException().getMessage());
+            String message = getException().getMessage();
+            return message == null ? Strings.EMPTY_STRING : Strings.fromJavaString(message);
         }
     }
 

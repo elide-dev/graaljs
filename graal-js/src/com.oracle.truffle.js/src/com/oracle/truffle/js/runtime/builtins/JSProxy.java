@@ -45,6 +45,8 @@ import java.util.HashSet;
 import java.util.List;
 import java.util.Set;
 
+import org.jspecify.annotations.Nullable;
+
 import com.oracle.truffle.api.CompilerDirectives.TruffleBoundary;
 import com.oracle.truffle.api.RootCallTarget;
 import com.oracle.truffle.api.frame.VirtualFrame;
@@ -172,20 +174,20 @@ public final class JSProxy extends AbstractJSClass implements PrototypeSupplier 
 
     @TruffleBoundary
     @Override
-    public Object getOwnHelper(JSDynamicObject store, Object receiver, Object key, Node encapsulatingNode) {
+    public @Nullable Object getOwnHelper(JSDynamicObject store, Object receiver, Object key, @Nullable Node encapsulatingNode) {
         assert JSRuntime.isPropertyKey(key);
         return proxyGetHelper(store, key, receiver, encapsulatingNode);
     }
 
     @TruffleBoundary
     @Override
-    public Object getOwnHelper(JSDynamicObject store, Object receiver, long index, Node encapsulatingNode) {
+    public @Nullable Object getOwnHelper(JSDynamicObject store, Object receiver, long index, @Nullable Node encapsulatingNode) {
         assert JSRuntime.isSafeInteger(index);
         return proxyGetHelper(store, Strings.fromLong(index), receiver, encapsulatingNode);
     }
 
     @TruffleBoundary
-    private static Object proxyGetHelper(JSDynamicObject proxy, Object key, Object receiver, Node encapsulatingNode) {
+    private static @Nullable Object proxyGetHelper(JSDynamicObject proxy, Object key, Object receiver, @Nullable Node encapsulatingNode) {
         assert JSRuntime.isPropertyKey(key);
         if (JSRuntime.isPrivateSymbol(key)) {
             return null;
@@ -220,7 +222,7 @@ public final class JSProxy extends AbstractJSClass implements PrototypeSupplier 
         PropertyDescriptor targetDesc = JSObject.getOwnProperty(target, key);
         if (targetDesc != null) {
             if (targetDesc.isDataDescriptor() && !targetDesc.getConfigurable() && !targetDesc.getWritable()) {
-                Object targetValue = targetDesc.getValue();
+                Object targetValue = targetDesc.getValueRequired();
                 if (!JSRuntime.isSameValue(trapResult, targetValue)) {
                     throw Errors.createTypeErrorProxyGetInvariantViolated(key, targetValue, trapResult);
                 }
@@ -235,18 +237,18 @@ public final class JSProxy extends AbstractJSClass implements PrototypeSupplier 
 
     @TruffleBoundary
     @Override
-    public boolean set(JSDynamicObject thisObj, Object key, Object value, Object receiver, boolean isStrict, Node encapsulatingNode) {
+    public boolean set(JSDynamicObject thisObj, Object key, Object value, Object receiver, boolean isStrict, @Nullable Node encapsulatingNode) {
         return proxySet(thisObj, key, value, receiver, isStrict, encapsulatingNode);
     }
 
     @TruffleBoundary
     @Override
-    public boolean set(JSDynamicObject thisObj, long index, Object value, Object receiver, boolean isStrict, Node encapsulatingNode) {
+    public boolean set(JSDynamicObject thisObj, long index, Object value, Object receiver, boolean isStrict, @Nullable Node encapsulatingNode) {
         return proxySet(thisObj, Strings.fromLong(index), value, receiver, isStrict, encapsulatingNode);
     }
 
     @TruffleBoundary
-    private static boolean proxySet(JSDynamicObject thisObj, Object key, Object value, Object receiver, boolean isStrict, Node encapsulatingNode) {
+    private static boolean proxySet(JSDynamicObject thisObj, Object key, Object value, Object receiver, boolean isStrict, @Nullable Node encapsulatingNode) {
         assert JSRuntime.isPropertyKey(key);
         if (JSRuntime.isPrivateSymbol(key)) {
             if (isStrict) {
@@ -515,7 +517,7 @@ public final class JSProxy extends AbstractJSClass implements PrototypeSupplier 
     }
 
     // ES2015, 9.1.6.2 IsCompatiblePropertyDescriptor
-    private static boolean isCompatiblePropertyDescriptor(boolean extensibleTarget, PropertyDescriptor desc, PropertyDescriptor current) {
+    private static boolean isCompatiblePropertyDescriptor(boolean extensibleTarget, PropertyDescriptor desc, @Nullable PropertyDescriptor current) {
         return DefinePropertyUtil.isCompatiblePropertyDescriptor(extensibleTarget, desc, current);
     }
 
@@ -574,7 +576,7 @@ public final class JSProxy extends AbstractJSClass implements PrototypeSupplier 
     // internal methods
 
     @Override
-    public Shape makeInitialShape(JSContext context, JSDynamicObject prototype) {
+    public Shape makeInitialShape(JSContext context, @Nullable JSDynamicObject prototype) {
         Shape initialShape = JSObjectUtil.getProtoChildShape(prototype, INSTANCE, context);
         return initialShape;
     }
@@ -755,7 +757,7 @@ public final class JSProxy extends AbstractJSClass implements PrototypeSupplier 
     // implements 9.5.5 [[GetOwnProperty]]
     @TruffleBoundary
     @Override
-    public PropertyDescriptor getOwnProperty(JSDynamicObject thisObj, Object key) {
+    public @Nullable PropertyDescriptor getOwnProperty(JSDynamicObject thisObj, Object key) {
         assert JSRuntime.isPropertyKey(key);
         if (JSRuntime.isPrivateSymbol(key)) {
             return null;

@@ -41,6 +41,8 @@
 
 package com.oracle.js.parser.ir;
 
+import org.jspecify.annotations.Nullable;
+
 import com.oracle.js.parser.ir.visitor.NodeVisitor;
 import com.oracle.js.parser.ir.visitor.TranslatorNodeVisitor;
 
@@ -57,7 +59,7 @@ public final class BreakNode extends JumpStatement {
      * @param finish finish
      * @param labelName label name for break or null if none
      */
-    public BreakNode(final int lineNumber, final long token, final int finish, final String labelName) {
+    public BreakNode(final int lineNumber, final long token, final int finish, final @Nullable String labelName) {
         super(lineNumber, token, finish, labelName);
     }
 

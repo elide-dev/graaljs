@@ -40,6 +40,9 @@
  */
 package com.oracle.truffle.js.test.regress;
 
+import static org.hamcrest.CoreMatchers.containsString;
+import static org.hamcrest.MatcherAssert.assertThat;
+
 import com.oracle.truffle.js.test.JSTest;
 import org.graalvm.polyglot.Context;
 import org.graalvm.polyglot.Value;
@@ -67,7 +70,7 @@ public class GR52439 {
                 global.putMember("prop", "foo");
                 Assert.fail("No exception thrown");
             } catch (UnsupportedOperationException ex) {
-                Assert.assertTrue(ex.getMessage().contains("Non writable"));
+                assertThat(ex.getMessage(), containsString("Non writable"));
             }
         }
     }

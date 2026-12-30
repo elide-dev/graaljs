@@ -40,6 +40,9 @@
  */
 package com.oracle.truffle.js.test.builtins;
 
+import static org.hamcrest.CoreMatchers.startsWith;
+import static org.hamcrest.MatcherAssert.assertThat;
+
 import org.graalvm.polyglot.Context;
 import org.graalvm.polyglot.PolyglotException;
 import org.graalvm.polyglot.Value;
@@ -80,7 +83,7 @@ public class IteratorHelperPrototypeBuiltinsTest {
                 context.eval(JavaScriptLanguage.ID, "[1].values().drop(0).next.call([2].values())");
                 Assert.fail("No exception thrown");
             } catch (PolyglotException e) {
-                Assert.assertTrue(e.getMessage().startsWith("TypeError: "));
+                assertThat(e.getMessage(), startsWith("TypeError: "));
             }
         }
     }
@@ -108,7 +111,7 @@ public class IteratorHelperPrototypeBuiltinsTest {
                 context.eval(JavaScriptLanguage.ID, "[1].values().drop(0).return.call([2].values())");
                 Assert.fail("No exception thrown");
             } catch (PolyglotException e) {
-                Assert.assertTrue(e.getMessage().startsWith("TypeError: "));
+                assertThat(e.getMessage(), startsWith("TypeError: "));
             }
         }
     }
@@ -122,7 +125,7 @@ public class IteratorHelperPrototypeBuiltinsTest {
                 context.eval(JavaScriptLanguage.ID, "var obj = Iterator.from({next(){return obj.next()}}).map(v => v); obj.next()");
                 Assert.fail("No exception thrown");
             } catch (PolyglotException e) {
-                Assert.assertTrue(e.getMessage().startsWith("TypeError: "));
+                assertThat(e.getMessage(), startsWith("TypeError: "));
             }
 
             Value result = context.eval(JavaScriptLanguage.ID, "Iterator.from({next(){return obj.next()}}).map(v => v).return()");

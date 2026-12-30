@@ -40,12 +40,14 @@
  */
 package com.oracle.truffle.trufflenode;
 
+import org.jspecify.annotations.Nullable;
+
 import com.oracle.truffle.js.runtime.JSAgent;
 import com.oracle.truffle.js.runtime.objects.Undefined;
 
 public class NodeJSAgent extends JSAgent {
 
-    private Thread thread;
+    private @Nullable Thread thread;
     private long taskRunnerPointer;
     private Object continuationPreservedEmbedderData = Undefined.instance;
 
@@ -53,11 +55,11 @@ public class NodeJSAgent extends JSAgent {
         super(true);
     }
 
-    void setThread(Thread thread) {
+    void setThread(@Nullable Thread thread) {
         this.thread = thread;
     }
 
-    Thread getThread() {
+    @Nullable Thread getThread() {
         return thread;
     }
 

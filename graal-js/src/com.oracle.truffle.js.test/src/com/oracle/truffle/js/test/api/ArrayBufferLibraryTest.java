@@ -46,7 +46,9 @@ import static org.junit.Assert.fail;
 
 import java.nio.ByteBuffer;
 import java.util.List;
+import java.util.Objects;
 
+import org.jspecify.annotations.Nullable;
 import org.junit.Test;
 import org.junit.runner.RunWith;
 import org.junit.runners.Parameterized;
@@ -189,7 +191,7 @@ public class ArrayBufferLibraryTest extends JSTest {
         testGetContents("var buf = new ArrayBuffer(8); buf.transfer(); buf", null);
     }
 
-    private void testGetContents(String expression, byte[] expected) {
+    private void testGetContents(String expression, byte @Nullable [] expected) {
         try {
             ByteBuffer actual = invokeGetContents(expression);
             if (expected == null) {
@@ -202,14 +204,14 @@ public class ArrayBufferLibraryTest extends JSTest {
         }
     }
 
-    private ByteBuffer invokeGetContents(String expression) throws UnsupportedMessageException {
+    private @Nullable ByteBuffer invokeGetContents(String expression) throws UnsupportedMessageException {
         Object value = testHelper.runNoPolyglot(expression);
         return getLibrary(value).getContents(value);
     }
 
-    private static void assertSameContent(ByteBuffer buffer, byte[] expected) {
+    private static void assertSameContent(@Nullable ByteBuffer buffer, byte[] expected) {
         for (int i = 0; i < expected.length; i++) {
-            assertEquals(expected[i], buffer.get(i));
+            assertEquals(expected[i], Objects.requireNonNull(buffer).get(i));
         }
     }
 

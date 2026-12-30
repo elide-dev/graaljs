@@ -48,6 +48,7 @@ import static org.junit.Assume.assumeTrue;
 
 import java.util.Arrays;
 import java.util.List;
+import java.util.Objects;
 
 import org.junit.Test;
 
@@ -66,7 +67,7 @@ public class InteropArgumentsTest extends ParameterizedInteropLibraryTest {
     @Test
     public void testUnchangedArgumentsKeepArrayIdentity() {
         for (int arity : ARITIES) {
-            ImportArgumentsNode node = adoptNode(run.isCached() ? ImportArgumentsNode.create() : ImportArgumentsNode.getUncached());
+            ImportArgumentsNode node = adoptNode(Objects.requireNonNull(run).isCached() ? ImportArgumentsNode.create() : ImportArgumentsNode.getUncached());
             Object[] arguments = new Object[arity];
             for (int i = 0; i < arity; i++) {
                 arguments[i] = i;
@@ -82,7 +83,7 @@ public class InteropArgumentsTest extends ParameterizedInteropLibraryTest {
     public void testCopyOnFirstChangedArgument() {
         for (int arity : ARITIES) {
             for (int changedIndex = 0; changedIndex < arity; changedIndex++) {
-                ImportArgumentsNode node = adoptNode(run.isCached() ? ImportArgumentsNode.create() : ImportArgumentsNode.getUncached());
+                ImportArgumentsNode node = adoptNode(Objects.requireNonNull(run).isCached() ? ImportArgumentsNode.create() : ImportArgumentsNode.getUncached());
                 Object[] arguments = new Object[arity];
                 for (int i = 0; i < arity; i++) {
                     arguments[i] = i == changedIndex ? "converted" : i;
@@ -107,7 +108,7 @@ public class InteropArgumentsTest extends ParameterizedInteropLibraryTest {
         Object[] values = {true, "first", (byte) 7, (short) 8, 1.5f, 'x', "last", false, 42};
         Object[] expected = {true, Strings.fromJavaString("first"), 7, 8, 1.5d, Strings.fromJavaString("x"), Strings.fromJavaString("last"), false, 42};
         for (int arity : new int[]{3, 8, 9}) {
-            ImportArgumentsNode node = adoptNode(run.isCached() ? ImportArgumentsNode.create() : ImportArgumentsNode.getUncached());
+            ImportArgumentsNode node = adoptNode(Objects.requireNonNull(run).isCached() ? ImportArgumentsNode.create() : ImportArgumentsNode.getUncached());
             Object[] arguments = Arrays.copyOf(values, arity);
             Object[] original = arguments.clone();
             Object[] imported = node.execute(arguments);
@@ -119,7 +120,7 @@ public class InteropArgumentsTest extends ParameterizedInteropLibraryTest {
 
     @Test
     public void testIndependentArgumentProfiles() {
-        assumeTrue(run.isCached());
+        assumeTrue(Objects.requireNonNull(run).isCached());
         ImportArgumentsNode node = adoptNode(ImportArgumentsNode.create());
         node.execute(new Object[]{42, "text", true});
         List<ImportValueNode> importNodes = NodeUtil.findAllNodeInstances(node, ImportValueNode.class);
@@ -140,7 +141,7 @@ public class InteropArgumentsTest extends ParameterizedInteropLibraryTest {
 
     @Test
     public void testArityChangesUseGenericImport() {
-        ImportArgumentsNode node = adoptNode(run.isCached() ? ImportArgumentsNode.create() : ImportArgumentsNode.getUncached());
+        ImportArgumentsNode node = adoptNode(Objects.requireNonNull(run).isCached() ? ImportArgumentsNode.create() : ImportArgumentsNode.getUncached());
         Object[] empty = new Object[0];
         assertSame(empty, node.execute(empty));
         node.execute(new Object[]{42, "text", true});
@@ -164,7 +165,7 @@ public class InteropArgumentsTest extends ParameterizedInteropLibraryTest {
 
     @Test
     public void testArrayReuseAfterConversion() {
-        ImportArgumentsNode node = adoptNode(run.isCached() ? ImportArgumentsNode.create() : ImportArgumentsNode.getUncached());
+        ImportArgumentsNode node = adoptNode(Objects.requireNonNull(run).isCached() ? ImportArgumentsNode.create() : ImportArgumentsNode.getUncached());
         Object[] converted = {1, "converted", true};
         assertNotSame(converted, node.execute(converted));
         Object[] unchanged = {1, 2, true};

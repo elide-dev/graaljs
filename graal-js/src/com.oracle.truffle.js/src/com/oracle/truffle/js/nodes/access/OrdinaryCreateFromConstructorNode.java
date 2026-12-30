@@ -42,6 +42,8 @@ package com.oracle.truffle.js.nodes.access;
 
 import java.util.Set;
 
+import org.jspecify.annotations.Nullable;
+
 import com.oracle.truffle.api.frame.VirtualFrame;
 import com.oracle.truffle.api.instrumentation.Tag;
 import com.oracle.truffle.js.nodes.JavaScriptNode;
@@ -56,7 +58,7 @@ public class OrdinaryCreateFromConstructorNode extends JavaScriptNode {
     @Child private GetPrototypeFromConstructorNode getPrototypeFromConstructorNode;
     @Child private CreateObjectNode.CreateObjectWithPrototypeNode createObjectNode;
 
-    protected OrdinaryCreateFromConstructorNode(JSContext context, JavaScriptNode constructorNode, CompilableFunction<JSRealm, JSDynamicObject> intrinsicDefaultProto, JSClass jsclass) {
+    protected OrdinaryCreateFromConstructorNode(JSContext context, @Nullable JavaScriptNode constructorNode, CompilableFunction<JSRealm, JSDynamicObject> intrinsicDefaultProto, JSClass jsclass) {
         this.getPrototypeFromConstructorNode = GetPrototypeFromConstructorNode.create(context, constructorNode, intrinsicDefaultProto);
         this.createObjectNode = CreateObjectNode.createWithPrototype(context, jsclass);
     }
@@ -66,7 +68,7 @@ public class OrdinaryCreateFromConstructorNode extends JavaScriptNode {
         this.createObjectNode = createObjectNode;
     }
 
-    public static OrdinaryCreateFromConstructorNode create(JSContext context, JavaScriptNode constructorNode, CompilableFunction<JSRealm, JSDynamicObject> intrinsicDefaultProto, JSClass jsclass) {
+    public static OrdinaryCreateFromConstructorNode create(JSContext context, @Nullable JavaScriptNode constructorNode, CompilableFunction<JSRealm, JSDynamicObject> intrinsicDefaultProto, JSClass jsclass) {
         return new OrdinaryCreateFromConstructorNode(context, constructorNode, intrinsicDefaultProto, jsclass);
     }
 

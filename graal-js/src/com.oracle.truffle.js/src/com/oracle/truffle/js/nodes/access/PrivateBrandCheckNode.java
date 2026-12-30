@@ -42,6 +42,8 @@ package com.oracle.truffle.js.nodes.access;
 
 import java.util.Set;
 
+import org.jspecify.annotations.Nullable;
+
 import com.oracle.truffle.api.dsl.Cached;
 import com.oracle.truffle.api.dsl.Executed;
 import com.oracle.truffle.api.dsl.Fallback;
@@ -74,7 +76,7 @@ public abstract class PrivateBrandCheckNode extends JavaScriptNode {
         return create(null, null);
     }
 
-    public static PrivateBrandCheckNode create(JavaScriptNode targetNode, JavaScriptNode brandNode) {
+    public static PrivateBrandCheckNode create(@Nullable JavaScriptNode targetNode, @Nullable JavaScriptNode brandNode) {
         return PrivateBrandCheckNodeGen.create(targetNode, brandNode);
     }
 

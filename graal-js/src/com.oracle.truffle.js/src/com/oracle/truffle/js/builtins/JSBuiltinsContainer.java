@@ -45,6 +45,7 @@ import java.util.function.Consumer;
 
 import org.graalvm.collections.EconomicMap;
 import org.graalvm.collections.Pair;
+import org.jspecify.annotations.Nullable;
 
 import com.oracle.truffle.api.strings.TruffleString;
 import com.oracle.truffle.js.nodes.function.BuiltinArgumentBuilder;
@@ -61,7 +62,7 @@ import com.oracle.truffle.js.runtime.objects.JSAttributes;
  * Intended to be subclassed by definitions of builtin functions.
  */
 public class JSBuiltinsContainer {
-    private final TruffleString name;
+    private final @Nullable TruffleString name;
     private final EconomicMap<Object, JSBuiltin> functions = EconomicMap.create();
     private final EconomicMap<Object, Pair<JSBuiltin, JSBuiltin>> accessors = EconomicMap.create();
 
@@ -69,7 +70,7 @@ public class JSBuiltinsContainer {
         this.name = null;
     }
 
-    protected JSBuiltinsContainer(TruffleString name) {
+    protected JSBuiltinsContainer(@Nullable TruffleString name) {
         this.name = name;
     }
 
@@ -111,7 +112,7 @@ public class JSBuiltinsContainer {
         return BuiltinArgumentBuilder.builder();
     }
 
-    public final TruffleString getName() {
+    public final @Nullable TruffleString getName() {
         return name;
     }
 
@@ -148,7 +149,7 @@ public class JSBuiltinsContainer {
                 }
 
                 @Override
-                public Object createObject(JSContext context, JSBuiltin builtin) {
+                public @Nullable Object createObject(JSContext context, JSBuiltin builtin) {
                     return Switch.this.createNode(context, builtin, construct, newTarget);
                 }
             }
@@ -160,7 +161,7 @@ public class JSBuiltinsContainer {
             register(new JSBuiltin(getName(), name, name, length, attributeFlags, 5, false, call, construct, constructNewTarget, false));
         }
 
-        protected abstract Object createNode(JSContext context, JSBuiltin builtin, boolean construct, boolean newTarget);
+        protected abstract @Nullable Object createNode(JSContext context, JSBuiltin builtin, boolean construct, boolean newTarget);
     }
 
     /**
@@ -169,7 +170,7 @@ public class JSBuiltinsContainer {
     public static class SwitchEnum<E extends Enum<E> & BuiltinEnum<E>> extends JSBuiltinsContainer {
         private final Class<E> enumType;
 
-        protected SwitchEnum(TruffleString name, Class<E> enumType) {
+        protected SwitchEnum(@Nullable TruffleString name, Class<E> enumType) {
             super(name);
             this.enumType = enumType;
             for (E builtin : enumType.getEnumConstants()) {
@@ -194,7 +195,7 @@ public class JSBuiltinsContainer {
                 }
 
                 @Override
-                public Object createObject(JSContext context, JSBuiltin builtin) {
+                public @Nullable Object createObject(JSContext context, JSBuiltin builtin) {
                     return SwitchEnum.this.createNode(context, builtin, construct, newTarget, builtinEnum);
                 }
             }
@@ -206,7 +207,7 @@ public class JSBuiltinsContainer {
             register(createBuiltin(builtinEnum, call, construct, constructNewTarget));
         }
 
-        private JSBuiltin createBuiltin(E builtinEnum, BuiltinNodeFactory functionNodeFactory, BuiltinNodeFactory constructorNodeFactory, BuiltinNodeFactory newTargetConstructorFactory) {
+        private JSBuiltin createBuiltin(E builtinEnum, BuiltinNodeFactory functionNodeFactory, @Nullable BuiltinNodeFactory constructorNodeFactory, @Nullable BuiltinNodeFactory newTargetConstructorFactory) {
             Object key = builtinEnum.getKey();
             assert JSRuntime.isPropertyKey(key);
             TruffleString name = builtinEnum.getName();
@@ -220,7 +221,7 @@ public class JSBuiltinsContainer {
             return enumType;
         }
 
-        protected Object createNode(JSContext context, JSBuiltin builtin, boolean construct, boolean newTarget, E builtinEnum) {
+        protected @Nullable Object createNode(JSContext context, JSBuiltin builtin, boolean construct, boolean newTarget, E builtinEnum) {
             return builtinEnum.createNode(context, builtin, construct, newTarget);
         }
     }

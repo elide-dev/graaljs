@@ -43,6 +43,8 @@ package com.oracle.truffle.js.runtime.builtins.wasm;
 import java.util.Map;
 import java.util.concurrent.ConcurrentHashMap;
 
+import org.jspecify.annotations.Nullable;
+
 import com.oracle.truffle.api.CallTarget;
 import com.oracle.truffle.api.CompilerAsserts;
 import com.oracle.truffle.api.CompilerDirectives;
@@ -121,7 +123,7 @@ public final class JSWebAssemblyInstance extends JSNonProxy implements JSConstru
     }
 
     @Override
-    public Shape makeInitialShape(JSContext ctx, JSDynamicObject prototype) {
+    public Shape makeInitialShape(JSContext ctx, @Nullable JSDynamicObject prototype) {
         return JSObjectUtil.getProtoChildShape(prototype, INSTANCE, ctx);
     }
 
@@ -274,9 +276,9 @@ public final class JSWebAssemblyInstance extends JSNonProxy implements JSConstru
         @Child InteropLibrary readArrayElementLib = InteropLibrary.getFactory().createDispatched(JSConfig.InteropLibraryLimit);
         @Child DynamicObject.GetNode getExportedFunction = DynamicObject.GetNode.create();
 
-        @Child InteropLibrary exnAddrLib;
-        @Child InteropLibrary exnTagLib;
-        @Child InteropLibrary tagTypeLib;
+        @Child @Nullable InteropLibrary exnAddrLib;
+        @Child @Nullable InteropLibrary exnTagLib;
+        @Child @Nullable InteropLibrary tagTypeLib;
 
         WasmToJSFunctionAdapterRootNode(JSContext context, WasmFunctionTypeInfo type) {
             super(context.getLanguage(), null, null);

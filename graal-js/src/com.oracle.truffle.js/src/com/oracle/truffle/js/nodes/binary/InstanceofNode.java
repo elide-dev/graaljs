@@ -42,6 +42,8 @@ package com.oracle.truffle.js.nodes.binary;
 
 import java.util.Set;
 
+import org.jspecify.annotations.Nullable;
+
 import com.oracle.truffle.api.CompilerDirectives;
 import com.oracle.truffle.api.CompilerDirectives.CompilationFinal;
 import com.oracle.truffle.api.CompilerDirectives.TruffleBoundary;
@@ -111,7 +113,7 @@ public abstract class InstanceofNode extends JSBinaryNode {
         return create(context, null, null);
     }
 
-    public static InstanceofNode create(JSContext context, JavaScriptNode left, JavaScriptNode right) {
+    public static InstanceofNode create(JSContext context, @Nullable JavaScriptNode left, @Nullable JavaScriptNode right) {
         return InstanceofNodeGen.create(context, left, right);
     }
 

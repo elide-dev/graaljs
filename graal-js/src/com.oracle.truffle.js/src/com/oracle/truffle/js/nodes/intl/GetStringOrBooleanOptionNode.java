@@ -42,9 +42,13 @@ package com.oracle.truffle.js.nodes.intl;
 
 import java.util.List;
 
+import org.jspecify.annotations.Nullable;
+
 import com.oracle.truffle.api.CompilerDirectives.TruffleBoundary;
+import com.oracle.truffle.api.dsl.Bind;
 import com.oracle.truffle.api.dsl.Cached;
 import com.oracle.truffle.api.dsl.Specialization;
+import com.oracle.truffle.api.nodes.Node;
 import com.oracle.truffle.api.strings.TruffleString;
 import com.oracle.truffle.js.nodes.JavaScriptBaseNode;
 import com.oracle.truffle.js.nodes.access.PropertyGetNode;
@@ -75,7 +79,7 @@ public abstract class GetStringOrBooleanOptionNode extends JavaScriptBaseNode {
 
     public abstract Object executeValue(Object options);
 
-    public static GetStringOrBooleanOptionNode create(JSContext context, TruffleString property, List<String> values, Object trueValue, Object falsyValue, Object fallback) {
+    public static GetStringOrBooleanOptionNode create(JSContext context, TruffleString property, List<String> values, Object trueValue, Object falsyValue, @Nullable Object fallback) {
         return GetStringOrBooleanOptionNodeGen.create(context, property, values, trueValue, falsyValue, fallback);
     }
 
@@ -83,7 +87,8 @@ public abstract class GetStringOrBooleanOptionNode extends JavaScriptBaseNode {
     public Object getOption(Object options,
                     @Cached(inline = true) JSToBooleanNode toBooleanNode,
                     @Cached JSToStringNode toStringNode,
-                    @Cached TruffleString.ToJavaStringNode toJavaStringNode) {
+                    @Cached TruffleString.ToJavaStringNode toJavaStringNode,
+                    @Bind Node profileTarget) {
         Object value = propertyGetNode.getValue(options);
         if (value == Undefined.instance) {
             return fallback;
@@ -91,7 +96,7 @@ public abstract class GetStringOrBooleanOptionNode extends JavaScriptBaseNode {
         if (value == Boolean.TRUE) {
             return trueValue;
         }
-        boolean valueBoolean = toBooleanNode.executeBoolean(this, value);
+        boolean valueBoolean = toBooleanNode.executeBoolean(profileTarget, value);
         if (propertyGetNode.getContext().getEcmaScriptVersion() < JSConfig.ECMAScript2023) {
             return valueBoolean ? trueValue : falsyValue;
         }

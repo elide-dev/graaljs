@@ -45,6 +45,8 @@ import java.util.Map;
 import java.util.Objects;
 import java.util.Set;
 
+import org.jspecify.annotations.Nullable;
+
 import com.oracle.truffle.api.CompilerDirectives.TruffleBoundary;
 import com.oracle.truffle.api.frame.VirtualFrame;
 import com.oracle.truffle.api.instrumentation.Tag;
@@ -170,7 +172,7 @@ public abstract class JSConstantNode extends JavaScriptNode implements Repeatabl
         }
 
         @Override
-        public double executeDouble(VirtualFrame frame) {
+        public double executeDouble(@Nullable VirtualFrame frame) {
             return doubleValue;
         }
 
@@ -193,7 +195,7 @@ public abstract class JSConstantNode extends JavaScriptNode implements Repeatabl
         }
 
         @Override
-        public int executeInt(VirtualFrame frame) {
+        public int executeInt(@Nullable VirtualFrame frame) {
             return intValue;
         }
 
@@ -230,7 +232,7 @@ public abstract class JSConstantNode extends JavaScriptNode implements Repeatabl
             return bigIntValue;
         }
 
-        public BigInt executeBigInt(@SuppressWarnings("unused") VirtualFrame frame) {
+        public BigInt executeBigInt(@SuppressWarnings("unused") @Nullable VirtualFrame frame) {
             return bigIntValue;
         }
 
@@ -296,7 +298,7 @@ public abstract class JSConstantNode extends JavaScriptNode implements Repeatabl
         }
 
         @Override
-        public boolean executeBoolean(VirtualFrame frame) {
+        public boolean executeBoolean(@Nullable VirtualFrame frame) {
             return booleanValue;
         }
 
@@ -450,7 +452,7 @@ public abstract class JSConstantNode extends JavaScriptNode implements Repeatabl
     }
 
     @Override
-    public String expressionToString() {
+    public @Nullable String expressionToString() {
         Object value = getValue();
         if (JSRuntime.isJSPrimitive(value)) {
             String string = JSRuntime.toJavaString(value);

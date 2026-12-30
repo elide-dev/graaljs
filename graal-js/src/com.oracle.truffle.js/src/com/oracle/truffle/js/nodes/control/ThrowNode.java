@@ -42,6 +42,8 @@ package com.oracle.truffle.js.nodes.control;
 
 import java.util.Set;
 
+import org.jspecify.annotations.Nullable;
+
 import com.oracle.truffle.api.CompilerDirectives;
 import com.oracle.truffle.api.CompilerDirectives.TruffleBoundary;
 import com.oracle.truffle.api.frame.VirtualFrame;
@@ -68,8 +70,8 @@ import com.oracle.truffle.js.runtime.builtins.JSErrorObject;
 @NodeInfo(shortName = "throw")
 public class ThrowNode extends StatementNode {
     @Child private JavaScriptNode exceptionNode;
-    @Child private InteropLibrary interopNode;
-    @Child private ErrorStackTraceLimitNode stackTraceLimitNode;
+    @Child private @Nullable InteropLibrary interopNode;
+    @Child private @Nullable ErrorStackTraceLimitNode stackTraceLimitNode;
     private final JSContext context;
 
     private final ConditionProfile isError = ConditionProfile.create();
@@ -115,7 +117,8 @@ public class ThrowNode extends StatementNode {
         InteropLibrary interop = interopNode;
         if (interop == null) {
             CompilerDirectives.transferToInterpreterAndInvalidate();
-            interopNode = interop = insert(InteropLibrary.getFactory().createDispatched(JSConfig.InteropLibraryLimit));
+            interopNode = insert(InteropLibrary.getFactory().createDispatched(JSConfig.InteropLibraryLimit));
+            interop = interopNode;
         }
         if (interop.isException(exceptionObject)) {
             try {
@@ -130,15 +133,16 @@ public class ThrowNode extends StatementNode {
         ErrorStackTraceLimitNode node = stackTraceLimitNode;
         if (node == null) {
             CompilerDirectives.transferToInterpreterAndInvalidate();
-            stackTraceLimitNode = node = insert(ErrorStackTraceLimitNode.create());
+            stackTraceLimitNode = insert(ErrorStackTraceLimitNode.create());
+            node = stackTraceLimitNode;
         }
         return node;
     }
 
     @TruffleBoundary
     private void setLineAndColumnNumber(JSErrorObject jsobject) {
-        if (hasSourceSection()) {
-            SourceSection sourceSection = getSourceSection();
+        SourceSection sourceSection = getSourceSection();
+        if (sourceSection != null) {
             JSError.setLineNumber(context, jsobject, sourceSection.getStartLine());
             JSError.setColumnNumber(context, jsobject, sourceSection.getStartColumn());
         }

@@ -54,6 +54,7 @@ import org.graalvm.options.OptionKey;
 import org.graalvm.options.OptionValues;
 import org.graalvm.polyglot.Context;
 import org.graalvm.polyglot.SandboxPolicy;
+import org.jspecify.annotations.Nullable;
 
 import com.oracle.truffle.api.Assumption;
 import com.oracle.truffle.api.CallTarget;
@@ -171,7 +172,7 @@ public final class JavaScriptLanguage extends TruffleLanguage<JSRealm> {
     public static final String IMPLEMENTATION_NAME = "GraalVM JavaScript";
     public static final String ID = "js";
 
-    @CompilationFinal private volatile JSContext languageContext;
+    @CompilationFinal private volatile @Nullable JSContext languageContext;
     private volatile boolean multiContext;
 
     private final Assumption promiseJobsQueueEmptyAssumption;
@@ -276,7 +277,10 @@ public final class JavaScriptLanguage extends TruffleLanguage<JSRealm> {
                 }
                 if (functionData != null && (functionData.getRootNode() != null || functionData.hasLazyInit()) && seen.add(functionData)) {
                     functionData.getCallTarget();
-                    roots.add(functionData.getRootNode());
+                    RootNode functionRoot = functionData.getRootNode();
+                    if (functionRoot != null) {
+                        roots.add(functionRoot);
+                    }
                 }
                 return true;
             });
@@ -356,7 +360,7 @@ public final class JavaScriptLanguage extends TruffleLanguage<JSRealm> {
         return executableNode;
     }
 
-    private static boolean isStrictLocation(Node location) {
+    private static boolean isStrictLocation(@Nullable Node location) {
         if (location != null) {
             RootNode rootNode = location.getRootNode();
             if (rootNode instanceof FunctionRootNode functionRootNode) {
@@ -694,7 +698,7 @@ public final class JavaScriptLanguage extends TruffleLanguage<JSRealm> {
     }
 
     @Idempotent
-    public static JavaScriptLanguage get(Node node) {
+    public static JavaScriptLanguage get(@Nullable Node node) {
         return REFERENCE.get(node);
     }
 

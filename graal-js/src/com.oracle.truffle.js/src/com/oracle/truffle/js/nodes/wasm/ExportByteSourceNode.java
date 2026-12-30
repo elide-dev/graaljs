@@ -41,6 +41,7 @@
 package com.oracle.truffle.js.nodes.wasm;
 
 import org.graalvm.polyglot.io.ByteSequence;
+import org.jspecify.annotations.Nullable;
 
 import com.oracle.truffle.api.dsl.Cached;
 import com.oracle.truffle.api.dsl.Cached.Shared;
@@ -86,7 +87,7 @@ public abstract class ExportByteSourceNode extends JavaScriptBaseNode {
         }
     }
 
-    public static ExportByteSourceNode create(JSContext context, String nonByteSourceMessage, String emptyByteSourceMessage) {
+    public static ExportByteSourceNode create(JSContext context, String nonByteSourceMessage, @Nullable String emptyByteSourceMessage) {
         return ExportByteSourceNodeGen.create(context, nonByteSourceMessage, emptyByteSourceMessage);
     }
 

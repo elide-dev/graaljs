@@ -44,6 +44,7 @@ import java.util.ArrayList;
 import java.util.List;
 
 import org.graalvm.collections.EconomicSet;
+import org.jspecify.annotations.Nullable;
 
 import com.oracle.truffle.api.CompilerDirectives;
 import com.oracle.truffle.api.frame.VirtualFrame;
@@ -120,8 +121,7 @@ public class ExecuteNativePropertyHandlerNode extends JavaScriptRootNode {
             case DEFINE_PROPERTY:
                 return executeDefiner(objectTemplate, holder, arguments);
             default:
-                CompilerDirectives.transferToInterpreter();
-                throw new IllegalArgumentException();
+                throw CompilerDirectives.shouldNotReachHere();
         }
     }
 
@@ -135,10 +135,10 @@ public class ExecuteNativePropertyHandlerNode extends JavaScriptRootNode {
 
         if (!(key instanceof HiddenKey)) {
             if (JSRuntime.isArrayIndex(key)) {
-                if (indexedHandler != null) {
+                if (indexedHandler != null && indexedHandler.getGetter() != 0) {
                     result = NativeAccess.executePropertyHandlerGetter(indexedHandler.getGetter(), holder, arguments, indexedHandler.getData(), false);
                 }
-            } else if (namedHandler != null) {
+            } else if (namedHandler != null && namedHandler.getGetter() != 0) {
                 if (!(key instanceof Symbol)) {
                     key = JSRuntime.toString(key);
                 }
@@ -255,12 +255,12 @@ public class ExecuteNativePropertyHandlerNode extends JavaScriptRootNode {
         if (JSRuntime.isArrayIndex(key)) {
             if (indexedHandler != null) {
                 if (indexedHandler.getDescriptor() != 0) {
-                    Object result = executeDescriptorCallback(template, holder, arguments, false);
+                    Object result = executeDescriptorCallback(indexedHandler, holder, arguments, false);
                     if (result != null) {
                         return result;
                     }
                 } else {
-                    desc = executeGetOwnPropertyDescriptorHelper(template, holder, arguments, false);
+                    desc = executeGetOwnPropertyDescriptorHelper(template, indexedHandler, holder, arguments, false);
                 }
             }
             if (desc == null) {
@@ -271,12 +271,12 @@ public class ExecuteNativePropertyHandlerNode extends JavaScriptRootNode {
 
             if (namedHandler != null) {
                 if (namedHandler.getDescriptor() != 0) {
-                    Object result = executeDescriptorCallback(template, holder, arguments, true);
+                    Object result = executeDescriptorCallback(namedHandler, holder, arguments, true);
                     if (result != null) {
                         return result;
                     }
                 } else {
-                    desc = executeGetOwnPropertyDescriptorHelper(template, holder, arguments, true);
+                    desc = executeGetOwnPropertyDescriptorHelper(template, namedHandler, holder, arguments, true);
                 }
             }
             if (desc == null) {
@@ -286,31 +286,22 @@ public class ExecuteNativePropertyHandlerNode extends JavaScriptRootNode {
         return (desc == null) ? Undefined.instance : JSRuntime.fromPropertyDescriptor(desc, context);
     }
 
-    private static Object executeDescriptorCallback(ObjectTemplate template, Object holder, Object[] arguments, boolean named) {
-
-        PropertyHandler indexedHandler = template.getIndexedPropertyHandler();
-        PropertyHandler namedHandler = template.getNamedPropertyHandler();
-
-        PropertyHandler handler = named ? namedHandler : indexedHandler;
-        Object handlerData = named ? namedHandler.getData() : indexedHandler.getData();
-        return NativeAccess.executePropertyHandlerDescriptor(handler.getDescriptor(), holder, arguments, handlerData, named);
+    private static @Nullable Object executeDescriptorCallback(PropertyHandler handler, Object holder, Object[] arguments, boolean named) {
+        return NativeAccess.executePropertyHandlerDescriptor(handler.getDescriptor(), holder, arguments, handler.getData(), named);
     }
 
     @CompilerDirectives.TruffleBoundary
-    private PropertyDescriptor executeGetOwnPropertyDescriptorHelper(ObjectTemplate template, Object holder, Object[] arguments, boolean named) {
-        PropertyHandler indexedHandler = template.getIndexedPropertyHandler();
-        PropertyHandler namedHandler = template.getNamedPropertyHandler();
+    private @Nullable PropertyDescriptor executeGetOwnPropertyDescriptorHelper(ObjectTemplate template, PropertyHandler handler, Object holder, Object[] arguments, boolean named) {
         JSDynamicObject proxy = (JSDynamicObject) holder;
-
         PropertyDescriptor desc = null;
-        PropertyHandler handler = named ? namedHandler : indexedHandler;
-        Object handlerData = named ? namedHandler.getData() : indexedHandler.getData();
+        Object handlerData = handler.getData();
         Object[] nativeCallArgs = JSArguments.create(proxy, arguments[1], arguments[2], arguments[3]);
         Object attributes = null;
         if (handler.getQuery() != 0) {
             attributes = NativeAccess.executePropertyHandlerQuery(handler.getQuery(), holder, nativeCallArgs, handlerData, named);
-            GraalJSAccess graalAccess = GraalJSAccess.get(this);
-            attributes = graalAccess.correctReturnValue(attributes);
+            if (attributes != null) {
+                attributes = GraalJSAccess.get(this).correctReturnValue(attributes);
+            }
         }
         if (attributes == null && handler.getEnumerator() != 0) {
             nativeCallArgs = JSArguments.create(proxy, arguments[1], arguments[2]);
@@ -320,7 +311,7 @@ public class ExecuteNativePropertyHandlerNode extends JavaScriptRootNode {
             }
         } else {
             desc = JSObject.getOwnProperty((JSDynamicObject) arguments[2], arguments[3]);
-            if (desc == null) {
+            if (desc == null && attributes != null) {
                 Object value = executeGetter(template, holder, JSArguments.create(arguments[0], arguments[1], arguments[2], arguments[3], proxy));
                 desc = GraalJSAccess.propertyDescriptor(((Number) attributes).intValue(), value);
             }
@@ -436,7 +427,7 @@ public class ExecuteNativePropertyHandlerNode extends JavaScriptRootNode {
             if (DefinePropertyUtil.isCompatiblePropertyDescriptor(JSObject.isExtensible((JSDynamicObject) holder), descriptor, currentDesc)) {
                 result = JSObject.defineOwnProperty(target, key, descriptor);
                 if (descriptor.hasValue()) {
-                    JSObject.set((JSDynamicObject) holder, key, descriptor.getValue());
+                    JSObject.set((JSDynamicObject) holder, key, descriptor.getValueRequired());
                 }
             } else {
                 result = false;

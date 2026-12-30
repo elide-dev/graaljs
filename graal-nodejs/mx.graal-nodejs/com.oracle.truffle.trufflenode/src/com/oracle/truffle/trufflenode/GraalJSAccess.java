@@ -137,7 +137,7 @@ import java.util.Deque;
 import java.util.HashMap;
 import java.util.HashSet;
 import java.util.LinkedHashSet;
-import java.util.LinkedList;
+import java.util.ArrayDeque;
 import java.util.List;
 import java.util.Map;
 import java.util.Set;
@@ -148,6 +148,7 @@ import java.util.function.IntSupplier;
 
 import org.graalvm.polyglot.Context;
 import org.graalvm.polyglot.PolyglotException;
+import org.jspecify.annotations.Nullable;
 
 import com.oracle.js.parser.ParserException;
 import com.oracle.js.parser.ir.FunctionNode;
@@ -375,7 +376,7 @@ public final class GraalJSAccess {
     private final JSContext mainJSContext;
     private final JSRealm mainJSRealm;
     private final NodeJSAgent agent;
-    private ESModuleLoader moduleLoader;
+    private @Nullable ESModuleLoader moduleLoader;
 
     /** Env that can be used for accessing instruments when no context is active anymore. */
     private final TruffleLanguage.Env envForInstruments;
@@ -537,7 +538,7 @@ public final class GraalJSAccess {
         } else if (JSDynamicObject.isJSDynamicObject(value)) {
             return valueTypeJSObject((JSDynamicObject) value, useSharedBuffer);
         } else if (JSRuntime.isForeignObject(value)) {
-            return valueTypeForeignObject((TruffleObject) value, useSharedBuffer);
+            return valueTypeForeignObject(value, useSharedBuffer);
         } else if (value instanceof Symbol) {
             return SYMBOL_VALUE;
         } else if (value instanceof BigInt) {
@@ -553,7 +554,7 @@ public final class GraalJSAccess {
         return UNKNOWN_TYPE;
     }
 
-    private int valueTypeForeignObject(TruffleObject value, boolean useSharedBuffer) {
+    private int valueTypeForeignObject(Object value, boolean useSharedBuffer) {
         InteropLibrary interop = InteropLibrary.getFactory().getUncached(value);
         if (interop.isExecutable(value) || interop.isInstantiable(value)) {
             return FUNCTION_OBJECT;
@@ -575,7 +576,7 @@ public final class GraalJSAccess {
         }
     }
 
-    public int valueTypeForeignNumber(TruffleObject value, InteropLibrary interop, boolean useSharedBuffer) {
+    public int valueTypeForeignNumber(Object value, InteropLibrary interop, boolean useSharedBuffer) {
         assert interop.isNumber(value);
         try {
             if (interop.fitsInDouble(value)) {
@@ -748,7 +749,7 @@ public final class GraalJSAccess {
         return JSRuntime.toNumber(value);
     }
 
-    public Object valueToArrayIndex(Object value) {
+    public @Nullable Object valueToArrayIndex(Object value) {
         if (JSRuntime.isArrayIndex(value)) {
             double index = JSRuntime.toDouble(value);
             if (index == 0) {
@@ -1053,7 +1054,7 @@ public final class GraalJSAccess {
         JSContext context = JSObject.getJSContext(dynamicObject);
         int flags = propertyAttributes(attributes);
         Accessor accessor = new Accessor(accessorIdGenerator.getAsInt(), name, getterPtr, setterPtr, data, flags);
-        Pair<JSFunctionData, JSFunctionData> accessorFunctions = accessor.getFunctions(context);
+        Pair<@Nullable JSFunctionData, @Nullable JSFunctionData> accessorFunctions = accessor.getFunctions(context);
         JSRealm realm = getCurrentRealm();
         JSDynamicObject getter = instantiateAccessorFunction(realm, accessorFunctions.getFirst(), dynamicObject, accessor);
         JSDynamicObject setter = instantiateAccessorFunction(realm, accessorFunctions.getSecond(), dynamicObject, accessor);
@@ -1116,7 +1117,7 @@ public final class GraalJSAccess {
 
     }
 
-    private JSDynamicObject instantiateAccessorFunction(JSRealm realm, JSFunctionData functionData, JSDynamicObject holder, Accessor accessor) {
+    private @Nullable JSDynamicObject instantiateAccessorFunction(JSRealm realm, @Nullable JSFunctionData functionData, JSDynamicObject holder, Accessor accessor) {
         if (functionData == null) {
             return null;
         }
@@ -1309,7 +1310,7 @@ public final class GraalJSAccess {
         }
     }
 
-    public Object objectGetRealNamedProperty(Object object, Object key) {
+    public @Nullable Object objectGetRealNamedProperty(Object object, Object key) {
         Object propertyKey = JSRuntime.toPropertyKey(key);
         Object current = object;
         while (JSRuntime.isObject(current)) {
@@ -1369,8 +1370,8 @@ public final class GraalJSAccess {
             JSDynamicObject prototype = JSObject.getPrototype(object);
             if (prototype != Null.instance) {
                 Object constructor = JSRuntime.getDataProperty(prototype, JSObject.CONSTRUCTOR);
-                if (JSFunction.isJSFunction(constructor)) {
-                    return JSFunction.getRealm((JSFunctionObject) constructor);
+                if (constructor instanceof JSFunctionObject function) {
+                    return JSFunction.getRealm(function);
                 }
             }
         } else {
@@ -1443,17 +1444,17 @@ public final class GraalJSAccess {
         return ((JSArrayBufferObject) arrayBuffer).getMaxByteLength();
     }
 
-    public Object arrayBufferGetContents(Object arrayBuffer) {
+    public @Nullable Object arrayBufferGetContents(Object arrayBuffer) {
         if (JSArrayBuffer.isJSInteropArrayBuffer(arrayBuffer)) {
             return interopArrayBufferGetContents(arrayBuffer);
         } else {
-            return JSArrayBuffer.getDirectByteBuffer(arrayBuffer);
+            return ((JSArrayBufferObject.DirectBase) arrayBuffer).getByteBuffer();
         }
     }
 
-    private Object interopArrayBufferGetContents(Object arrayBuffer) {
+    private @Nullable Object interopArrayBufferGetContents(Object arrayBuffer) {
         var interopArrayBuffer = (JSArrayBufferObject.Interop) arrayBuffer;
-        Object interopBuffer = JSArrayBuffer.getInteropBuffer(interopArrayBuffer);
+        Object interopBuffer = interopArrayBuffer.getInteropBuffer();
         if (interopBuffer == null) {
             assert JSArrayBuffer.isDetachedBuffer(interopArrayBuffer);
             return null;
@@ -1891,7 +1892,7 @@ public final class GraalJSAccess {
         return functionCall(function, receiver, new Object[]{arg0, arg1, arg2, arg3, arg4, arg5, arg6, arg7, arg8});
     }
 
-    private static SourceSection functionGetSourceSection(Object function) {
+    private static @Nullable SourceSection functionGetSourceSection(Object function) {
         if (JSFunction.isJSFunction(function)) {
             CallTarget callTarget = JSFunction.getCallTarget((JSFunctionObject) function);
             if (callTarget instanceof RootCallTarget) {
@@ -1902,7 +1903,7 @@ public final class GraalJSAccess {
         return null;
     }
 
-    public Object functionResourceName(Object function) {
+    public @Nullable Object functionResourceName(Object function) {
         SourceSection sourceSection = functionGetSourceSection(function);
         if (sourceSection == null) {
             return null;
@@ -1993,7 +1994,7 @@ public final class GraalJSAccess {
         templateSet(templateObj, name, new Pair<>(getter, setter), attributes);
     }
 
-    public Object functionTemplateNew(int id, long pointer, Object additionalData, Object signature, int length, boolean isConstructor, boolean singleFunctionTemplate) {
+    public Object functionTemplateNew(int id, long pointer, Object additionalData, @Nullable Object signature, int length, boolean isConstructor, boolean singleFunctionTemplate) {
         FunctionTemplate template = new FunctionTemplate(id, pointer, additionalData, (FunctionTemplate) signature, length, isConstructor, singleFunctionTemplate);
         template.getInstanceTemplate().setParentFunctionTemplate(template);
         return template;
@@ -2020,7 +2021,7 @@ public final class GraalJSAccess {
         return functionTemplate.getInstanceTemplate();
     }
 
-    public Object functionTemplatePrototypeTemplate(Object templateObj) {
+    public @Nullable Object functionTemplatePrototypeTemplate(Object templateObj) {
         FunctionTemplate functionTemplate = (FunctionTemplate) templateObj;
         return functionTemplate.getPrototypeTemplate();
     }
@@ -2030,9 +2031,10 @@ public final class GraalJSAccess {
         JSContext jsContext = jsRealm.getContext();
         FunctionTemplate template = (FunctionTemplate) templateObj;
 
-        if (template.getFunctionObject(jsRealm) == null) {
+        JSFunctionObject cached = template.getFunctionObject(jsRealm);
+        if (cached == null) {
             CompilerDirectives.transferToInterpreterAndInvalidate();
-            JSDynamicObject obj = functionTemplateCreateCallback(jsContext, jsRealm, template);
+            JSFunctionObject obj = functionTemplateCreateCallback(jsContext, jsRealm, template);
             objectTemplateInstantiate(jsRealm, template.getFunctionObjectTemplate(), obj);
 
             ObjectTemplate prototypeTemplate = template.getPrototypeTemplate();
@@ -2055,9 +2057,10 @@ public final class GraalJSAccess {
                 desc.setWritable(false);
                 JSObject.defineOwnProperty(obj, JSObject.PROTOTYPE, desc);
             }
+            return obj;
         }
 
-        return template.getFunctionObject(jsRealm);
+        return cached;
     }
 
     private JSFunctionObject functionTemplateCreateCallback(JSContext context, JSRealm realm, FunctionTemplate template) {
@@ -2214,7 +2217,7 @@ public final class GraalJSAccess {
         JSDynamicObject obj = (JSDynamicObject) targetObject;
 
         for (Accessor accessor : template.getAccessors()) {
-            Pair<JSFunctionData, JSFunctionData> accessorFunctions = accessor.getFunctions(context);
+            Pair<@Nullable JSFunctionData, @Nullable JSFunctionData> accessorFunctions = accessor.getFunctions(context);
             JSDynamicObject getter = instantiateAccessorFunction(realm, accessorFunctions.getFirst(), obj, accessor);
             JSDynamicObject setter = instantiateAccessorFunction(realm, accessorFunctions.getSecond(), obj, accessor);
             JSObjectUtil.defineAccessorProperty(context, obj, accessor.getName(), getter, setter, accessor.getAttributes());
@@ -2265,7 +2268,7 @@ public final class GraalJSAccess {
         template.addAccessor(new Accessor(accessorIdGenerator.getAsInt(), name, getterPtr, setterPtr, data, propertyAttributes(attributes)));
     }
 
-    public void objectTemplateSetHandler(Object templateObj, long getter, long setter, long query, long deleter, long enumerator, long definer, long descriptor, Object data, boolean named,
+    public void objectTemplateSetHandler(Object templateObj, long getter, long setter, long query, long deleter, long enumerator, long definer, long descriptor, @Nullable Object data, boolean named,
                     boolean stringKeysOnly) {
         ObjectTemplate template = (ObjectTemplate) templateObj;
         PropertyHandler handler = new PropertyHandler(getter, setter, query, deleter, enumerator, definer, descriptor, data);
@@ -2457,7 +2460,7 @@ public final class GraalJSAccess {
         }
     }
 
-    private Object getExtraArgumentOfInternalScript(TruffleString moduleName, JSRealm realm) {
+    private @Nullable Object getExtraArgumentOfInternalScript(TruffleString moduleName, JSRealm realm) {
         Object extraArgument = null;
         JSContext context = realm.getContext();
         if (NIO_BUFFER_MODULE_NAME.equals(moduleName)) {
@@ -2475,7 +2478,7 @@ public final class GraalJSAccess {
             // The Shared-mem channel initialization is similar to NIO-based buffers.
             extraArgument = SharedMemMessagingBindings.createInitFunction(realm);
         } else if (NODE_INSPECTOR.equals(moduleName)) {
-            TruffleObject inspector = GraalJSAccess.get().lookupInstrument("inspect", TruffleObject.class);
+            Object inspector = GraalJSAccess.get().lookupInstrument("inspect", TruffleObject.class);
             extraArgument = (inspector == null) ? Null.instance : inspector;
         } else if (NODE_INTERNAL_GRAAL_WASM.equals(moduleName)) {
             extraArgument = createWasmStreamingCallback(realm);
@@ -2490,7 +2493,7 @@ public final class GraalJSAccess {
     }
 
     private static FunctionNode parseSource(Source source, JSContext context) {
-        ContextData contextData = (ContextData) context.getEmbedderData();
+        ContextData contextData = getContextEmbedderData(context);
         String content = source.getCharacters().toString();
         FunctionNode parseResult = contextData.getFunctionNodeCache().get(content);
         if (parseResult == null) {
@@ -2513,7 +2516,7 @@ public final class GraalJSAccess {
         return new UnboundScript(source, functionNode);
     }
 
-    private static ByteBuffer getCoreModuleBinarySnapshot(TruffleString moduleID, boolean bytecode) {
+    private static @Nullable ByteBuffer getCoreModuleBinarySnapshot(TruffleString moduleID, boolean bytecode) {
         assert UnboundScript.isCoreModule(moduleID);
         // remove 'node:' prefix and append '.js' and an optional bytecode suffix
         TruffleString modulePath = Strings.concat(Strings.lazySubstring(moduleID, 5), DOT_JS);
@@ -2539,7 +2542,7 @@ public final class GraalJSAccess {
         Object parseResult = unboundScript.getParseResult();
         ScriptNode scriptNode;
         if (parseResult instanceof FunctionNode) {
-            ContextData contextData = (ContextData) jsContext.getEmbedderData();
+            ContextData contextData = getContextEmbedderData(jsContext);
             scriptNode = contextData.getScriptNodeCache().get(source);
             if (scriptNode == null) {
                 JSParserOptions options = jsContext.getParserOptions();
@@ -2630,10 +2633,7 @@ public final class GraalJSAccess {
         return PropertyDescriptor.createData(value, enumerable, writable, configurable);
     }
 
-    private static JSFunctionObject functionFromFunctionData(JSRealm realm, JSFunctionData functionData, Object holder) {
-        if (functionData == null) {
-            return null;
-        }
+    private static JSFunctionObject functionFromFunctionData(JSRealm realm, JSFunctionData functionData, @Nullable Object holder) {
         JSFunctionObject function = JSFunction.create(realm, functionData);
         if (holder != null) {
             JSObjectUtil.putHiddenProperty(function, HOLDER_KEY, holder);
@@ -2679,7 +2679,7 @@ public final class GraalJSAccess {
         return exception instanceof GraalJSKillException;
     }
 
-    private static GraalJSException.JSStackTraceElement messageGraalJSExceptionStackFrame(Object exception) {
+    private static GraalJSException.@Nullable JSStackTraceElement messageGraalJSExceptionStackFrame(Object exception) {
         if (exception instanceof GraalJSException) {
             GraalJSException truffleException = (GraalJSException) exception;
             GraalJSException.JSStackTraceElement[] stackTrace = truffleException.getJSStackTrace();
@@ -2698,7 +2698,7 @@ public final class GraalJSAccess {
         return null;
     }
 
-    private static ParserException messageSyntaxErrorCause(Object exception) {
+    private static @Nullable ParserException messageSyntaxErrorCause(Object exception) {
         if (exception instanceof JSException) {
             JSException jsException = (JSException) exception;
             if (jsException.getErrorType() == JSErrorType.SyntaxError && jsException.getCause() instanceof ParserException) {
@@ -2708,9 +2708,9 @@ public final class GraalJSAccess {
         return null;
     }
 
-    private static TruffleString messageSyntaxErrorResourceName(Object exception) {
+    private static @Nullable TruffleString messageSyntaxErrorResourceName(Object exception) {
         ParserException parserException = messageSyntaxErrorCause(exception);
-        if (parserException != null) {
+        if (parserException != null && parserException.getFileName() != null) {
             return Strings.fromJavaString(parserException.getFileName());
         }
         return null;
@@ -2732,9 +2732,9 @@ public final class GraalJSAccess {
         return -1;
     }
 
-    private static TruffleString messageSyntaxErrorSourceLine(Object exception) {
+    private static @Nullable TruffleString messageSyntaxErrorSourceLine(Object exception) {
         ParserException parserException = messageSyntaxErrorCause(exception);
-        if (parserException != null) {
+        if (parserException != null && parserException.getSource() != null) {
             return Strings.fromJavaString(parserException.getSource().getSourceLine(parserException.getPosition()));
         }
         return null;
@@ -2869,7 +2869,7 @@ public final class GraalJSAccess {
      */
     private final Map<Long, WeakCallback> weakCallbacksByReference = new HashMap<>();
 
-    private WeakCallback clearWeakCallback(long reference) {
+    private @Nullable WeakCallback clearWeakCallback(long reference) {
         WeakCallback weakCallback = weakCallbacksByReference.remove(reference);
         if (weakCallback != null) {
             weakCallbacks.remove(weakCallback);
@@ -2879,14 +2879,16 @@ public final class GraalJSAccess {
     }
 
     @SuppressWarnings("unchecked")
-    private WeakCallback updateWeakCallback(Object object, long reference, long data, long callbackPointer, int type) {
+    private @Nullable WeakCallback updateWeakCallback(Object object, long reference, long data, long callbackPointer, int type) {
         Map<Long, WeakCallback> map;
         if (object instanceof NodeScriptOrModule scriptOrModule) {
             map = scriptOrModule.getWeakCallbackMap();
         } else if (object instanceof UnboundScript script) {
             map = script.getWeakCallbackMap();
         } else if (object instanceof AbstractModuleRecord moduleRecord) {
-            map = ((NodeHostDefined) moduleRecord.getHostDefined()).getWeakCallbackMap();
+            NodeHostDefined hostDefined = (NodeHostDefined) moduleRecord.getHostDefined();
+            assert hostDefined != null;
+            map = hostDefined.getWeakCallbackMap();
         } else {
             JSDynamicObject target;
             HiddenKey key;
@@ -2982,7 +2984,7 @@ public final class GraalJSAccess {
     }
 
     @TruffleBoundary
-    public <T> T lookupInstrument(String instrumentId, Class<T> instrumentClass) {
+    public <T> @Nullable T lookupInstrument(String instrumentId, Class<T> instrumentClass) {
         TruffleLanguage.Env env = envForInstruments;
         InstrumentInfo info = env.getInstruments().get(instrumentId);
         return (info == null) ? null : env.lookup(info, instrumentClass);
@@ -3048,11 +3050,15 @@ public final class GraalJSAccess {
     }
 
     public static RealmData getRealmEmbedderData(Object realm) {
-        return (RealmData) ((JSRealm) realm).getEmbedderData();
+        RealmData data = (RealmData) ((JSRealm) realm).getEmbedderData();
+        assert data != null;
+        return data;
     }
 
     public static ContextData getContextEmbedderData(JSContext context) {
-        return (ContextData) context.getEmbedderData();
+        ContextData data = (ContextData) context.getEmbedderData();
+        assert data != null;
+        return data;
     }
 
     public static EngineCacheData getContextEngineCacheData(JSContext context) {
@@ -3209,7 +3215,7 @@ public final class GraalJSAccess {
         data.setEmbedderData(index, value);
     }
 
-    public Object contextGetEmbedderData(Object realm, int index) {
+    public @Nullable Object contextGetEmbedderData(Object realm, int index) {
         RealmData data = getRealmEmbedderData(realm);
         return data.getEmbedderData(index);
     }
@@ -3340,7 +3346,7 @@ public final class GraalJSAccess {
         return processReturnValue(value);
     }
 
-    public Object objectPreviewEntries(Object object) {
+    public @Nullable Object objectPreviewEntries(Object object) {
         JSDynamicObject dynamicObject = (JSDynamicObject) object;
         JSContext context = JSObject.getJSContext(dynamicObject);
         if (dynamicObject instanceof JSCollectionIteratorObject iterator) {
@@ -3439,9 +3445,16 @@ public final class GraalJSAccess {
         }
     }
 
-    public void isolateRequestInterrupt(long callback, long data) {
+    public Debugger getDebugger() {
         Debugger debugger = lookupInstrument("debugger", Debugger.class);
-        debugger.startSession(se -> {
+        if (debugger == null) {
+            throw new IllegalStateException("Debugger is not available");
+        }
+        return debugger;
+    }
+
+    public void isolateRequestInterrupt(long callback, long data) {
+        getDebugger().startSession(se -> {
             se.getSession().close();
             NativeAccess.executeInterruptCallback(callback, data);
         }).suspendNextExecution();
@@ -3594,7 +3607,7 @@ public final class GraalJSAccess {
 
     private static final class NativeImportModuleDynamicallyCallback implements ImportModuleDynamicallyCallback {
         @Override
-        public JSDynamicObject importModuleDynamically(JSRealm realm, ScriptOrModule referrer, ModuleRequest moduleRequest) {
+        public JSDynamicObject importModuleDynamically(JSRealm realm, @Nullable ScriptOrModule referrer, ModuleRequest moduleRequest) {
             Object importAttributes = moduleRequestGetImportAttributesImpl(moduleRequest, false);
             Object resourceName;
             Object hostDefinedOptions;
@@ -3602,7 +3615,7 @@ public final class GraalJSAccess {
                 resourceName = Undefined.instance;
                 hostDefinedOptions = new Object[0];
             } else {
-                GraalJSAccess graalJSAccess = ((RealmData) realm.getEmbedderData()).getGraalJSAccess();
+                GraalJSAccess graalJSAccess = getRealmEmbedderData(realm).getGraalJSAccess();
                 resourceName = Strings.fromJavaString(referrer.getSource().getName());
                 hostDefinedOptions = graalJSAccess.scriptOrModuleGetHostDefinedOptions(referrer);
             }
@@ -3638,12 +3651,13 @@ public final class GraalJSAccess {
         wrapper.execute(new RunnableInvoker(() -> NativeAccess.polyglotEngineEntered(callback, isolate, param1, param2, args, execArgs)));
     }
 
+    @SuppressWarnings("TruffleStaticContextState") // V8 isolate entry is thread-local and spans guest contexts.
     private static final ThreadLocal<Deque<Pair<Long, Object>>> isolateStack = new ThreadLocal<>();
 
     public void isolateEnter(long isolate) {
         Deque<Pair<Long, Object>> list = isolateStack.get();
         if (list == null) {
-            list = new LinkedList<>();
+            list = new ArrayDeque<>();
             isolateStack.set(list);
         }
         Object previous = mainJSRealm.getTruffleContext().enter(null);
@@ -3659,6 +3673,7 @@ public final class GraalJSAccess {
         assert pair.getFirst() == isolate;
         mainJSRealm.getTruffleContext().leave(null, pair.getSecond());
         if (list.isEmpty()) {
+            isolateStack.remove();
             agent.setThread(null);
             return 0;
         } else {
@@ -3699,8 +3714,7 @@ public final class GraalJSAccess {
 
     public void isolateSchedulePauseOnNextStatement() {
         Breakpoint breakpoint = Breakpoint.newBuilder((URI) null).oneShot().build();
-        Debugger debugger = lookupInstrument("debugger", Debugger.class);
-        debugger.install(breakpoint);
+        getDebugger().install(breakpoint);
     }
 
     public void isolateMeasureMemory(Object resolver, boolean detailed) {
@@ -3960,7 +3974,7 @@ public final class GraalJSAccess {
         return v8Flags;
     }
 
-    public Object[] findDynamicObjectFields(Object context) {
+    public Object @Nullable [] findDynamicObjectFields(Object context) {
         if (!JSConfig.SubstrateVM) {
             Object arrayBuffer = arrayBufferNew(context, 4);
             Object typedArray = uint8ArrayNew(arrayBuffer, 2, 1);
@@ -3973,7 +3987,7 @@ public final class GraalJSAccess {
         return null;
     }
 
-    private static Field findDeclaredField(Class<?> bottom, String fieldName) {
+    private static @Nullable Field findDeclaredField(Class<?> bottom, String fieldName) {
         for (Class<?> cls = bottom; cls != null && cls != Object.class; cls = cls.getSuperclass()) {
             try {
                 return cls.getDeclaredField(fieldName);
@@ -4141,7 +4155,9 @@ public final class GraalJSAccess {
         ESModuleLoader loader = getModuleLoader();
         loader.setCallbacks(moduleCallback, sourceCallback);
         try {
-            moduleRecord.loadRequestedModulesSync(jsRealm, moduleRecord.getHostDefined());
+            Object hostDefined = moduleRecord.getHostDefined();
+            assert hostDefined != null;
+            moduleRecord.loadRequestedModulesSync(jsRealm, hostDefined);
             moduleRecord.link(jsRealm);
         } finally {
             loader.setCallbacks(0L, 0L);
@@ -4179,7 +4195,7 @@ public final class GraalJSAccess {
         }
     }
 
-    public Object moduleGetException(Object module) {
+    public @Nullable Object moduleGetException(Object module) {
         Throwable evaluationError = ((AbstractModuleRecord) module).getEvaluationError();
         if (evaluationError instanceof GraalJSException) {
             return ((GraalJSException) evaluationError).getErrorObject();
@@ -4383,7 +4399,9 @@ public final class GraalJSAccess {
     public Object mapGet(Object set, Object key) {
         JSMapObject object = (JSMapObject) set;
         Object normalizedKey = JSCollectionsNormalizeNode.getUncached().execute(key);
-        return object.getOrDefault(normalizedKey, JSCollectionsHashCodeNode.getUncached().execute(normalizedKey), Undefined.instance);
+        Object value = object.getOrDefault(normalizedKey, JSCollectionsHashCodeNode.getUncached().execute(normalizedKey), Undefined.instance);
+        assert value != null;
+        return value;
     }
 
     public boolean mapDelete(Object set, Object key) {
@@ -4580,7 +4598,7 @@ public final class GraalJSAccess {
 
     static class PropertyHandlerPrototypeNode extends JavaScriptRootNode {
         private final boolean global;
-        @Child private GetPrototypeNode getPrototypeNode;
+        @Child private @Nullable GetPrototypeNode getPrototypeNode;
 
         PropertyHandlerPrototypeNode(boolean global) {
             this.global = global;
@@ -4595,6 +4613,7 @@ public final class GraalJSAccess {
             if (global) {
                 return target;
             } else {
+                assert getPrototypeNode != null;
                 return getPrototypeNode.execute(target);
             }
         }
@@ -4612,7 +4631,8 @@ public final class GraalJSAccess {
         }
 
         @Override
-        public AbstractModuleRecord resolveImportedModule(ScriptOrModule referrer, ModuleRequest moduleRequest) {
+        public AbstractModuleRecord resolveImportedModule(@Nullable ScriptOrModule referrer, ModuleRequest moduleRequest) {
+            assert referrer != null : "Node resolves imports during module instantiation";
             Map<ModuleRequest, AbstractModuleRecord> referrerCache = cache.get(referrer);
             if (referrerCache == null) {
                 referrerCache = new HashMap<>();
@@ -4665,9 +4685,10 @@ public final class GraalJSAccess {
      * Used to establish a communication channels between node workers when they attempt to exchange
      * Java host objects.
      */
-    private JavaMessagePortData currentMessagePortData = null;
+    private @Nullable JavaMessagePortData currentMessagePortData = null;
 
     public void unsetCurrentMessagePortData() {
+        assert currentMessagePortData != null;
         currentMessagePortData.encodingEnd();
         currentMessagePortData = null;
     }
@@ -4680,7 +4701,7 @@ public final class GraalJSAccess {
         currentMessagePortData.encodingBegin();
     }
 
-    public JavaMessagePortData getCurrentMessagePortData() {
+    public @Nullable JavaMessagePortData getCurrentMessagePortData() {
         return currentMessagePortData;
     }
 
@@ -4691,7 +4712,7 @@ public final class GraalJSAccess {
     static class NodeScriptOrModule extends ScriptOrModule {
         static final HiddenKey SCRIPT_OR_MODULE = new HiddenKey("scriptOrModule");
 
-        private Map<Long, WeakCallback> weakCallbackMap;
+        private @Nullable Map<Long, WeakCallback> weakCallbackMap;
 
         NodeScriptOrModule(JSContext context, Source source) {
             super(context, source);
@@ -4707,7 +4728,7 @@ public final class GraalJSAccess {
     }
 
     static final class NodeWasmModuleRecord extends JSModuleRecord {
-        private JSWebAssemblyModuleObject moduleSourceObject;
+        private @Nullable JSWebAssemblyModuleObject moduleSourceObject;
 
         NodeWasmModuleRecord(JSModuleData parsedModule, JSModuleLoader moduleLoader, NodeHostDefined hostDefined) {
             super(parsedModule, moduleLoader, hostDefined);
@@ -4724,7 +4745,7 @@ public final class GraalJSAccess {
     }
 
     static final class NodeHostDefined {
-        private Map<Long, WeakCallback> weakCallbackMap;
+        private @Nullable Map<Long, WeakCallback> weakCallbackMap;
 
         NodeHostDefined() {
         }

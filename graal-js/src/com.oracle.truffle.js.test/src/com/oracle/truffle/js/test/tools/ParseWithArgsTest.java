@@ -55,6 +55,7 @@ import com.oracle.truffle.js.test.JSTest;
 import java.io.IOException;
 import java.util.ArrayList;
 import java.util.List;
+import java.util.Objects;
 import org.graalvm.polyglot.Context;
 import org.graalvm.polyglot.Value;
 import static org.junit.Assert.assertEquals;
@@ -65,7 +66,7 @@ public class ParseWithArgsTest {
     @Test
     public void sourceRemainsHiddenAndProperlyNamed() {
         Context ctx = JSTest.newContextBuilder().build();
-        ParsingInstrument inst = ctx.getEngine().getInstruments().get("parsingInstrument").lookup(ParsingInstrument.class);
+        ParsingInstrument inst = Objects.requireNonNull(ctx.getEngine().getInstruments().get("parsingInstrument")).lookup(ParsingInstrument.class);
         assertNotNull(inst);
         Value x = ctx.eval("js", "var x = 42; debugger; x.toString()");
         assertEquals("42", x.asString());

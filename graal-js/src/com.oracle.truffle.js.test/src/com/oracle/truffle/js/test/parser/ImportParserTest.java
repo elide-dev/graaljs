@@ -40,12 +40,14 @@
  */
 package com.oracle.truffle.js.test.parser;
 
+import static com.oracle.truffle.js.test.parser.ParserTest.assertPresent;
 import static org.junit.Assert.assertEquals;
 import static org.junit.Assert.assertThrows;
 
 import java.util.List;
 import java.util.Map;
 
+import org.jspecify.annotations.Nullable;
 import org.junit.Test;
 
 import com.oracle.js.parser.ErrorManager;
@@ -53,7 +55,6 @@ import com.oracle.js.parser.Parser;
 import com.oracle.js.parser.ParserException;
 import com.oracle.js.parser.ScriptEnvironment;
 import com.oracle.js.parser.Source;
-import com.oracle.js.parser.ir.FunctionNode;
 import com.oracle.js.parser.ir.IdentNode;
 import com.oracle.js.parser.ir.ImportClauseNode;
 import com.oracle.js.parser.ir.ImportNode;
@@ -74,30 +75,36 @@ public class ImportParserTest {
     public static final TruffleString XYZ = Strings.constant("xyz");
     public static final TruffleString DEFAULT = Strings.constant("default");
 
-    private static FunctionNode parseModule(String code) {
+    private static Module parseModule(String code) {
         return parseModule(code, null);
     }
 
-    private static FunctionNode parseModule(String code, Boolean sourcePhaseImports) {
+    private static Module parseModule(String code, @Nullable Boolean sourcePhaseImports) {
         return parseModule(code, sourcePhaseImports, ScriptEnvironment.ES_2020);
     }
 
-    private static FunctionNode parseModule(String code, Boolean sourcePhaseImports, int ecmaScriptVersion) {
+    private static Module parseModule(String code, @Nullable Boolean sourcePhaseImports, int ecmaScriptVersion) {
         ScriptEnvironment.Builder envBuilder = ScriptEnvironment.builder().strict(true).ecmaScriptVersion(ecmaScriptVersion).importAttributes(true);
         if (sourcePhaseImports != null) {
             envBuilder.sourcePhaseImports(sourcePhaseImports);
         }
         Parser parser = new Parser(envBuilder.build(), Source.sourceFor("name", code), new ErrorManager.ThrowErrorManager());
-        return parser.parseModule("moduleName");
+        var parsed = assertPresent(parser.parseModule("moduleName"));
+        return assertPresent(parsed.getModule());
+    }
+
+    private static ImportNode singleImport(Module module) {
+        List<ImportNode> imports = assertPresent(module.getImports());
+        assertEquals(1, imports.size());
+        return imports.get(0);
     }
 
     @Test
     public void testDefault() {
         String code = "import bar from \"foo\";";
-        List<ImportNode> imports = parseModule(code).getModule().getImports();
-        assertEquals(1, imports.size());
-        ImportNode importNode = imports.get(0);
-        IdentNode ident = importNode.getImportClause().getDefaultBinding();
+        ImportNode importNode = singleImport(parseModule(code));
+        ImportClauseNode clause = assertPresent(importNode.getImportClause());
+        IdentNode ident = assertPresent(clause.getDefaultBinding());
         assertEquals(BAR, ident.getNameTS());
         assertEquals(FOO, importNode.getModuleSpecifier().getValue());
     }
@@ -105,13 +112,11 @@ public class ImportParserTest {
     @Test
     public void testDefaultAndNamedSpecifiers() {
         String code = "import foo, {bar} from \"foo\";";
-        List<ImportNode> imports = parseModule(code).getModule().getImports();
-        assertEquals(1, imports.size());
-        ImportNode importNode = imports.get(0);
-        ImportClauseNode clause = importNode.getImportClause();
-        IdentNode ident = clause.getDefaultBinding();
+        ImportNode importNode = singleImport(parseModule(code));
+        ImportClauseNode clause = assertPresent(importNode.getImportClause());
+        IdentNode ident = assertPresent(clause.getDefaultBinding());
         assertEquals(FOO, ident.getNameTS());
-        List<ImportSpecifierNode> specifiers = clause.getNamedImports().getImportSpecifiers();
+        List<ImportSpecifierNode> specifiers = assertPresent(clause.getNamedImports()).getImportSpecifiers();
         assertEquals(1, specifiers.size());
         ImportSpecifierNode specifier = specifiers.get(0);
         assertEquals(BAR, specifier.getBindingIdentifier().getNameTS());
@@ -121,69 +126,59 @@ public class ImportParserTest {
     @Test
     public void testDefaultAndNamespaceSpecifiers() {
         String code = "import foo, * as bar from \"foo\";";
-        List<ImportNode> imports = parseModule(code).getModule().getImports();
-        assertEquals(1, imports.size());
-        ImportNode importNode = imports.get(0);
-        ImportClauseNode clause = importNode.getImportClause();
-        IdentNode ident = clause.getDefaultBinding();
+        ImportNode importNode = singleImport(parseModule(code));
+        ImportClauseNode clause = assertPresent(importNode.getImportClause());
+        IdentNode ident = assertPresent(clause.getDefaultBinding());
         assertEquals(FOO, ident.getNameTS());
         NameSpaceImportNode namespace = clause.getNameSpaceImport();
-        assertEquals(BAR, namespace.getBindingIdentifier().getNameTS());
+        assertEquals(BAR, assertPresent(namespace).getBindingIdentifier().getNameTS());
         assertEquals(FOO, importNode.getModuleSpecifier().getValue());
     }
 
     @Test
     public void testDefaultAs() {
         String code = "import {default as foo} from \"foo\";";
-        List<ImportNode> imports = parseModule(code).getModule().getImports();
-        assertEquals(1, imports.size());
-        ImportNode importNode = imports.get(0);
-        ImportClauseNode clause = importNode.getImportClause();
-        List<ImportSpecifierNode> specifiers = clause.getNamedImports().getImportSpecifiers();
+        ImportNode importNode = singleImport(parseModule(code));
+        ImportClauseNode clause = assertPresent(importNode.getImportClause());
+        List<ImportSpecifierNode> specifiers = assertPresent(clause.getNamedImports()).getImportSpecifiers();
         assertEquals(1, specifiers.size());
         ImportSpecifierNode specifier = specifiers.get(0);
         assertEquals(FOO, specifier.getBindingIdentifier().getNameTS());
-        assertEquals(DEFAULT, specifier.getIdentifier().getPropertyNameTS());
+        assertEquals(DEFAULT, assertPresent(specifier.getIdentifier()).getPropertyNameTS());
         assertEquals(FOO, importNode.getModuleSpecifier().getValue());
     }
 
     @Test
     public void testModule() {
         String code = "import \"foo\";";
-        List<ImportNode> imports = parseModule(code).getModule().getImports();
-        assertEquals(1, imports.size());
-        ImportNode importNode = imports.get(0);
+        ImportNode importNode = singleImport(parseModule(code));
         assertEquals(FOO, importNode.getModuleSpecifier().getValue());
     }
 
     @Test
     public void testNamedAsSpecifier() {
         String code = "import {bar as baz} from \"foo\";";
-        List<ImportNode> imports = parseModule(code).getModule().getImports();
-        assertEquals(1, imports.size());
-        ImportNode importNode = imports.get(0);
-        ImportClauseNode clause = importNode.getImportClause();
-        List<ImportSpecifierNode> specifiers = clause.getNamedImports().getImportSpecifiers();
+        ImportNode importNode = singleImport(parseModule(code));
+        ImportClauseNode clause = assertPresent(importNode.getImportClause());
+        List<ImportSpecifierNode> specifiers = assertPresent(clause.getNamedImports()).getImportSpecifiers();
         assertEquals(1, specifiers.size());
         ImportSpecifierNode specifier = specifiers.get(0);
         assertEquals(BAZ, specifier.getBindingIdentifier().getNameTS());
-        assertEquals(BAR, specifier.getIdentifier().getPropertyNameTS());
+        assertEquals(BAR, assertPresent(specifier.getIdentifier()).getPropertyNameTS());
         assertEquals(FOO, importNode.getModuleSpecifier().getValue());
     }
 
     @Test
     public void testNamedAsSpecifiers() {
         String code = "import {bar as baz, xyz} from \"foo\";";
-        List<ImportNode> imports = parseModule(code).getModule().getImports();
-        assertEquals(1, imports.size());
-        ImportNode importNode = imports.get(0);
-        ImportClauseNode clause = importNode.getImportClause();
-        List<ImportSpecifierNode> specifiers = clause.getNamedImports().getImportSpecifiers();
+        ImportNode importNode = singleImport(parseModule(code));
+        ImportClauseNode clause = assertPresent(importNode.getImportClause());
+        List<ImportSpecifierNode> specifiers = assertPresent(clause.getNamedImports()).getImportSpecifiers();
         assertEquals(2, specifiers.size());
 
         ImportSpecifierNode specifier = specifiers.get(0);
         assertEquals(BAZ, specifier.getBindingIdentifier().getNameTS());
-        assertEquals(BAR, specifier.getIdentifier().getPropertyNameTS());
+        assertEquals(BAR, assertPresent(specifier.getIdentifier()).getPropertyNameTS());
 
         specifier = specifiers.get(1);
         assertEquals(XYZ, specifier.getBindingIdentifier().getNameTS());
@@ -194,11 +189,9 @@ public class ImportParserTest {
     @Test
     public void testNamedEmpty() {
         String code = "import {} from \"foo\";";
-        List<ImportNode> imports = parseModule(code).getModule().getImports();
-        assertEquals(1, imports.size());
-        ImportNode importNode = imports.get(0);
-        ImportClauseNode clause = importNode.getImportClause();
-        List<ImportSpecifierNode> specifiers = clause.getNamedImports().getImportSpecifiers();
+        ImportNode importNode = singleImport(parseModule(code));
+        ImportClauseNode clause = assertPresent(importNode.getImportClause());
+        List<ImportSpecifierNode> specifiers = assertPresent(clause.getNamedImports()).getImportSpecifiers();
         assertEquals(0, specifiers.size());
         assertEquals(FOO, importNode.getModuleSpecifier().getValue());
     }
@@ -206,11 +199,9 @@ public class ImportParserTest {
     @Test
     public void testNamedSpecifier() {
         String code = "import {bar} from \"foo\";";
-        List<ImportNode> imports = parseModule(code).getModule().getImports();
-        assertEquals(1, imports.size());
-        ImportNode importNode = imports.get(0);
-        ImportClauseNode clause = importNode.getImportClause();
-        List<ImportSpecifierNode> specifiers = clause.getNamedImports().getImportSpecifiers();
+        ImportNode importNode = singleImport(parseModule(code));
+        ImportClauseNode clause = assertPresent(importNode.getImportClause());
+        List<ImportSpecifierNode> specifiers = assertPresent(clause.getNamedImports()).getImportSpecifiers();
         assertEquals(1, specifiers.size());
         ImportSpecifierNode specifier = specifiers.get(0);
         assertEquals(BAR, specifier.getBindingIdentifier().getNameTS());
@@ -220,11 +211,9 @@ public class ImportParserTest {
     @Test
     public void testNamedSpecifiers() {
         String code = "import {bar, baz} from \"foo\";";
-        List<ImportNode> imports = parseModule(code).getModule().getImports();
-        assertEquals(1, imports.size());
-        ImportNode importNode = imports.get(0);
-        ImportClauseNode clause = importNode.getImportClause();
-        List<ImportSpecifierNode> specifiers = clause.getNamedImports().getImportSpecifiers();
+        ImportNode importNode = singleImport(parseModule(code));
+        ImportClauseNode clause = assertPresent(importNode.getImportClause());
+        List<ImportSpecifierNode> specifiers = assertPresent(clause.getNamedImports()).getImportSpecifiers();
         assertEquals(2, specifiers.size());
 
         ImportSpecifierNode specifier = specifiers.get(0);
@@ -239,11 +228,9 @@ public class ImportParserTest {
     @Test
     public void testNamespaceSpecifier() {
         String code = "import * as foo from \"foo\";";
-        List<ImportNode> imports = parseModule(code).getModule().getImports();
-        assertEquals(1, imports.size());
-        ImportNode importNode = imports.get(0);
-        NameSpaceImportNode namespace = importNode.getImportClause().getNameSpaceImport();
-        assertEquals(FOO, namespace.getBindingIdentifier().getNameTS());
+        ImportNode importNode = singleImport(parseModule(code));
+        NameSpaceImportNode namespace = assertPresent(importNode.getImportClause()).getNameSpaceImport();
+        assertEquals(FOO, assertPresent(namespace).getBindingIdentifier().getNameTS());
         assertEquals(FOO, importNode.getModuleSpecifier().getValue());
     }
 
@@ -252,16 +239,14 @@ public class ImportParserTest {
         String code = """
                         import {bar} from "foo" with {type: "json"};
                         """;
-        Module module = parseModule(code).getModule();
+        Module module = parseModule(code);
         Map<TruffleString, TruffleString> expectedAttributes = Map.of(Strings.fromJavaString("type"), Strings.fromJavaString("json"));
 
-        List<ImportNode> imports = module.getImports();
-        assertEquals(1, imports.size());
-        ImportNode importNode = imports.get(0);
+        ImportNode importNode = singleImport(module);
 
         assertEquals(FOO, importNode.getModuleSpecifier().getValue());
-        ImportClauseNode clause = importNode.getImportClause();
-        List<ImportSpecifierNode> specifiers = clause.getNamedImports().getImportSpecifiers();
+        ImportClauseNode clause = assertPresent(importNode.getImportClause());
+        List<ImportSpecifierNode> specifiers = assertPresent(clause.getNamedImports()).getImportSpecifiers();
         assertEquals(1, specifiers.size());
         ImportSpecifierNode specifier = specifiers.get(0);
         assertEquals(BAR, specifier.getBindingIdentifier().getNameTS());
@@ -271,8 +256,9 @@ public class ImportParserTest {
 
         assertEquals(1, module.getImportEntries().size());
         ImportEntry importEntry = module.getImportEntries().get(0);
-        assertEquals(importEntry.toString(), expectedAttributes.size(), importEntry.getModuleRequest().attributes().size());
-        assertEquals(importEntry.toString(), expectedAttributes, importEntry.getModuleRequest().attributes());
+        var request = assertPresent(importEntry.getModuleRequest());
+        assertEquals(importEntry.toString(), expectedAttributes.size(), request.attributes().size());
+        assertEquals(importEntry.toString(), expectedAttributes, request.attributes());
     }
 
     @Test
@@ -280,25 +266,24 @@ public class ImportParserTest {
         String code = """
                         import * as bar from "foo" with {type: "json"};
                         """;
-        Module module = parseModule(code).getModule();
+        Module module = parseModule(code);
         Map<TruffleString, TruffleString> expectedAttributes = Map.of(Strings.fromJavaString("type"), Strings.fromJavaString("json"));
 
-        List<ImportNode> imports = module.getImports();
-        assertEquals(1, imports.size());
-        ImportNode importNode = imports.get(0);
+        ImportNode importNode = singleImport(module);
 
         assertEquals(FOO, importNode.getModuleSpecifier().getValue());
-        ImportClauseNode clause = importNode.getImportClause();
+        ImportClauseNode clause = assertPresent(importNode.getImportClause());
         NameSpaceImportNode nameSpaceImport = clause.getNameSpaceImport();
-        assertEquals(BAR, nameSpaceImport.getBindingIdentifier().getNameTS());
+        assertEquals(BAR, assertPresent(nameSpaceImport).getBindingIdentifier().getNameTS());
 
         assertEquals(importNode.toString(), expectedAttributes.size(), importNode.getAttributes().size());
         assertEquals(importNode.toString(), expectedAttributes, importNode.getAttributes());
 
         assertEquals(1, module.getImportEntries().size());
         ImportEntry importEntry = module.getImportEntries().get(0);
-        assertEquals(importEntry.toString(), expectedAttributes.size(), importEntry.getModuleRequest().attributes().size());
-        assertEquals(importEntry.toString(), expectedAttributes, importEntry.getModuleRequest().attributes());
+        var request = assertPresent(importEntry.getModuleRequest());
+        assertEquals(importEntry.toString(), expectedAttributes.size(), request.attributes().size());
+        assertEquals(importEntry.toString(), expectedAttributes, request.attributes());
     }
 
     @Test
@@ -308,7 +293,7 @@ public class ImportParserTest {
                         import {bar as secondFoo} from "foo";
                         import json from "bar" with {type: "json"};
                         import text from "bar" with {type: "text"};
-                        """).getModule();
+                        """);
 
         List<ModuleRequest> requestedModules = module.getRequestedModules();
         assertEquals(3, requestedModules.size());
@@ -348,12 +333,12 @@ public class ImportParserTest {
     /** Unescaped modifiers must still produce source- and defer-phase import requests. */
     @Test
     public void testUnescapedImportModifiers() {
-        Module source = parseModule("import source bar from 'foo';", true).getModule();
-        assertEquals(ImportPhase.Source, source.getImportEntries().get(0).getModuleRequest().phase());
+        Module source = parseModule("import source bar from 'foo';", true);
+        assertEquals(ImportPhase.Source, assertPresent(source.getImportEntries().get(0).getModuleRequest()).phase());
         assertEquals(BAR, source.getImportEntries().get(0).getLocalName());
 
-        Module defer = parseModule("import defer * as bar from 'foo';", true, ScriptEnvironment.ES_STAGING).getModule();
-        assertEquals(ImportPhase.Defer, defer.getImportEntries().get(0).getModuleRequest().phase());
+        Module defer = parseModule("import defer * as bar from 'foo';", true, ScriptEnvironment.ES_STAGING);
+        assertEquals(ImportPhase.Defer, assertPresent(defer.getImportEntries().get(0).getModuleRequest()).phase());
         assertEquals(BAR, defer.getImportEntries().get(0).getLocalName());
     }
 
@@ -362,16 +347,16 @@ public class ImportParserTest {
     public void testEscapedDefaultImportBindings() {
         for (String[] binding : List.of(new String[]{"sour\\u0063e", "source"}, new String[]{"de\\u0066er", "defer"})) {
             for (boolean sourcePhaseImports : new boolean[]{false, true}) {
-                Module module = parseModule("import " + binding[0] + " from 'foo';", sourcePhaseImports, ScriptEnvironment.ES_STAGING).getModule();
+                Module module = parseModule("import " + binding[0] + " from 'foo';", sourcePhaseImports, ScriptEnvironment.ES_STAGING);
                 ImportEntry entry = module.getImportEntries().get(0);
-                assertEquals(ImportPhase.Evaluation, entry.getModuleRequest().phase());
+                assertEquals(ImportPhase.Evaluation, assertPresent(entry.getModuleRequest()).phase());
                 assertEquals(DEFAULT, entry.getImportName());
                 assertEquals(Strings.fromJavaString(binding[1]), entry.getLocalName());
 
-                Module namespace = parseModule("import " + binding[0] + ", * as bar from 'foo';", sourcePhaseImports, ScriptEnvironment.ES_STAGING).getModule();
+                Module namespace = parseModule("import " + binding[0] + ", * as bar from 'foo';", sourcePhaseImports, ScriptEnvironment.ES_STAGING);
                 assertEquals(2, namespace.getImportEntries().size());
                 for (ImportEntry namespaceEntry : namespace.getImportEntries()) {
-                    assertEquals(ImportPhase.Evaluation, namespaceEntry.getModuleRequest().phase());
+                    assertEquals(ImportPhase.Evaluation, assertPresent(namespaceEntry.getModuleRequest()).phase());
                 }
             }
         }
@@ -383,7 +368,7 @@ public class ImportParserTest {
                         import source firstSource from "foo";
                         import source secondSource from "foo";
                         import {bar as evaluationBinding} from "foo";
-                        """, true).getModule();
+                        """, true);
 
         List<ModuleRequest> requestedModules = module.getRequestedModules();
         assertEquals(2, requestedModules.size());

@@ -42,6 +42,8 @@ package com.oracle.truffle.js.nodes.control;
 
 import java.util.ArrayDeque;
 
+import org.jspecify.annotations.Nullable;
+
 import com.oracle.truffle.api.CallTarget;
 import com.oracle.truffle.api.CompilerDirectives;
 import com.oracle.truffle.api.dsl.NeverDefault;
@@ -79,14 +81,14 @@ import com.oracle.truffle.js.runtime.objects.PromiseCapabilityRecord;
 import com.oracle.truffle.js.runtime.objects.Undefined;
 
 public class AsyncGeneratorResumeNextNode extends JavaScriptBaseNode {
-    @Child private JSFunctionCallNode callPromiseResolveNode;
-    @Child private PerformPromiseThenNode performPromiseThenNode;
-    @Child private NewPromiseCapabilityNode newPromiseCapabilityNode;
+    @Child private @Nullable JSFunctionCallNode callPromiseResolveNode;
+    @Child private @Nullable PerformPromiseThenNode performPromiseThenNode;
+    @Child private @Nullable NewPromiseCapabilityNode newPromiseCapabilityNode;
     @Child private AsyncGeneratorResolveNode asyncGeneratorResolveNode;
-    @Child private AsyncGeneratorRejectNode asyncGeneratorRejectNode;
-    @Child private PropertySetNode setGeneratorNode;
-    @Child private PromiseResolveNode promiseResolveNode;
-    @Child private TryCatchNode.GetErrorObjectNode getErrorObjectNode;
+    @Child private @Nullable AsyncGeneratorRejectNode asyncGeneratorRejectNode;
+    @Child private @Nullable PropertySetNode setGeneratorNode;
+    @Child private @Nullable PromiseResolveNode promiseResolveNode;
+    @Child private TryCatchNode.@Nullable GetErrorObjectNode getErrorObjectNode;
     private final ConditionProfile abruptProf = ConditionProfile.create();
     protected final JSContext context;
 
@@ -138,12 +140,14 @@ public class AsyncGeneratorResumeNextNode extends JavaScriptBaseNode {
                         JSFunctionObject onFulfilled = createAsyncGeneratorReturnProcessorFulfilledFunction(generator);
                         JSFunctionObject onRejected = createAsyncGeneratorReturnProcessorRejectedFunction(generator);
                         PromiseCapabilityRecord throwawayCapability = newThrowawayCapability();
+                        assert performPromiseThenNode != null;
                         performPromiseThenNode.execute(promise, onFulfilled, onRejected, throwawayCapability);
                         return Undefined.instance;
                     } else {
                         assert next.isThrow();
                         enterThrowBranch();
                         // return AsyncGeneratorReject(generator, completion.[[Value]]).
+                        assert asyncGeneratorRejectNode != null;
                         asyncGeneratorRejectNode.performReject(generator, next.getCompletionValue());
                         continue; // Perform AsyncGeneratorDrainQueue(generator).
                     }
@@ -229,7 +233,7 @@ public class AsyncGeneratorResumeNextNode extends JavaScriptBaseNode {
         return newPromiseCapabilityNode.executeDefault();
     }
 
-    private PromiseCapabilityRecord newThrowawayCapability() {
+    private @Nullable PromiseCapabilityRecord newThrowawayCapability() {
         if (context.getEcmaScriptVersion() >= JSConfig.ECMAScript2019) {
             return null;
         }
@@ -253,12 +257,14 @@ public class AsyncGeneratorResumeNextNode extends JavaScriptBaseNode {
         enterThrowBranch();
         generator.setAsyncGeneratorState(AsyncGeneratorState.Completed);
         Object error = getErrorObjectNode.execute(exception);
+        assert asyncGeneratorRejectNode != null;
         asyncGeneratorRejectNode.performReject(generator, error);
     }
 
     private JSFunctionObject createAsyncGeneratorReturnProcessorFulfilledFunction(JSDynamicObject generator) {
         JSFunctionData functionData = context.getOrCreateBuiltinFunctionData(JSContext.BuiltinFunctionKey.AsyncGeneratorReturnFulfilled, (c) -> createAsyncGeneratorReturnProcessorFulfilledImpl(c));
         JSFunctionObject function = JSFunction.create(getRealm(), functionData);
+        assert setGeneratorNode != null;
         setGeneratorNode.setValue(function, generator);
         return function;
     }
@@ -284,6 +290,7 @@ public class AsyncGeneratorResumeNextNode extends JavaScriptBaseNode {
     private JSFunctionObject createAsyncGeneratorReturnProcessorRejectedFunction(JSDynamicObject generator) {
         JSFunctionData functionData = context.getOrCreateBuiltinFunctionData(JSContext.BuiltinFunctionKey.AsyncGeneratorReturnRejected, (c) -> createAsyncGeneratorReturnProcessorRejectedImpl(c));
         JSFunctionObject function = JSFunction.create(getRealm(), functionData);
+        assert setGeneratorNode != null;
         setGeneratorNode.setValue(function, generator);
         return function;
     }

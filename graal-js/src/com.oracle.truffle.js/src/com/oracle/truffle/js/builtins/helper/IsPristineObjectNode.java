@@ -42,6 +42,8 @@ package com.oracle.truffle.js.builtins.helper;
 
 import java.util.ArrayList;
 
+import org.jspecify.annotations.Nullable;
+
 import com.oracle.truffle.api.Assumption;
 import com.oracle.truffle.api.CompilerDirectives.CompilationFinal;
 import com.oracle.truffle.api.dsl.Cached;
@@ -95,7 +97,7 @@ public abstract class IsPristineObjectNode extends JavaScriptBaseNode {
         }
     }
 
-    public static IsPristineObjectNode create(JSClass jsClass, Shape initialPrototypeShape, Object... propertyKeys) {
+    public static IsPristineObjectNode create(JSClass jsClass, @Nullable Shape initialPrototypeShape, Object... propertyKeys) {
         return IsPristineObjectNodeGen.create(jsClass, initialPrototypeShape, propertyKeys);
     }
 

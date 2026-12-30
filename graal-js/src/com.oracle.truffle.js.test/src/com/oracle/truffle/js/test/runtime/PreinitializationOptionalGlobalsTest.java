@@ -53,6 +53,7 @@ import java.lang.reflect.Method;
 import java.util.LinkedHashMap;
 import java.util.List;
 import java.util.Map;
+import java.util.Objects;
 import java.util.concurrent.atomic.AtomicInteger;
 
 import org.graalvm.polyglot.Context;
@@ -119,7 +120,7 @@ public class PreinitializationOptionalGlobalsTest {
             });
             try (var context = newContextBuilder(Map.of()).build()) {
                 var failure = assertThrows(PolyglotException.class, () -> context.initialize("js"));
-                assertTrue(failure.getMessage(), failure.getMessage().contains("realm bootstrap failed"));
+                assertTrue(failure.getMessage(), Objects.requireNonNull(failure.getMessage()).contains("realm bootstrap failed"));
             }
         } finally {
             JSEngine.setRealmInitializedHook(previous);
@@ -205,7 +206,7 @@ public class PreinitializationOptionalGlobalsTest {
             preinitializeAndEval(options("true", "true", "true", "true"), runtime, GLOBALS);
             fail("expected an invalid CommonJS root folder to fail");
         } catch (PolyglotException e) {
-            assertTrue(e.getMessage(), e.getMessage().contains("Invalid CommonJS root folder"));
+            assertTrue(e.getMessage(), Objects.requireNonNull(e.getMessage()).contains("Invalid CommonJS root folder"));
         }
     }
 

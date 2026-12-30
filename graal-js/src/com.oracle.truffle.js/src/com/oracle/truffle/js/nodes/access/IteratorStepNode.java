@@ -75,6 +75,8 @@ public abstract class IteratorStepNode extends JavaScriptBaseNode {
         return IteratorStepNodeGen.create();
     }
 
+    // Factory for explicit uncached use by callers without an AST.
+    @SuppressWarnings("TruffleUncachedOnFastPath")
     public static IteratorStepNode getUncached() {
         return IteratorStepNodeGen.getUncached();
     }

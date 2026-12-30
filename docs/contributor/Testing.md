@@ -79,6 +79,20 @@ native-image -Ob -Dpolyglot.image-build-time.PreinitializeContexts=js,regex \
 "$out/clock-test"
 ```
 
+## Java static analysis
+
+With `JAVA_HOME` set to the GraalVM SDK and `MX_ALT_OUTPUT_ROOT` set to an
+isolated build directory, run the repository-wide check from `graal-js/`.
+
+```bash
+experimental/typescript/trufflecheck.py --build
+```
+
+The check covers tests, tools and checked-in generated bindings. Full local
+checkouts also include GraalNode. CI skips the deprecated suite.
+See [Trufflecheck and NullAway](../../graal-js/experimental/typescript/TRUFFLECHECK.md)
+for prerequisites, package annotations and the faster frontend check.
+
 # Testing GraalNode.js
 
 Before running tests, make sure you have finished rebuilding the suite.

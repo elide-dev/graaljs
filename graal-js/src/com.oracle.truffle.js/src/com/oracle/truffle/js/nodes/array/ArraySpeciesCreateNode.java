@@ -40,6 +40,8 @@
  */
 package com.oracle.truffle.js.nodes.array;
 
+import org.jspecify.annotations.Nullable;
+
 import com.oracle.truffle.api.dsl.Bind;
 import com.oracle.truffle.api.dsl.Cached;
 import com.oracle.truffle.api.dsl.ImportStatic;
@@ -85,7 +87,7 @@ public abstract class ArraySpeciesCreateNode extends JavaScriptBaseNode {
     protected abstract Object execute(Object originalArray, long length, boolean deferIntrinsic);
 
     @Specialization
-    static Object doArraySpeciesCreate(Object originalArray, long length, boolean deferIntrinsic,
+    static @Nullable Object doArraySpeciesCreate(Object originalArray, long length, boolean deferIntrinsic,
                     @Bind Node node,
                     @Cached(parameters = {"CONSTRUCTOR", "getJSContext()"}) PropertyGetNode getConstructorNode,
                     @Cached(parameters = {"SYMBOL_SPECIES", "getJSContext()"}) PropertyGetNode getSpeciesNode,

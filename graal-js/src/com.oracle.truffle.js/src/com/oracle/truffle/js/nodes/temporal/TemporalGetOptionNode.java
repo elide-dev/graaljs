@@ -42,8 +42,10 @@ package com.oracle.truffle.js.nodes.temporal;
 
 import java.util.List;
 
+import com.oracle.truffle.api.dsl.Bind;
 import com.oracle.truffle.api.dsl.Cached;
 import com.oracle.truffle.api.dsl.Specialization;
+import com.oracle.truffle.api.nodes.Node;
 import com.oracle.truffle.api.profiles.InlinedBranchProfile;
 import com.oracle.truffle.api.profiles.InlinedConditionProfile;
 import com.oracle.truffle.api.strings.TruffleString;
@@ -74,9 +76,10 @@ public abstract class TemporalGetOptionNode extends JavaScriptBaseNode {
                     @Cached InlinedConditionProfile isFallbackProfile,
                     @Cached(inline = true) JSToBooleanNode toBooleanNode,
                     @Cached JSToStringNode toStringNode,
-                    @Cached JSToNumberNode toNumberNode) {
+                    @Cached JSToNumberNode toNumberNode,
+                    @Bind Node profileTarget) {
         Object value = JSRuntime.get(options, property);
-        if (isFallbackProfile.profile(this, value == Undefined.instance)) {
+        if (isFallbackProfile.profile(profileTarget, value == Undefined.instance)) {
             return fallback;
         }
         OptionType type;
@@ -90,18 +93,18 @@ public abstract class TemporalGetOptionNode extends JavaScriptBaseNode {
             type = types.getLast();
         }
         if (type.allowsBoolean()) {
-            value = toBooleanNode.executeBoolean(this, value);
+            value = toBooleanNode.executeBoolean(profileTarget, value);
         } else if (type.allowsNumber()) {
             value = toNumberNode.executeNumber(value);
             if (JSRuntime.isNaN(value)) {
-                errorBranch.enter(this);
+                errorBranch.enter(profileTarget);
                 throw TemporalErrors.createRangeErrorNumberIsNaN();
             }
         } else if (type.allowsString()) {
             value = toStringNode.executeString(value);
         }
         if (values != null && !Boundaries.listContainsUnchecked(values, value)) {
-            errorBranch.enter(this);
+            errorBranch.enter(profileTarget);
             throw TemporalErrors.createRangeErrorOptionsNotContained(values, value);
         }
         return value;

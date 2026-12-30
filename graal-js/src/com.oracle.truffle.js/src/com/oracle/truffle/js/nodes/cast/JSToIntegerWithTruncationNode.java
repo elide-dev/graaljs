@@ -61,9 +61,14 @@ import com.oracle.truffle.js.runtime.Symbol;
 @ImportStatic(JSGuards.class)
 public abstract class JSToIntegerWithTruncationNode extends JavaScriptBaseNode {
 
+    // executeIntOrThrow is a handwritten entry point with no DSL cache parameters.
+    @SuppressWarnings("TruffleLegacyProfile")
     private final BranchProfile errorBranch = BranchProfile.create();
+    @SuppressWarnings("TruffleLegacyProfile")
     private final BranchProfile isIntProfile = BranchProfile.create();
+    @SuppressWarnings("TruffleLegacyProfile")
     private final BranchProfile isLongProfile = BranchProfile.create();
+    @SuppressWarnings("TruffleLegacyProfile")
     private final BranchProfile isDoubleProfile = BranchProfile.create();
 
     public abstract Object execute(Object value);

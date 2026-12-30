@@ -42,7 +42,7 @@ package com.oracle.truffle.js.builtins.helper;
 
 import java.lang.invoke.VarHandle;
 import java.util.Iterator;
-import java.util.LinkedList;
+import java.util.ArrayList;
 import java.util.List;
 import java.util.concurrent.TimeUnit;
 import java.util.concurrent.locks.Condition;
@@ -186,7 +186,7 @@ public final class SharedMemorySync {
         assert wl.inCriticalSection();
         int c = 0;
         Iterator<WaiterRecord> iter = wl.iterator();
-        List<WaiterRecord> list = new LinkedList<>();
+        List<WaiterRecord> list = new ArrayList<>();
         while (iter.hasNext() && c < count) {
             WaiterRecord wr = iter.next();
             if (wr.getPromiseCapability() == null || !wr.isReadyToResolve()) {

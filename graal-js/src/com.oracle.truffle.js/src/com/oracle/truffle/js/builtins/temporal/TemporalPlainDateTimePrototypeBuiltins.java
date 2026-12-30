@@ -46,6 +46,7 @@ import static com.oracle.truffle.js.runtime.util.TemporalConstants.TRUNC;
 import static com.oracle.truffle.js.runtime.util.TemporalUtil.dtoi;
 
 import java.util.EnumSet;
+import java.util.Objects;
 
 import com.oracle.truffle.api.dsl.Bind;
 import com.oracle.truffle.api.dsl.Cached;
@@ -127,6 +128,7 @@ import com.oracle.truffle.js.runtime.util.TemporalUtil.ShowCalendar;
 import com.oracle.truffle.js.runtime.util.TemporalUtil.Unit;
 import com.oracle.truffle.js.runtime.util.TemporalUtil.UnitGroup;
 import org.graalvm.shadowed.com.ibm.icu.util.Calendar;
+import org.jspecify.annotations.Nullable;
 
 public class TemporalPlainDateTimePrototypeBuiltins extends JSBuiltinsContainer.SwitchEnum<TemporalPlainDateTimePrototypeBuiltins.TemporalPlainDateTimePrototype> {
 
@@ -198,7 +200,7 @@ public class TemporalPlainDateTimePrototypeBuiltins extends JSBuiltinsContainer.
     }
 
     @Override
-    protected Object createNode(JSContext context, JSBuiltin builtin, boolean construct, boolean newTarget, TemporalPlainDateTimePrototype builtinEnum) {
+    protected @Nullable Object createNode(JSContext context, JSBuiltin builtin, boolean construct, boolean newTarget, TemporalPlainDateTimePrototype builtinEnum) {
         switch (builtinEnum) {
             case calendarId:
                 return JSTemporalPlainDateTimeCalendarGetterNodeGen.create(context, builtin, args().withThis().createArgumentNodes(context));
@@ -304,18 +306,19 @@ public class TemporalPlainDateTimePrototypeBuiltins extends JSBuiltinsContainer.
         @Specialization
         protected Object dateTimeGetter(JSTemporalPlainDateTimeObject temporalDT,
                         @Cached TruffleString.EqualNode equalNode,
-                        @Cached InlinedConditionProfile isoCalendarProfile) {
+                        @Cached InlinedConditionProfile isoCalendarProfile,
+                        @Bind Node profileTarget) {
             TruffleString calendar = temporalDT.getCalendar();
-            boolean isoCalendar = isoCalendarProfile.profile(this, Strings.equals(equalNode, TemporalConstants.ISO8601, calendar));
+            boolean isoCalendar = isoCalendarProfile.profile(profileTarget, Strings.equals(equalNode, TemporalConstants.ISO8601, calendar));
             Calendar cal = null;
             if (!isoCalendar) {
                 cal = IntlUtil.getCalendar(calendar, temporalDT.getYear(), temporalDT.getMonth(), temporalDT.getDay());
             }
             switch (property) {
                 case era:
-                    return isoCalendar ? Undefined.instance : IntlUtil.getEra(cal);
+                    return cal == null ? Undefined.instance : IntlUtil.getEra(cal);
                 case eraYear:
-                    return isoCalendar ? Undefined.instance : IntlUtil.getEraYear(cal);
+                    return cal == null ? Undefined.instance : IntlUtil.getEraYear(cal);
                 case hour:
                     return temporalDT.getHour();
                 case minute:
@@ -329,31 +332,31 @@ public class TemporalPlainDateTimePrototypeBuiltins extends JSBuiltinsContainer.
                 case nanosecond:
                     return temporalDT.getNanosecond();
                 case year:
-                    return isoCalendar ? temporalDT.getYear() : IntlUtil.getExtendedYear(cal);
+                    return cal == null ? temporalDT.getYear() : IntlUtil.getExtendedYear(cal);
                 case month:
-                    return isoCalendar ? temporalDT.getMonth() : (IntlUtil.getCalendarField(cal, Calendar.ORDINAL_MONTH) + 1);
+                    return cal == null ? temporalDT.getMonth() : (IntlUtil.getCalendarField(cal, Calendar.ORDINAL_MONTH) + 1);
                 case day:
-                    return isoCalendar ? temporalDT.getDay() : IntlUtil.getCalendarField(cal, Calendar.DAY_OF_MONTH);
+                    return cal == null ? temporalDT.getDay() : IntlUtil.getCalendarField(cal, Calendar.DAY_OF_MONTH);
                 case dayOfWeek:
-                    return isoCalendar ? TemporalUtil.toISODayOfWeek(temporalDT.getYear(), temporalDT.getMonth(), temporalDT.getDay()) : IntlUtil.getDayOfWeek(cal);
+                    return cal == null ? TemporalUtil.toISODayOfWeek(temporalDT.getYear(), temporalDT.getMonth(), temporalDT.getDay()) : IntlUtil.getDayOfWeek(cal);
                 case dayOfYear:
-                    return isoCalendar ? TemporalUtil.toISODayOfYear(temporalDT.getYear(), temporalDT.getMonth(), temporalDT.getDay()) : IntlUtil.getCalendarField(cal, Calendar.DAY_OF_YEAR);
+                    return cal == null ? TemporalUtil.toISODayOfYear(temporalDT.getYear(), temporalDT.getMonth(), temporalDT.getDay()) : IntlUtil.getCalendarField(cal, Calendar.DAY_OF_YEAR);
                 case monthCode:
-                    return isoCalendar ? TemporalUtil.buildISOMonthCode(temporalDT.getMonth()) : Strings.fromJavaString(IntlUtil.getTemporalMonthCode(cal));
+                    return cal == null ? TemporalUtil.buildISOMonthCode(temporalDT.getMonth()) : Strings.fromJavaString(IntlUtil.getTemporalMonthCode(cal));
                 case weekOfYear:
-                    return isoCalendar ? TemporalUtil.weekOfToISOWeekOfYear(temporalDT.getYear(), temporalDT.getMonth(), temporalDT.getDay()) : Undefined.instance;
+                    return cal == null ? TemporalUtil.weekOfToISOWeekOfYear(temporalDT.getYear(), temporalDT.getMonth(), temporalDT.getDay()) : Undefined.instance;
                 case yearOfWeek:
-                    return isoCalendar ? TemporalUtil.yearOfToISOWeekOfYear(temporalDT.getYear(), temporalDT.getMonth(), temporalDT.getDay()) : Undefined.instance;
+                    return cal == null ? TemporalUtil.yearOfToISOWeekOfYear(temporalDT.getYear(), temporalDT.getMonth(), temporalDT.getDay()) : Undefined.instance;
                 case daysInWeek:
-                    return isoCalendar ? 7 : IntlUtil.getCalendarFieldMax(cal, Calendar.DAY_OF_WEEK);
+                    return cal == null ? 7 : IntlUtil.getCalendarFieldMax(cal, Calendar.DAY_OF_WEEK);
                 case daysInMonth:
-                    return isoCalendar ? TemporalUtil.isoDaysInMonth(temporalDT.getYear(), temporalDT.getMonth()) : IntlUtil.getCalendarFieldMax(cal, Calendar.DAY_OF_MONTH);
+                    return cal == null ? TemporalUtil.isoDaysInMonth(temporalDT.getYear(), temporalDT.getMonth()) : IntlUtil.getCalendarFieldMax(cal, Calendar.DAY_OF_MONTH);
                 case daysInYear:
-                    return isoCalendar ? TemporalUtil.isoDaysInYear(temporalDT.getYear()) : IntlUtil.getCalendarFieldMax(cal, Calendar.DAY_OF_YEAR);
+                    return cal == null ? TemporalUtil.isoDaysInYear(temporalDT.getYear()) : IntlUtil.getCalendarFieldMax(cal, Calendar.DAY_OF_YEAR);
                 case monthsInYear:
-                    return isoCalendar ? 12 : (IntlUtil.getCalendarFieldMax(cal, Calendar.ORDINAL_MONTH) + 1);
+                    return cal == null ? 12 : (IntlUtil.getCalendarFieldMax(cal, Calendar.ORDINAL_MONTH) + 1);
                 case inLeapYear:
-                    return isoCalendar ? JSDate.isLeapYear(temporalDT.getYear()) : IntlUtil.isLeapYear(cal);
+                    return cal == null ? JSDate.isLeapYear(temporalDT.getYear()) : IntlUtil.isLeapYear(cal);
 
             }
             throw Errors.shouldNotReachHere();
@@ -486,7 +489,8 @@ public class TemporalPlainDateTimePrototypeBuiltins extends JSBuiltinsContainer.
                         @Cached ToFractionalSecondDigitsNode toFractionalSecondDigitsNode,
                         @Cached GetTemporalUnitValuedOptionNode getSmallestUnit,
                         @Cached InlinedBranchProfile errorBranch,
-                        @Cached InlinedConditionProfile optionUndefined) {
+                        @Cached InlinedConditionProfile optionUndefined,
+                        @Bind Node profileTarget) {
             JSDynamicObject options = getOptionsObject(optionsParam, this, errorBranch, optionUndefined);
             ShowCalendar showCalendar = TemporalUtil.toShowCalendarOption(options, getOptionNode, equalNode);
             int digits = toFractionalSecondDigitsNode.execute(options);
@@ -495,7 +499,7 @@ public class TemporalPlainDateTimePrototypeBuiltins extends JSBuiltinsContainer.
             Unit smallestUnit = getSmallestUnit.execute(options, TemporalConstants.SMALLEST_UNIT, Unit.UNSET);
             TemporalUtil.validateTemporalUnitValue(smallestUnit, UnitGroup.TIME, null, this, errorBranch);
             if (smallestUnit == Unit.HOUR) {
-                errorBranch.enter(this);
+                errorBranch.enter(profileTarget);
                 throw TemporalErrors.createRangeErrorSmallestUnitOutOfRange();
             }
 
@@ -509,7 +513,7 @@ public class TemporalPlainDateTimePrototypeBuiltins extends JSBuiltinsContainer.
 
             if (!TemporalUtil.isoDateTimeWithinLimits((int) result.getYears(), (int) result.getMonths(), (int) result.getDays(), (int) result.getHours(), (int) result.getMinutes(),
                             (int) result.getSeconds(), (int) result.getMilliseconds(), (int) result.getMicroseconds(), (int) result.getNanoseconds())) {
-                errorBranch.enter(this);
+                errorBranch.enter(profileTarget);
                 throw TemporalErrors.createRangeErrorDateTimeOutsideRange();
             }
 
@@ -703,7 +707,7 @@ public class TemporalPlainDateTimePrototypeBuiltins extends JSBuiltinsContainer.
                 maximum = 1;
                 inclusive = true;
             } else {
-                maximum = TemporalUtil.maximumTemporalDurationRoundingIncrement(smallestUnit);
+                maximum = Objects.requireNonNull(TemporalUtil.maximumTemporalDurationRoundingIncrement(smallestUnit));
                 inclusive = false;
             }
             TemporalUtil.validateTemporalRoundingIncrement(roundingIncrement, maximum, inclusive, this, errorBranch);

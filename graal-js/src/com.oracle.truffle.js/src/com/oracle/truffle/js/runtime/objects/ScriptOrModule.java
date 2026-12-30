@@ -45,6 +45,8 @@ import java.lang.invoke.VarHandle;
 import java.util.Map;
 import java.util.concurrent.ConcurrentHashMap;
 
+import org.jspecify.annotations.Nullable;
+
 import com.oracle.js.parser.ir.Module.ModuleRequest;
 import com.oracle.truffle.api.CompilerDirectives;
 import com.oracle.truffle.api.CompilerDirectives.TruffleBoundary;
@@ -66,7 +68,7 @@ public class ScriptOrModule {
      * prevent premature code cache GC of this module's dependencies.
      */
     @SuppressFBWarnings(value = "UWF_UNWRITTEN_FIELD", justification = "written via VarHandle compareAndSet") //
-    private volatile Map<TruffleString, Source> importSourceCache;
+    private volatile @Nullable Map<TruffleString, Source> importSourceCache;
 
     public ScriptOrModule(JSContext context, Source source) {
         this.context = context;
@@ -103,6 +105,7 @@ public class ScriptOrModule {
                 cache = importSourceCache;
             }
         }
+        assert cache != null;
         return cache;
     }
 

@@ -84,6 +84,7 @@ import java.util.stream.Stream;
 import org.graalvm.polyglot.Engine;
 import org.graalvm.polyglot.PolyglotException;
 import org.graalvm.polyglot.Value;
+import org.jspecify.annotations.Nullable;
 
 import com.oracle.truffle.js.runtime.JSConfig;
 import com.oracle.truffle.js.runtime.JSContextOptions;
@@ -105,8 +106,8 @@ public abstract class TestSuite {
     private final List<TestFile> testFiles = new ArrayList<>();
     private final AtomicInteger testIndex = new AtomicInteger();
 
-    private TestsConfig parsedConfig;
-    private Map<String, TestFile> testsConfig;
+    private @Nullable TestsConfig parsedConfig;
+    private final Map<String, TestFile> testsConfig = new HashMap<>();
     private Map<String, TestFile> runInIsolationTests = new LinkedHashMap<>();
     private Map<String, TestFile> shouldRunAndFailTests = new LinkedHashMap<>();
     private Map<String, TestFile> skippedTests = new LinkedHashMap<>();
@@ -115,11 +116,11 @@ public abstract class TestSuite {
     private int passedCount;
     private int timeoutCount;
     private int testCount;
-    private List<String> textOutputList;
-    private final List<String> htmlOutputList;
+    private final @Nullable List<String> textOutputList;
+    private final @Nullable List<String> htmlOutputList;
     private final Set<TestRunnable> activeTests = new HashSet<>();
-    private final ExecutorService extLauncherPipePool;
-    private final Engine sharedEngine;
+    private final @Nullable ExecutorService extLauncherPipePool;
+    private final @Nullable Engine sharedEngine;
 
     @SuppressWarnings("this-escape")
     public TestSuite(SuiteConfig config) {
@@ -147,7 +148,7 @@ public abstract class TestSuite {
         return extLauncherPipePool;
     }
 
-    public Engine getSharedEngine() {
+    public @Nullable Engine getSharedEngine() {
         return sharedEngine;
     }
 
@@ -238,7 +239,7 @@ public abstract class TestSuite {
     }
 
     private void verifyAndInitTestsConfig(File testsConfigFile) {
-        testsConfig = new HashMap<>();
+        assert parsedConfig != null;
         Set<TestFile> invalidTestFiles = new HashSet<>();
         for (TestFile testFile : parsedConfig.getTestFiles()) {
             String filePath = testFile.getFilePath();
@@ -363,14 +364,15 @@ public abstract class TestSuite {
             testFile = TestFileUtil.merge(testFile, configuredTestFile);
         }
         // fill maps
-        if (testFile.getRunInIsolation()) {
+        if (Boolean.TRUE.equals(testFile.getRunInIsolation())) {
             runInIsolationTests.put(filePath, testFile);
         }
         processStatus(testFile.getRealStatus(config), testFile);
         return testFile;
     }
 
-    private void processStatus(TestFile.Status status, TestFile testFile) {
+    private void processStatus(TestFile.@Nullable Status status, TestFile testFile) {
+        assert status != null;
         switch (status) {
             case PASS:
                 // noop
@@ -398,6 +400,7 @@ public abstract class TestSuite {
     }
 
     private void printHTMLOutput(String result) {
+        assert htmlOutputList != null;
         try (PrintStream htmlStream = new PrintStream(new FileOutputStream(getHTMLFileName()))) {
             htmlStream.println("<html><head><title>" + config.getSuiteDescription() + " output</title></head>");
             htmlStream.println("<body style=\"font-family: monospace;\">");
@@ -435,6 +438,7 @@ public abstract class TestSuite {
     }
 
     private void printTextOutput() {
+        assert textOutputList != null;
         try (PrintStream textOutputStream = new PrintStream(new FileOutputStream(getReportFileName()))) {
             for (String line : textOutputList) {
                 textOutputStream.println(line);
@@ -444,7 +448,8 @@ public abstract class TestSuite {
         }
     }
 
-    private void regenerateConfig(Collection<TestFile> addTests, Collection<TestFile> removeTests) {
+    private void regenerateConfig(@Nullable Collection<TestFile> addTests, @Nullable Collection<TestFile> removeTests) {
+        assert parsedConfig != null;
         long start = System.currentTimeMillis();
         File testsConfigFile = getTestsConfigFile();
         if (addTests != null) {
@@ -498,7 +503,7 @@ public abstract class TestSuite {
     public final void log(String message) {
         synchronized (System.out) {
             System.out.println(message);
-            if (config.isTextOutput()) {
+            if (textOutputList != null) {
                 textOutputList.add(message);
             }
         }
@@ -510,7 +515,7 @@ public abstract class TestSuite {
             if (!config.isRunOnGate() && (config.isVerbose() || config.isVerboseFail())) {
                 System.out.println(failMessage + " " + filename + " " + escapeForSysout(reason));
             }
-            if (config.isTextOutput()) {
+            if (textOutputList != null) {
                 textOutputList.add(failMessage + " " + filename + " " + escapeForReport(reason));
             }
             if (htmlOutputList != null) {
@@ -620,7 +625,7 @@ public abstract class TestSuite {
         for (Runnable runnable : isolatedRunnables) {
             runnable.run();
         }
-        if (config.isShareEngine()) {
+        if (sharedEngine != null) {
             sharedEngine.close();
         }
 
@@ -637,9 +642,10 @@ public abstract class TestSuite {
                 } else if (testFile.isIgnored()) {
                     ignoredTests.put(testFile.getFilePath(), testFile);
                 } else {
-                    assert testFile.getResult().isFailure() : testFile;
+                    TestFile.Result result = testFile.getResult();
+                    assert result != null && result.isFailure() : testFile;
                     failedTests.put(testFile.getFilePath(), testFile);
-                    if (testFile.getResult().isTimeout()) {
+                    if (result.isTimeout()) {
                         timeoutCount++;
                     }
                 }
@@ -651,7 +657,7 @@ public abstract class TestSuite {
         }
         analyzeResult(startTime);
 
-        if (config.isTextOutput()) {
+        if (textOutputList != null) {
             printTextOutput();
         }
         if (config.isRunOnGate() && !isFilterSet) {
@@ -700,7 +706,7 @@ public abstract class TestSuite {
                         logVerbose("Resuming test '" + filePath + "' for folder '" + folder + "'");
                     }
                     previouslyFailedTests.add(testFile);
-                    if (testFile.getRunInIsolation()) {
+                    if (Boolean.TRUE.equals(testFile.getRunInIsolation())) {
                         isolated++;
                     } else if (isSkipped(testFile)) {
                         skipped++;
@@ -769,7 +775,7 @@ public abstract class TestSuite {
                     while (iter.hasNext()) {
                         TestFile testFile = iter.next();
                         TestFile currentTestFile = testsConfig.get(testFile.getFilePath());
-                        EnumMap<TestFile.StatusOverrideCondition, TestFile.Status> currentOverrides = currentTestFile.getStatusOverrides();
+                        EnumMap<TestFile.StatusOverrideCondition, TestFile.Status> currentOverrides = currentTestFile == null ? null : currentTestFile.getStatusOverrides();
                         if (currentOverrides != null && currentOverrides.containsKey(TestFile.StatusOverrideCondition.POLYGLOT)) {
                             // This test had POLYGLOT status override => update just this override
                             TestFile passingTestFile = new TestFile(testFile.getFilePath());
@@ -797,7 +803,7 @@ public abstract class TestSuite {
             for (TestFile testFile : orderedTestFiles) {
                 if (!isSkipped(testFile)) {
                     TestRunnable runnable = createTestRunnable(testFile);
-                    if (testFile.getRunInIsolation()) {
+                    if (Boolean.TRUE.equals(testFile.getRunInIsolation())) {
                         isolatedRunnables.add(runnable);
                     } else {
                         callables.add(() -> {
@@ -823,7 +829,7 @@ public abstract class TestSuite {
         Map<String, TestFile> unexpectedlyPassed = new LinkedHashMap<>();
         for (TestFile testFile : shouldRunAndFailTests.values()) {
             if (testFile.hasRun() && testFile.hasPassed()) {
-                System.out.println("Unexpectedly passed '" + testFile.getFilePath() + "' (expected status: " + testFile.getStatus().name() + ")");
+                System.out.println("Unexpectedly passed '" + testFile.getFilePath() + "' (expected status: " + testFile.getStatus() + ")");
                 unexpectedlyPassed.put(testFile.getFilePath(), testFile);
             }
         }
@@ -937,7 +943,7 @@ public abstract class TestSuite {
 
         log(summary);
 
-        if (config.isHtmlOutput()) {
+        if (htmlOutputList != null) {
             printHTMLOutput(summary.replace("\n", "<br/>"));
         }
     }
@@ -1142,10 +1148,10 @@ public abstract class TestSuite {
                     builder.setVerboseFail(true);
                     break;
                 case "location":
-                    builder.setSuiteLoc(value);
+                    builder.setSuiteLoc(Objects.requireNonNull(value, "Missing location path"));
                     break;
                 case "config":
-                    builder.setSuiteConfigLoc(value);
+                    builder.setSuiteConfigLoc(Objects.requireNonNull(value, "Missing config path"));
                     break;
                 case "outputfilter":
                     builder.setOutputFilter(value);
@@ -1195,7 +1201,7 @@ public abstract class TestSuite {
     private static final class ConsolePrintStream extends PrintStream {
 
         // @GuardedBy("this")
-        private String progressMessage;
+        private @Nullable String progressMessage;
         // @GuardedBy("this")
         private int delegatingDepth;
 
@@ -1203,7 +1209,7 @@ public abstract class TestSuite {
             super(out);
         }
 
-        public synchronized void printProgress(String message) {
+        public synchronized void printProgress(@Nullable String message) {
             clearProgress();
             progressMessage = message;
             printProgress();

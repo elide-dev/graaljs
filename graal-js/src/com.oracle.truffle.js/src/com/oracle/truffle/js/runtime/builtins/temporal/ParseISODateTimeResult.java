@@ -40,6 +40,8 @@
  */
 package com.oracle.truffle.js.runtime.builtins.temporal;
 
+import org.jspecify.annotations.Nullable;
+
 import com.oracle.truffle.api.strings.TruffleString;
 
 public class ParseISODateTimeResult extends JSTemporalDateTimeRecord {
@@ -47,7 +49,7 @@ public class ParseISODateTimeResult extends JSTemporalDateTimeRecord {
     private final JSTemporalTimeZoneRecord timeZoneResult;
 
     public ParseISODateTimeResult(int year, int month, int day, int hour, int minute, int second, int millisecond, int microsecond, int nanosecond,
-                    TruffleString calendar, JSTemporalTimeZoneRecord timeZoneResult) {
+                    @Nullable TruffleString calendar, JSTemporalTimeZoneRecord timeZoneResult) {
         super(year, month, day, hour, minute, second, millisecond, microsecond, nanosecond, calendar);
         this.timeZoneResult = timeZoneResult;
     }

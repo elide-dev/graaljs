@@ -40,6 +40,8 @@
  */
 package com.oracle.truffle.js.nodes.control;
 
+import org.jspecify.annotations.Nullable;
+
 import com.oracle.truffle.api.dsl.NeverDefault;
 import com.oracle.truffle.api.frame.VirtualFrame;
 import com.oracle.truffle.api.object.HiddenKey;
@@ -71,11 +73,11 @@ public final class AsyncDisposeResourcesNode extends AbstractDisposeResourcesNod
 
     public static final class AsyncDisposeState {
         private final DisposeCapability capability;
-        private Object errorObject;
+        private @Nullable Object errorObject;
         private boolean needsAwait;
         private boolean hasAwaited;
 
-        private AsyncDisposeState(DisposeCapability capability, Object errorObject) {
+        private AsyncDisposeState(DisposeCapability capability, @Nullable Object errorObject) {
             this.capability = capability;
             this.errorObject = errorObject;
         }
@@ -103,7 +105,7 @@ public final class AsyncDisposeResourcesNode extends AbstractDisposeResourcesNod
         return new AsyncDisposeResourcesNode(context);
     }
 
-    public static AsyncDisposeState createState(DisposeCapability capability, Object currentError) {
+    public static AsyncDisposeState createState(DisposeCapability capability, @Nullable Object currentError) {
         return new AsyncDisposeState(capability, currentError);
     }
 
@@ -111,7 +113,9 @@ public final class AsyncDisposeResourcesNode extends AbstractDisposeResourcesNod
      * Disposes resources synchronously until either disposal is complete or a value must be
      * awaited. Returns {@code null} when disposal is complete, otherwise the value to await.
      */
-    public Object disposeUntilAwait(AsyncDisposeState state) {
+    // captureDisposeError translates guest failures and rethrows all other throwables.
+    @SuppressWarnings("TruffleGenericCatch")
+    public @Nullable Object disposeUntilAwait(AsyncDisposeState state) {
         DisposeCapability capability = state.capability;
         Object errorObject = state.errorObject;
         boolean needsAwait = state.needsAwait;
@@ -148,7 +152,7 @@ public final class AsyncDisposeResourcesNode extends AbstractDisposeResourcesNod
         return null;
     }
 
-    private static Object awaitResult(AsyncDisposeState state, Object errorObject, boolean needsAwait, boolean hasAwaited, Object promiseOrValue) {
+    private static Object awaitResult(AsyncDisposeState state, @Nullable Object errorObject, boolean needsAwait, boolean hasAwaited, Object promiseOrValue) {
         state.errorObject = errorObject;
         state.needsAwait = needsAwait;
         state.hasAwaited = hasAwaited;
@@ -169,7 +173,7 @@ public final class AsyncDisposeResourcesNode extends AbstractDisposeResourcesNod
         execute(capability, null, promiseCapability);
     }
 
-    public void execute(DisposeCapability capability, Object currentError, PromiseCapabilityRecord promiseCapability) {
+    public void execute(DisposeCapability capability, @Nullable Object currentError, PromiseCapabilityRecord promiseCapability) {
         continueDispose(createState(capability, currentError), promiseCapability);
     }
 
@@ -201,7 +205,7 @@ public final class AsyncDisposeResourcesNode extends AbstractDisposeResourcesNod
     private void complete(AsyncDisposeState state, PromiseCapabilityRecord promiseCapability) {
         boolean hasError = state.errorObject != null;
         Object callback = hasError ? promiseCapability.getReject() : promiseCapability.getResolve();
-        Object value = hasError ? state.errorObject : Undefined.instance;
+        Object value = state.errorObject != null ? state.errorObject : Undefined.instance;
         callNode.executeCall(JSArguments.createOneArg(Undefined.instance, callback, value));
     }
 
@@ -210,7 +214,7 @@ public final class AsyncDisposeResourcesNode extends AbstractDisposeResourcesNod
     }
 
     private static final class AsyncDisposeResourcesRootNode extends JavaScriptRootNode {
-        @Child private JavaScriptNode valueNode;
+        @Child private @Nullable JavaScriptNode valueNode;
         @Child private AsyncDisposeResourcesNode asyncDisposeResourcesNode;
         @Child private PropertyGetNode getAsyncDisposeState;
         @Child private PropertyGetNode getPromiseCapability;
@@ -231,6 +235,7 @@ public final class AsyncDisposeResourcesNode extends AbstractDisposeResourcesNod
             AsyncDisposeState state = (AsyncDisposeState) getAsyncDisposeState.getValue(functionObject);
             PromiseCapabilityRecord promiseCapability = (PromiseCapabilityRecord) getPromiseCapability.getValue(functionObject);
             if (rejected) {
+                assert valueNode != null;
                 asyncDisposeResourcesNode.rejectAwait(state, valueNode.execute(frame));
             }
             asyncDisposeResourcesNode.continueDispose(state, promiseCapability);

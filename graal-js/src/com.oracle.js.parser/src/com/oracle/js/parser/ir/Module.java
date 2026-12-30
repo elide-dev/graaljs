@@ -46,6 +46,8 @@ import java.util.Collections;
 import java.util.List;
 import java.util.Map;
 
+import org.jspecify.annotations.Nullable;
+
 import com.oracle.js.parser.ParserStrings;
 import com.oracle.truffle.api.strings.TruffleString;
 
@@ -67,12 +69,12 @@ public final class Module {
     public static final TruffleString SOURCE_IMPORT_NAME = ParserStrings.constant("\uD800source");
 
     public static final class ExportEntry {
-        private final TruffleString exportName;
-        private final ModuleRequest moduleRequest;
-        private final TruffleString importName;
-        private final TruffleString localName;
+        private final @Nullable TruffleString exportName;
+        private final @Nullable ModuleRequest moduleRequest;
+        private final @Nullable TruffleString importName;
+        private final @Nullable TruffleString localName;
 
-        private ExportEntry(TruffleString exportName, ModuleRequest moduleRequest, TruffleString importName, TruffleString localName) {
+        private ExportEntry(@Nullable TruffleString exportName, @Nullable ModuleRequest moduleRequest, @Nullable TruffleString importName, @Nullable TruffleString localName) {
             this.exportName = exportName;
             this.moduleRequest = moduleRequest;
             this.importName = importName;
@@ -107,19 +109,19 @@ public final class Module {
             return new ExportEntry(exportName, moduleRequest, localName, null);
         }
 
-        public TruffleString getExportName() {
+        public @Nullable TruffleString getExportName() {
             return exportName;
         }
 
-        public ModuleRequest getModuleRequest() {
+        public @Nullable ModuleRequest getModuleRequest() {
             return moduleRequest;
         }
 
-        public TruffleString getImportName() {
+        public @Nullable TruffleString getImportName() {
             return importName;
         }
 
-        public TruffleString getLocalName() {
+        public @Nullable TruffleString getLocalName() {
             return localName;
         }
 
@@ -130,11 +132,11 @@ public final class Module {
     }
 
     public static final class ImportEntry {
-        private final ModuleRequest moduleRequest;
+        private final @Nullable ModuleRequest moduleRequest;
         private final TruffleString importName;
         private final TruffleString localName;
 
-        private ImportEntry(ModuleRequest moduleRequest, TruffleString importName, TruffleString localName) {
+        private ImportEntry(@Nullable ModuleRequest moduleRequest, TruffleString importName, TruffleString localName) {
             this.moduleRequest = moduleRequest;
             this.importName = importName;
             this.localName = localName;
@@ -164,7 +166,7 @@ public final class Module {
             return new ImportEntry(moduleRequest, importName, localName);
         }
 
-        public ModuleRequest getModuleRequest() {
+        public @Nullable ModuleRequest getModuleRequest() {
             return moduleRequest;
         }
 
@@ -230,8 +232,8 @@ public final class Module {
     private final List<ExportEntry> localExportEntries;
     private final List<ExportEntry> indirectExportEntries;
     private final List<ExportEntry> starExportEntries;
-    private final List<ImportNode> imports;
-    private final List<ExportNode> exports;
+    private final @Nullable List<ImportNode> imports;
+    private final @Nullable List<ExportNode> exports;
 
     public Module(Collection<ModuleRequest> requestedModules, List<ImportEntry> importEntries, List<ExportEntry> localExportEntries, List<ExportEntry> indirectExportEntries,
                     List<ExportEntry> starExportEntries, List<ImportNode> imports, List<ExportNode> exports) {
@@ -264,11 +266,11 @@ public final class Module {
         return starExportEntries;
     }
 
-    public List<ImportNode> getImports() {
+    public @Nullable List<ImportNode> getImports() {
         return imports;
     }
 
-    public List<ExportNode> getExports() {
+    public @Nullable List<ExportNode> getExports() {
         return exports;
     }
 

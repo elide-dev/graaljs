@@ -42,6 +42,8 @@ package com.oracle.truffle.js.api;
 
 import java.nio.ByteBuffer;
 
+import org.jspecify.annotations.Nullable;
+
 import com.oracle.truffle.api.interop.UnsupportedMessageException;
 import com.oracle.truffle.api.library.GenerateLibrary;
 import com.oracle.truffle.api.library.Library;
@@ -66,6 +68,7 @@ public abstract class ArrayBufferLibrary extends Library {
     /**
      * Returns the uncached automatically dispatched version of the ArrayBuffer library.
      */
+    @SuppressWarnings("TruffleUncachedOnFastPath") // Explicit uncached accessor for library clients.
     public static ArrayBufferLibrary getUncached() {
         return FACTORY.getUncached();
     }
@@ -94,7 +97,7 @@ public abstract class ArrayBufferLibrary extends Library {
      * @throws UnsupportedMessageException if neither {@link #isArrayBuffer(Object)} nor
      *             {@link #isSharedArrayBuffer(Object)} returns {@code true} for the receiver
      */
-    public ByteBuffer getContents(@SuppressWarnings("unused") Object arrayBuffer) throws UnsupportedMessageException {
+    public @Nullable ByteBuffer getContents(@SuppressWarnings("unused") Object arrayBuffer) throws UnsupportedMessageException {
         throw UnsupportedMessageException.create();
     }
 

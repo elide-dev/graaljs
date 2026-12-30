@@ -43,6 +43,8 @@ package com.oracle.truffle.js.nodes.instrumentation;
 import java.util.Objects;
 import java.util.Set;
 
+import org.jspecify.annotations.Nullable;
+
 import com.oracle.truffle.api.frame.VirtualFrame;
 import com.oracle.truffle.api.instrumentation.Tag;
 import com.oracle.truffle.js.nodes.JavaScriptNode;
@@ -57,9 +59,9 @@ public final class JSTaggedExecutionNode extends JavaScriptNode {
 
     @Child private JavaScriptNode child;
 
-    private final Class<? extends Tag> expectedTag;
+    private final @Nullable Class<? extends Tag> expectedTag;
     private final boolean inputTag;
-    private final NodeObjectDescriptor descriptor;
+    private final @Nullable NodeObjectDescriptor descriptor;
 
     public static JavaScriptNode createFor(JavaScriptNode originalNode, Class<? extends Tag> expectedTag, Set<Class<? extends Tag>> materializedTags) {
         return createImpl(originalNode, originalNode, expectedTag, false, null, materializedTags);
@@ -77,7 +79,7 @@ public final class JSTaggedExecutionNode extends JavaScriptNode {
         return createImpl(originalNode, transferSourcesFrom, null, true, null, materializedTags);
     }
 
-    private static JavaScriptNode createImpl(JavaScriptNode originalNode, JavaScriptNode transferSourcesFrom, Class<? extends Tag> expectedTag, boolean inputTag, NodeObjectDescriptor descriptor,
+    private static JavaScriptNode createImpl(JavaScriptNode originalNode, JavaScriptNode transferSourcesFrom, @Nullable Class<? extends Tag> expectedTag, boolean inputTag, @Nullable NodeObjectDescriptor descriptor,
                     Set<Class<? extends Tag>> materializedTags) {
         // check if the node has already been tagged
         JavaScriptNode realOriginal = originalNode;
@@ -85,7 +87,7 @@ public final class JSTaggedExecutionNode extends JavaScriptNode {
             realOriginal = (JavaScriptNode) ((WrapperNode) originalNode).getDelegateNode();
         }
         assert !(realOriginal instanceof SuperPropertyReferenceNode);
-        if (realOriginal.hasTag(expectedTag) && (!inputTag || realOriginal.hasTag(JSTags.InputNodeTag.class))) {
+        if (expectedTag != null && realOriginal.hasTag(expectedTag) && (!inputTag || realOriginal.hasTag(JSTags.InputNodeTag.class))) {
             return originalNode;
         }
         JavaScriptNode clone = cloneUninitialized(originalNode, materializedTags);
@@ -94,7 +96,7 @@ public final class JSTaggedExecutionNode extends JavaScriptNode {
         return wrapper;
     }
 
-    private JSTaggedExecutionNode(JavaScriptNode child, Class<? extends Tag> expectedTag, boolean inputTag, NodeObjectDescriptor descriptor) {
+    private JSTaggedExecutionNode(JavaScriptNode child, @Nullable Class<? extends Tag> expectedTag, boolean inputTag, @Nullable NodeObjectDescriptor descriptor) {
         this.child = Objects.requireNonNull(child);
         this.expectedTag = expectedTag;
         this.inputTag = inputTag;

@@ -55,11 +55,13 @@ import java.util.ArrayDeque;
 import java.util.ArrayList;
 import java.util.Deque;
 import java.util.List;
+import java.util.Objects;
 
 import org.graalvm.polyglot.Context;
 import org.graalvm.polyglot.Engine;
 import org.graalvm.polyglot.Source;
 import org.graalvm.polyglot.proxy.ProxyExecutable;
+import org.jspecify.annotations.Nullable;
 import org.junit.Test;
 
 import com.oracle.truffle.api.RootCallTarget;
@@ -302,7 +304,8 @@ public class PromiseReactionTest {
                 }
 
                 @Override
-                protected boolean routePromiseJob(JSFunctionObject job, PromiseReactionRecord reaction, JobCallback then) {
+                protected boolean routePromiseJob(JSFunctionObject job, @Nullable PromiseReactionRecord reaction, @Nullable JobCallback then) {
+                    assertNotNull(reaction);
                     routed.add(reaction);
                     return false;
                 }
@@ -328,7 +331,7 @@ public class PromiseReactionTest {
             assertEquals(2, routed.size());
             PromiseReactionRecord reaction = routed.get(0);
             assertNull(reaction.getCapability());
-            JSFunctionObject handler = (JSFunctionObject) reaction.getHandler().callback();
+            JSFunctionObject handler = (JSFunctionObject) Objects.requireNonNull(reaction.getHandler()).callback();
             assertNotNull(JSObjectUtil.getHiddenProperty(handler, AbstractAwaitNode.ASYNC_TARGET));
             assertNotNull(JSObjectUtil.getHiddenProperty(handler, AbstractAwaitNode.ASYNC_CONTEXT));
             assertNotNull(JSObjectUtil.getHiddenProperty(handler, AbstractAwaitNode.ASYNC_GENERATOR));
@@ -356,10 +359,11 @@ public class PromiseReactionTest {
                 assertSame(snapshot, reject.get(pending));
                 assertEquals(true, pending.isHandled());
                 var list = inspectFulfill ? pending.getPromiseFulfillReactions() : pending.getPromiseRejectReactions();
+                assertNotNull(list);
                 assertEquals(1, list.size());
                 PromiseReactionRecord reaction = list.get(0);
                 assertEquals(inspectFulfill, reaction.isFulfill());
-                assertSame(reaction.getHandler().callback(), reaction.getHandlerCallback());
+                assertSame(Objects.requireNonNull(reaction.getHandler()).callback(), reaction.getHandlerCallback());
                 assertSame(snapshot, (inspectFulfill ? reject : fulfill).get(pending));
                 list.clear();
                 assertSame(list, inspectFulfill ? pending.getPromiseFulfillReactions() : pending.getPromiseRejectReactions());
@@ -387,8 +391,8 @@ public class PromiseReactionTest {
                                 """);
                 JSPromiseObject pending = (JSPromiseObject) helper.getBinding(Strings.constant("pending"));
                 assertNull(pending.getSingleFulfillReaction());
-                assertEquals(3, pending.getPromiseFulfillReactions().size());
-                assertEquals(3, pending.getPromiseRejectReactions().size());
+                assertEquals(3, Objects.requireNonNull(pending.getPromiseFulfillReactions()).size());
+                assertEquals(3, Objects.requireNonNull(pending.getPromiseRejectReactions()).size());
                 helper.runVoid(reject ? "fail(7)" : "settle(7)");
                 assertEquals("a7,b7,c7", helper.run("log.join()"));
             }
@@ -431,8 +435,8 @@ public class PromiseReactionTest {
                 var parent = JavaScriptLanguage.getJSRealm(context);
                 var agent = new JSAgent(false) {
                     boolean custom;
-                    JSFunctionObject routed;
-                    PromiseReactionRecord record;
+                    @Nullable JSFunctionObject routed;
+                    @Nullable PromiseReactionRecord record;
 
                     @Override
                     public void wake() {
@@ -445,7 +449,7 @@ public class PromiseReactionTest {
                     }
 
                     @Override
-                    protected boolean routePromiseJob(JSFunctionObject job, PromiseReactionRecord reaction, JobCallback then) {
+                    protected boolean routePromiseJob(JSFunctionObject job, @Nullable PromiseReactionRecord reaction, @Nullable JobCallback then) {
                         routed = job;
                         record = reaction;
                         return false;
@@ -463,9 +467,9 @@ public class PromiseReactionTest {
                 agent.custom = true;
                 context.eval(ID, reject ? "fail(1)" : "settle(1)");
                 assertEquals(1, context.eval(ID, "Realm.global(child).seen").asInt());
-                assertSame(parent, agent.routed.getRealm());
-                assertEquals(reject, agent.record.isReject());
-                assertNotSame(parent, ((JSFunctionObject) agent.record.getHandler().callback()).getRealm());
+                assertSame(parent, Objects.requireNonNull(agent.routed).getRealm());
+                assertEquals(reject, Objects.requireNonNull(agent.record).isReject());
+                assertNotSame(parent, ((JSFunctionObject) Objects.requireNonNull(agent.record.getHandler()).callback()).getRealm());
             }
         }
     }
@@ -486,8 +490,9 @@ public class PromiseReactionTest {
             JSPromiseObject first = (JSPromiseObject) helper.getBinding(Strings.constant("first"));
             assertEquals(1, AbstractAwaitNode.findAsyncStackFramesFromPromise(first).size());
             PromiseReactionRecord fulfillment = first.getSingleFulfillReaction();
-            PromiseReactionRecord rejection = first.getPromiseRejectReactions().get(0);
-            JSFunctionObject rejected = (JSFunctionObject) rejection.getHandler().callback();
+            assertNotNull(fulfillment);
+            PromiseReactionRecord rejection = Objects.requireNonNull(first.getPromiseRejectReactions()).get(0);
+            JSFunctionObject rejected = (JSFunctionObject) Objects.requireNonNull(rejection.getHandler()).callback();
             Object target = JSObjectUtil.getHiddenProperty(rejected, AbstractAwaitNode.ASYNC_TARGET);
             Object frame = JSObjectUtil.getHiddenProperty(rejected, AbstractAwaitNode.ASYNC_CONTEXT);
             Object callNode = JSObjectUtil.getHiddenProperty(rejected, AbstractAwaitNode.ASYNC_CALL_NODE);
@@ -497,14 +502,15 @@ public class PromiseReactionTest {
 
             helper.runVoid("fail('rejected');");
             // Inspect the original fulfillment for the first time after the next suspension.
-            JSFunctionObject fulfilled = (JSFunctionObject) fulfillment.getHandler().callback();
+            JSFunctionObject fulfilled = (JSFunctionObject) Objects.requireNonNull(fulfillment.getHandler()).callback();
             assertNotSame(rejected, fulfilled);
             assertSame(target, JSObjectUtil.getHiddenProperty(fulfilled, AbstractAwaitNode.ASYNC_TARGET));
             assertSame(frame, JSObjectUtil.getHiddenProperty(fulfilled, AbstractAwaitNode.ASYNC_CONTEXT));
             assertSame(callNode, JSObjectUtil.getHiddenProperty(fulfilled, AbstractAwaitNode.ASYNC_CALL_NODE));
             JSPromiseObject second = (JSPromiseObject) helper.getBinding(Strings.constant("second"));
             PromiseReactionRecord next = second.getSingleFulfillReaction();
-            assertNotSame(fulfilled, next.getHandler().callback());
+            assertNotNull(next);
+            assertNotSame(fulfilled, Objects.requireNonNull(next.getHandler()).callback());
             helper.runVoid("finish('fulfilled');");
             assertEquals("rejected,fulfilled", helper.run("log.join()"));
         }
@@ -517,8 +523,8 @@ public class PromiseReactionTest {
             Object callback = helper.getBinding(Strings.constant("handler"));
             JSPromiseObject promise = (JSPromiseObject) helper.getBinding(Strings.constant("p"));
             PromiseReactionRecord reaction = promise.getSingleFulfillReaction();
-            JobCallback job = reaction.getHandler();
-            assertSame(callback, job.callback());
+            JobCallback job = Objects.requireNonNull(reaction).getHandler();
+            assertSame(callback, Objects.requireNonNull(job).callback());
             assertSame(reaction.getAsyncContextMapping(), job.asyncContextSnapshot());
             assertSame(job, reaction.getHandler());
 
@@ -675,13 +681,14 @@ public class PromiseReactionTest {
             for (String name : List.of("a", "b")) {
                 JSPromiseObject promise = (JSPromiseObject) helper.getBinding(Strings.fromJavaString(name));
                 var rejections = promise.getPromiseRejectReactions();
+                assertNotNull(rejections);
                 int previousSize = rejections.size();
                 var handler = agent.hostMakeJobCallback(helper.getBinding(Strings.constant("handler")));
                 rejections.addUncached(PromiseReactionRecord.create(null, handler, false, agent.getAsyncContextMapping(), Undefined.instance));
                 helper.runVoid(name + ".catch(e => log.push('late' + e));");
                 assertSame(rejections, promise.getPromiseRejectReactions());
                 assertEquals(previousSize + 2, rejections.size());
-                assertEquals(previousSize + 1, promise.getPromiseFulfillReactions().size());
+                assertEquals(previousSize + 1, Objects.requireNonNull(promise.getPromiseFulfillReactions()).size());
                 helper.runVoid(name.equals("a") ? "reject(1)" : "fail(2)");
                 assertNull(promise.getPromiseFulfillReactions());
                 assertNull(promise.getPromiseRejectReactions());
@@ -728,14 +735,16 @@ public class PromiseReactionTest {
             JSPromiseObject promise = (JSPromiseObject) helper.getBinding(Strings.constant("p"));
             PromiseReactionRecord first = promise.getSingleFulfillReaction();
             var fulfillments = promise.getPromiseFulfillReactions();
+            assertNotNull(fulfillments);
             fulfillments.clear();
             assertSame(fulfillments, promise.getPromiseFulfillReactions());
             var rejections = promise.getPromiseRejectReactions();
+            assertNotNull(rejections);
             assertEquals(1, rejections.size());
             PromiseReactionRecord rejection = rejections.get(0);
-            assertSame(first.getCapability(), rejection.getCapability());
+            assertSame(Objects.requireNonNull(first).getCapability(), rejection.getCapability());
             assertSame(mapping, rejection.getAsyncContextMapping());
-            assertSame(mapping, rejection.getHandler().asyncContextSnapshot());
+            assertSame(mapping, Objects.requireNonNull(rejection.getHandler()).asyncContextSnapshot());
             assertSame(helper.getBinding(Strings.constant("handler")), rejection.getHandler().callback());
             helper.runVoid("reject(42);");
             assertEquals(42, helper.run("seen"));
@@ -761,13 +770,14 @@ public class PromiseReactionTest {
                 }
 
                 @Override
-                protected boolean routePromiseJob(JSFunctionObject job, PromiseReactionRecord reaction, JobCallback then) {
+                protected boolean routePromiseJob(JSFunctionObject job, @Nullable PromiseReactionRecord reaction, @Nullable JobCallback then) {
+                    assertNotNull(reaction);
                     routed.add(reaction);
                     return false;
                 }
 
                 @Override
-                public Object getPromiseReactionFallbackQueue(Object oppositeHandler, AsyncContext registrationContext) {
+                public @Nullable Object getPromiseReactionFallbackQueue(Object oppositeHandler, AsyncContext registrationContext) {
                     registrations.add(registrationContext);
                     return ((JSFunctionObject) oppositeHandler).getRealm() == parent ? null : childQueue;
                 }
@@ -960,7 +970,7 @@ public class PromiseReactionTest {
                 }
 
                 @Override
-                protected boolean routePromiseJob(JSFunctionObject job, PromiseReactionRecord reaction, JobCallback then) {
+                protected boolean routePromiseJob(JSFunctionObject job, @Nullable PromiseReactionRecord reaction, @Nullable JobCallback then) {
                     Object target;
                     if (reaction != null) {
                         target = reaction.getHandler() == null ? reaction.getFallbackQueue() : queueFor(reaction.getHandler().callback());

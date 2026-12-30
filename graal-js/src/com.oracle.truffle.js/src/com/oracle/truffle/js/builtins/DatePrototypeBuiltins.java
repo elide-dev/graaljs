@@ -42,7 +42,10 @@ package com.oracle.truffle.js.builtins;
 
 import java.util.EnumSet;
 
+import org.jspecify.annotations.Nullable;
+
 import com.oracle.truffle.api.CompilerDirectives;
+import com.oracle.truffle.api.dsl.Bind;
 import com.oracle.truffle.api.dsl.Cached;
 import com.oracle.truffle.api.dsl.Cached.Shared;
 import com.oracle.truffle.api.dsl.Fallback;
@@ -309,7 +312,7 @@ public final class DatePrototypeBuiltins {
                 case toTemporalInstant:
                     return JSDateToTemporalInstantNodeGen.create(context, builtin, args().withThis().fixedArgs(1).createArgumentNodes(context));
                 default:
-                    return null;
+                    throw Errors.shouldNotReachHere();
             }
         }
     }
@@ -326,7 +329,7 @@ public final class DatePrototypeBuiltins {
 
         private final ConditionProfile isDate = ConditionProfile.create();
         protected final ConditionProfile isNaN = ConditionProfile.create();
-        @Child private InteropLibrary interopLibrary;
+        @Child private @Nullable InteropLibrary interopLibrary;
 
         /**
          * Coerce to Date or throw TypeError. Must be the first statement (evaluation order!).
@@ -346,8 +349,8 @@ public final class DatePrototypeBuiltins {
             InteropLibrary interop = interopLibrary;
             if (interop == null) {
                 CompilerDirectives.transferToInterpreterAndInvalidate();
-                interop = insert(InteropLibrary.getFactory().createDispatched(JSConfig.InteropLibraryLimit));
-                interopLibrary = interop;
+                interopLibrary = insert(InteropLibrary.getFactory().createDispatched(JSConfig.InteropLibraryLimit));
+                interop = interopLibrary;
             }
             if (interop.isInstant(thisDate)) {
                 return JSDate.getDateValueFromInstant(thisDate, interop);
@@ -883,8 +886,8 @@ public final class DatePrototypeBuiltins {
 
     public abstract static class JSDateToJSONNode extends JSBuiltinNode {
 
-        @Child private PropertyGetNode getToISOStringFnNode;
-        @Child private JSFunctionCallNode callToISOStringFnNode;
+        @Child private @Nullable PropertyGetNode getToISOStringFnNode;
+        @Child private @Nullable JSFunctionCallNode callToISOStringFnNode;
         @Child private JSToObjectNode toObjectNode;
         @Child private JSToPrimitiveNode toPrimitiveNode;
 
@@ -935,11 +938,12 @@ public final class DatePrototypeBuiltins {
         protected final Object toPrimitive(Object obj, Object hint,
                         @Cached IsObjectNode isObjectNode,
                         @Cached DateToPrimitiveHelperNode dateToPrimitiveHelper,
-                        @Cached InlinedBranchProfile errorBranch) {
+                        @Cached InlinedBranchProfile errorBranch,
+                        @Bind Node profileTarget) {
             if (isObjectNode.executeBoolean(obj)) {
                 return dateToPrimitiveHelper.execute(this, obj, hint);
             } else {
-                errorBranch.enter(this);
+                errorBranch.enter(profileTarget);
                 throw Errors.createTypeErrorNotAnObject(obj);
             }
         }

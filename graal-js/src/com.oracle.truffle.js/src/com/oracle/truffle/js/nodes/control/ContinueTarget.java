@@ -40,12 +40,14 @@
  */
 package com.oracle.truffle.js.nodes.control;
 
+import org.jspecify.annotations.Nullable;
+
 public class ContinueTarget extends BreakTarget {
 
     private static final ContinueTarget DEFAULT_LOOP_CONTINUE_TARGET = new ContinueTarget(null, 0, DirectBreakException.instance, DirectContinueException.instance);
     private final ContinueException continueException;
 
-    protected ContinueTarget(String label, int id, BreakException breakException, ContinueException continueException) {
+    protected ContinueTarget(@Nullable String label, int id, BreakException breakException, ContinueException continueException) {
         super(label, id, breakException);
         this.continueException = continueException;
     }
@@ -54,7 +56,7 @@ public class ContinueTarget extends BreakTarget {
         return continueException;
     }
 
-    public static ContinueTarget forLoop(String label, int id) {
+    public static ContinueTarget forLoop(@Nullable String label, int id) {
         return new ContinueTarget(label, id, DirectBreakException.instance, new LabelContinueException());
     }
 

@@ -5,12 +5,14 @@ import java.nio.file.Files;
 import java.nio.file.Path;
 import java.util.ArrayList;
 import java.util.List;
+import java.util.Objects;
 
 import org.graalvm.polyglot.Context;
 import org.graalvm.polyglot.PolyglotException;
 import org.graalvm.polyglot.Source;
 import org.graalvm.polyglot.Value;
 import org.graalvm.polyglot.io.IOAccess;
+import org.jspecify.annotations.Nullable;
 
 import com.oracle.js.parser.ir.Module.ModuleRequest;
 import com.oracle.truffle.api.strings.TruffleString;
@@ -40,7 +42,7 @@ final class HostImportTest {
         }
 
         @Override
-        protected AbstractModuleRecord resolveCustomModule(ScriptOrModule referrer, ModuleRequest request) {
+        protected @Nullable AbstractModuleRecord resolveCustomModule(@Nullable ScriptOrModule referrer, ModuleRequest request) {
             String specifier = request.specifier().toJavaStringUncached();
             if (!specifier.equals("app:greeting")) {
                 return null;
@@ -56,7 +58,7 @@ final class HostImportTest {
                 var locale = attributes.get(LOCALE);
                 record = new SyntheticModuleRecord(realm.getContext(), source, locale, List.of(Strings.DEFAULT), module -> {
                     evaluations.add(locale.toJavaStringUncached());
-                    module.setSyntheticModuleExport(Strings.DEFAULT, module.getHostDefined());
+                    module.setSyntheticModuleExport(Strings.DEFAULT, Objects.requireNonNull(module.getHostDefined()));
                 });
                 insertLoadedModule(referrer, request, source, key, record);
             }
@@ -98,7 +100,7 @@ final class HostImportTest {
             ts.eval(Source.newBuilder("ts", mismatch.toFile()).build());
             throw new AssertionError("Unexpected module type accepted by fallback loader");
         } catch (PolyglotException e) {
-            if (!e.isGuestException() || !e.getMessage().contains("TypeError") || !ts.eval("js", "globalThis.fallbackRan === undefined").asBoolean()) {
+            if (!e.isGuestException() || !Objects.requireNonNull(e.getMessage()).contains("TypeError") || !ts.eval("js", "globalThis.fallbackRan === undefined").asBoolean()) {
                 throw e;
             }
         }

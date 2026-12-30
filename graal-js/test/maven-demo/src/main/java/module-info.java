@@ -41,6 +41,7 @@
 module com.mycompany.app {
     requires org.graalvm.polyglot;
     requires java.scripting;
+    requires static org.jspecify;
 
     exports com.mycompany.app;
 }

@@ -40,6 +40,8 @@
  */
 package com.oracle.truffle.js.runtime.builtins.wasm;
 
+import org.jspecify.annotations.Nullable;
+
 import com.oracle.truffle.api.exception.AbstractTruffleException;
 import com.oracle.truffle.api.object.Shape;
 import com.oracle.truffle.api.strings.TruffleString;
@@ -50,7 +52,7 @@ public final class JSWebAssemblyExceptionObject extends JSNonProxyObject {
     private final AbstractTruffleException wasmException;
     private final JSWebAssemblyTagObject type;
     private final Object[] payload;
-    private TruffleString stack;
+    private @Nullable TruffleString stack;
 
     protected JSWebAssemblyExceptionObject(Shape shape, JSDynamicObject proto, AbstractTruffleException wasmException, JSWebAssemblyTagObject type, Object[] payload) {
         super(shape, proto);
@@ -71,7 +73,7 @@ public final class JSWebAssemblyExceptionObject extends JSNonProxyObject {
         return payload;
     }
 
-    public TruffleString getStack() {
+    public @Nullable TruffleString getStack() {
         return stack;
     }
 

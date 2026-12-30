@@ -40,6 +40,8 @@
  */
 package com.oracle.truffle.js.nodes.intl;
 
+import org.jspecify.annotations.Nullable;
+
 import com.oracle.truffle.api.dsl.NeverDefault;
 import com.oracle.truffle.api.dsl.Specialization;
 import com.oracle.truffle.api.strings.TruffleString;
@@ -64,7 +66,7 @@ public abstract class GetBooleanOptionNode extends JavaScriptBaseNode {
     public abstract Boolean executeValue(Object options);
 
     @NeverDefault
-    public static GetBooleanOptionNode create(JSContext context, TruffleString property, Boolean fallback) {
+    public static GetBooleanOptionNode create(JSContext context, TruffleString property, @Nullable Boolean fallback) {
         return GetBooleanOptionNodeGen.create(context, property, fallback);
     }
 

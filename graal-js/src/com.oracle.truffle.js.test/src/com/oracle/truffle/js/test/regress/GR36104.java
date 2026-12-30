@@ -49,6 +49,7 @@ import java.util.List;
 import org.graalvm.polyglot.Context;
 import org.graalvm.polyglot.PolyglotException;
 import org.graalvm.polyglot.Source;
+import org.jspecify.annotations.Nullable;
 import org.junit.Assert;
 import org.junit.Test;
 import org.junit.runner.RunWith;
@@ -82,9 +83,9 @@ public class GR36104 {
         return list;
     }
 
-    @Parameter(0) public Integer esVersion;
+    @Parameter(0) public @Nullable Integer esVersion;
 
-    @Parameter(1) public Boolean tlaFlag;
+    @Parameter(1) public @Nullable Boolean tlaFlag;
 
     @Test
     public void test() {

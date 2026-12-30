@@ -1,6 +1,7 @@
 package com.oracle.truffle.js.typescript;
 
 import java.util.List;
+import java.util.Objects;
 
 import org.graalvm.polyglot.Context;
 import org.graalvm.polyglot.PolyglotException;
@@ -156,8 +157,8 @@ final class ClassTest {
         var source = com.oracle.truffle.api.source.Source.newBuilder("ts", GENERIC, "classes.ts").build();
         var program = OxcProgram.parse(source);
         var node = (ClassNode) ((VarNode) program.root().getBody().getStatements().getFirst()).getInit();
-        var ctor = (FunctionNode) node.getConstructor().getValue();
-        check(ctor.isClassConstructor() && ctor.getLength() == 1, ctor);
+        var ctor = (FunctionNode) Objects.requireNonNull(node).getConstructor().getValue();
+        check(Objects.requireNonNull(ctor).isClassConstructor() && ctor.getLength() == 1, ctor);
         check(node.getStart() == GENERIC.indexOf("class") && node.getFinish() == GENERIC.lastIndexOf('}') + 1, node);
         var types = TypeScript.parse(GENERIC, TypeScript.Mode.TYPED, false).types();
         check(!types.isEmpty() && types.equals(program.types()), program.types());
@@ -186,7 +187,7 @@ final class ClassTest {
                     context.eval(source(text));
                     throw new AssertionError("Expected temporal dead zone for " + text);
                 } catch (PolyglotException e) {
-                    check(e.isGuestException() && e.getMessage().contains("ReferenceError"), e);
+                    check(e.isGuestException() && Objects.requireNonNull(e.getMessage()).contains("ReferenceError"), e);
                 }
             }
             for (String text : List.of("class A { constructor(private {x}: any) {} }", "class A { #x; #x; }",

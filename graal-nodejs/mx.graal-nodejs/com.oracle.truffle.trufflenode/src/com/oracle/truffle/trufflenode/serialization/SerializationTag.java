@@ -40,6 +40,8 @@
  */
 package com.oracle.truffle.trufflenode.serialization;
 
+import org.jspecify.annotations.Nullable;
+
 /**
  * A tag that determines the type of the serialized value.
  */
@@ -97,7 +99,7 @@ public enum SerializationTag {
         return tag;
     }
 
-    public static SerializationTag fromTag(byte tag) {
+    public static @Nullable SerializationTag fromTag(byte tag) {
         for (SerializationTag t : values()) {
             if (t.tag == tag) {
                 return t;

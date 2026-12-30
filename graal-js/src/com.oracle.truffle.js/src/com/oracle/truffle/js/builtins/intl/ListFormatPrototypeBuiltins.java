@@ -42,6 +42,8 @@ package com.oracle.truffle.js.builtins.intl;
 
 import java.util.List;
 
+import org.jspecify.annotations.Nullable;
+
 import com.oracle.truffle.api.dsl.Cached;
 import com.oracle.truffle.api.dsl.Fallback;
 import com.oracle.truffle.api.dsl.Specialization;
@@ -86,7 +88,7 @@ public final class ListFormatPrototypeBuiltins extends JSBuiltinsContainer.Switc
     }
 
     @Override
-    protected Object createNode(JSContext context, JSBuiltin builtin, boolean construct, boolean newTarget, ListFormatPrototype builtinEnum) {
+    protected @Nullable Object createNode(JSContext context, JSBuiltin builtin, boolean construct, boolean newTarget, ListFormatPrototype builtinEnum) {
         switch (builtinEnum) {
             case resolvedOptions:
                 return JSListFormatResolvedOptionsNodeGen.create(context, builtin, args().withThis().createArgumentNodes(context));

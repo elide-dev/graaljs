@@ -74,6 +74,8 @@ public abstract class JSCollectionsHashCodeNode extends JavaScriptBaseNode {
         return JSCollectionsHashCodeNodeGen.create();
     }
 
+    // Explicit uncached entry point for callers outside a cached AST.
+    @SuppressWarnings("TruffleUncachedOnFastPath")
     public static JSCollectionsHashCodeNode getUncached() {
         return JSCollectionsHashCodeNodeGen.getUncached();
     }

@@ -42,6 +42,8 @@ package com.oracle.truffle.js.runtime.util;
 
 import java.lang.ref.WeakReference;
 
+import org.jspecify.annotations.Nullable;
+
 import com.oracle.truffle.api.CompilerDirectives;
 import com.oracle.truffle.api.CompilerDirectives.CompilationFinal;
 import com.oracle.truffle.api.CompilerDirectives.TruffleBoundary;
@@ -107,9 +109,9 @@ public final class JSHashMap {
     }
 
     private int size;
-    private Node[] table;
-    private Node head;
-    private Node tail;
+    private @Nullable Node @Nullable [] table;
+    private @Nullable Node head;
+    private @Nullable Node tail;
 
     public JSHashMap() {
     }
@@ -139,7 +141,7 @@ public final class JSHashMap {
      * @return the existing value, or {@code null} if the new entry was inserted
      */
     @TruffleBoundary
-    public Object putIfAbsent(Object key, int hashCode, Object value) {
+    public @Nullable Object putIfAbsent(Object key, int hashCode, Object value) {
         assert key != null && value != null;
         int hash = mixHash(hashCode);
         Node node = find(key, hash);
@@ -147,6 +149,7 @@ public final class JSHashMap {
             putNewEntry(key, value, hash);
             return null;
         }
+        assert node.value != null;
         return node.value;
     }
 
@@ -159,6 +162,7 @@ public final class JSHashMap {
             putNewEntry(key, value, hash);
             return value;
         }
+        assert node.value != null;
         return node.value;
     }
 
@@ -220,14 +224,14 @@ public final class JSHashMap {
     }
 
     @TruffleBoundary
-    public Object get(Object key, int hashCode) {
+    public @Nullable Object get(Object key, int hashCode) {
         assert key != null;
         Node node = find(key, mixHash(hashCode));
         return node == null ? null : node.value;
     }
 
     @TruffleBoundary
-    public Object getOrDefault(Object key, int hashCode, Object defaultValue) {
+    public @Nullable Object getOrDefault(Object key, int hashCode, @Nullable Object defaultValue) {
         assert key != null;
         Node node = find(key, mixHash(hashCode));
         return node == null ? defaultValue : node.value;
@@ -274,6 +278,7 @@ public final class JSHashMap {
     }
 
     private void unlinkBucket(Node removed) {
+        assert table != null;
         int bucketIndex = removed.hash & (table.length - 1);
         Node previous = null;
         Node node = table[bucketIndex];
@@ -351,6 +356,7 @@ public final class JSHashMap {
         }
         Node previous = null;
         for (Node node = head; node != null; node = node.nextInOrder) {
+            assert node.key != null && node.value != null;
             Node copy = Node.create(node.hash, node.key, node.value, previous);
             if (previous == null) {
                 result.head = copy;
@@ -390,7 +396,7 @@ public final class JSHashMap {
         private final BranchProfile possibleMatch = BranchProfile.create();
         private final BranchProfile linearCollision = BranchProfile.create();
         @CompilationFinal private boolean seenLinearIdentity;
-        @CompilationFinal(dimensions = 0) private volatile EqualKeys[] equalKeys;
+        @CompilationFinal(dimensions = 0) private volatile EqualKeys @Nullable [] equalKeys;
 
         private StringLookupNode() {
         }
@@ -419,6 +425,7 @@ public final class JSHashMap {
             }
         }
 
+        @SuppressWarnings("TruffleCompilationFinalWrite") // The cache is invalidated before entering atomic().
         private boolean matches(TruffleString key, TruffleString stored, int hash, boolean linearLookup) {
             if (key == stored) {
                 // Equal-but-distinct probes and misses can use the hash scan alone. Only add
@@ -458,6 +465,7 @@ public final class JSHashMap {
             // Do not replace a live pair on every fresh probe or colliding hash. Shared call
             // sites can race to fill a slot since every hit checks both identities.
             if (pair == null || pair.refersTo(null) || pair.stored.refersTo(null)) {
+                assert cache != null;
                 remember(cache, slot, key, stored);
             }
             return true;
@@ -469,22 +477,26 @@ public final class JSHashMap {
         }
     }
 
-    public Object tryGetString(TruffleString key, Object defaultValue, StringLookupNode lookup) {
+    public @Nullable Object tryGetString(TruffleString key, Object defaultValue, StringLookupNode lookup) {
         assert defaultValue != null;
         return tryLookupString(key, lookup, defaultValue, false);
     }
 
-    public Boolean tryHasString(TruffleString key, StringLookupNode lookup) {
+    public @Nullable Boolean tryHasString(TruffleString key, StringLookupNode lookup) {
         return (Boolean) tryLookupString(key, lookup, Boolean.FALSE, true);
     }
 
-    private Object tryLookupString(TruffleString key, StringLookupNode lookup, Object defaultValue, boolean membership) {
+    private @Nullable Object tryLookupString(TruffleString key, StringLookupNode lookup, Object defaultValue, boolean membership) {
         boolean linear = lookup.linear.profile(table == null);
-        if (linear && (head == null || (head.nextInOrder == null && head.key instanceof TruffleString stored && Strings.length(key) != Strings.length(stored)))) {
-            return defaultValue;
+        if (linear) {
+            if (head == null || (head.nextInOrder == null && head.key instanceof TruffleString stored && Strings.length(key) != Strings.length(stored))) {
+                return defaultValue;
+            }
+        } else {
+            assert table != null;
         }
         int hash = mixHash(lookup.hashNode.execute(key, TruffleString.Encoding.UTF_16));
-        if (linear && lookup.seenLinearIdentity && head.key instanceof TruffleString) {
+        if (linear && lookup.seenLinearIdentity && head != null && head.key instanceof TruffleString) {
             // Resolve repeated identities without scanning. Never skip a non-string entry, since
             // an interop comparison may have observable effects.
             if (head.key == key && head.hash == hash) {
@@ -495,7 +507,14 @@ public final class JSHashMap {
                 return membership ? Boolean.TRUE : next.value;
             }
         }
-        Node start = linear ? firstMatchingHash(head, hash) : table[hash & (table.length - 1)];
+        Node start;
+        if (linear) {
+            assert head != null;
+            start = firstMatchingHash(head, hash);
+        } else {
+            assert table != null;
+            start = table[hash & (table.length - 1)];
+        }
         if (start == null) {
             return defaultValue;
         }
@@ -516,7 +535,7 @@ public final class JSHashMap {
 
     // Unroll only hash rejection, keeping one copy of string equality even when hashes collide.
     @ExplodeLoop
-    private static Node firstMatchingHash(Node start, int hash) {
+    private static @Nullable Node firstMatchingHash(Node start, int hash) {
         Node node = start;
         for (int i = 0; i < LINEAR_LOOKUP_THRESHOLD; i++) {
             if (node == null || node.hash == hash) {
@@ -529,7 +548,7 @@ public final class JSHashMap {
     }
 
     @ExplodeLoop
-    private Object getIntLinear(int key, int hash, Object defaultValue) {
+    private @Nullable Object getIntLinear(int key, int hash, @Nullable Object defaultValue) {
         Node node = head;
         for (int i = 0; i < LINEAR_LOOKUP_THRESHOLD; i++) {
             if (node == null) {
@@ -544,7 +563,7 @@ public final class JSHashMap {
         return defaultValue;
     }
 
-    public Object getIntOrDefault(int key, Object defaultValue) {
+    public @Nullable Object getIntOrDefault(int key, @Nullable Object defaultValue) {
         int hash = mixHash(Integer.hashCode(key));
         if (table == null) {
             return getIntLinear(key, hash, defaultValue);
@@ -558,7 +577,7 @@ public final class JSHashMap {
     }
 
     @ExplodeLoop
-    private Object getDoubleLinear(double key, int hash, Object defaultValue) {
+    private @Nullable Object getDoubleLinear(double key, int hash, @Nullable Object defaultValue) {
         Node node = head;
         for (int i = 0; i < LINEAR_LOOKUP_THRESHOLD; i++) {
             if (node == null) {
@@ -574,7 +593,7 @@ public final class JSHashMap {
     }
 
     /** Return Java null if this is not a single normalized double entry. */
-    public Boolean tryHasSingletonDouble(double key, com.oracle.truffle.api.nodes.Node node, InlinedConditionProfile singleton) {
+    public @Nullable Boolean tryHasSingletonDouble(double key, com.oracle.truffle.api.nodes.@Nullable Node node, InlinedConditionProfile singleton) {
         // A monomorphic one-entry Set needs neither the dummy value nor a tail probe.
         if (singleton.profile(node, size == 1 && head instanceof DoubleKeyNode)) {
             return ((DoubleKeyNode) head).matches(key);
@@ -583,7 +602,7 @@ public final class JSHashMap {
     }
 
     /** Return Java null to request a normal numeric lookup. */
-    public Object tryGetDouble(double key, Object defaultValue, com.oracle.truffle.api.nodes.Node node, InlinedConditionProfile tiny, InlinedConditionProfile doubleHead) {
+    public @Nullable Object tryGetDouble(double key, Object defaultValue, com.oracle.truffle.api.nodes.@Nullable Node node, InlinedConditionProfile tiny, InlinedConditionProfile doubleHead) {
         assert defaultValue != null;
         // Profile each guard separately so bucket and integer sites can omit the comparisons.
         if (tiny.profile(node, size <= 2) && doubleHead.profile(node, head instanceof DoubleKeyNode)) {
@@ -600,7 +619,7 @@ public final class JSHashMap {
         return null;
     }
 
-    public Object getDoubleOrDefault(double key, Object defaultValue) {
+    public @Nullable Object getDoubleOrDefault(double key, @Nullable Object defaultValue) {
         // Mirror JSCollectionsNormalizeNode.normalizeDouble, including both signed zeros.
         if ((int) key == key) {
             return getIntOrDefault((int) key, defaultValue);
@@ -618,11 +637,12 @@ public final class JSHashMap {
         return defaultValue;
     }
 
-    private Node find(Object key, int hash) {
+    private @Nullable Node find(Object key, int hash) {
         if (table == null) {
             return findLinear(key, hash);
         }
         for (Node node = table[hash & (table.length - 1)]; node != null; node = node.nextInBucket) {
+            assert node.key != null;
             if (node.hash == hash && compareKeys(key, node.key)) {
                 return node;
             }
@@ -630,8 +650,9 @@ public final class JSHashMap {
         return null;
     }
 
-    private Node findLinear(Object key, int hash) {
+    private @Nullable Node findLinear(Object key, int hash) {
         for (Node node = head; node != null; node = node.nextInOrder) {
+            assert node.key != null;
             if (node.hash == hash && compareKeys(key, node.key)) {
                 return node;
             }
@@ -663,13 +684,13 @@ public final class JSHashMap {
 
     private static class Node {
         private final int hash;
-        private Object key;
-        private Object value;
-        private Node nextInBucket;
-        private Node prevInOrder;
-        private Node nextInOrder;
+        private @Nullable Object key;
+        private @Nullable Object value;
+        private @Nullable Node nextInBucket;
+        private @Nullable Node prevInOrder;
+        private @Nullable Node nextInOrder;
 
-        private static Node create(int hash, Object key, Object value, Node prevInOrder) {
+        private static Node create(int hash, Object key, Object value, @Nullable Node prevInOrder) {
             // Direct callers can supply unnormalized doubles or a noncanonical hash. Only
             // normalized entries with the expected hash can safely bypass both lookup checks.
             if (key instanceof Double d && (int) d.doubleValue() != d && hash == mixHash(d.hashCode())) {
@@ -678,7 +699,7 @@ public final class JSHashMap {
             return new Node(hash, key, value, prevInOrder);
         }
 
-        private Node(int hash, Object key, Object value, Node prevInOrder) {
+        private Node(int hash, Object key, Object value, @Nullable Node prevInOrder) {
             this.hash = hash;
             this.key = key;
             this.value = value;
@@ -693,11 +714,12 @@ public final class JSHashMap {
 
     // Encode the key invariant in the node type without adding a field to every entry.
     private static final class DoubleKeyNode extends Node {
-        private DoubleKeyNode(int hash, Double key, Object value, Node prevInOrder) {
+        private DoubleKeyNode(int hash, Double key, Object value, @Nullable Node prevInOrder) {
             super(hash, key, value, prevInOrder);
         }
 
         private boolean matches(double probe) {
+            assert super.key != null;
             double stored = (double) super.key;
             return stored == probe || (Double.isNaN(probe) && Double.isNaN(stored));
         }
@@ -705,14 +727,14 @@ public final class JSHashMap {
 
     private static final class CursorImpl implements Cursor {
         /** {@code null} after exhaustion. */
-        private JSHashMap owner;
-        private Node current;
+        private @Nullable JSHashMap owner;
+        private @Nullable Node current;
 
         private CursorImpl(JSHashMap owner) {
             this.owner = owner;
         }
 
-        private CursorImpl(JSHashMap owner, Node current) {
+        private CursorImpl(@Nullable JSHashMap owner, @Nullable Node current) {
             this.owner = owner;
             this.current = current;
         }

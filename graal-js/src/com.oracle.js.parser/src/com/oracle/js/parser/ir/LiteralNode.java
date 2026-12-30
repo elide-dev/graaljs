@@ -46,6 +46,8 @@ import java.util.Collections;
 import java.util.List;
 import java.util.function.Function;
 
+import org.jspecify.annotations.Nullable;
+
 import com.oracle.js.parser.Lexer.LexerToken;
 import com.oracle.js.parser.ParserStrings;
 import com.oracle.js.parser.Token;
@@ -59,7 +61,7 @@ import com.oracle.truffle.api.strings.TruffleString;
  *
  * @param <T> the literal type
  */
-public abstract class LiteralNode<T> extends Expression {
+public abstract class LiteralNode<T extends @Nullable Object> extends Expression {
     /** Literal value */
     protected final T value;
 
@@ -125,7 +127,7 @@ public abstract class LiteralNode<T> extends Expression {
         return false;
     }
 
-    public List<Expression> getElementExpressions() {
+    public @Nullable List<@Nullable Expression> getElementExpressions() {
         return null;
     }
 
@@ -175,7 +177,7 @@ public abstract class LiteralNode<T> extends Expression {
         return value;
     }
 
-    private static Expression[] valueToArray(final List<Expression> value) {
+    private static @Nullable Expression[] valueToArray(final List<@Nullable Expression> value) {
         return value.toArray(new Expression[value.size()]);
     }
 
@@ -187,7 +189,7 @@ public abstract class LiteralNode<T> extends Expression {
      *
      * @return the new literal node
      */
-    public static LiteralNode<Object> newInstance(final long token, final int finish) {
+    public static LiteralNode<@Nullable Object> newInstance(final long token, final int finish) {
         return new NullLiteralNode(token, finish);
     }
 
@@ -196,7 +198,7 @@ public abstract class LiteralNode<T> extends Expression {
      *
      * @param <T> the literal type
      */
-    public static class PrimitiveLiteralNode<T> extends LiteralNode<T> implements PropertyKey {
+    public static class PrimitiveLiteralNode<T extends @Nullable Object> extends LiteralNode<T> implements PropertyKey {
         private PrimitiveLiteralNode(final long token, final int finish, final T value) {
             super(token, finish, value);
         }
@@ -241,9 +243,9 @@ public abstract class LiteralNode<T> extends Expression {
     }
 
     private static final class NumberLiteralNode extends PrimitiveLiteralNode<Number> {
-        private final Function<Number, TruffleString> toStringConverter;
+        private final @Nullable Function<Number, TruffleString> toStringConverter;
 
-        private NumberLiteralNode(final long token, final int finish, final Number value, final Function<Number, TruffleString> toStringConverter) {
+        private NumberLiteralNode(final long token, final int finish, final Number value, final @Nullable Function<Number, TruffleString> toStringConverter) {
             super(Token.recast(token, TokenType.DECIMAL), finish, value);
             this.toStringConverter = toStringConverter;
         }
@@ -286,7 +288,7 @@ public abstract class LiteralNode<T> extends Expression {
      *
      * @return the new literal node
      */
-    public static LiteralNode<Number> newInstance(final long token, final int finish, final Number value, final Function<Number, TruffleString> toStringConverter) {
+    public static LiteralNode<Number> newInstance(final long token, final int finish, final Number value, final @Nullable Function<Number, TruffleString> toStringConverter) {
         return new NumberLiteralNode(token, finish, value, toStringConverter);
     }
 
@@ -356,7 +358,7 @@ public abstract class LiteralNode<T> extends Expression {
         return new LexerTokenLiteralNode(token, finish, value);
     }
 
-    private static final class NullLiteralNode extends PrimitiveLiteralNode<Object> {
+    private static final class NullLiteralNode extends PrimitiveLiteralNode<@Nullable Object> {
 
         private NullLiteralNode(final long token, final int finish) {
             super(Token.recast(token, TokenType.OBJECT), finish, null);
@@ -366,7 +368,7 @@ public abstract class LiteralNode<T> extends Expression {
     /**
      * Array literal node class.
      */
-    public static final class ArrayLiteralNode extends LiteralNode<Expression[]> implements LexicalContextNode {
+    public static final class ArrayLiteralNode extends LiteralNode<@Nullable Expression[]> implements LexicalContextNode {
         private final boolean hasSpread;
         private final boolean hasTrailingComma;
 
@@ -377,7 +379,7 @@ public abstract class LiteralNode<T> extends Expression {
          * @param finish finish
          * @param value array literal value, a Node array
          */
-        protected ArrayLiteralNode(final long token, final int finish, final Expression[] value) {
+        protected ArrayLiteralNode(final long token, final int finish, final @Nullable Expression[] value) {
             this(token, finish, value, false, false);
         }
 
@@ -390,7 +392,7 @@ public abstract class LiteralNode<T> extends Expression {
          * @param hasSpread true if the array has a spread element
          * @param hasTrailingComma true if the array literal has a comma after the last element
          */
-        protected ArrayLiteralNode(final long token, final int finish, final Expression[] value, boolean hasSpread, boolean hasTrailingComma) {
+        protected ArrayLiteralNode(final long token, final int finish, final @Nullable Expression[] value, boolean hasSpread, boolean hasTrailingComma) {
             super(Token.recast(token, TokenType.ARRAY), finish, value);
             this.hasSpread = hasSpread;
             this.hasTrailingComma = hasTrailingComma;
@@ -401,7 +403,7 @@ public abstract class LiteralNode<T> extends Expression {
          *
          * @param node source array literal node
          */
-        private ArrayLiteralNode(final ArrayLiteralNode node, final Expression[] value) {
+        private ArrayLiteralNode(final ArrayLiteralNode node, final @Nullable Expression[] value) {
             super(node, value);
             this.hasSpread = node.hasSpread;
             this.hasTrailingComma = node.hasTrailingComma;
@@ -427,7 +429,7 @@ public abstract class LiteralNode<T> extends Expression {
          * @return a list of array element expressions.
          */
         @Override
-        public List<Expression> getElementExpressions() {
+        public List<@Nullable Expression> getElementExpressions() {
             // Note: cannot use List.of() because of null values
             return Collections.unmodifiableList(Arrays.asList(value));
         }
@@ -445,8 +447,8 @@ public abstract class LiteralNode<T> extends Expression {
         @Override
         public Node accept(final LexicalContext lc, final NodeVisitor<? extends LexicalContext> visitor) {
             if (visitor.enterLiteralNode(this)) {
-                final List<Expression> oldValue = Arrays.asList(value);
-                final List<Expression> newValue = Node.accept(visitor, oldValue);
+                final List<@Nullable Expression> oldValue = Arrays.asList(value);
+                final List<@Nullable Expression> newValue = Node.accept(visitor, oldValue);
                 return visitor.leaveLiteralNode(oldValue != newValue ? setValue(lc, newValue) : this);
             }
             return this;
@@ -457,14 +459,14 @@ public abstract class LiteralNode<T> extends Expression {
             return visitor.enterLiteralNode(this);
         }
 
-        private ArrayLiteralNode setValue(final LexicalContext lc, final Expression[] value) {
+        private ArrayLiteralNode setValue(final LexicalContext lc, final @Nullable Expression[] value) {
             if (this.value == value) {
                 return this;
             }
             return Node.replaceInLexicalContext(lc, this, new ArrayLiteralNode(this, value));
         }
 
-        private ArrayLiteralNode setValue(final LexicalContext lc, final List<Expression> value) {
+        private ArrayLiteralNode setValue(final LexicalContext lc, final List<@Nullable Expression> value) {
             return setValue(lc, value.toArray(new Expression[value.size()]));
         }
 
@@ -497,7 +499,7 @@ public abstract class LiteralNode<T> extends Expression {
      *
      * @return the new literal node
      */
-    public static LiteralNode<Expression[]> newInstance(final long token, final int finish, final List<Expression> value) {
+    public static LiteralNode<@Nullable Expression[]> newInstance(final long token, final int finish, final List<@Nullable Expression> value) {
         return newInstance(token, finish, valueToArray(value));
     }
 
@@ -512,7 +514,7 @@ public abstract class LiteralNode<T> extends Expression {
      *
      * @return the new literal node
      */
-    public static LiteralNode<Expression[]> newInstance(long token, int finish, List<Expression> value, boolean hasSpread, boolean hasTrailingComma) {
+    public static LiteralNode<@Nullable Expression[]> newInstance(long token, int finish, List<@Nullable Expression> value, boolean hasSpread, boolean hasTrailingComma) {
         return new ArrayLiteralNode(token, finish, valueToArray(value), hasSpread, hasTrailingComma);
     }
 
@@ -525,7 +527,7 @@ public abstract class LiteralNode<T> extends Expression {
      *
      * @return the new literal node
      */
-    public static LiteralNode<Expression[]> newInstance(final long token, final int finish, final Expression[] value) {
+    public static LiteralNode<@Nullable Expression[]> newInstance(final long token, final int finish, final @Nullable Expression[] value) {
         return new ArrayLiteralNode(token, finish, value);
     }
 }

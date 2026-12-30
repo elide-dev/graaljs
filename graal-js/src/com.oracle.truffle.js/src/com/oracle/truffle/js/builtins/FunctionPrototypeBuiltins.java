@@ -40,6 +40,8 @@
  */
 package com.oracle.truffle.js.builtins;
 
+import org.jspecify.annotations.Nullable;
+
 import com.oracle.truffle.api.CompilerDirectives.TruffleBoundary;
 import com.oracle.truffle.api.bytecode.BytecodeRootNode;
 import com.oracle.truffle.api.dsl.Bind;
@@ -151,7 +153,7 @@ public final class FunctionPrototypeBuiltins extends JSBuiltinsContainer.SwitchE
     }
 
     @Override
-    protected Object createNode(JSContext context, JSBuiltin builtin, boolean construct, boolean newTarget, FunctionPrototype builtinEnum) {
+    protected @Nullable Object createNode(JSContext context, JSBuiltin builtin, boolean construct, boolean newTarget, FunctionPrototype builtinEnum) {
         switch (builtinEnum) {
             case bind:
                 return JSBindNodeGen.create(context, builtin, args().withThis().fixedArgs(1).varArgs().createArgumentNodes(context));
@@ -188,7 +190,7 @@ public final class FunctionPrototypeBuiltins extends JSBuiltinsContainer.SwitchE
         }
 
         @Override
-        protected Object createNode(JSContext context, JSBuiltin builtin, boolean construct, boolean newTarget, FunctionNashornCompat builtinEnum) {
+        protected @Nullable Object createNode(JSContext context, JSBuiltin builtin, boolean construct, boolean newTarget, FunctionNashornCompat builtinEnum) {
             switch (builtinEnum) {
                 case toSource:
                     return JSFunctionToStringNodeGen.create(context, builtin, args().withThis().createArgumentNodes(context));
@@ -362,10 +364,11 @@ public final class FunctionPrototypeBuiltins extends JSBuiltinsContainer.SwitchE
                         @Cached @Shared CopyFunctionNameAndLengthNode copyNameAndLengthNode,
                         @Cached @Shared InlinedConditionProfile isProxyProfile,
                         @Cached @Shared InlinedConditionProfile isConstructorProfile,
-                        @Cached @Shared InlinedConditionProfile setProtoProfile) {
+                        @Cached @Shared InlinedConditionProfile setProtoProfile,
+                        @Bind Node profileTarget) {
             JSRealm realm = JSRuntime.getFunctionRealm(thisObj, JSRealm.get(this));
             JSDynamicObject proto;
-            if (isProxyProfile.profile(this, JSProxy.isJSProxy(thisObj))) {
+            if (isProxyProfile.profile(profileTarget, JSProxy.isJSProxy(thisObj))) {
                 proto = getPrototypeNode.execute(thisObj);
             } else {
                 assert JSRuntime.isCallableForeign(thisObj);
@@ -377,12 +380,12 @@ public final class FunctionPrototypeBuiltins extends JSBuiltinsContainer.SwitchE
             }
 
             JSContext context = getContext();
-            boolean constructor = isConstructorProfile.profile(this, isConstructorNode.executeBoolean(thisObj));
+            boolean constructor = isConstructorProfile.profile(profileTarget, isConstructorNode.executeBoolean(thisObj));
             JSFunctionData boundFunctionData = context.getBoundFunctionData(constructor, false);
             JSFunctionObject boundFunction = JSFunction.createBound(context, realm, boundFunctionData, thisObj, thisArg, args);
 
             boolean needSetProto = proto != realm.getFunctionPrototype();
-            if (setProtoProfile.profile(this, needSetProto)) {
+            if (setProtoProfile.profile(profileTarget, needSetProto)) {
                 JSObject.setPrototype(boundFunction, proto);
             }
 

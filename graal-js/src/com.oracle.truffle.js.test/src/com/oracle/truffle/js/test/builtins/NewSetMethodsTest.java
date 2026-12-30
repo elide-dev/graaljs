@@ -40,6 +40,9 @@
  */
 package com.oracle.truffle.js.test.builtins;
 
+import static org.hamcrest.CoreMatchers.containsString;
+import static org.hamcrest.CoreMatchers.startsWith;
+import static org.hamcrest.MatcherAssert.assertThat;
 import static org.junit.Assert.assertFalse;
 import static org.junit.Assert.assertTrue;
 
@@ -69,7 +72,7 @@ public class NewSetMethodsTest {
             context.eval(JavaScriptLanguage.ID, code);
             Assert.fail("Should fail with js.new-set-methods=false");
         } catch (PolyglotException ex) {
-            assertTrue(ex.getMessage().contains("union is not a function"));
+            assertThat(ex.getMessage(), containsString("union is not a function"));
         }
     }
 
@@ -108,7 +111,7 @@ public class NewSetMethodsTest {
             context.eval(JavaScriptLanguage.ID, code);
             Assert.fail("Should not be Set.");
         } catch (PolyglotException ex) {
-            assertTrue(ex.getMessage().contains("TypeError: Set expected"));
+            assertThat(ex.getMessage(), containsString("TypeError: Set expected"));
         }
     }
 
@@ -160,7 +163,7 @@ public class NewSetMethodsTest {
             context.eval(JavaScriptLanguage.ID, code);
             Assert.fail("Non callable expected.");
         } catch (PolyglotException ex) {
-            assertTrue(ex.getMessage().contains("TypeError: Callable expected"));
+            assertThat(ex.getMessage(), containsString("TypeError: Callable expected"));
         }
     }
 
@@ -173,7 +176,7 @@ public class NewSetMethodsTest {
             context.eval(JavaScriptLanguage.ID, code);
             Assert.fail("Should not be Set.");
         } catch (PolyglotException ex) {
-            assertTrue(ex.getMessage().contains("TypeError: Set expected"));
+            assertThat(ex.getMessage(), containsString("TypeError: Set expected"));
         }
     }
 
@@ -225,7 +228,7 @@ public class NewSetMethodsTest {
             context.eval(JavaScriptLanguage.ID, code);
             Assert.fail("Should not be Set.");
         } catch (PolyglotException ex) {
-            assertTrue(ex.getMessage().contains("TypeError: Set expected"));
+            assertThat(ex.getMessage(), containsString("TypeError: Set expected"));
         }
     }
 
@@ -290,7 +293,7 @@ public class NewSetMethodsTest {
             context.eval(JavaScriptLanguage.ID, code);
             Assert.fail("Should not be Set.");
         } catch (PolyglotException ex) {
-            assertTrue(ex.getMessage().contains("TypeError: Set expected"));
+            assertThat(ex.getMessage(), containsString("TypeError: Set expected"));
         }
     }
 
@@ -325,7 +328,7 @@ public class NewSetMethodsTest {
             context.eval(JavaScriptLanguage.ID, code);
             Assert.fail("Should not be Set-like.");
         } catch (PolyglotException ex) {
-            assertTrue(ex.getMessage().startsWith("TypeError:"));
+            assertThat(ex.getMessage(), startsWith("TypeError:"));
         }
     }
 
@@ -338,7 +341,7 @@ public class NewSetMethodsTest {
             context.eval(JavaScriptLanguage.ID, code);
             Assert.fail("Non callable expected.");
         } catch (PolyglotException ex) {
-            assertTrue(ex.getMessage().contains("TypeError: Callable expected"));
+            assertThat(ex.getMessage(), containsString("TypeError: Callable expected"));
         }
     }
 
@@ -351,7 +354,7 @@ public class NewSetMethodsTest {
             context.eval(JavaScriptLanguage.ID, code);
             Assert.fail("Should not be Set.");
         } catch (PolyglotException ex) {
-            assertTrue(ex.getMessage().contains("TypeError: Set expected"));
+            assertThat(ex.getMessage(), containsString("TypeError: Set expected"));
         }
     }
 
@@ -386,7 +389,7 @@ public class NewSetMethodsTest {
             context.eval(JavaScriptLanguage.ID, code);
             Assert.fail("Should not be Set.");
         } catch (PolyglotException ex) {
-            assertTrue(ex.getMessage().contains("TypeError: Set expected"));
+            assertThat(ex.getMessage(), containsString("TypeError: Set expected"));
         }
     }
 
@@ -421,7 +424,7 @@ public class NewSetMethodsTest {
             context.eval(JavaScriptLanguage.ID, code);
             Assert.fail("Non callable expected.");
         } catch (PolyglotException ex) {
-            assertTrue(ex.getMessage().contains("TypeError: Callable expected"));
+            assertThat(ex.getMessage(), containsString("TypeError: Callable expected"));
         }
     }
 
@@ -434,7 +437,7 @@ public class NewSetMethodsTest {
             context.eval(JavaScriptLanguage.ID, code);
             Assert.fail("Should not be Set.");
         } catch (PolyglotException ex) {
-            assertTrue(ex.getMessage().contains("TypeError: Set expected"));
+            assertThat(ex.getMessage(), containsString("TypeError: Set expected"));
         }
     }
 

@@ -8,6 +8,8 @@ import static java.lang.foreign.ValueLayout.JAVA_INT;
 import java.lang.foreign.MemorySegment;
 import java.util.List;
 
+import org.jspecify.annotations.Nullable;
+
 import com.oracle.js.parser.Token;
 import com.oracle.js.parser.TokenType;
 import com.oracle.js.parser.ir.AccessNode;
@@ -30,7 +32,7 @@ final class OxcNamespaces {
     private final OxcMemory memory;
     private final IdentNode receiver;
     final Scope scope;
-    private final OxcNamespaces outer;
+    private final @Nullable OxcNamespaces outer;
 
     private OxcNamespaces(OxcScript script, Scope scope, long node) {
         this.script = script;
@@ -81,7 +83,7 @@ final class OxcNamespaces {
         return true;
     }
 
-    static void declaration(OxcScript script, Scope parent, long node, int depth, OxcScript.Statements body, OxcNamespaces container) {
+    static void declaration(OxcScript script, Scope parent, long node, int depth, OxcScript.Statements body, @Nullable OxcNamespaces container) {
         if (depth > OxcScript.MAX_DEPTH) {
             throw unsupported();
         }

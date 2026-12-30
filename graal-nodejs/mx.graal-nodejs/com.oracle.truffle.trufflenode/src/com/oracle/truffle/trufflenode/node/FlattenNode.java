@@ -45,7 +45,6 @@ import com.oracle.truffle.api.dsl.Cached;
 import com.oracle.truffle.api.dsl.ImportStatic;
 import com.oracle.truffle.api.dsl.Specialization;
 import com.oracle.truffle.api.interop.InteropLibrary;
-import com.oracle.truffle.api.interop.TruffleObject;
 import com.oracle.truffle.api.library.CachedLibrary;
 import com.oracle.truffle.api.strings.TruffleString;
 import com.oracle.truffle.js.nodes.JavaScriptBaseNode;
@@ -112,7 +111,7 @@ abstract class FlattenNode extends JavaScriptBaseNode {
     }
 
     @Specialization(guards = "isForeignObject(value)", limit = "3")
-    protected static Object doForeignObject(TruffleObject value,
+    protected static Object doForeignObject(Object value,
                     @CachedLibrary("value") InteropLibrary interop,
                     @Cached TruffleString.SwitchEncodingNode switchEncoding) {
         if (interop.isString(value)) {

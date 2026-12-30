@@ -43,6 +43,8 @@ package com.oracle.truffle.js.nodes.access;
 import java.util.Arrays;
 import java.util.Set;
 
+import org.jspecify.annotations.Nullable;
+
 import com.oracle.truffle.api.CallTarget;
 import com.oracle.truffle.api.CompilerAsserts;
 import com.oracle.truffle.api.CompilerDirectives;
@@ -192,7 +194,7 @@ public final class ObjectLiteralNode extends JavaScriptNode implements Resumable
         }
 
         @SuppressWarnings("unused")
-        public ClassElementDefinitionRecord evaluateClassElementDefinition(VirtualFrame frame, JSObject homeObject, JSRealm realm, Object[] decorators) {
+        public ClassElementDefinitionRecord evaluateClassElementDefinition(VirtualFrame frame, JSObject homeObject, JSRealm realm, Object @Nullable [] decorators) {
             throw Errors.shouldNotReachHere();
         }
 
@@ -217,7 +219,7 @@ public final class ObjectLiteralNode extends JavaScriptNode implements Resumable
             return isAnonymousFunctionDefinition;
         }
 
-        static boolean isAnonymousFunctionDefinition(JavaScriptNode expression) {
+        static boolean isAnonymousFunctionDefinition(@Nullable JavaScriptNode expression) {
             return expression instanceof FunctionNameHolder && ((FunctionNameHolder) expression).isAnonymous();
         }
 
@@ -262,7 +264,7 @@ public final class ObjectLiteralNode extends JavaScriptNode implements Resumable
         }
 
         @Override
-        public abstract ClassElementDefinitionRecord evaluateClassElementDefinition(VirtualFrame frame, JSObject homeObject, JSRealm realm, Object[] decorators);
+        public abstract ClassElementDefinitionRecord evaluateClassElementDefinition(VirtualFrame frame, JSObject homeObject, JSRealm realm, Object @Nullable [] decorators);
 
         @Override
         public abstract void defineClassElement(VirtualFrame frame, JSObject homeObject, ClassElementDefinitionRecord classElement);
@@ -332,7 +334,7 @@ public final class ObjectLiteralNode extends JavaScriptNode implements Resumable
 
     private abstract static class CachingObjectLiteralMemberNode extends ClassElementNode {
         protected final Object name;
-        @Child private DynamicObject.PutNode putNode;
+        @Child private DynamicObject.@Nullable PutNode putNode;
 
         CachingObjectLiteralMemberNode(Object name, boolean isStatic, int attributes, boolean isFieldOrStaticBlock) {
             super(isStatic, attributes, isFieldOrStaticBlock, false);
@@ -349,7 +351,8 @@ public final class ObjectLiteralNode extends JavaScriptNode implements Resumable
             if (put == null) {
                 CompilerDirectives.transferToInterpreterAndInvalidate();
                 JSContext context = getLanguage().getJSContext();
-                this.putNode = put = insert(DynamicObject.PutNode.create());
+                this.putNode = insert(DynamicObject.PutNode.create());
+                put = this.putNode;
                 JSObjectUtil.checkForNoSuchPropertyOrMethod(context, name);
             }
             return put;
@@ -400,7 +403,7 @@ public final class ObjectLiteralNode extends JavaScriptNode implements Resumable
         }
 
         @Override
-        public ClassElementDefinitionRecord evaluateClassElementDefinition(VirtualFrame frame, JSObject homeObject, JSRealm realm, Object[] decorators) {
+        public ClassElementDefinitionRecord evaluateClassElementDefinition(VirtualFrame frame, JSObject homeObject, JSRealm realm, Object @Nullable [] decorators) {
             Object key = evaluateKey(frame);
             HiddenKey backingStorageKey = createBackingStorageKey(key);
             JSFunctionObject setter = createAutoAccessorSetter(backingStorageKey, realm);
@@ -411,6 +414,7 @@ public final class ObjectLiteralNode extends JavaScriptNode implements Resumable
 
         @Override
         public void defineClassElement(VirtualFrame frame, JSObject homeObject, ClassElementDefinitionRecord classElement) {
+            assert classElement.getGetter() != null && classElement.getSetter() != null;
             executeWithGetterSetter(homeObject, classElement.getKey(), classElement.getGetter(), classElement.getSetter());
         }
 
@@ -507,7 +511,7 @@ public final class ObjectLiteralNode extends JavaScriptNode implements Resumable
         }
 
         @Override
-        public ClassElementDefinitionRecord evaluateClassElementDefinition(VirtualFrame frame, JSObject homeObject, JSRealm realm, Object[] decorators) {
+        public ClassElementDefinitionRecord evaluateClassElementDefinition(VirtualFrame frame, JSObject homeObject, JSRealm realm, Object @Nullable [] decorators) {
             Object key = evaluateKey(frame);
             Object value = evaluateWithHomeObject(valueNode, frame, homeObject, realm);
             if (isFieldOrStaticBlock) {
@@ -519,7 +523,7 @@ public final class ObjectLiteralNode extends JavaScriptNode implements Resumable
 
         @Override
         public void defineClassElement(VirtualFrame frame, JSObject homeObject, ClassElementDefinitionRecord classElement) {
-            execute(homeObject, classElement.getKey(), classElement.getValue());
+            execute(homeObject, classElement.getKey(), classElement.getRequiredValue());
         }
 
         private void execute(JSObject obj, Object key, Object value) {
@@ -538,12 +542,12 @@ public final class ObjectLiteralNode extends JavaScriptNode implements Resumable
     }
 
     public static class ObjectLiteralAccessorMemberNode extends CachingObjectLiteralMemberNode {
-        @Child protected JavaScriptNode getterNode;
-        @Child protected JavaScriptNode setterNode;
-        @Child private DynamicObject.GetPropertyFlagsNode getPropertyFlagsNode;
-        @Child private DynamicObject.GetNode getAccessorNode;
+        @Child protected @Nullable JavaScriptNode getterNode;
+        @Child protected @Nullable JavaScriptNode setterNode;
+        @Child private DynamicObject.@Nullable GetPropertyFlagsNode getPropertyFlagsNode;
+        @Child private DynamicObject.@Nullable GetNode getAccessorNode;
 
-        ObjectLiteralAccessorMemberNode(Object name, boolean isStatic, int attributes, JavaScriptNode getter, JavaScriptNode setter) {
+        ObjectLiteralAccessorMemberNode(Object name, boolean isStatic, int attributes, @Nullable JavaScriptNode getter, @Nullable JavaScriptNode setter) {
             super(name, isStatic, attributes, false);
             this.getterNode = getter;
             this.setterNode = setter;
@@ -562,20 +566,20 @@ public final class ObjectLiteralNode extends JavaScriptNode implements Resumable
         }
 
         @Override
-        public ClassElementDefinitionRecord evaluateClassElementDefinition(VirtualFrame frame, JSObject homeObject, JSRealm realm, Object[] decorators) {
+        public ClassElementDefinitionRecord evaluateClassElementDefinition(VirtualFrame frame, JSObject homeObject, JSRealm realm, Object @Nullable [] decorators) {
             Object key = evaluateKey(frame);
             Object getterV = null;
             Object setterV = null;
-            if (hasGetter()) {
+            if (getterNode != null) {
                 getterV = evaluateWithHomeObject(getterNode, frame, homeObject, realm);
             }
-            if (hasSetter()) {
+            if (setterNode != null) {
                 setterV = evaluateWithHomeObject(setterNode, frame, homeObject, realm);
             }
             assert getterV != null || setterV != null;
             if (hasGetter() && hasSetter()) {
                 return ClassElementDefinitionRecord.createPublicAccessor(key, getterV, setterV, isAnonymousFunctionDefinition, decorators);
-            } else if (hasGetter()) {
+            } else if (getterNode != null) {
                 return ClassElementDefinitionRecord.createPublicGetter(key, getterV, isAnonymousFunctionDefinition, decorators);
             } else {
                 assert hasSetter();
@@ -592,26 +596,27 @@ public final class ObjectLiteralNode extends JavaScriptNode implements Resumable
         public final void executeVoid(VirtualFrame frame, JSObject receiver, JSObject homeObject, JSRealm realm) {
             Object getterV = null;
             Object setterV = null;
-            if (hasGetter()) {
+            if (getterNode != null) {
                 getterV = evaluateWithHomeObject(getterNode, frame, homeObject, realm);
             }
-            if (hasSetter()) {
+            if (setterNode != null) {
                 setterV = evaluateWithHomeObject(setterNode, frame, homeObject, realm);
             }
             assert getterV != null || setterV != null;
             execute(receiver, getterV, setterV);
         }
 
-        private void execute(JSObject obj, Object getterV, Object setterV) {
+        private void execute(JSObject obj, @Nullable Object getterV, @Nullable Object setterV) {
             DynamicObject.PutNode putMember = putNode();
             checkNoElementsAssumption(obj, name);
 
             Object getter = getterV;
             Object setter = setterV;
 
-            if ((getterNode == null || setterNode == null) && JSProperty.isAccessor(getPropertyFlagsNode.execute(obj, name, 0))) {
+            if (getPropertyFlagsNode != null && JSProperty.isAccessor(getPropertyFlagsNode.execute(obj, name, 0))) {
                 // No full accessor information and there is an accessor property already
                 // => merge the new and existing accessor functions
+                assert getAccessorNode != null;
                 Accessor existing = (Accessor) getAccessorNode.execute(obj, name, null);
                 getter = (getter == null) ? existing.getGetter() : getter;
                 setter = (setter == null) ? existing.getSetter() : setter;
@@ -624,8 +629,8 @@ public final class ObjectLiteralNode extends JavaScriptNode implements Resumable
         @Override
         protected ObjectLiteralMemberNode copyUninitialized(Set<Class<? extends Tag>> materializedTags) {
             return new ObjectLiteralAccessorMemberNode(name, isStatic, attributes,
-                            JavaScriptNode.cloneUninitialized(getterNode, materializedTags),
-                            JavaScriptNode.cloneUninitialized(setterNode, materializedTags));
+                            JavaScriptNode.cloneUninitializedOptional(getterNode, materializedTags),
+                            JavaScriptNode.cloneUninitializedOptional(setterNode, materializedTags));
         }
 
     }
@@ -634,7 +639,7 @@ public final class ObjectLiteralNode extends JavaScriptNode implements Resumable
         @Child private JavaScriptNode propertyKey;
         @Child protected JavaScriptNode valueNode;
         @Child private JSToPropertyKeyNode toPropertyKey;
-        @Child protected SetFunctionNameNode setFunctionName;
+        @Child protected @Nullable SetFunctionNameNode setFunctionName;
 
         ComputedObjectLiteralDataMemberNode(JavaScriptNode key, boolean isStatic, int attributes, JavaScriptNode valueNode, boolean isField, boolean isAnonymousFunctionDefinition) {
             super(isStatic, attributes, isField, isAnonymousFunctionDefinition);
@@ -701,7 +706,7 @@ public final class ObjectLiteralNode extends JavaScriptNode implements Resumable
         }
 
         @Override
-        public ClassElementDefinitionRecord evaluateClassElementDefinition(VirtualFrame frame, JSObject homeObject, JSRealm realm, Object[] decorators) {
+        public ClassElementDefinitionRecord evaluateClassElementDefinition(VirtualFrame frame, JSObject homeObject, JSRealm realm, Object @Nullable [] decorators) {
             Object key = evaluateKey(frame);
             Object value = evaluateValue(frame, homeObject, key, realm);
             if (isFieldOrStaticBlock) {
@@ -713,7 +718,7 @@ public final class ObjectLiteralNode extends JavaScriptNode implements Resumable
 
         @Override
         public void defineClassElement(VirtualFrame frame, JSObject homeObject, ClassElementDefinitionRecord classElement) {
-            PropertyDescriptor propDesc = PropertyDescriptor.createData(classElement.getValue(), attributes);
+            PropertyDescriptor propDesc = PropertyDescriptor.createData(classElement.getRequiredValue(), attributes);
             JSRuntime.definePropertyOrThrow(homeObject, classElement.getKey(), propDesc);
         }
 
@@ -726,14 +731,14 @@ public final class ObjectLiteralNode extends JavaScriptNode implements Resumable
 
     private static class ComputedObjectLiteralAccessorMemberNode extends ClassElementNode {
         @Child private JavaScriptNode propertyKey;
-        @Child private JavaScriptNode getterNode;
-        @Child private JavaScriptNode setterNode;
+        @Child private @Nullable JavaScriptNode getterNode;
+        @Child private @Nullable JavaScriptNode setterNode;
         @Child private JSToPropertyKeyNode toPropertyKey;
-        @Child private SetFunctionNameNode setFunctionName;
+        @Child private @Nullable SetFunctionNameNode setFunctionName;
         private final boolean isGetterAnonymousFunction;
         private final boolean isSetterAnonymousFunction;
 
-        ComputedObjectLiteralAccessorMemberNode(JavaScriptNode key, boolean isStatic, int attributes, JavaScriptNode getter, JavaScriptNode setter) {
+        ComputedObjectLiteralAccessorMemberNode(JavaScriptNode key, boolean isStatic, int attributes, @Nullable JavaScriptNode getter, @Nullable JavaScriptNode setter) {
             super(isStatic, attributes);
             this.propertyKey = key;
             this.getterNode = getter;
@@ -745,25 +750,27 @@ public final class ObjectLiteralNode extends JavaScriptNode implements Resumable
         }
 
         @Override
-        public ClassElementDefinitionRecord evaluateClassElementDefinition(VirtualFrame frame, JSObject homeObject, JSRealm realm, Object[] decorators) {
+        public ClassElementDefinitionRecord evaluateClassElementDefinition(VirtualFrame frame, JSObject homeObject, JSRealm realm, Object @Nullable [] decorators) {
             Object key = evaluateKey(frame);
             Object getterV = null;
             Object setterV = null;
-            if (hasGetter()) {
+            if (getterNode != null) {
                 getterV = evaluateWithHomeObject(getterNode, frame, homeObject, realm);
                 if (isGetterAnonymousFunction) {
+                    assert setFunctionName != null;
                     setFunctionName.execute(getterV, key, Strings.GET);
                 }
             }
-            if (hasSetter()) {
+            if (setterNode != null) {
                 setterV = evaluateWithHomeObject(setterNode, frame, homeObject, realm);
                 if (isSetterAnonymousFunction) {
+                    assert setFunctionName != null;
                     setFunctionName.execute(setterV, key, Strings.SET);
                 }
             }
             if (hasGetter() && hasSetter()) {
                 return ClassElementDefinitionRecord.createPublicAccessor(key, getterV, setterV, isGetterAnonymousFunction || isSetterAnonymousFunction, decorators);
-            } else if (hasGetter()) {
+            } else if (getterNode != null) {
                 return ClassElementDefinitionRecord.createPublicGetter(key, getterV, isGetterAnonymousFunction, decorators);
             } else {
                 assert hasSetter();
@@ -785,15 +792,17 @@ public final class ObjectLiteralNode extends JavaScriptNode implements Resumable
             Object key = evaluateKey(frame);
             Object getterV = null;
             Object setterV = null;
-            if (hasGetter()) {
+            if (getterNode != null) {
                 getterV = evaluateWithHomeObject(getterNode, frame, homeObject, realm);
                 if (isGetterAnonymousFunction) {
+                    assert setFunctionName != null;
                     setFunctionName.execute(getterV, key, Strings.GET);
                 }
             }
-            if (hasSetter()) {
+            if (setterNode != null) {
                 setterV = evaluateWithHomeObject(setterNode, frame, homeObject, realm);
                 if (isSetterAnonymousFunction) {
+                    assert setFunctionName != null;
                     setFunctionName.execute(setterV, key, Strings.SET);
                 }
             }
@@ -811,7 +820,7 @@ public final class ObjectLiteralNode extends JavaScriptNode implements Resumable
         @Override
         protected ObjectLiteralMemberNode copyUninitialized(Set<Class<? extends Tag>> materializedTags) {
             return new ComputedObjectLiteralAccessorMemberNode(JavaScriptNode.cloneUninitialized(propertyKey, materializedTags), isStatic, attributes,
-                            JavaScriptNode.cloneUninitialized(getterNode, materializedTags), JavaScriptNode.cloneUninitialized(setterNode, materializedTags));
+                            JavaScriptNode.cloneUninitializedOptional(getterNode, materializedTags), JavaScriptNode.cloneUninitializedOptional(setterNode, materializedTags));
         }
 
         public boolean hasGetter() {
@@ -850,8 +859,8 @@ public final class ObjectLiteralNode extends JavaScriptNode implements Resumable
 
     private static class ObjectLiteralSpreadMemberNode extends ObjectLiteralMemberNode {
         @Child private JavaScriptNode valueNode;
-        @Child private JSToObjectNode toObjectNode;
-        @Child private CopyDataPropertiesNode copyDataPropertiesNode;
+        @Child private @Nullable JSToObjectNode toObjectNode;
+        @Child private @Nullable CopyDataPropertiesNode copyDataPropertiesNode;
 
         ObjectLiteralSpreadMemberNode(boolean isStatic, int attributes, JavaScriptNode valueNode) {
             super(isStatic, attributes);
@@ -912,11 +921,10 @@ public final class ObjectLiteralNode extends JavaScriptNode implements Resumable
             super(isStatic, true, writePrivateNode);
             this.keyNode = key;
             this.valueNode = valueNode;
-            this.writePrivateNode = writePrivateNode;
         }
 
         @Override
-        public ClassElementDefinitionRecord evaluateClassElementDefinition(VirtualFrame frame, JSObject homeObject, JSRealm realm, Object[] decorators) {
+        public ClassElementDefinitionRecord evaluateClassElementDefinition(VirtualFrame frame, JSObject homeObject, JSRealm realm, Object @Nullable [] decorators) {
             writePrivateNode.execute(frame);
             Object key = keyNode.execute(frame);
             Object value = evaluateWithHomeObject(valueNode, frame, homeObject, realm);
@@ -947,18 +955,17 @@ public final class ObjectLiteralNode extends JavaScriptNode implements Resumable
             super(isStatic, false, writePrivateNode);
             this.privateName = privateName;
             this.valueNode = valueNode;
-            this.writePrivateNode = writePrivateNode;
         }
 
         @Override
-        public ClassElementDefinitionRecord evaluateClassElementDefinition(VirtualFrame frame, JSObject homeObject, JSRealm realm, Object[] decorators) {
+        public ClassElementDefinitionRecord evaluateClassElementDefinition(VirtualFrame frame, JSObject homeObject, JSRealm realm, Object @Nullable [] decorators) {
             Object value = evaluateWithHomeObject(valueNode, frame, homeObject, realm);
             return ClassElementDefinitionRecord.createPrivateMethod(privateName, value, decorators);
         }
 
         @Override
         public void defineClassElement(VirtualFrame frame, JSObject homeObject, ClassElementDefinitionRecord classElement) {
-            writePrivateNode.executeWrite(frame, classElement.getValue());
+            writePrivateNode.executeWrite(frame, classElement.getRequiredValue());
         }
 
         @Override
@@ -969,31 +976,30 @@ public final class ObjectLiteralNode extends JavaScriptNode implements Resumable
     }
 
     public static class PrivateAccessorMemberNode extends PrivateClassElementNode {
-        @Child private JavaScriptNode getterNode;
-        @Child private JavaScriptNode setterNode;
+        @Child private @Nullable JavaScriptNode getterNode;
+        @Child private @Nullable JavaScriptNode setterNode;
 
-        PrivateAccessorMemberNode(boolean isStatic, JavaScriptNode getterNode, JavaScriptNode setterNode, JSWriteFrameSlotNode writePrivateNode) {
+        PrivateAccessorMemberNode(boolean isStatic, @Nullable JavaScriptNode getterNode, @Nullable JavaScriptNode setterNode, JSWriteFrameSlotNode writePrivateNode) {
             super(isStatic, false, writePrivateNode);
             this.getterNode = getterNode;
             this.setterNode = setterNode;
-            this.writePrivateNode = writePrivateNode;
         }
 
         @Override
-        public ClassElementDefinitionRecord evaluateClassElementDefinition(VirtualFrame frame, JSObject homeObject, JSRealm realm, Object[] decorators) {
+        public ClassElementDefinitionRecord evaluateClassElementDefinition(VirtualFrame frame, JSObject homeObject, JSRealm realm, Object @Nullable [] decorators) {
             Object key = writePrivateNode.getIdentifier();
             Object getter = null;
             Object setter = null;
-            if (hasGetter()) {
+            if (getterNode != null) {
                 getter = evaluateWithHomeObject(getterNode, frame, homeObject, realm);
             }
-            if (hasSetter()) {
+            if (setterNode != null) {
                 setter = evaluateWithHomeObject(setterNode, frame, homeObject, realm);
             }
             assert getter != null || setter != null;
             if (hasGetter() && hasSetter()) {
                 return ClassElementDefinitionRecord.createPrivateAccessor(key, getter, setter, decorators);
-            } else if (hasGetter()) {
+            } else if (getterNode != null) {
                 return ClassElementDefinitionRecord.createPrivateGetter(key, getter, decorators);
             } else {
                 assert hasSetter();
@@ -1029,7 +1035,7 @@ public final class ObjectLiteralNode extends JavaScriptNode implements Resumable
 
         @Override
         protected ObjectLiteralMemberNode copyUninitialized(Set<Class<? extends Tag>> materializedTags) {
-            return new PrivateAccessorMemberNode(isStatic, JavaScriptNode.cloneUninitialized(getterNode, materializedTags), JavaScriptNode.cloneUninitialized(setterNode, materializedTags),
+            return new PrivateAccessorMemberNode(isStatic, JavaScriptNode.cloneUninitializedOptional(getterNode, materializedTags), JavaScriptNode.cloneUninitializedOptional(setterNode, materializedTags),
                             JavaScriptNode.cloneUninitialized(writePrivateNode, materializedTags));
         }
     }
@@ -1056,7 +1062,7 @@ public final class ObjectLiteralNode extends JavaScriptNode implements Resumable
         }
 
         @Override
-        public ClassElementDefinitionRecord evaluateClassElementDefinition(VirtualFrame frame, JSObject homeObject, JSRealm realm, Object[] decorators) {
+        public ClassElementDefinitionRecord evaluateClassElementDefinition(VirtualFrame frame, JSObject homeObject, JSRealm realm, Object @Nullable [] decorators) {
             HiddenKey storageKey = (HiddenKey) storageKeyNode.execute(frame);
             Object value = evaluateWithHomeObject(valueNode, frame, homeObject, realm);
             JSFunctionObject setter = createAutoAccessorSetter(storageKey, realm);
@@ -1150,7 +1156,7 @@ public final class ObjectLiteralNode extends JavaScriptNode implements Resumable
         }
 
         @Override
-        public ClassElementDefinitionRecord evaluateClassElementDefinition(VirtualFrame frame, JSObject homeObject, JSRealm realm, Object[] decorators) {
+        public ClassElementDefinitionRecord evaluateClassElementDefinition(VirtualFrame frame, JSObject homeObject, JSRealm realm, Object @Nullable [] decorators) {
             Object initializer = evaluateWithHomeObject(valueNode, frame, homeObject, realm);
             return ClassElementDefinitionRecord.createStaticBlock(initializer);
         }
@@ -1170,7 +1176,7 @@ public final class ObjectLiteralNode extends JavaScriptNode implements Resumable
     }
 
     public static ClassElementDefinitionRecord createPublicAutoAccessor(JSRealm realm, Object key, Object value,
-                    DynamicObject.PutNode backingStorageMagicSetNode, JSFunctionData getterFunctionData, JSFunctionData setterFunctionData, Object[] decorators) {
+                    DynamicObject.PutNode backingStorageMagicSetNode, JSFunctionData getterFunctionData, JSFunctionData setterFunctionData, Object @Nullable [] decorators) {
         HiddenKey backingStorageKey = AutoAccessorDataMemberNode.createBackingStorageKey(key);
         JSFunctionObject setter = JSFunction.create(realm, setterFunctionData);
         backingStorageMagicSetNode.execute(setter, AutoAccessorDataMemberNode.STORAGE_KEY_MAGIC, backingStorageKey);
@@ -1180,7 +1186,7 @@ public final class ObjectLiteralNode extends JavaScriptNode implements Resumable
     }
 
     public static ClassElementDefinitionRecord createPrivateAutoAccessor(JSRealm realm, Object key, HiddenKey backingStorageKey, Object value,
-                    DynamicObject.PutNode backingStorageMagicSetNode, JSFunctionData getterFunctionData, JSFunctionData setterFunctionData, Object[] decorators) {
+                    DynamicObject.PutNode backingStorageMagicSetNode, JSFunctionData getterFunctionData, JSFunctionData setterFunctionData, Object @Nullable [] decorators) {
         JSFunctionObject setter = JSFunction.create(realm, setterFunctionData);
         backingStorageMagicSetNode.execute(setter, AutoAccessorDataMemberNode.STORAGE_KEY_MAGIC, backingStorageKey);
         JSFunctionObject getter = JSFunction.create(realm, getterFunctionData);
@@ -1206,7 +1212,7 @@ public final class ObjectLiteralNode extends JavaScriptNode implements Resumable
         return new ComputedAutoAccessorDataMemberNode(keyNode, isStatic, enumerable ? JSAttributes.getDefault() : JSAttributes.getDefaultNotEnumerable(), valueNode);
     }
 
-    public static ObjectLiteralMemberNode newAccessorMember(TruffleString name, boolean isStatic, boolean enumerable, JavaScriptNode getterNode, JavaScriptNode setterNode) {
+    public static ObjectLiteralMemberNode newAccessorMember(TruffleString name, boolean isStatic, boolean enumerable, @Nullable JavaScriptNode getterNode, @Nullable JavaScriptNode setterNode) {
         return new ObjectLiteralAccessorMemberNode(name, isStatic, JSAttributes.fromConfigurableEnumerable(true, enumerable), getterNode, setterNode);
     }
 
@@ -1216,7 +1222,7 @@ public final class ObjectLiteralNode extends JavaScriptNode implements Resumable
         return ObjectLiteralNodeFactory.ComputedObjectLiteralDataMemberNodeGen.create(name, isStatic, attributes, valueNode, isField, isAnonymousFunctionDefinition);
     }
 
-    public static ObjectLiteralMemberNode newComputedAccessorMember(JavaScriptNode name, boolean isStatic, boolean enumerable, JavaScriptNode getter, JavaScriptNode setter) {
+    public static ObjectLiteralMemberNode newComputedAccessorMember(JavaScriptNode name, boolean isStatic, boolean enumerable, @Nullable JavaScriptNode getter, @Nullable JavaScriptNode setter) {
         return new ComputedObjectLiteralAccessorMemberNode(name, isStatic, JSAttributes.fromConfigurableEnumerable(true, enumerable), getter, setter);
     }
 
@@ -1224,7 +1230,7 @@ public final class ObjectLiteralNode extends JavaScriptNode implements Resumable
         return new ObjectLiteralDataMemberNode(name, isStatic, attributes, valueNode, false);
     }
 
-    public static ObjectLiteralMemberNode newAccessorMember(Object name, boolean isStatic, int attributes, JavaScriptNode getterNode, JavaScriptNode setterNode) {
+    public static ObjectLiteralMemberNode newAccessorMember(Object name, boolean isStatic, int attributes, @Nullable JavaScriptNode getterNode, @Nullable JavaScriptNode setterNode) {
         return new ObjectLiteralAccessorMemberNode(name, isStatic, attributes, getterNode, setterNode);
     }
 
@@ -1240,7 +1246,7 @@ public final class ObjectLiteralNode extends JavaScriptNode implements Resumable
         return new PrivateMethodMemberNode(privateName, isStatic, valueNode, writePrivateNode);
     }
 
-    public static ObjectLiteralMemberNode newPrivateAccessorMember(boolean isStatic, JavaScriptNode getterNode, JavaScriptNode setterNode, JSWriteFrameSlotNode writePrivateNode) {
+    public static ObjectLiteralMemberNode newPrivateAccessorMember(boolean isStatic, @Nullable JavaScriptNode getterNode, @Nullable JavaScriptNode setterNode, JSWriteFrameSlotNode writePrivateNode) {
         return new PrivateAccessorMemberNode(isStatic, getterNode, setterNode, writePrivateNode);
     }
 
@@ -1262,11 +1268,11 @@ public final class ObjectLiteralNode extends JavaScriptNode implements Resumable
         return new StaticBlockNode(valueNode);
     }
 
-    @Child private JavaScriptNode prototypeExpression;
+    @Child private @Nullable JavaScriptNode prototypeExpression;
     @Child private CreateObjectNode objectCreateNode;
     @Children private final ObjectLiteralMemberNode[] members;
 
-    private ObjectLiteralNode(ObjectLiteralMemberNode[] members, CreateObjectNode objectCreateNode, JavaScriptNode prototypeExpression) {
+    private ObjectLiteralNode(ObjectLiteralMemberNode[] members, CreateObjectNode objectCreateNode, @Nullable JavaScriptNode prototypeExpression) {
         this.members = members;
         this.objectCreateNode = objectCreateNode;
         this.prototypeExpression = prototypeExpression;
@@ -1352,7 +1358,7 @@ public final class ObjectLiteralNode extends JavaScriptNode implements Resumable
         return object;
     }
 
-    private record ObjectLiteralState(JSObject object, int memberIndex, Object key) {
+    private record ObjectLiteralState(JSObject object, int memberIndex, @Nullable Object key) {
     }
 
     @Override
@@ -1362,7 +1368,7 @@ public final class ObjectLiteralNode extends JavaScriptNode implements Resumable
 
     @Override
     protected JavaScriptNode copyUninitialized(Set<Class<? extends Tag>> materializedTags) {
-        return new ObjectLiteralNode(ObjectLiteralMemberNode.cloneUninitialized(members, materializedTags), objectCreateNode.copyUninitialized(), cloneUninitialized(prototypeExpression,
+        return new ObjectLiteralNode(ObjectLiteralMemberNode.cloneUninitialized(members, materializedTags), objectCreateNode.copyUninitialized(), cloneUninitializedOptional(prototypeExpression,
                         materializedTags));
     }
 }

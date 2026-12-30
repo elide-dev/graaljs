@@ -47,6 +47,7 @@ import static org.junit.Assert.assertTrue;
 
 import java.lang.ref.Reference;
 import java.lang.ref.WeakReference;
+import java.util.Objects;
 import java.util.concurrent.atomic.AtomicBoolean;
 import java.util.concurrent.atomic.AtomicReference;
 
@@ -59,6 +60,7 @@ import com.oracle.truffle.api.test.SubprocessTestUtils;
 import org.graalvm.nativeimage.ImageInfo;
 import org.graalvm.polyglot.Context;
 import org.graalvm.polyglot.proxy.ProxyExecutable;
+import org.jspecify.annotations.Nullable;
 import org.junit.Test;
 
 import com.oracle.truffle.api.test.GCUtils;
@@ -212,11 +214,11 @@ public class TestScriptEngineGC {
             assertNotNull(engineWithGcProbe(install, called).getInterface(Runnable.class));
             assertTrue("Global interface discovery must probe the descriptor", called.get());
 
-            AtomicReference<GraalJSScriptEngine> owner = new AtomicReference<>(engineWithGcProbe(install, called));
-            Object receiver = owner.get().getPolyglotContext().eval("js", "Object.getPrototypeOf(this)");
+            AtomicReference<@Nullable GraalJSScriptEngine> owner = new AtomicReference<>(engineWithGcProbe(install, called));
+            Object receiver = Objects.requireNonNull(owner.get()).getPolyglotContext().eval("js", "Object.getPrototypeOf(this)");
             called.set(false);
             // Drop the test's reference before probing the explicit receiver.
-            assertNotNull(owner.getAndSet(null).getInterface(receiver, Runnable.class));
+            assertNotNull(Objects.requireNonNull(owner.getAndSet(null)).getInterface(receiver, Runnable.class));
             assertTrue("Receiver interface discovery must probe the descriptor", called.get());
         };
         if (ImageInfo.inImageCode()) {

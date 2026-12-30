@@ -40,7 +40,10 @@
  */
 package com.oracle.truffle.js.builtins;
 
+import org.jspecify.annotations.Nullable;
+
 import com.oracle.truffle.api.CompilerDirectives.TruffleBoundary;
+import com.oracle.truffle.api.dsl.Bind;
 import com.oracle.truffle.api.dsl.Cached;
 import com.oracle.truffle.api.dsl.Cached.Shared;
 import com.oracle.truffle.api.dsl.ImportStatic;
@@ -48,6 +51,7 @@ import com.oracle.truffle.api.dsl.Specialization;
 import com.oracle.truffle.api.interop.InteropLibrary;
 import com.oracle.truffle.api.interop.UnsupportedMessageException;
 import com.oracle.truffle.api.library.CachedLibrary;
+import com.oracle.truffle.api.nodes.Node;
 import com.oracle.truffle.api.profiles.InlinedBranchProfile;
 import com.oracle.truffle.api.strings.TruffleString;
 import com.oracle.truffle.js.builtins.ErrorPrototypeBuiltinsFactory.ErrorPrototypeStackGetNodeGen;
@@ -121,7 +125,7 @@ public final class ErrorPrototypeBuiltins extends JSBuiltinsContainer.SwitchEnum
     }
 
     @Override
-    protected Object createNode(JSContext context, JSBuiltin builtin, boolean construct, boolean newTarget, ErrorPrototype builtinEnum) {
+    protected @Nullable Object createNode(JSContext context, JSBuiltin builtin, boolean construct, boolean newTarget, ErrorPrototype builtinEnum) {
         switch (builtinEnum) {
             case toString:
                 return ErrorPrototypeToStringNodeGen.create(context, builtin, args().withThis().createArgumentNodes(context));
@@ -254,7 +258,7 @@ public final class ErrorPrototypeBuiltins extends JSBuiltinsContainer.SwitchEnum
         }
 
         @Override
-        protected Object createNode(JSContext context, JSBuiltin builtin, boolean construct, boolean newTarget, ForeignError builtinEnum) {
+        protected @Nullable Object createNode(JSContext context, JSBuiltin builtin, boolean construct, boolean newTarget, ForeignError builtinEnum) {
             switch (builtinEnum) {
                 case cause:
                     return ForeignErrorPrototypeCauseNodeGen.create(context, builtin, args().withThis().createArgumentNodes(context));
@@ -280,13 +284,14 @@ public final class ErrorPrototypeBuiltins extends JSBuiltinsContainer.SwitchEnum
         protected Object getMessage(Object error,
                         @CachedLibrary(limit = "InteropLibraryLimit") InteropLibrary interop,
                         @Cached ImportValueNode importNode,
-                        @Cached InlinedBranchProfile errorBranch) {
+                        @Cached InlinedBranchProfile errorBranch,
+                        @Bind Node profileTarget) {
             if (interop.hasExceptionMessage(error)) {
                 try {
                     Object message = interop.getExceptionMessage(error);
                     return importNode.executeWithTarget(message);
                 } catch (UnsupportedMessageException umex) {
-                    errorBranch.enter(this);
+                    errorBranch.enter(profileTarget);
                     throw Errors.createTypeErrorInteropException(error, umex, "getExceptionMessage", this);
                 }
             }
@@ -352,13 +357,14 @@ public final class ErrorPrototypeBuiltins extends JSBuiltinsContainer.SwitchEnum
         protected Object getCause(Object error,
                         @CachedLibrary(limit = "InteropLibraryLimit") InteropLibrary interop,
                         @Cached ImportValueNode importNode,
-                        @Cached InlinedBranchProfile errorBranch) {
+                        @Cached InlinedBranchProfile errorBranch,
+                        @Bind Node profileTarget) {
             if (interop.hasExceptionCause(error)) {
                 try {
                     Object cause = interop.getExceptionCause(error);
                     return importNode.executeWithTarget(cause);
                 } catch (UnsupportedMessageException umex) {
-                    errorBranch.enter(this);
+                    errorBranch.enter(profileTarget);
                     throw Errors.createTypeErrorInteropException(error, umex, "getExceptionCause", this);
                 }
             }

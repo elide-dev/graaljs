@@ -42,6 +42,8 @@ package com.oracle.truffle.js.nodes.access;
 
 import java.util.Set;
 
+import org.jspecify.annotations.Nullable;
+
 import com.oracle.truffle.api.dsl.Executed;
 import com.oracle.truffle.api.dsl.Specialization;
 import com.oracle.truffle.api.frame.VirtualFrame;
@@ -79,17 +81,17 @@ import com.oracle.truffle.js.runtime.objects.Undefined;
  * </ol>
  */
 public abstract class IteratorGetNextValueNode extends JavaScriptNode {
-    @Child @Executed JavaScriptNode iteratorNode;
+    @Child @Executed @Nullable JavaScriptNode iteratorNode;
     @Child private PropertyGetNode getValueNode;
     @Child private PropertyGetNode getDoneNode;
     @Child private JSFunctionCallNode methodCallNode;
     @Child private IsObjectNode isObjectNode;
-    @Child private JavaScriptNode doneResultNode;
+    @Child private @Nullable JavaScriptNode doneResultNode;
     @Child private JSToBooleanNode toBooleanNode;
     private final boolean setDone;
     private final boolean readValue;
 
-    protected IteratorGetNextValueNode(JSContext context, JavaScriptNode iteratorNode, JavaScriptNode doneNode, boolean setDone, boolean readValue) {
+    protected IteratorGetNextValueNode(JSContext context, @Nullable JavaScriptNode iteratorNode, @Nullable JavaScriptNode doneNode, boolean setDone, boolean readValue) {
         this.iteratorNode = iteratorNode;
         this.getValueNode = PropertyGetNode.create(Strings.VALUE, false, context);
         this.getDoneNode = PropertyGetNode.create(Strings.DONE, false, context);
@@ -101,11 +103,11 @@ public abstract class IteratorGetNextValueNode extends JavaScriptNode {
         this.readValue = readValue;
     }
 
-    public static IteratorGetNextValueNode create(JSContext context, JavaScriptNode iterator, JavaScriptNode doneNode, boolean setDone) {
+    public static IteratorGetNextValueNode create(JSContext context, @Nullable JavaScriptNode iterator, @Nullable JavaScriptNode doneNode, boolean setDone) {
         return create(context, iterator, doneNode, setDone, true);
     }
 
-    public static IteratorGetNextValueNode create(JSContext context, JavaScriptNode iterator, JavaScriptNode doneNode, boolean setDone, boolean readValue) {
+    public static IteratorGetNextValueNode create(JSContext context, @Nullable JavaScriptNode iterator, @Nullable JavaScriptNode doneNode, boolean setDone, boolean readValue) {
         return IteratorGetNextValueNodeGen.create(context, iterator, doneNode, setDone, readValue);
     }
 
@@ -120,7 +122,7 @@ public abstract class IteratorGetNextValueNode extends JavaScriptNode {
     }
 
     @Specialization
-    protected Object iteratorStepAndGetValue(VirtualFrame frame, IteratorRecord iteratorRecord) {
+    protected @Nullable Object iteratorStepAndGetValue(VirtualFrame frame, IteratorRecord iteratorRecord) {
         try {
             Object result = iteratorNext(iteratorRecord);
             boolean done = toBooleanNode.executeBoolean(getDoneNode.getValue(result));
@@ -130,7 +132,7 @@ public abstract class IteratorGetNextValueNode extends JavaScriptNode {
                 if (setDone) {
                     iteratorRecord.setDone(true);
                 }
-                return doneResultNode.execute(frame);
+                return doneResultNode == null ? null : doneResultNode.execute(frame);
             }
         } catch (Exception ex) {
             if (setDone) {
@@ -140,10 +142,10 @@ public abstract class IteratorGetNextValueNode extends JavaScriptNode {
         }
     }
 
-    public abstract Object execute(VirtualFrame frame, IteratorRecord iteratorRecord);
+    public abstract @Nullable Object execute(VirtualFrame frame, IteratorRecord iteratorRecord);
 
     @Override
     protected JavaScriptNode copyUninitialized(Set<Class<? extends Tag>> materializedTags) {
-        return create(getValueNode.getContext(), cloneUninitialized(iteratorNode, materializedTags), cloneUninitialized(doneResultNode, materializedTags), setDone, readValue);
+        return create(getValueNode.getContext(), cloneUninitializedOptional(iteratorNode, materializedTags), cloneUninitializedOptional(doneResultNode, materializedTags), setDone, readValue);
     }
 }

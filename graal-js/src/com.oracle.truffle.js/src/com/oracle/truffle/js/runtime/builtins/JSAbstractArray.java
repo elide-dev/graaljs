@@ -46,6 +46,8 @@ import java.util.Comparator;
 import java.util.List;
 import java.util.TreeMap;
 
+import org.jspecify.annotations.Nullable;
+
 import com.oracle.truffle.api.CompilerAsserts;
 import com.oracle.truffle.api.CompilerDirectives.TruffleBoundary;
 import com.oracle.truffle.api.nodes.Node;
@@ -158,7 +160,7 @@ public abstract class JSAbstractArray extends JSNonProxy {
         arrayAccess().setHoleCount(thisObj, holeCount);
     }
 
-    public static ArrayAllocationSite arrayGetAllocationSite(JSDynamicObject thisObj) {
+    public static @Nullable ArrayAllocationSite arrayGetAllocationSite(JSDynamicObject thisObj) {
         return arrayAccess().getAllocationSite(thisObj);
     }
 
@@ -292,7 +294,7 @@ public abstract class JSAbstractArray extends JSNonProxy {
 
     @TruffleBoundary
     @Override
-    public final Object getOwnHelper(JSDynamicObject store, Object thisObj, Object key, Node encapsulatingNode) {
+    public final @Nullable Object getOwnHelper(JSDynamicObject store, Object thisObj, Object key, @Nullable Node encapsulatingNode) {
         long idx = JSRuntime.propertyKeyToArrayIndex(key);
         if (JSRuntime.isArrayIndex(idx)) {
             return getOwnHelper(store, thisObj, idx, encapsulatingNode);
@@ -302,7 +304,7 @@ public abstract class JSAbstractArray extends JSNonProxy {
 
     @TruffleBoundary
     @Override
-    public final boolean set(JSDynamicObject thisObj, Object key, Object value, Object receiver, boolean isStrict, Node encapsulatingNode) {
+    public final boolean set(JSDynamicObject thisObj, Object key, Object value, Object receiver, boolean isStrict, @Nullable Node encapsulatingNode) {
         if (receiver != thisObj) {
             return ordinarySetWithReceiver(thisObj, key, value, receiver, isStrict, encapsulatingNode);
         }
@@ -317,7 +319,7 @@ public abstract class JSAbstractArray extends JSNonProxy {
 
     @TruffleBoundary
     @Override
-    public boolean set(JSDynamicObject thisObj, long index, Object value, Object receiver, boolean isStrict, Node encapsulatingNode) {
+    public boolean set(JSDynamicObject thisObj, long index, Object value, Object receiver, boolean isStrict, @Nullable Node encapsulatingNode) {
         if (receiver != thisObj) {
             return ordinarySetWithReceiver(thisObj, Strings.fromLong(index), value, receiver, isStrict, encapsulatingNode);
         }
@@ -330,7 +332,7 @@ public abstract class JSAbstractArray extends JSNonProxy {
     }
 
     @TruffleBoundary
-    private static boolean setPropertySlow(JSDynamicObject thisObj, long index, Object value, Object receiver, boolean isStrict, Node encapsulatingNode) {
+    private static boolean setPropertySlow(JSDynamicObject thisObj, long index, Object value, Object receiver, boolean isStrict, @Nullable Node encapsulatingNode) {
         if (!JSObject.getJSContext(thisObj).getArrayPrototypeNoElementsAssumption().isValid()) {
             Boolean prototypeSetResult = setPropertyPrototypes(thisObj, index, value, receiver, isStrict, encapsulatingNode);
             if (prototypeSetResult != null) {
@@ -352,7 +354,7 @@ public abstract class JSAbstractArray extends JSNonProxy {
      *         property handles the write
      */
     @SuppressFBWarnings(value = "NP_BOOLEAN_RETURN_NULL", justification = "intentional low-risk/private-method usage of Boolean")
-    private static Boolean setPropertyPrototypes(JSDynamicObject thisObj, long index, Object value, Object receiver, boolean isStrict, Node encapsulatingNode) {
+    private static @Nullable Boolean setPropertyPrototypes(JSDynamicObject thisObj, long index, Object value, Object receiver, boolean isStrict, @Nullable Node encapsulatingNode) {
         // check prototype chain for accessors
         JSDynamicObject current = JSObject.getPrototype(thisObj);
         Object propertyName = null;
@@ -414,7 +416,7 @@ public abstract class JSAbstractArray extends JSNonProxy {
 
     @TruffleBoundary
     @Override
-    public Object getOwnHelper(JSDynamicObject store, Object thisObj, long index, Node encapsulatingNode) {
+    public @Nullable Object getOwnHelper(JSDynamicObject store, Object thisObj, long index, @Nullable Node encapsulatingNode) {
         ScriptArray array = arrayGetArrayType(store);
         if (array.hasElement(store, index)) {
             return array.getElement(store, index);
@@ -535,7 +537,7 @@ public abstract class JSAbstractArray extends JSNonProxy {
         return list;
     }
 
-    public static long toArrayLengthOrRangeError(Object obj, Node originatingNode) {
+    public static long toArrayLengthOrRangeError(Object obj, @Nullable Node originatingNode) {
         Number len = JSRuntime.toNumber(obj);
         Number len32 = JSRuntime.toUInt32(len);
         /*
@@ -546,7 +548,7 @@ public abstract class JSAbstractArray extends JSNonProxy {
         return toArrayLengthOrRangeError(numberLen, len32, originatingNode);
     }
 
-    public static long toArrayLengthOrRangeError(Number len, Number len32, Node originatingNode) {
+    public static long toArrayLengthOrRangeError(Number len, Number len32, @Nullable Node originatingNode) {
         double d32 = JSRuntime.doubleValue(len32);
         double d = JSRuntime.doubleValue(len);
 
@@ -587,12 +589,13 @@ public abstract class JSAbstractArray extends JSNonProxy {
             return success;
         }
 
-        long newLen = JSRuntime.toUInt32(descriptor.getValue());
-        Number numberLen = JSRuntime.toNumber(descriptor.getValue());
+        long newLen = JSRuntime.toUInt32(descriptor.getValueRequired());
+        Number numberLen = JSRuntime.toNumber(descriptor.getValueRequired());
         if (JSRuntime.doubleValue(numberLen) != newLen) {
             throw Errors.createRangeErrorInvalidArrayLength();
         }
         PropertyDescriptor lenDesc = getOwnProperty(thisObj, LENGTH);
+        assert lenDesc != null;
         if (newLen < getLength(thisObj) && !lenDesc.getWritable()) {
             return DefinePropertyUtil.reject(doThrow, ARRAY_LENGTH_NOT_WRITABLE);
         }
@@ -653,6 +656,7 @@ public abstract class JSAbstractArray extends JSNonProxy {
         long index = JSRuntime.toUInt32(name);
         if (index >= this.getLength(thisObj)) {
             PropertyDescriptor lenDesc = getOwnProperty(thisObj, LENGTH);
+            assert lenDesc != null;
             if (!lenDesc.getWritable()) {
                 DefinePropertyUtil.reject(doThrow, ARRAY_LENGTH_NOT_WRITABLE);
             }
@@ -708,7 +712,7 @@ public abstract class JSAbstractArray extends JSNonProxy {
     }
 
     @Override
-    public PropertyDescriptor getOwnProperty(JSDynamicObject thisObj, Object key) {
+    public @Nullable PropertyDescriptor getOwnProperty(JSDynamicObject thisObj, Object key) {
         return ordinaryGetOwnPropertyArray(thisObj, key);
     }
 
@@ -716,7 +720,7 @@ public abstract class JSAbstractArray extends JSNonProxy {
      * 9.1.5.1 OrdinaryGetOwnProperty (O, P), implemented for Arrays.
      */
     @TruffleBoundary
-    public static PropertyDescriptor ordinaryGetOwnPropertyArray(JSDynamicObject thisObj, Object key) {
+    public static @Nullable PropertyDescriptor ordinaryGetOwnPropertyArray(JSDynamicObject thisObj, Object key) {
         assert JSRuntime.isPropertyKey(key);
 
         long idx = JSRuntime.propertyKeyToArrayIndex(key);

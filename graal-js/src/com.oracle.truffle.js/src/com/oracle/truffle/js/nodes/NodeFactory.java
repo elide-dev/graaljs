@@ -44,6 +44,8 @@ import java.util.ArrayList;
 import java.util.Arrays;
 import java.util.List;
 
+import org.jspecify.annotations.Nullable;
+
 import com.oracle.js.parser.ir.Module.ImportPhase;
 import com.oracle.js.parser.ir.Module.ModuleRequest;
 import com.oracle.js.parser.ir.TypeHint;
@@ -356,7 +358,12 @@ public class NodeFactory {
         return createBinary(context, BinaryOperation.DUAL, left, right);
     }
 
-    public JavaScriptNode createBinary(JSContext context, BinaryOperation operation, JavaScriptNode left, JavaScriptNode right) {
+    public JavaScriptNode createBinary(JSContext context, BinaryOperation operation, JavaScriptNode left, @Nullable JavaScriptNode right) {
+        if (operation == BinaryOperation.INCREMENT || operation == BinaryOperation.DECREMENT) {
+            assert right == null;
+            return JSAddSubNumericUnitNode.create(left, operation == BinaryOperation.INCREMENT, false);
+        }
+        assert right != null;
         switch (operation) {
             case ADD:
                 return JSAddNode.create(left, right);
@@ -410,12 +417,6 @@ public class NodeFactory {
                 return InNode.create(left, right);
             case DUAL:
                 return DualNode.create(left, right);
-            case INCREMENT:
-                assert right == null;
-                return JSAddSubNumericUnitNode.create(left, true, false);
-            case DECREMENT:
-                assert right == null;
-                return JSAddSubNumericUnitNode.create(left, false, false);
             default:
                 throw new IllegalArgumentException();
         }
@@ -437,11 +438,11 @@ public class NodeFactory {
         return JSEqualNode.create(left, right);
     }
 
-    private static JavaScriptNode createIdenticalSpecial(JavaScriptNode left, JavaScriptNode right) {
+    private static @Nullable JavaScriptNode createIdenticalSpecial(JavaScriptNode left, JavaScriptNode right) {
         if (left instanceof TypeOfNode && right instanceof JSConstantStringNode) {
-            return JSTypeofIdenticalNode.create(((TypeOfNode) left).getOperand(), (JSConstantStringNode) right);
+            return JSTypeofIdenticalNode.create(((TypeOfNode) left).getRequiredOperand(), (JSConstantStringNode) right);
         } else if (right instanceof TypeOfNode && left instanceof JSConstantStringNode) {
-            return JSTypeofIdenticalNode.create(((TypeOfNode) right).getOperand(), (JSConstantStringNode) left);
+            return JSTypeofIdenticalNode.create(((TypeOfNode) right).getRequiredOperand(), (JSConstantStringNode) left);
         }
         return null;
     }
@@ -490,7 +491,7 @@ public class NodeFactory {
         return JSConstantNode.createNull();
     }
 
-    public IfNode createIf(JavaScriptNode condition, JavaScriptNode pass, JavaScriptNode fail) {
+    public IfNode createIf(JavaScriptNode condition, @Nullable JavaScriptNode pass, @Nullable JavaScriptNode fail) {
         return IfNode.create(condition, pass, fail);
     }
 
@@ -549,7 +550,7 @@ public class NodeFactory {
         return WhileNode.createDesugaredForAwaitOf(loopNode);
     }
 
-    public RepeatingNode createForOfRepeatingNode(JavaScriptNode iteratorNode, JavaScriptNode nextResultNode, JavaScriptNode body, JSWriteFrameSlotNode writeNextValueNode) {
+    public RepeatingNode createForOfRepeatingNode(JavaScriptNode iteratorNode, JavaScriptNode nextResultNode, JavaScriptNode body, @Nullable JSWriteFrameSlotNode writeNextValueNode) {
         return WhileNode.createForOfRepeatingNode(iteratorNode, nextResultNode, body, writeNextValueNode);
     }
 
@@ -647,19 +648,19 @@ public class NodeFactory {
         return JSReadFrameSlotNode.create(frameSlot, false);
     }
 
-    public JSWriteFrameSlotNode createWriteFrameSlot(JSFrameSlot frameSlot, ScopeFrameNode scope, JavaScriptNode rhs) {
+    public JSWriteFrameSlotNode createWriteFrameSlot(JSFrameSlot frameSlot, ScopeFrameNode scope, @Nullable JavaScriptNode rhs) {
         return JSWriteFrameSlotNode.create(frameSlot, scope, rhs, false);
     }
 
-    public JSWriteFrameSlotNode createWriteFrameSlot(JSFrameSlot frameSlot, ScopeFrameNode scope, JavaScriptNode rhs, boolean hasTemporalDeadZone) {
+    public JSWriteFrameSlotNode createWriteFrameSlot(JSFrameSlot frameSlot, ScopeFrameNode scope, @Nullable JavaScriptNode rhs, boolean hasTemporalDeadZone) {
         return JSWriteFrameSlotNode.create(frameSlot, scope, rhs, hasTemporalDeadZone);
     }
 
-    public JSWriteFrameSlotNode createWriteCurrentFrameSlot(JSFrameSlot frameSlot, JavaScriptNode rhs) {
+    public JSWriteFrameSlotNode createWriteCurrentFrameSlot(JSFrameSlot frameSlot, @Nullable JavaScriptNode rhs) {
         return JSWriteFrameSlotNode.create(frameSlot, rhs, false);
     }
 
-    public ScopeFrameNode createScopeFrame(int frameLevel, int scopeLevel, JSFrameSlot blockScopeSlot) {
+    public ScopeFrameNode createScopeFrame(int frameLevel, int scopeLevel, @Nullable JSFrameSlot blockScopeSlot) {
         return ScopeFrameNode.create(frameLevel, scopeLevel, blockScopeSlot);
     }
 
@@ -718,13 +719,17 @@ public class NodeFactory {
         return ThrowNode.create(expression, context);
     }
 
-    public JavaScriptNode createTryCatch(JSContext context, JavaScriptNode tryNode, JavaScriptNode catchBlock, JavaScriptNode writeErrorVar, BlockScopeNode blockScope,
-                    JavaScriptNode destructuring, JavaScriptNode conditionExpression) {
+    public JavaScriptNode createTryCatch(JSContext context, JavaScriptNode tryNode, JavaScriptNode catchBlock, @Nullable JavaScriptNode writeErrorVar, @Nullable BlockScopeNode blockScope,
+                    @Nullable JavaScriptNode destructuring, @Nullable JavaScriptNode conditionExpression) {
         return TryCatchNode.create(context, tryNode, catchBlock, (JSWriteFrameSlotNode) writeErrorVar, blockScope, destructuring, conditionExpression);
     }
 
     public JavaScriptNode createTryFinally(JavaScriptNode tryNode, JavaScriptNode finallyBlock) {
         return TryFinallyNode.create(tryNode, finallyBlock);
+    }
+
+    public JavaScriptNode createNoDisposeError() {
+        return DisposeResourcesWrapperNode.createNoError();
     }
 
     public JavaScriptNode createDisposeCapability() {
@@ -855,18 +860,18 @@ public class NodeFactory {
         return ReadElementNode.create(target, element, context);
     }
 
-    public WriteElementNode createWriteElementNode(JavaScriptNode targetNode, JavaScriptNode indexNode, JavaScriptNode valueNode, JSContext context, boolean isStrict) {
+    public WriteElementNode createWriteElementNode(JavaScriptNode targetNode, JavaScriptNode indexNode, @Nullable JavaScriptNode valueNode, JSContext context, boolean isStrict) {
         return WriteElementNode.create(targetNode, indexNode, valueNode, context, isStrict);
     }
 
-    public WriteElementNode createCompoundWriteElementNode(JavaScriptNode targetNode, JavaScriptNode indexNode, JavaScriptNode valueNode, JSWriteFrameSlotNode writeIndex, JSContext context,
+    public WriteElementNode createCompoundWriteElementNode(JavaScriptNode targetNode, JavaScriptNode indexNode, JavaScriptNode valueNode, @Nullable JSWriteFrameSlotNode writeIndex, JSContext context,
                     boolean isStrict) {
         return CompoundWriteElementNode.create(targetNode, indexNode, valueNode, writeIndex, context, isStrict);
     }
 
     // ##### Property nodes
 
-    public JSTargetableNode createReadProperty(JSContext context, JavaScriptNode base, TruffleString propertyName) {
+    public JSTargetableNode createReadProperty(JSContext context, @Nullable JavaScriptNode base, TruffleString propertyName) {
         return PropertyNode.createProperty(context, base, propertyName);
     }
 
@@ -874,11 +879,11 @@ public class NodeFactory {
         return PropertyNode.createProperty(context, base, propertyName, method);
     }
 
-    public WritePropertyNode createWriteProperty(JavaScriptNode target, TruffleString name, JavaScriptNode rhs, JSContext context, boolean strictMode) {
+    public WritePropertyNode createWriteProperty(@Nullable JavaScriptNode target, TruffleString name, @Nullable JavaScriptNode rhs, JSContext context, boolean strictMode) {
         return WritePropertyNode.create(target, name, rhs, context, strictMode);
     }
 
-    public WritePropertyNode createWriteProperty(JavaScriptNode target, TruffleString name, JavaScriptNode rhs, JSContext context, boolean isStrict, boolean isGlobal, boolean verifyHasProperty) {
+    public WritePropertyNode createWriteProperty(@Nullable JavaScriptNode target, TruffleString name, @Nullable JavaScriptNode rhs, JSContext context, boolean isStrict, boolean isGlobal, boolean verifyHasProperty) {
         return WritePropertyNode.create(target, name, rhs, context, isStrict, isGlobal, verifyHasProperty);
     }
 
@@ -886,7 +891,7 @@ public class NodeFactory {
         return ConstantVariableWriteNode.create(rhs, doThrow, name);
     }
 
-    public ConstantVariableWriteNode createWriteConstantVariable(JavaScriptNode rhs, boolean doThrow, Object name, JavaScriptNode tdzCheck) {
+    public ConstantVariableWriteNode createWriteConstantVariable(JavaScriptNode rhs, boolean doThrow, Object name, @Nullable JavaScriptNode tdzCheck) {
         return ConstantVariableWriteNode.create(rhs, doThrow, name, tdzCheck);
     }
 
@@ -894,14 +899,14 @@ public class NodeFactory {
         return GlobalPropertyNode.createPropertyNode(context, name);
     }
 
-    public JSTargetableNode createDeleteProperty(JavaScriptNode target, JavaScriptNode property, boolean strictMode) {
+    public JSTargetableNode createDeleteProperty(@Nullable JavaScriptNode target, JavaScriptNode property, boolean strictMode) {
         return DeletePropertyNode.create(target, property, strictMode);
     }
 
     // ##### Function nodes
 
     public FunctionRootNode createFunctionRootNode(AbstractBodyNode body, FrameDescriptor frameDescriptor, JSFunctionData functionData,
-                    SourceSection sourceSection, ScriptOrModule activeScriptOrModule, TruffleString internalFunctionName) {
+                    SourceSection sourceSection, @Nullable ScriptOrModule activeScriptOrModule, @Nullable TruffleString internalFunctionName) {
         FunctionRootNode functionRoot = FunctionRootNode.create(body, frameDescriptor, functionData, sourceSection, activeScriptOrModule, internalFunctionName);
         functionData.setRootNode(functionRoot);
 
@@ -953,14 +958,14 @@ public class NodeFactory {
     /**
      * @param functionNode used by snapshot recording.
      */
-    public JSFunctionExpressionNode createFunctionExpression(JSFunctionData function, JavaScriptRootNode functionNode, JSFrameSlot blockScopeSlot) {
+    public JSFunctionExpressionNode createFunctionExpression(JSFunctionData function, @Nullable JavaScriptRootNode functionNode, @Nullable JSFrameSlot blockScopeSlot) {
         return JSFunctionExpressionNode.create(function, blockScopeSlot);
     }
 
     /**
      * @param functionNode used by snapshot recording.
      */
-    public JSFunctionExpressionNode createFunctionExpressionLexicalThis(JSFunctionData function, JavaScriptRootNode functionNode, JSFrameSlot blockScopeSlot, JavaScriptNode thisNode) {
+    public JSFunctionExpressionNode createFunctionExpressionLexicalThis(JSFunctionData function, @Nullable JavaScriptRootNode functionNode, @Nullable JSFrameSlot blockScopeSlot, JavaScriptNode thisNode) {
         return JSFunctionExpressionNode.createLexicalThis(function, blockScopeSlot, thisNode);
     }
 
@@ -992,7 +997,7 @@ public class NodeFactory {
         return ArrayLiteralNode.createWithSpread(context, elements);
     }
 
-    public ObjectLiteralMemberNode createAccessorMember(TruffleString keyName, boolean isStatic, boolean enumerable, JavaScriptNode getter, JavaScriptNode setter) {
+    public ObjectLiteralMemberNode createAccessorMember(TruffleString keyName, boolean isStatic, boolean enumerable, @Nullable JavaScriptNode getter, @Nullable JavaScriptNode setter) {
         return ObjectLiteralNode.newAccessorMember(keyName, isStatic, enumerable, getter, setter);
     }
 
@@ -1017,7 +1022,7 @@ public class NodeFactory {
         return ObjectLiteralNode.newComputedDataMember(key, isStatic, enumerable, value, isField, isAnonymousFunctionDefinition);
     }
 
-    public ObjectLiteralMemberNode createComputedAccessorMember(JavaScriptNode key, boolean isStatic, boolean enumerable, JavaScriptNode getter, JavaScriptNode setter) {
+    public ObjectLiteralMemberNode createComputedAccessorMember(JavaScriptNode key, boolean isStatic, boolean enumerable, @Nullable JavaScriptNode getter, @Nullable JavaScriptNode setter) {
         return ObjectLiteralNode.newComputedAccessorMember(key, isStatic, enumerable, getter, setter);
     }
 
@@ -1033,9 +1038,9 @@ public class NodeFactory {
         return DecoratorListEvaluationNode.create(decorators);
     }
 
-    public JavaScriptNode createClassDefinition(JSContext context, JSFunctionExpressionNode constructorFunction, JavaScriptNode classHeritage, ObjectLiteralMemberNode[] members,
-                    JSWriteFrameSlotNode writeClassBinding, JSWriteFrameSlotNode writeInternalConstructorBrand, JavaScriptNode classDecorators, JavaScriptNode[] memberDecorators,
-                    TruffleString className, int instanceFieldCount, int staticFieldCount, boolean hasPrivateInstanceMethods, boolean hasInstanceFieldsOrAccessors, JSFrameSlot blockScopeSlot) {
+    public JavaScriptNode createClassDefinition(JSContext context, JSFunctionExpressionNode constructorFunction, @Nullable JavaScriptNode classHeritage, ObjectLiteralMemberNode[] members,
+                    @Nullable JSWriteFrameSlotNode writeClassBinding, @Nullable JSWriteFrameSlotNode writeInternalConstructorBrand, @Nullable JavaScriptNode classDecorators, @Nullable JavaScriptNode @Nullable [] memberDecorators,
+                    @Nullable TruffleString className, int instanceFieldCount, int staticFieldCount, boolean hasPrivateInstanceMethods, boolean hasInstanceFieldsOrAccessors, @Nullable JSFrameSlot blockScopeSlot) {
         return ClassDefinitionNode.create(context, constructorFunction, classHeritage, members,
                         writeClassBinding, writeInternalConstructorBrand, className, classDecorators, memberDecorators,
                         instanceFieldCount, staticFieldCount, hasPrivateInstanceMethods, hasInstanceFieldsOrAccessors, blockScopeSlot);
@@ -1079,7 +1084,7 @@ public class NodeFactory {
     // ##### Generator nodes
 
     public JavaScriptNode createYield(JSContext context, JSFrameSlot stateSlot, JavaScriptNode expression, JavaScriptNode yieldValue, boolean yieldStar,
-                    ReturnNode returnNode, JSWriteFrameSlotNode writeYieldResultNode) {
+                    ReturnNode returnNode, @Nullable JSWriteFrameSlotNode writeYieldResultNode) {
         if (yieldStar) {
             return YieldNode.createYieldStar(context, stateSlot.getIndex(), expression, yieldValue, returnNode, writeYieldResultNode);
         } else {
@@ -1102,12 +1107,12 @@ public class NodeFactory {
         return AsyncFunctionBodyNode.create(context, body, writeAsyncContext, readAsyncContext, writeAsyncResult, functionSourceSection, functionName, activeScriptOrModule);
     }
 
-    public JavaScriptNode createGeneratorBody(JSContext context, JavaScriptNode body, JSWriteFrameSlotNode writeYieldValue, JSReadFrameSlotNode readYieldResult,
+    public JavaScriptNode createGeneratorBody(JSContext context, JavaScriptNode body, JSWriteFrameSlotNode writeYieldValue, @Nullable JSReadFrameSlotNode readYieldResult,
                     SourceSection functionSourceSection, TruffleString functionName, ScriptOrModule activeScriptOrModule) {
         return GeneratorBodyNode.create(context, body, writeYieldValue, readYieldResult, functionSourceSection, functionName, activeScriptOrModule);
     }
 
-    public JavaScriptNode createAsyncGeneratorBody(JSContext context, JavaScriptNode body, JSWriteFrameSlotNode writeYieldValue, JSReadFrameSlotNode readYieldResult,
+    public JavaScriptNode createAsyncGeneratorBody(JSContext context, JavaScriptNode body, JSWriteFrameSlotNode writeYieldValue, @Nullable JSReadFrameSlotNode readYieldResult,
                     JSWriteFrameSlotNode writeAsyncContext, JSReadFrameSlotNode readAsyncContext,
                     SourceSection functionSourceSection, TruffleString functionName, ScriptOrModule activeScriptOrModule) {
         return AsyncGeneratorBodyNode.create(context, body, writeYieldValue, readYieldResult, writeAsyncContext, readAsyncContext, functionSourceSection, functionName, activeScriptOrModule);
@@ -1125,12 +1130,12 @@ public class NodeFactory {
         return GeneratorExprBlockNode.create(statements, stateSlot.getIndex());
     }
 
-    public JavaScriptNode createBlockScope(JavaScriptNode block, JSFrameSlot blockScopeSlot, FrameDescriptor blockFrameDescriptor, JSFrameSlot parentSlot,
+    public JavaScriptNode createBlockScope(@Nullable JavaScriptNode block, JSFrameSlot blockScopeSlot, FrameDescriptor blockFrameDescriptor, JSFrameSlot parentSlot,
                     boolean functionBlock, boolean captureFunctionFrame, boolean generatorFunctionBlock, boolean hasParentBlock, int frameStart, int frameEnd) {
         return BlockScopeNode.create(block, blockScopeSlot, blockFrameDescriptor, parentSlot, functionBlock, captureFunctionFrame, generatorFunctionBlock, hasParentBlock, frameStart, frameEnd);
     }
 
-    public JavaScriptNode createVirtualBlockScope(JavaScriptNode block, int start, int end) {
+    public JavaScriptNode createVirtualBlockScope(@Nullable JavaScriptNode block, int start, int end) {
         return BlockScopeNode.createVirtual(block, start, end);
     }
 
@@ -1354,7 +1359,7 @@ public class NodeFactory {
         return ReadImportBindingNode.create(readLocal);
     }
 
-    public JavaScriptNode createImportCall(JSContext context, ImportPhase phase, JavaScriptNode argument, JavaScriptNode options, ScriptOrModule activeScriptOrModule) {
+    public JavaScriptNode createImportCall(JSContext context, ImportPhase phase, JavaScriptNode argument, @Nullable JavaScriptNode options, ScriptOrModule activeScriptOrModule) {
         return ImportCallNode.create(context, phase, argument, options, activeScriptOrModule);
     }
 
@@ -1362,7 +1367,7 @@ public class NodeFactory {
         return ResolveSourceImportNode.create(context, moduleNode, moduleRequest, writeLocalNode);
     }
 
-    public JavaScriptNode createRestObject(JSContext context, JavaScriptNode source, JavaScriptNode excludedNames) {
+    public JavaScriptNode createRestObject(JSContext context, JavaScriptNode source, @Nullable JavaScriptNode excludedNames) {
         JavaScriptNode restObj = ObjectLiteralNode.create(context, ObjectLiteralMemberNode.EMPTY);
         return RestObjectNode.create(context, restObj, source, excludedNames);
     }
@@ -1379,7 +1384,7 @@ public class NodeFactory {
         return PrivateFieldGetNode.create(target, key, context, keyName);
     }
 
-    public JavaScriptNode createPrivateFieldSet(JSContext context, JavaScriptNode targetNode, JavaScriptNode keyNode, JavaScriptNode valueNode, JavaScriptNode brandNode, TruffleString keyName) {
+    public JavaScriptNode createPrivateFieldSet(JSContext context, JavaScriptNode targetNode, JavaScriptNode keyNode, JavaScriptNode valueNode, @Nullable JavaScriptNode brandNode, TruffleString keyName) {
         return PrivateFieldSetNode.create(targetNode, keyNode, valueNode, brandNode, context, keyName);
     }
 
@@ -1391,7 +1396,7 @@ public class NodeFactory {
         return ObjectLiteralNode.newPrivateMethodMember(privateName, isStatic, valueNode, writePrivateNode);
     }
 
-    public ObjectLiteralMemberNode createPrivateAccessorMember(boolean isStatic, JavaScriptNode getterNode, JavaScriptNode setterNode, JSWriteFrameSlotNode writePrivateNode) {
+    public ObjectLiteralMemberNode createPrivateAccessorMember(boolean isStatic, @Nullable JavaScriptNode getterNode, @Nullable JavaScriptNode setterNode, JSWriteFrameSlotNode writePrivateNode) {
         return ObjectLiteralNode.newPrivateAccessorMember(isStatic, getterNode, setterNode, writePrivateNode);
     }
 

@@ -45,6 +45,8 @@ import static com.oracle.truffle.js.runtime.builtins.JSAbstractArray.arraySetHol
 
 import java.util.List;
 
+import org.jspecify.annotations.Nullable;
+
 import com.oracle.truffle.api.nodes.Node;
 import com.oracle.truffle.js.runtime.Errors;
 import com.oracle.truffle.js.runtime.JSConfig;
@@ -137,7 +139,7 @@ public final class HolesObjectArray extends AbstractContiguousObjectArray {
     }
 
     @Override
-    public int prepareInBounds(JSDynamicObject object, int index, Node node, SetSupportedProfileAccess profile) {
+    public int prepareInBounds(JSDynamicObject object, int index, @Nullable Node node, SetSupportedProfileAccess profile) {
         return prepareInBoundsHoles(object, index, node, profile);
     }
 
@@ -147,7 +149,7 @@ public final class HolesObjectArray extends AbstractContiguousObjectArray {
     }
 
     @Override
-    public int prepareSupported(JSDynamicObject object, int index, Node node, SetSupportedProfileAccess profile) {
+    public int prepareSupported(JSDynamicObject object, int index, @Nullable Node node, SetSupportedProfileAccess profile) {
         return prepareSupportedHoles(object, index, node, profile);
     }
 
@@ -161,7 +163,7 @@ public final class HolesObjectArray extends AbstractContiguousObjectArray {
     }
 
     @Override
-    public HolesObjectArray toHoles(JSDynamicObject object, long index, Object value) {
+    public HolesObjectArray toHoles(JSDynamicObject object, long index, @Nullable Object value) {
         return this;
     }
 

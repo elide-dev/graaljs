@@ -95,6 +95,8 @@ public abstract class ExportValueNode extends JavaScriptBaseNode {
         return function;
     }
 
+    // Interop specialization distinguishes Truffle objects from other Java values.
+    @SuppressWarnings("TruffleDeclaredType")
     @Specialization(guards = {"bindFunctions", "!isUndefined(thiz)", "!isInteropCompletePromises() || !isAsyncFunction(function)"})
     protected static TruffleObject doBindUnboundFunction(JSFunctionObject.Unbound function, Object thiz, @SuppressWarnings("unused") boolean bindFunctions) {
         return new InteropBoundFunction(function, thiz);
@@ -105,6 +107,8 @@ public abstract class ExportValueNode extends JavaScriptBaseNode {
         return function;
     }
 
+    // Interop specialization distinguishes Truffle objects from other Java values.
+    @SuppressWarnings("TruffleDeclaredType")
     @Specialization(guards = {"isInteropCompletePromises()", "isAsyncFunction(function)"})
     protected static TruffleObject doAsyncFunction(JSFunctionObject function, @SuppressWarnings("unused") Object thiz, @SuppressWarnings("unused") boolean bindFunctions) {
         return new InteropAsyncFunction(function);
@@ -155,6 +159,8 @@ public abstract class ExportValueNode extends JavaScriptBaseNode {
         return value;
     }
 
+    // Interop specialization distinguishes Truffle objects from other Java values.
+    @SuppressWarnings("TruffleDeclaredType")
     @Specialization(guards = {"!isJSFunction(value)", "!isSafeInteger(value)"}, replaces = "doObject")
     protected static TruffleObject doTruffleObject(TruffleObject value, @SuppressWarnings("unused") Object thiz, @SuppressWarnings("unused") boolean bindFunctions) {
         return value;
@@ -163,7 +169,7 @@ public abstract class ExportValueNode extends JavaScriptBaseNode {
     @TruffleBoundary
     @Specialization(guards = {"!isTruffleObject(value)", "!isString(value)", "!isBoolean(value)", "!isNumberDouble(value)", "!isNumberLong(value)", "!isNumberInteger(value)"})
     protected static Object doOther(Object value, @SuppressWarnings("unused") Object thiz, @SuppressWarnings("unused") boolean bindFunctions) {
-        throw Errors.createTypeErrorFormat("Cannot convert to TruffleObject: %s", value == null ? null : value.getClass().getTypeName());
+        throw Errors.createTypeErrorFormat("Cannot convert to TruffleObject: %s", value == null ? "null" : value.getClass().getTypeName());
     }
 
     @NeverDefault
@@ -171,6 +177,8 @@ public abstract class ExportValueNode extends JavaScriptBaseNode {
         return ExportValueNodeGen.create();
     }
 
+    // Factory for explicit uncached use by callers without an AST.
+    @SuppressWarnings("TruffleUncachedOnFastPath")
     public static ExportValueNode getUncached() {
         return ExportValueNodeGen.getUncached();
     }

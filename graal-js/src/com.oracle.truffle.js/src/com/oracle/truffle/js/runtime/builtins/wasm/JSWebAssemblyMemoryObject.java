@@ -43,6 +43,8 @@ package com.oracle.truffle.js.runtime.builtins.wasm;
 import java.nio.ByteBuffer;
 import java.util.concurrent.atomic.AtomicInteger;
 
+import org.jspecify.annotations.Nullable;
+
 import com.oracle.truffle.api.CompilerDirectives.TruffleBoundary;
 import com.oracle.truffle.api.exception.AbstractTruffleException;
 import com.oracle.truffle.api.interop.InteropException;
@@ -67,7 +69,7 @@ public final class JSWebAssemblyMemoryObject extends JSNonProxyObject {
     public static final HiddenKey MEMORY_OBJECT_ID = new HiddenKey("WebAssembly.Memory");
 
     private final Object wasmMemory;
-    private JSArrayBufferObject bufferObject;
+    private @Nullable JSArrayBufferObject bufferObject;
     private final boolean shared;
     private final long maximum;
     private final boolean addressType64;

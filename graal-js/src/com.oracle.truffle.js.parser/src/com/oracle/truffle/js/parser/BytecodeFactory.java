@@ -47,6 +47,8 @@ import java.util.function.BiConsumer;
 import java.util.function.Function;
 import java.util.stream.IntStream;
 
+import org.jspecify.annotations.Nullable;
+
 import com.oracle.js.parser.ir.Module.ImportPhase;
 import com.oracle.js.parser.ir.Module.ModuleRequest;
 import com.oracle.js.parser.ir.TypeHint;
@@ -100,6 +102,12 @@ public final class BytecodeFactory {
     static boolean UseTeeLocal = false;
 
     private BytecodeFactory() {
+    }
+
+    // Generated builders allow absent local metadata, but their signatures lack nullness annotations.
+    @SuppressWarnings("NullAway")
+    static BytecodeLocal createLocal(JSBytecodeRootNodeGen.Builder b, String name) {
+        return b.createLocal(name, null);
     }
 
     record SpreadExpr(ParseResult.Expr delegate) implements ParseResult.Expr {
@@ -234,7 +242,15 @@ public final class BytecodeFactory {
         };
     }
 
-    public ParseResult.Expr createBinary(BinaryOperation operation, ParseResult.Expr left, ParseResult.Expr right) {
+    public ParseResult.Expr createBinary(BinaryOperation operation, ParseResult.Expr left, ParseResult.@Nullable Expr right) {
+        if (operation == BinaryOperation.INCREMENT || operation == BinaryOperation.DECREMENT) {
+            return b -> {
+                b.beginAddSubNumericUnit(operation == BinaryOperation.INCREMENT, false);
+                left.accept(b);
+                b.endAddSubNumericUnit();
+            };
+        }
+        assert right != null;
         switch (operation) {
             case ADD:
                 return b -> {
@@ -433,18 +449,6 @@ public final class BytecodeFactory {
                 });
             case DUAL:
                 return createDual(left, right);
-            case INCREMENT:
-                return b -> {
-                    b.beginAddSubNumericUnit(true, false);
-                    left.accept(b);
-                    b.endAddSubNumericUnit();
-                };
-            case DECREMENT:
-                return b -> {
-                    b.beginAddSubNumericUnit(false, false);
-                    left.accept(b);
-                    b.endAddSubNumericUnit();
-                };
             default:
                 throw new IllegalArgumentException();
         }
@@ -511,7 +515,7 @@ public final class BytecodeFactory {
         return ParseResult.Expr.ofConstant(b -> b.emitLoadNull(), null);
     }
 
-    public ParseResult.Expr createIf(ParseResult.Expr condition, ParseResult.Expr pass, ParseResult.Expr fail) {
+    public ParseResult.Expr createIf(ParseResult.Expr condition, ParseResult.Expr pass, ParseResult.@Nullable Expr fail) {
         if (fail == null) {
             return new ParseResult.Expr() {
                 @Override
@@ -677,7 +681,7 @@ public final class BytecodeFactory {
             b.beginBlock();
             BytecodeLocal blockScopeLocal = blockScopeSlot.getBytecodeLocal();
 
-            BytecodeLocal outerPrevScopeLocal = b.createLocal("(outer-prev-scope)", null);
+            BytecodeLocal outerPrevScopeLocal = createLocal(b, "(outer-prev-scope)");
             b.beginStoreLocal(outerPrevScopeLocal);
             b.emitLoadLocal(blockScopeSlot.getBytecodeLocal());
             b.endStoreLocal();
@@ -694,7 +698,7 @@ public final class BytecodeFactory {
             createConstantBoolean(true).accept(b);
             b.beginBlock(); // while
 
-            BytecodeLocal prevScopeLocal = b.createLocal("(prev-scope)", null);
+            BytecodeLocal prevScopeLocal = createLocal(b, "(prev-scope)");
             b.beginStoreLocal(prevScopeLocal);
             b.emitLoadLocal(blockScopeSlot.getBytecodeLocal());
             b.endStoreLocal();
@@ -753,7 +757,7 @@ public final class BytecodeFactory {
             setter.accept(target, label);
             BreakTarget semanticTarget = target.getTarget();
             String debugDesc = "(label:" + Objects.requireNonNullElse(semanticTarget.getLabel(), semanticTarget instanceof ContinueTarget ? "loop" : "switch") + ")";
-            BytecodeLocal tempLocal = b.createLocal(debugDesc, null);
+            BytecodeLocal tempLocal = createLocal(b, debugDesc);
             try {
                 b.beginStoreLocal(tempLocal);
                 block.accept(b);
@@ -930,7 +934,7 @@ public final class BytecodeFactory {
         return emitTeeLocal(frameSlot, rhs);
     }
 
-    public record LoadScopeFrame(int frameLevel, int scopeLevel, JSFrameSlot blockScopeSlot, ParseResult.Expr loadScope) implements ParseResult.Expr {
+    public record LoadScopeFrame(int frameLevel, int scopeLevel, @Nullable JSFrameSlot blockScopeSlot, ParseResult.@Nullable Expr loadScope) implements ParseResult.Expr {
 
         private static final LoadScopeFrame CURRENT = new LoadScopeFrame(0, 0, null, null);
 
@@ -944,7 +948,7 @@ public final class BytecodeFactory {
         }
     }
 
-    public LoadScopeFrame createScopeFrame(int frameLevel, int scopeLevel, JSFrameSlot blockScopeSlot) {
+    public LoadScopeFrame createScopeFrame(int frameLevel, int scopeLevel, @Nullable JSFrameSlot blockScopeSlot) {
         if (frameLevel == 0) {
             if (scopeLevel == 0) {
                 if (blockScopeSlot != null) {
@@ -976,6 +980,7 @@ public final class BytecodeFactory {
                 b.beginGetScopeLocal(ScopeFrameNode.PARENT_SCOPE_SLOT_INDEX);
             }
             if (frameLevel == 0) {
+                assert blockScopeSlot != null;
                 b.emitLoadLocal(blockScopeSlot.getBytecodeLocal());
             } else {
                 b.emitGetEnclosingFunctionScope(frameLevel);
@@ -1103,9 +1108,9 @@ public final class BytecodeFactory {
         };
     }
 
-    public ParseResult.Void createTryCatch(ParseResult.Void tryNode, ParseResult.Void catchBlock, ParseResult.Void writeErrorVar,
+    public ParseResult.Void createTryCatch(ParseResult.Void tryNode, ParseResult.Void catchBlock, ParseResult.@Nullable Void writeErrorVar,
                     Function<ParseResult.Void, ParseResult.Void> blockScope,
-                    ParseResult.Void destructuring, ParseResult.Expr conditionExpression) {
+                    ParseResult.@Nullable Void destructuring, ParseResult.@Nullable Expr conditionExpression) {
         ParseResult.Void catchHandler = blockScope.apply(b -> {
             b.beginBlock();
             if (writeErrorVar != null) {
@@ -1264,7 +1269,7 @@ public final class BytecodeFactory {
         };
     }
 
-    public ParseResult.Expr createDirectEvalCall(Object currEnv, JSFrameSlot blockScopeSlot, ParseResult.Expr function, ParseResult.Expr receiver, ParseResult.Expr thisNode,
+    public ParseResult.Expr createDirectEvalCall(Object currEnv, @Nullable JSFrameSlot blockScopeSlot, ParseResult.Expr function, ParseResult.Expr receiver, ParseResult.Expr thisNode,
                     ParseResult.Expr[] arguments) {
         return b -> {
             b.beginDirectEvalCall(currEnv);
@@ -1778,7 +1783,7 @@ public final class BytecodeFactory {
         return body;
     }
 
-    public JSFunctionExpressionNode createFunctionExpression(JSFunctionData function, JavaScriptRootNode functionNode, JSFrameSlot blockScopeSlot) {
+    public JSFunctionExpressionNode createFunctionExpression(JSFunctionData function, @Nullable JavaScriptRootNode functionNode, @Nullable JSFrameSlot blockScopeSlot) {
         return JSFunctionExpressionNode.create(function, blockScopeSlot);
     }
 
@@ -1845,14 +1850,15 @@ public final class BytecodeFactory {
         };
     }
 
-    private static ParseResult.Expr createConstantArray(ParseResult.Expr[] elements) {
+    private static ParseResult.@Nullable Expr createConstantArray(ParseResult.Expr[] elements) {
         Object[] values = new Object[elements.length];
         for (int i = 0; i < elements.length; i++) {
             ParseResult.Expr element = elements[i];
             if (!element.isConstant()) {
                 return null;
             }
-            values[i] = element.constantValue();
+            // JS null is represented by Null.instance. Holes use createHolesArrayLiteral.
+            values[i] = Objects.requireNonNull(element.constantValue());
         }
         ArrayContentType type = ArrayLiteralNode.identifyPrimitiveContentType(values, true);
         if (type == ArrayContentType.Byte) {
@@ -1897,7 +1903,7 @@ public final class BytecodeFactory {
         };
     }
 
-    public ParseResult.Expr createFunctionCreate(JSFunctionData constructorFunctionData, ParseResult.Expr prototype, ParseResult.Expr scope) {
+    public ParseResult.Expr createFunctionCreate(JSFunctionData constructorFunctionData, ParseResult.Expr prototype, ParseResult.@Nullable Expr scope) {
         return (b) -> {
             b.beginFunctionCreate(constructorFunctionData);
             prototype.accept(b);
@@ -2168,7 +2174,7 @@ public final class BytecodeFactory {
                     ParseResult.Expr asyncContextNode) {
         return b -> {
             b.beginBlock();
-            BytecodeLocal completionLocal = b.createLocal("(async-yieldstar-completion)", null);
+            BytecodeLocal completionLocal = createLocal(b, "(async-yieldstar-completion)");
 
             b.beginStoreLocal(completionLocal);
             createAsyncGeneratorSuspendYield(yieldedValue, asyncContextNode).accept(b);
@@ -2282,11 +2288,11 @@ public final class BytecodeFactory {
          */
         return (b) -> {
             b.beginBlock();
-            BytecodeLocal iteratorLocal = b.createLocal("(yieldstar-iterator)", null);
-            BytecodeLocal innerResultLocal = b.createLocal("(yieldstar-inner-result)", null);
-            BytecodeLocal completionLocal = b.createLocal("(yieldstar-completion)", null);
-            BytecodeLocal resultLocal = b.createLocal("(yieldstar-result)", null);
-            BytecodeLocal methodLocal = b.createLocal("(yieldstar-method)", null);
+            BytecodeLocal iteratorLocal = createLocal(b, "(yieldstar-iterator)");
+            BytecodeLocal innerResultLocal = createLocal(b, "(yieldstar-inner-result)");
+            BytecodeLocal completionLocal = createLocal(b, "(yieldstar-completion)");
+            BytecodeLocal resultLocal = createLocal(b, "(yieldstar-result)");
+            BytecodeLocal methodLocal = createLocal(b, "(yieldstar-method)");
 
             emitStoreLocal(iteratorLocal, b2 -> {
                 b2.beginGetIterator();
@@ -2405,7 +2411,7 @@ public final class BytecodeFactory {
     public ParseResult.Expr createYield(ParseResult.Expr expression, ParseResult.Expr generatorObject) {
         return (b) -> {
             b.beginBlock();
-            var completionLocal = b.createLocal("(yield-completion)", null);
+            var completionLocal = createLocal(b, "(yield-completion)");
             b.beginStoreLocal(completionLocal);
             b.beginGeneratorSuspendYield();
             generatorObject.accept(b);
@@ -2443,8 +2449,8 @@ public final class BytecodeFactory {
                     ParseResult.Expr asyncContextNode) {
         return b -> {
             b.beginBlock();
-            BytecodeLocal completionLocal = b.createLocal("(async-yield-completion)", null);
-            BytecodeLocal resultLocal = b.createLocal("(async-yield-result)", null);
+            BytecodeLocal completionLocal = createLocal(b, "(async-yield-completion)");
+            BytecodeLocal resultLocal = createLocal(b, "(async-yield-result)");
 
             b.beginStoreLocal(completionLocal);
             createAsyncGeneratorSuspendYield(createAwait(expression, asyncContextNode), asyncContextNode).accept(b);
@@ -2470,14 +2476,14 @@ public final class BytecodeFactory {
     public ParseResult.Expr createAsyncGeneratorYieldStar(JSContext context, ParseResult.Expr expression, ParseResult.Expr asyncContextNode) {
         return b -> {
             b.beginBlock();
-            BytecodeLocal iteratorLocal = b.createLocal("(async-yieldstar-iterator)", null);
-            BytecodeLocal receivedLocal = b.createLocal("(async-yieldstar-received)", null);
-            BytecodeLocal finishedLocal = b.createLocal("(async-yieldstar-finished)", null);
-            BytecodeLocal resultLocal = b.createLocal("(async-yieldstar-result)", null);
-            BytecodeLocal iteratorObjectLocal = b.createLocal("(async-yieldstar-iterator-object)", null);
-            BytecodeLocal methodLocal = b.createLocal("(async-yieldstar-method)", null);
-            BytecodeLocal innerResultLocal = b.createLocal("(async-yieldstar-inner-result)", null);
-            BytecodeLocal callSucceededLocal = b.createLocal("(async-yieldstar-call-succeeded)", null);
+            BytecodeLocal iteratorLocal = createLocal(b, "(async-yieldstar-iterator)");
+            BytecodeLocal receivedLocal = createLocal(b, "(async-yieldstar-received)");
+            BytecodeLocal finishedLocal = createLocal(b, "(async-yieldstar-finished)");
+            BytecodeLocal resultLocal = createLocal(b, "(async-yieldstar-result)");
+            BytecodeLocal iteratorObjectLocal = createLocal(b, "(async-yieldstar-iterator-object)");
+            BytecodeLocal methodLocal = createLocal(b, "(async-yieldstar-method)");
+            BytecodeLocal innerResultLocal = createLocal(b, "(async-yieldstar-inner-result)");
+            BytecodeLocal callSucceededLocal = createLocal(b, "(async-yieldstar-call-succeeded)");
 
             emitStoreLocal(iteratorLocal, createGetAsyncIterator(expression)).acceptVoid(b);
             emitStoreLocal(receivedLocal, createNormalCompletion(createConstantUndefined())).acceptVoid(b);
@@ -2614,7 +2620,7 @@ public final class BytecodeFactory {
     public ParseResult.Expr createGeneratorBody(ParseResult.Expr body, ParseResult.Expr generatorObject) {
         return b -> {
             b.beginBlock();
-            BytecodeLocal generatorLocal = b.createLocal("(generator)", null);
+            BytecodeLocal generatorLocal = createLocal(b, "(generator)");
             b.beginStoreLocal(generatorLocal);
             generatorObject.accept(b);
             b.endStoreLocal();
@@ -2647,7 +2653,7 @@ public final class BytecodeFactory {
     public ParseResult.Expr createAsyncGeneratorBody(ParseResult.Expr body, JSFrameSlot asyncContextSlot) {
         return b -> {
             b.beginBlock();
-            BytecodeLocal generatorLocal = b.createLocal("(async-generator)", null);
+            BytecodeLocal generatorLocal = createLocal(b, "(async-generator)");
             b.beginStoreLocal(generatorLocal);
             b.emitNewAsyncGeneratorObject();
             b.endStoreLocal();
@@ -2788,7 +2794,7 @@ public final class BytecodeFactory {
         return createAsyncIteratorNext(readIterator, null, asyncContextNode);
     }
 
-    private ParseResult.Expr createAsyncIteratorNext(ParseResult.Expr readIterator, ParseResult.Expr value, ParseResult.Expr asyncContextNode) {
+    private ParseResult.Expr createAsyncIteratorNext(ParseResult.Expr readIterator, ParseResult.@Nullable Expr value, ParseResult.Expr asyncContextNode) {
         // Synchronous IteratorNext checks the result too early for async iteration.
         ParseResult.Expr next = createIteratorNextMethod(readIterator);
         ParseResult.Expr target = createIteratorObject(readIterator);
@@ -2813,11 +2819,11 @@ public final class BytecodeFactory {
                     ParseResult.Expr asyncContextNode) {
         return b -> {
             b.beginBlock();
-            BytecodeLocal closeOnExitLocal = b.createLocal("(async-iterator-close-on-exit)", null);
-            BytecodeLocal errorLocal = b.createLocal("(async-iterator-close-error)", null);
-            BytecodeLocal iteratorObjectLocal = b.createLocal("(async-iterator-close-object)", null);
-            BytecodeLocal methodLocal = b.createLocal("(async-iterator-close-method)", null);
-            BytecodeLocal innerResultLocal = b.createLocal("(async-iterator-close-result)", null);
+            BytecodeLocal closeOnExitLocal = createLocal(b, "(async-iterator-close-on-exit)");
+            BytecodeLocal errorLocal = createLocal(b, "(async-iterator-close-error)");
+            BytecodeLocal iteratorObjectLocal = createLocal(b, "(async-iterator-close-object)");
+            BytecodeLocal methodLocal = createLocal(b, "(async-iterator-close-method)");
+            BytecodeLocal innerResultLocal = createLocal(b, "(async-iterator-close-result)");
 
             ParseResult.Void closeIterator = b2 -> {
                 b2.beginIfThen();
@@ -2875,7 +2881,7 @@ public final class BytecodeFactory {
         if (arrayDestructuring) {
             return (b) -> {
                 b.beginBlock();
-                BytecodeLocal closeOnExit = b.createLocal("(iterator-close-on-exit)", null);
+                BytecodeLocal closeOnExit = createLocal(b, "(iterator-close-on-exit)");
                 emitStoreLocal(closeOnExit, createConstantBoolean(true)).acceptVoid(b);
                 b.beginTryFinally(() -> {
                     b.beginIfThen();
@@ -2917,7 +2923,7 @@ public final class BytecodeFactory {
         }
         return (b) -> {
             b.beginBlock();
-            BytecodeLocal closeOnExit = b.createLocal("(iterator-close-on-exit)", null);
+            BytecodeLocal closeOnExit = createLocal(b, "(iterator-close-on-exit)");
             emitStoreLocal(closeOnExit, createConstantBoolean(true)).acceptVoid(b);
             b.beginTryFinally(() -> {
                 b.beginIfThen();
@@ -3282,7 +3288,7 @@ public final class BytecodeFactory {
         };
     }
 
-    public ParseResult.Expr createImportCall(ImportPhase phase, ParseResult.Expr argument, ParseResult.Expr options, ScriptOrModule activeScriptOrModule) {
+    public ParseResult.Expr createImportCall(ImportPhase phase, ParseResult.Expr argument, ParseResult.@Nullable Expr options, ScriptOrModule activeScriptOrModule) {
         ParseResult.Expr optionsNode = options != null ? options : ParseResult.undefined();
         return b -> {
             b.beginImportCall(phase, activeScriptOrModule);
@@ -3300,7 +3306,7 @@ public final class BytecodeFactory {
         };
     }
 
-    public ParseResult.Expr createRestObject(ParseResult.Expr source, ParseResult.Expr excludedNames) {
+    public ParseResult.Expr createRestObject(ParseResult.Expr source, ParseResult.@Nullable Expr excludedNames) {
         return b -> {
             if (excludedNames == null) {
                 b.beginRestObject();
@@ -3398,7 +3404,7 @@ public final class BytecodeFactory {
         };
     }
 
-    public ParseResult.Expr createApplyClassDecorators(TruffleString className, ParseResult.Expr constructor, ParseResult.Expr decorators, ParseResult.Expr extraInitializers,
+    public ParseResult.Expr createApplyClassDecorators(@Nullable TruffleString className, ParseResult.Expr constructor, ParseResult.Expr decorators, ParseResult.Expr extraInitializers,
                     ParseResult.Expr metadata) {
         return b -> {
             b.beginApplyClassDecorators();
@@ -3446,7 +3452,7 @@ public final class BytecodeFactory {
         };
     }
 
-    public ParseResult.Expr createPrivateFieldSet(ParseResult.Expr target, ParseResult.Expr key, ParseResult.Expr value, ParseResult.Expr brand, TruffleString keyName) {
+    public ParseResult.Expr createPrivateFieldSet(ParseResult.Expr target, ParseResult.Expr key, ParseResult.Expr value, ParseResult.@Nullable Expr brand, TruffleString keyName) {
         if (brand != null) {
             return b -> {
                 b.beginPrivateAccessorSet(keyName);

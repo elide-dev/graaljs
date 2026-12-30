@@ -44,6 +44,9 @@ import java.util.AbstractMap;
 import java.util.ArrayList;
 import java.util.List;
 import java.util.Map;
+import java.util.Objects;
+
+import org.jspecify.annotations.Nullable;
 
 import com.oracle.js.parser.ir.Block;
 import com.oracle.js.parser.ir.Expression;
@@ -66,19 +69,19 @@ class ParserContextFunctionNode extends ParserContextBaseNode {
     private final TruffleString name;
 
     /** Function identifier node */
-    private final IdentNode ident;
+    private final @Nullable IdentNode ident;
 
     /** Line number for function declaration */
     private final int line;
 
-    private final Scope parentScope;
+    private final @Nullable Scope parentScope;
 
     /** List of parameter identifiers (for simple and rest parameters). */
-    private List<IdentNode> parameters;
+    private @Nullable List<IdentNode> parameters;
     /** Optional parameter initialization block (replaces parameter list). */
-    private ParserContextBlockNode parameterBlock;
+    private @Nullable ParserContextBlockNode parameterBlock;
     /** Function body (i.e. var declaration) scope. */
-    private Scope bodyScope;
+    private @Nullable Scope bodyScope;
 
     /** Token for function start */
     private final long token;
@@ -87,11 +90,11 @@ class ParserContextFunctionNode extends ParserContextBaseNode {
     private long lastToken;
 
     /** Opaque node for parser end state, see {@link Parser} */
-    private Object endParserState;
+    private @Nullable Object endParserState;
 
     private int length;
     private int parameterCount;
-    private IdentNode duplicateParameterBinding;
+    private @Nullable IdentNode duplicateParameterBinding;
     private boolean simpleParameterList = true;
     private boolean hasParameterExpressions;
     private boolean containsDefaultParameter;
@@ -103,11 +106,11 @@ class ParserContextFunctionNode extends ParserContextBaseNode {
     private boolean coverArrowHead;
     private long yieldOrAwaitInParameters;
 
-    private Module module;
-    private TruffleString internalName;
+    private @Nullable Module module;
+    private @Nullable TruffleString internalName;
 
-    private List<Map.Entry<VarNode, Scope>> hoistedVarDeclarations;
-    private List<Map.Entry<VarNode, Scope>> hoistableBlockFunctionDeclarations;
+    private @Nullable List<Map.Entry<VarNode, Scope>> hoistedVarDeclarations;
+    private @Nullable List<Map.Entry<VarNode, Scope>> hoistableBlockFunctionDeclarations;
 
     /**
      * @param token The token for the function
@@ -117,8 +120,8 @@ class ParserContextFunctionNode extends ParserContextBaseNode {
      * @param parameters The parameters of the function
      * @param parentScope The parent scope
      */
-    ParserContextFunctionNode(final long token, final IdentNode ident, final TruffleString name, final int line, final int flags,
-                    final List<IdentNode> parameters, final int length, Scope parentScope, Scope functionScope) {
+    ParserContextFunctionNode(final long token, final @Nullable IdentNode ident, final TruffleString name, final int line, final int flags,
+                    final @Nullable List<IdentNode> parameters, final int length, @Nullable Scope parentScope, @Nullable Scope functionScope) {
         super(flags);
         this.ident = ident;
         this.line = line;
@@ -147,7 +150,7 @@ class ParserContextFunctionNode extends ParserContextBaseNode {
     /**
      * @return The external identifier for the function
      */
-    public IdentNode getIdent() {
+    public @Nullable IdentNode getIdent() {
         return ident;
     }
 
@@ -275,7 +278,7 @@ class ParserContextFunctionNode extends ParserContextBaseNode {
      *
      * @return endParserState The end parser state
      */
-    public Object getEndParserState() {
+    public @Nullable Object getEndParserState() {
         return endParserState;
     }
 
@@ -284,7 +287,7 @@ class ParserContextFunctionNode extends ParserContextBaseNode {
      *
      * @param endParserState The end parser state
      */
-    public void setEndParserState(final Object endParserState) {
+    public void setEndParserState(final @Nullable Object endParserState) {
         this.endParserState = endParserState;
     }
 
@@ -377,11 +380,11 @@ class ParserContextFunctionNode extends ParserContextBaseNode {
         }
     }
 
-    public IdentNode getDuplicateParameterBinding() {
+    public @Nullable IdentNode getDuplicateParameterBinding() {
         return duplicateParameterBinding;
     }
 
-    public Module getModule() {
+    public @Nullable Module getModule() {
         return module;
     }
 
@@ -405,34 +408,32 @@ class ParserContextFunctionNode extends ParserContextBaseNode {
         return getFlag(FunctionNode.IS_SCRIPT | FunctionNode.IS_MODULE) != 0;
     }
 
-    public ParserContextBlockNode getParameterBlock() {
+    public @Nullable ParserContextBlockNode getParameterBlock() {
         return parameterBlock;
     }
 
     public void addDefaultParameter(VarNode varNode) {
-        ensureParameterBlock();
-        parameterBlock.appendStatement(varNode);
+        ensureParameterBlock().appendStatement(varNode);
         addParameterBinding(varNode.getName());
         recordParameter(true, false, false);
     }
 
     public void addParameterBindingDeclaration(VarNode varNode) {
-        ensureParameterBlock();
-        parameterBlock.appendStatement(varNode);
+        ensureParameterBlock().appendStatement(varNode);
         addParameterBinding(varNode.getName());
     }
 
     public void addParameterInitialization(int lineNumber, Expression assignment, boolean isDefault, boolean isRest) {
-        ensureParameterBlock();
-        parameterBlock.appendStatement(new ExpressionStatement(lineNumber, assignment.getToken(), assignment.getFinish(), assignment));
+        ensureParameterBlock().appendStatement(new ExpressionStatement(lineNumber, assignment.getToken(), assignment.getFinish(), assignment));
         recordParameter(isDefault, isRest, true);
     }
 
-    private void ensureParameterBlock() {
+    private ParserContextBlockNode ensureParameterBlock() {
         if (!hasParameterExpressions()) {
             hasParameterExpressions = true;
             initParameterBlock();
         }
+        return Objects.requireNonNull(parameterBlock);
     }
 
     private void initParameterBlock() {
@@ -467,6 +468,7 @@ class ParserContextFunctionNode extends ParserContextBaseNode {
         } else {
             paramValue = new ParameterNode(paramToken, paramFinish, index);
         }
+        assert parameterBlock != null;
         parameterBlock.appendStatement(new VarNode(line, Token.recast(paramToken, TokenType.LET), paramFinish, param, paramValue, VarNode.IS_LET));
         assert hasParameterExpressions() && getParameterScope().hasSymbol(param.getName());
     }
@@ -478,7 +480,7 @@ class ParserContextFunctionNode extends ParserContextBaseNode {
         if (hasParameterExpressions()) {
             parent = getParameterScope();
             // Note: Not adding 'arguments' yet in order to simplify var redeclaration checks.
-            assert !parent.hasSymbol(Parser.ARGUMENTS_NAME) || !parent.getExistingSymbol(Parser.ARGUMENTS_NAME).isArguments();
+            assert !parent.hasSymbol(Parser.ARGUMENTS_NAME) || !parent.requireExistingSymbol(Parser.ARGUMENTS_NAME).isArguments();
             parameters = List.of();
         } else {
             parent = parentScope;
@@ -504,7 +506,7 @@ class ParserContextFunctionNode extends ParserContextBaseNode {
     }
 
     public Scope getBodyScope() {
-        return bodyScope;
+        return Objects.requireNonNull(bodyScope);
     }
 
     /**
@@ -516,7 +518,7 @@ class ParserContextFunctionNode extends ParserContextBaseNode {
     }
 
     public Scope getParameterScope() {
-        return parameterBlock.getScope();
+        return Objects.requireNonNull(parameterBlock).getScope();
     }
 
     private boolean hasFunctionSelf() {
@@ -532,16 +534,16 @@ class ParserContextFunctionNode extends ParserContextBaseNode {
         if (hasParameterExpressions()) {
             // if arguments is used (or eval() in parameters), it must be defined in parameter scope
             Scope parameterScope = getParameterScope();
-            if (!parameterScope.hasSymbol(bindingName) && (isArguments || !bodyScope.hasSymbol(bindingName))) {
+            if (!parameterScope.hasSymbol(bindingName) && (isArguments || !getBodyScope().hasSymbol(bindingName))) {
                 parameterScope.putSymbol(new Symbol(bindingNameTS, Symbol.IS_LET | symbolFlags | Symbol.HAS_BEEN_DECLARED));
             } else if (isArguments) {
                 // Formal parameter overrides implicit arguments.
                 setFlag(FunctionNode.DEFINES_ARGUMENTS);
             }
         } else {
-            Symbol existingSymbol = bodyScope.getExistingSymbol(bindingName);
+            Symbol existingSymbol = getBodyScope().getExistingSymbol(bindingName);
             if (existingSymbol == null) {
-                bodyScope.putSymbol(new Symbol(bindingNameTS, Symbol.IS_VAR | symbolFlags | Symbol.HAS_BEEN_DECLARED));
+                getBodyScope().putSymbol(new Symbol(bindingNameTS, Symbol.IS_VAR | symbolFlags | Symbol.HAS_BEEN_DECLARED));
             } else if (isArguments && (existingSymbol.isBlockScoped() || existingSymbol.isParam() || existingSymbol.isHoistableDeclaration())) {
                 // Declaration overrides implicit arguments.
                 setFlag(FunctionNode.DEFINES_ARGUMENTS);
@@ -565,27 +567,27 @@ class ParserContextFunctionNode extends ParserContextBaseNode {
         if (!isArrow()) {
             boolean needsThisForEval = hasEval() || hasArrowEval();
             if (usesThis() || usesSuper() || needsThisForEval || getFlag(FunctionNode.HAS_DIRECT_SUPER) != 0) {
-                putFunctionSymbolIfAbsent(TokenType.THIS.getName(), strings.stringIntern(TokenType.THIS.getNameTS()), Symbol.IS_THIS);
+                putFunctionSymbolIfAbsent(TokenType.THIS.getNameOrType(), strings.stringIntern(TokenType.THIS.requireNameTS()), Symbol.IS_THIS);
             }
             if (usesSuper() || (isMethod() && needsThisForEval)) {
-                putFunctionSymbolIfAbsent(TokenType.SUPER.getName(), strings.stringIntern(TokenType.SUPER.getNameTS()), Symbol.IS_SUPER);
+                putFunctionSymbolIfAbsent(TokenType.SUPER.getNameOrType(), strings.stringIntern(TokenType.SUPER.requireNameTS()), Symbol.IS_SUPER);
             }
             if (usesNewTarget() || needsThisForEval) {
                 putFunctionSymbolIfAbsent(Parser.NEW_TARGET_NAME, strings.stringIntern(Parser.NEW_TARGET_NAME_TS), Symbol.IS_NEW_TARGET);
             }
         }
         // Close the scopes already to make sure we don't add any more symbols.
-        bodyScope.close();
+        getBodyScope().close();
         if (hasParameterExpressions()) {
             getParameterScope().close();
         }
     }
 
     public String getInternalName() {
-        return internalName.toJavaStringUncached();
+        return Objects.requireNonNull(internalName).toJavaStringUncached();
     }
 
-    public TruffleString getInternalNameTS() {
+    public @Nullable TruffleString getInternalNameTS() {
         return internalName;
     }
 
@@ -624,8 +626,8 @@ class ParserContextFunctionNode extends ParserContextBaseNode {
         hoistedVarDeclarations.add(new AbstractMap.SimpleImmutableEntry<>(varDecl, scope));
     }
 
-    public VarNode verifyHoistedVarDeclarations() {
-        if (!hasHoistedVarDeclarations()) {
+    public @Nullable VarNode verifyHoistedVarDeclarations() {
+        if (hoistedVarDeclarations == null) {
             // nothing to do
             return null;
         }
@@ -634,6 +636,7 @@ class ParserContextFunctionNode extends ParserContextBaseNode {
             Scope declScope = entry.getValue();
             String varName = varDecl.getName().getName();
             for (Scope current = declScope; current != bodyScope; current = current.getParent()) {
+                assert current != null;
                 Symbol existing = current.getExistingSymbol(varName);
                 if (existing != null && existing.isBlockScoped()) {
                     if (existing.isCatchParameter()) {
@@ -679,8 +682,8 @@ class ParserContextFunctionNode extends ParserContextBaseNode {
                 }
             }
             // declare var (if not already declared) and hoist the function declaration
-            if (bodyScope.getExistingSymbol(varName) == null) {
-                int symbolFlags = Symbol.IS_VAR | (bodyScope.isGlobalScope() ? Symbol.IS_GLOBAL : 0);
+            if (getBodyScope().getExistingSymbol(varName) == null) {
+                int symbolFlags = Symbol.IS_VAR | (getBodyScope().isGlobalScope() ? Symbol.IS_GLOBAL : 0);
                 if (hasParameterExpressions() && getParameterScope().hasSymbol(functionDecl.getName().getName())) {
                     /**
                      * Since parameterNames are excluded from function hoisting, this case may only
@@ -690,9 +693,9 @@ class ParserContextFunctionNode extends ParserContextBaseNode {
                     assert Parser.ARGUMENTS_NAME.equals(functionDecl.getName().getName()) : functionDecl;
                     symbolFlags |= Symbol.IS_VAR_REDECLARED_HERE;
                 }
-                bodyScope.putSymbol(Symbol.forIdentifier(functionDecl.getName(), symbolFlags));
+                getBodyScope().putSymbol(Symbol.forIdentifier(functionDecl.getName(), symbolFlags));
             }
-            functionDeclScope.getExistingSymbol(varName).setHoistedBlockFunctionDeclaration();
+            functionDeclScope.requireExistingSymbol(varName).setHoistedBlockFunctionDeclaration();
         }
     }
 
@@ -724,7 +727,7 @@ class ParserContextFunctionNode extends ParserContextBaseNode {
         parent.setFlag(FunctionNode.HAS_CLOSURES);
     }
 
-    private static int calculateLength(final List<IdentNode> parameters) {
+    private static int calculateLength(final @Nullable List<IdentNode> parameters) {
         int length = 0;
         if (parameters != null) {
             for (IdentNode param : parameters) {

@@ -43,8 +43,11 @@ package com.oracle.truffle.js.nodes.intl;
 import java.util.List;
 import java.util.MissingResourceException;
 
+import com.oracle.truffle.api.dsl.Bind;
+import com.oracle.truffle.api.dsl.Cached;
 import com.oracle.truffle.api.dsl.Specialization;
-import com.oracle.truffle.api.profiles.BranchProfile;
+import com.oracle.truffle.api.nodes.Node;
+import com.oracle.truffle.api.profiles.InlinedBranchProfile;
 import com.oracle.truffle.js.nodes.JavaScriptBaseNode;
 import com.oracle.truffle.js.runtime.Errors;
 import com.oracle.truffle.js.runtime.JSContext;
@@ -72,7 +75,6 @@ public abstract class InitializeCollatorNode extends JavaScriptBaseNode {
     @Child GetStringOptionNode getCaseFirstOption;
     @Child GetStringOptionNode getSensitivityOption;
     @Child GetBooleanOptionNode getIgnorePunctuationOption;
-    private final BranchProfile errorBranch = BranchProfile.create();
 
     protected InitializeCollatorNode(JSContext context) {
         this.context = context;
@@ -94,7 +96,9 @@ public abstract class InitializeCollatorNode extends JavaScriptBaseNode {
     }
 
     @Specialization
-    public JSCollatorObject initializeCollator(JSCollatorObject collatorObj, Object localesArg, Object optionsArg) {
+    public JSCollatorObject initializeCollator(JSCollatorObject collatorObj, Object localesArg, Object optionsArg,
+                    @Bind Node profileTarget,
+                    @Cached InlinedBranchProfile errorBranch) {
 
         // must be invoked before any code that tries to access ICU library data
         try {
@@ -105,7 +109,7 @@ public abstract class InitializeCollatorNode extends JavaScriptBaseNode {
             String optLocaleMatcher = getLocaleMatcherOption.executeValue(options);
             String optco = getCollationOption.executeValue(options);
             if (optco != null) {
-                IntlUtil.validateUnicodeLocaleIdentifierType(optco, errorBranch);
+                IntlUtil.validateUnicodeLocaleIdentifierType(optco, profileTarget, errorBranch);
             }
             Boolean optkn = getNumericOption.executeValue(options);
             String optkf = getCaseFirstOption.executeValue(options);
@@ -115,7 +119,7 @@ public abstract class InitializeCollatorNode extends JavaScriptBaseNode {
             JSCollator.initializeCollator(context, state, locales, usage, optLocaleMatcher, optco, optkn, optkf, sensitivity, ignorePunctuation);
 
         } catch (MissingResourceException e) {
-            errorBranch.enter();
+            errorBranch.enter(profileTarget);
             throw Errors.createICU4JDataError(e);
         }
 

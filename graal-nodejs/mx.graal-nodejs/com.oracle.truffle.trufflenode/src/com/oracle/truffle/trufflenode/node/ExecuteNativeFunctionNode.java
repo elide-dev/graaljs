@@ -40,6 +40,8 @@
  */
 package com.oracle.truffle.trufflenode.node;
 
+import org.jspecify.annotations.Nullable;
+
 import com.oracle.truffle.api.CompilerDirectives;
 import com.oracle.truffle.api.frame.VirtualFrame;
 import com.oracle.truffle.api.instrumentation.StandardTags;
@@ -88,9 +90,9 @@ public class ExecuteNativeFunctionNode extends JavaScriptNode {
 
     private static final boolean USE_TEMPLATE_NODES = true;
     @Child private PropertyGetNode getFunctionTemplateNode;
-    @Child private PropertySetNode setConstructorTemplateNode;
-    @Child private PropertyGetNode getConstructorTemplateNode;
-    @Child private ObjectTemplateNode instanceTemplateNode;
+    @Child private @Nullable PropertySetNode setConstructorTemplateNode;
+    @Child private @Nullable PropertyGetNode getConstructorTemplateNode;
+    @Child private @Nullable ObjectTemplateNode instanceTemplateNode;
 
     ExecuteNativeFunctionNode(JSContext context, boolean isNew, boolean isNewTarget) {
         super(createSourceSection());
@@ -106,6 +108,7 @@ public class ExecuteNativeFunctionNode extends JavaScriptNode {
     // => including a counter to differentiate them
     private static int sourceSectionCounter;
 
+    @CompilerDirectives.TruffleBoundary
     private static SourceSection createSourceSection() {
         return Source.newBuilder(JavaScriptLanguage.ID, "", "<native$" + ++sourceSectionCounter + ">").build().createUnavailableSection();
     }
@@ -253,7 +256,7 @@ public class ExecuteNativeFunctionNode extends JavaScriptNode {
         }
     }
 
-    private Object getConstructorTemplate(JSObject thisObject) {
+    private @Nullable Object getConstructorTemplate(JSObject thisObject) {
         if (USE_TEMPLATE_NODES) {
             if (getConstructorTemplateNode == null) {
                 CompilerDirectives.transferToInterpreterAndInvalidate();
@@ -305,19 +308,19 @@ public class ExecuteNativeFunctionNode extends JavaScriptNode {
     }
 
     @CompilerDirectives.TruffleBoundary
-    private static Object executeFunction0(int templateId, Object thisObject, int thisType, @SuppressWarnings("unused") Object calleeObject, Object newTarget, JSRealm realm) {
+    private static Object executeFunction0(int templateId, Object thisObject, int thisType, @SuppressWarnings("unused") Object calleeObject, @Nullable Object newTarget, JSRealm realm) {
         return NativeAccess.executeFunction0(templateId, thisObject, thisType, newTarget, realm);
     }
 
     @CompilerDirectives.TruffleBoundary
-    private static Object executeFunction1(int templateId, Object thisObject, int thisType, @SuppressWarnings("unused") Object calleeObject, Object newTarget,
+    private static Object executeFunction1(int templateId, Object thisObject, int thisType, @SuppressWarnings("unused") Object calleeObject, @Nullable Object newTarget,
                     Object argument, int argumentType,
                     JSRealm realm) {
         return NativeAccess.executeFunction1(templateId, thisObject, thisType, newTarget, argument, argumentType, realm);
     }
 
     @CompilerDirectives.TruffleBoundary
-    private static Object executeFunction2(int templateId, Object thisObject, int thisType, @SuppressWarnings("unused") Object calleeObject, Object newTarget,
+    private static Object executeFunction2(int templateId, Object thisObject, int thisType, @SuppressWarnings("unused") Object calleeObject, @Nullable Object newTarget,
                     Object argument1, int argument1Type,
                     Object argument2, int argument2Type,
                     JSRealm realm) {
@@ -325,7 +328,7 @@ public class ExecuteNativeFunctionNode extends JavaScriptNode {
     }
 
     @CompilerDirectives.TruffleBoundary
-    private static Object executeFunction3(int templateId, Object thisObject, int thisType, @SuppressWarnings("unused") Object calleeObject, Object newTarget,
+    private static Object executeFunction3(int templateId, Object thisObject, int thisType, @SuppressWarnings("unused") Object calleeObject, @Nullable Object newTarget,
                     Object argument1, int argument1Type,
                     Object argument2, int argument2Type,
                     Object argument3, int argument3Type,
@@ -334,7 +337,7 @@ public class ExecuteNativeFunctionNode extends JavaScriptNode {
     }
 
     @CompilerDirectives.TruffleBoundary
-    private static Object executeFunction4(int templateId, Object thisObject, int thisType, @SuppressWarnings("unused") Object calleeObject, Object newTarget,
+    private static Object executeFunction4(int templateId, Object thisObject, int thisType, @SuppressWarnings("unused") Object calleeObject, @Nullable Object newTarget,
                     Object argument1, int argument1Type,
                     Object argument2, int argument2Type,
                     Object argument3, int argument3Type,
@@ -345,7 +348,7 @@ public class ExecuteNativeFunctionNode extends JavaScriptNode {
     }
 
     @CompilerDirectives.TruffleBoundary
-    private static Object executeFunction5(int templateId, Object thisObject, int thisType, @SuppressWarnings("unused") Object calleeObject, Object newTarget,
+    private static Object executeFunction5(int templateId, Object thisObject, int thisType, @SuppressWarnings("unused") Object calleeObject, @Nullable Object newTarget,
                     Object argument1, int argument1Type,
                     Object argument2, int argument2Type,
                     Object argument3, int argument3Type,
@@ -356,7 +359,7 @@ public class ExecuteNativeFunctionNode extends JavaScriptNode {
     }
 
     @CompilerDirectives.TruffleBoundary
-    private static Object executeFunction6(int templateId, Object thisObject, int thisType, @SuppressWarnings("unused") Object calleeObject, Object newTarget,
+    private static Object executeFunction6(int templateId, Object thisObject, int thisType, @SuppressWarnings("unused") Object calleeObject, @Nullable Object newTarget,
                     Object argument1, int argument1Type,
                     Object argument2, int argument2Type,
                     Object argument3, int argument3Type,
@@ -369,7 +372,7 @@ public class ExecuteNativeFunctionNode extends JavaScriptNode {
     }
 
     public static class NativeFunctionRootNode extends JavaScriptRootNode {
-        @Child private JavaScriptNode node;
+        @Child private @Nullable JavaScriptNode node;
         private final JSContext context;
         private final boolean isNew;
         private final boolean isNewTarget;

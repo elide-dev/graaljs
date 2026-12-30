@@ -42,6 +42,7 @@ package com.oracle.truffle.js.nodes.access;
 
 import java.util.Set;
 
+import com.oracle.truffle.api.dsl.Bind;
 import com.oracle.truffle.api.dsl.Cached;
 import com.oracle.truffle.api.dsl.Executed;
 import com.oracle.truffle.api.dsl.ImportStatic;
@@ -49,6 +50,7 @@ import com.oracle.truffle.api.dsl.NeverDefault;
 import com.oracle.truffle.api.dsl.Specialization;
 import com.oracle.truffle.api.frame.VirtualFrame;
 import com.oracle.truffle.api.instrumentation.Tag;
+import com.oracle.truffle.api.nodes.Node;
 import com.oracle.truffle.js.nodes.JavaScriptNode;
 import com.oracle.truffle.js.runtime.interop.JSInteropUtil;
 import com.oracle.truffle.js.runtime.objects.IteratorRecord;
@@ -71,8 +73,9 @@ public abstract class GetIteratorUnaryNode extends JavaScriptNode {
 
     @Specialization
     protected final IteratorRecord doGetIterator(Object iteratedObject,
-                    @Cached(inline = true) GetIteratorNode getIteratorNode) {
-        return getIteratorNode.execute(this, iteratedObject);
+                    @Cached(inline = true) GetIteratorNode getIteratorNode,
+                    @Bind Node profileTarget) {
+        return getIteratorNode.execute(profileTarget, iteratedObject);
     }
 
     @Override

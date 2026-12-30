@@ -44,7 +44,6 @@ import com.oracle.truffle.api.CallTarget;
 import com.oracle.truffle.api.CompilerDirectives;
 import com.oracle.truffle.api.RootCallTarget;
 import com.oracle.truffle.api.debug.Breakpoint;
-import com.oracle.truffle.api.debug.Debugger;
 import com.oracle.truffle.api.debug.SuspendAnchor;
 import com.oracle.truffle.api.frame.VirtualFrame;
 import com.oracle.truffle.api.instrumentation.InstrumentableNode;
@@ -172,13 +171,12 @@ public class SetBreakPointNode extends JavaScriptRootNode {
         }
         Breakpoint breakpoint = builder.build();
         GraalJSAccess graalJSAccess = GraalJSAccess.get(this);
-        Debugger debugger = graalJSAccess.lookupInstrument("debugger", Debugger.class);
-        debugger.install(breakpoint);
+        graalJSAccess.getDebugger().install(breakpoint);
     }
 
     @CompilerDirectives.TruffleBoundary
-    private static void unsupported() {
-        System.err.println("Unsupported usage of Debug.setBreakpoint!");
+    private void unsupported() {
+        getRealm().getErrorWriter().println("Unsupported usage of Debug.setBreakpoint!");
     }
 
     @CompilerDirectives.TruffleBoundary

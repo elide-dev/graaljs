@@ -40,6 +40,8 @@
  */
 package com.oracle.truffle.js.runtime.builtins;
 
+import org.jspecify.annotations.Nullable;
+
 import com.oracle.truffle.api.CompilerDirectives.TruffleBoundary;
 import com.oracle.truffle.api.nodes.Node;
 import com.oracle.truffle.api.object.Shape;
@@ -58,15 +60,15 @@ import com.oracle.truffle.js.runtime.util.SimpleArrayList;
 public final class JSPromiseObject extends JSNonProxyObject {
     private int promiseState;
     private boolean promiseIsHandled;
-    private Object promiseResult;
+    private @Nullable Object promiseResult;
 
     // Each pending slot may hold EMPTY_REACTIONS, a shared AwaitState, a single reaction,
     // or a live list. A single reject slot may also hold a JobCallback or NO_REJECT_HANDLER.
     // Clearing the slots on settlement releases both handlers and restores the null getters.
     private static final Object EMPTY_REACTIONS = new Object();
     private static final Object NO_REJECT_HANDLER = new Object();
-    private Object promiseFulfillReactions;
-    private Object promiseRejectReactions;
+    private @Nullable Object promiseFulfillReactions;
+    private @Nullable Object promiseRejectReactions;
 
     protected JSPromiseObject(Shape shape, JSDynamicObject proto, int promiseState) {
         super(shape, proto);
@@ -89,7 +91,7 @@ public final class JSPromiseObject extends JSNonProxyObject {
         this.promiseIsHandled = handled;
     }
 
-    public Object getPromiseResult() {
+    public @Nullable Object getPromiseResult() {
         return promiseResult;
     }
 
@@ -113,7 +115,7 @@ public final class JSPromiseObject extends JSNonProxyObject {
         return true;
     }
 
-    public boolean tryAddSingleReactionPair(PromiseReactionRecord fulfill, JobCallback rejectHandler) {
+    public boolean tryAddSingleReactionPair(PromiseReactionRecord fulfill, @Nullable JobCallback rejectHandler) {
         assert JSPromise.isPending(this);
         if (promiseFulfillReactions != EMPTY_REACTIONS || promiseRejectReactions != EMPTY_REACTIONS) {
             return false;
@@ -129,6 +131,7 @@ public final class JSPromiseObject extends JSNonProxyObject {
         Object reject = promiseRejectReactions;
         if (reject == NO_REJECT_HANDLER || reject instanceof JobCallback) {
             PromiseReactionRecord fulfill = (PromiseReactionRecord) promiseFulfillReactions;
+            assert fulfill != null;
             JobCallback handler = reject == NO_REJECT_HANDLER ? null : (JobCallback) reject;
             promiseRejectReactions = PromiseReactionRecord.create(fulfill.getCapability(), handler, false, fulfill.getAsyncContextMapping(), fulfill.getContinuationPreservedEmbedderData());
         }
@@ -148,12 +151,15 @@ public final class JSPromiseObject extends JSNonProxyObject {
     // Keep promotion and growth out of the partial evaluation of each await and then site.
     @TruffleBoundary
     private void appendToReactionLists(PromiseReactionRecord fulfill, PromiseReactionRecord reject) {
-        getPromiseFulfillReactions().addUncached(fulfill);
-        getPromiseRejectReactions().addUncached(reject);
+        var fulfillments = getPromiseFulfillReactions();
+        var rejections = getPromiseRejectReactions();
+        assert fulfillments != null && rejections != null;
+        fulfillments.addUncached(fulfill);
+        rejections.addUncached(reject);
     }
 
     // Embedders may append to either list independently. Once exposed, keep that list live.
-    public SimpleArrayList<PromiseReactionRecord> getPromiseFulfillReactions() {
+    public @Nullable SimpleArrayList<PromiseReactionRecord> getPromiseFulfillReactions() {
         // The embedder may replace or clear the fulfillment record as soon as we return.
         materializeRejectReaction();
         var list = asReactionList(promiseFulfillReactions, true);
@@ -161,7 +167,7 @@ public final class JSPromiseObject extends JSNonProxyObject {
         return list;
     }
 
-    public SimpleArrayList<PromiseReactionRecord> getPromiseRejectReactions() {
+    public @Nullable SimpleArrayList<PromiseReactionRecord> getPromiseRejectReactions() {
         materializeRejectReaction();
         var list = asReactionList(promiseRejectReactions, false);
         promiseRejectReactions = list;
@@ -169,7 +175,7 @@ public final class JSPromiseObject extends JSNonProxyObject {
     }
 
     @SuppressWarnings("unchecked")
-    private static SimpleArrayList<PromiseReactionRecord> asReactionList(Object reactions, boolean fulfill) {
+    private static @Nullable SimpleArrayList<PromiseReactionRecord> asReactionList(@Nullable Object reactions, boolean fulfill) {
         if (reactions instanceof AwaitState state) {
             reactions = state.materializeReaction(fulfill);
         }
@@ -183,7 +189,7 @@ public final class JSPromiseObject extends JSNonProxyObject {
         return (SimpleArrayList<PromiseReactionRecord>) reactions;
     }
 
-    public PromiseReactionRecord getSingleFulfillReaction() {
+    public @Nullable PromiseReactionRecord getSingleFulfillReaction() {
         if (promiseFulfillReactions instanceof AwaitState state) {
             promiseFulfillReactions = state.materializeReaction(true);
         }
@@ -195,7 +201,7 @@ public final class JSPromiseObject extends JSNonProxyObject {
         return null;
     }
 
-    public Object takePromiseReactions(boolean fulfill) {
+    public @Nullable Object takePromiseReactions(boolean fulfill) {
         if (!fulfill) {
             if (promiseRejectReactions instanceof AwaitState state) {
                 promiseRejectReactions = state.materializeReaction(false);

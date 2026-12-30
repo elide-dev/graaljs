@@ -259,7 +259,9 @@ public final class PrintVisitor extends NodeVisitor<LexicalContext> {
 
     @Override
     public boolean enterJoinPredecessorExpression(final JoinPredecessorExpression expr) {
-        expr.getExpression().accept(this);
+        if (expr.getExpression() != null) {
+            expr.getExpression().accept(this);
+        }
         return false;
     }
 

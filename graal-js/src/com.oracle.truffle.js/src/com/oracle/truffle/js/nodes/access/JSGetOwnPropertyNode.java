@@ -40,11 +40,15 @@
  */
 package com.oracle.truffle.js.nodes.access;
 
+import org.jspecify.annotations.Nullable;
+
 import com.oracle.truffle.api.CompilerDirectives;
 import com.oracle.truffle.api.CompilerDirectives.CompilationFinal;
 import com.oracle.truffle.api.CompilerDirectives.TruffleBoundary;
 import com.oracle.truffle.api.dsl.Bind;
 import com.oracle.truffle.api.dsl.Cached;
+import com.oracle.truffle.api.dsl.Cached.Exclusive;
+import com.oracle.truffle.api.dsl.Cached.Shared;
 import com.oracle.truffle.api.dsl.ImportStatic;
 import com.oracle.truffle.api.dsl.NeverDefault;
 import com.oracle.truffle.api.dsl.Specialization;
@@ -52,9 +56,9 @@ import com.oracle.truffle.api.interop.InteropLibrary;
 import com.oracle.truffle.api.library.CachedLibrary;
 import com.oracle.truffle.api.nodes.Node;
 import com.oracle.truffle.api.nodes.UnexpectedResultException;
+import com.oracle.truffle.api.object.DynamicObject;
 import com.oracle.truffle.api.object.Property;
 import com.oracle.truffle.api.object.Shape;
-import com.oracle.truffle.api.profiles.ConditionProfile;
 import com.oracle.truffle.api.profiles.InlinedBranchProfile;
 import com.oracle.truffle.api.profiles.InlinedConditionProfile;
 import com.oracle.truffle.api.strings.TruffleString;
@@ -94,10 +98,8 @@ public abstract class JSGetOwnPropertyNode extends JavaScriptBaseNode {
     private final boolean needWritability;
     final boolean allowCaching;
     @CompilationFinal private boolean seenNonArrayIndex;
-    private final ConditionProfile hasPropertyBranch = ConditionProfile.create();
-    private final ConditionProfile isDataPropertyBranch = ConditionProfile.create();
-    private final ConditionProfile isAccessorPropertyBranch = ConditionProfile.create();
-    @Child private GetPropertyProxyValueNode getPropertyProxyValueNode;
+    @Child private DynamicObject.@Nullable GetNode getValueNode;
+    @Child private @Nullable GetPropertyProxyValueNode getPropertyProxyValueNode;
 
     protected JSGetOwnPropertyNode(boolean needValue, boolean needEnumerability, boolean needConfigurability, boolean needWritability, boolean allowCaching) {
         this.needValue = needValue;
@@ -122,16 +124,19 @@ public abstract class JSGetOwnPropertyNode extends JavaScriptBaseNode {
         return JSGetOwnPropertyNodeGen.create(needValue, needEnumerability, needConfigurability, needWritability, allowCaching);
     }
 
-    public abstract PropertyDescriptor execute(Object object, Object key);
+    public abstract @Nullable PropertyDescriptor execute(Object object, Object key);
 
     /** @see JSArray#getOwnProperty */
     @SuppressWarnings("truffle-static-method")
     @Specialization
-    final PropertyDescriptor array(JSArrayObject thisObj, Object propertyKey,
+    final @Nullable PropertyDescriptor array(JSArrayObject thisObj, Object propertyKey,
                     @Bind Node node,
                     @Cached ToArrayIndexNode toArrayIndexNode,
                     @Cached JSArrayGetOwnPropertyNode arrayGetOwnProperty,
-                    @Cached InlinedBranchProfile noSuchElementBranch) {
+                    @Cached InlinedBranchProfile noSuchElementBranch,
+                    @Cached @Exclusive InlinedConditionProfile hasPropertyBranch,
+                    @Cached @Exclusive InlinedConditionProfile isDataPropertyBranch,
+                    @Cached @Exclusive InlinedConditionProfile isAccessorPropertyBranch) {
         assert JSRuntime.isPropertyKey(propertyKey);
         long idx = toArrayIndex(propertyKey, toArrayIndexNode);
         if (JSRuntime.isArrayIndex(idx)) {
@@ -142,17 +147,21 @@ public abstract class JSGetOwnPropertyNode extends JavaScriptBaseNode {
         }
         noSuchElementBranch.enter(node);
         Property prop = thisObj.getShape().getProperty(propertyKey);
-        return ordinaryGetOwnProperty(thisObj, prop);
+        return ordinaryGetOwnProperty(thisObj, prop, node, hasPropertyBranch, isDataPropertyBranch, isAccessorPropertyBranch);
     }
 
     /** @see JSString#getOwnProperty */
     @Specialization
-    protected PropertyDescriptor getOwnPropertyString(JSStringObject thisObj, Object key,
-                    @Cached InlinedConditionProfile stringCaseProfile) {
+    protected @Nullable PropertyDescriptor getOwnPropertyString(JSStringObject thisObj, Object key,
+                    @Cached @Exclusive InlinedConditionProfile stringCaseProfile,
+                    @Bind Node node,
+                    @Cached @Exclusive InlinedConditionProfile hasPropertyBranch,
+                    @Cached @Exclusive InlinedConditionProfile isDataPropertyBranch,
+                    @Cached @Exclusive InlinedConditionProfile isAccessorPropertyBranch) {
         assert JSRuntime.isPropertyKey(key);
         Property prop = thisObj.getShape().getProperty(key);
-        PropertyDescriptor desc = ordinaryGetOwnProperty(thisObj, prop);
-        if (stringCaseProfile.profile(this, desc == null)) {
+        PropertyDescriptor desc = ordinaryGetOwnProperty(thisObj, prop, node, hasPropertyBranch, isDataPropertyBranch, isAccessorPropertyBranch);
+        if (stringCaseProfile.profile(node, desc == null)) {
             return JSString.stringGetIndexProperty(thisObj, key);
         } else {
             return desc;
@@ -165,40 +174,49 @@ public abstract class JSGetOwnPropertyNode extends JavaScriptBaseNode {
                     "cachedShape == thisObj.getShape()",
                     "usesOrdinaryGetOwnProperty(cachedShape)",
                     "propertyKeyEquals(equalsNode, cachedPropertyKey, propertyKey)"}, assumptions = {"cachedShape.getValidAssumption()"}, limit = "3")
-    PropertyDescriptor cachedOrdinary(JSDynamicObject thisObj, Object propertyKey,
+    @Nullable PropertyDescriptor cachedOrdinary(JSDynamicObject thisObj, Object propertyKey,
                     @Cached("thisObj.getShape()") Shape cachedShape,
                     @Cached("propertyKey") Object cachedPropertyKey,
                     @Cached("cachedShape.getProperty(propertyKey)") Property cachedProperty,
-                    @Cached TruffleString.EqualNode equalsNode) {
+                    @Cached TruffleString.EqualNode equalsNode,
+                    @Bind Node node,
+                    @Cached @Shared("hasPropertyBranch") InlinedConditionProfile hasPropertyBranch,
+                    @Cached @Shared("isDataPropertyBranch") InlinedConditionProfile isDataPropertyBranch,
+                    @Cached @Shared("isAccessorPropertyBranch") InlinedConditionProfile isAccessorPropertyBranch) {
         assert JSRuntime.isPropertyKey(propertyKey) && JSObject.getJSClass(thisObj).usesOrdinaryGetOwnProperty();
-        return ordinaryGetOwnProperty(thisObj, cachedProperty);
+        return ordinaryGetOwnProperty(thisObj, cachedProperty, node, hasPropertyBranch, isDataPropertyBranch, isAccessorPropertyBranch);
     }
 
     @Specialization(guards = "usesOrdinaryGetOwnProperty(thisObj.getShape())", replaces = "cachedOrdinary")
-    PropertyDescriptor uncachedOrdinary(JSDynamicObject thisObj, Object propertyKey) {
+    @Nullable PropertyDescriptor uncachedOrdinary(JSDynamicObject thisObj, Object propertyKey,
+                    @Bind Node node,
+                    @Cached @Shared("hasPropertyBranch") InlinedConditionProfile hasPropertyBranch,
+                    @Cached @Shared("isDataPropertyBranch") InlinedConditionProfile isDataPropertyBranch,
+                    @Cached @Shared("isAccessorPropertyBranch") InlinedConditionProfile isAccessorPropertyBranch) {
         assert JSRuntime.isPropertyKey(propertyKey) && JSObject.getJSClass(thisObj).usesOrdinaryGetOwnProperty();
         Property prop = thisObj.getShape().getProperty(propertyKey);
-        return ordinaryGetOwnProperty(thisObj, prop);
+        return ordinaryGetOwnProperty(thisObj, prop, node, hasPropertyBranch, isDataPropertyBranch, isAccessorPropertyBranch);
     }
 
     /** @see JSNonProxy#ordinaryGetOwnProperty */
-    @SuppressWarnings("deprecation")
-    private PropertyDescriptor ordinaryGetOwnProperty(JSDynamicObject thisObj, Property prop) {
+    private @Nullable PropertyDescriptor ordinaryGetOwnProperty(JSDynamicObject thisObj, @Nullable Property prop, Node node,
+                    InlinedConditionProfile hasPropertyBranch, InlinedConditionProfile isDataPropertyBranch, InlinedConditionProfile isAccessorPropertyBranch) {
         assert !JSProxy.isJSProxy(thisObj);
-        if (hasPropertyBranch.profile(prop == null)) {
+        if (hasPropertyBranch.profile(node, prop == null)) {
             return null;
         }
+        assert prop != null;
         PropertyDescriptor d = PropertyDescriptor.createEmpty();
-        if (isDataPropertyBranch.profile(JSProperty.isData(prop))) {
+        if (isDataPropertyBranch.profile(node, JSProperty.isData(prop))) {
             if (needWritability) {
                 d.setWritable(JSProperty.isWritable(prop));
             }
             if (needValue) {
                 d.setValue(getDataPropertyValue(thisObj, prop));
             }
-        } else if (isAccessorPropertyBranch.profile(JSProperty.isAccessor(prop))) {
+        } else if (isAccessorPropertyBranch.profile(node, JSProperty.isAccessor(prop))) {
             if (needValue) {
-                d.setAccessor((Accessor) prop.getLocation().get(thisObj));
+                d.setAccessor((Accessor) getPropertyValue(thisObj, prop));
             }
         }
         if (needEnumerability) {
@@ -210,10 +228,17 @@ public abstract class JSGetOwnPropertyNode extends JavaScriptBaseNode {
         return d;
     }
 
-    @SuppressWarnings("deprecation")
+    private Object getPropertyValue(JSDynamicObject thisObj, Property prop) {
+        if (getValueNode == null) {
+            CompilerDirectives.transferToInterpreterAndInvalidate();
+            getValueNode = insert(DynamicObject.GetNode.create());
+        }
+        return getValueNode.execute(thisObj, prop.getKey(), null);
+    }
+
     private Object getDataPropertyValue(JSDynamicObject thisObj, Property prop) {
         assert JSProperty.isData(prop);
-        Object value = prop.getLocation().get(thisObj);
+        Object value = getPropertyValue(thisObj, prop);
         if (JSProperty.isProxy(prop)) {
             return getPropertyProxyValue(thisObj, value);
         } else {
@@ -231,14 +256,14 @@ public abstract class JSGetOwnPropertyNode extends JavaScriptBaseNode {
     }
 
     @Specialization(guards = {"!usesOrdinaryGetOwnProperty(thisObj.getShape())", "!isJSArray(thisObj)", "!isJSString(thisObj)"})
-    static PropertyDescriptor generic(JSDynamicObject thisObj, Object key,
+    static @Nullable PropertyDescriptor generic(JSDynamicObject thisObj, Object key,
                     @Cached JSClassProfile jsclassProfile) {
         assert !JSObject.getJSClass(thisObj).usesOrdinaryGetOwnProperty() && !JSArray.isJSArray(thisObj) && !JSString.isJSString(thisObj) : thisObj;
         return JSObject.getOwnProperty(thisObj, key, jsclassProfile);
     }
 
     @Specialization(guards = "!isJSDynamicObject(thisObj)")
-    static PropertyDescriptor doForeignObject(Object thisObj, Object propertyKey,
+    static @Nullable PropertyDescriptor doForeignObject(Object thisObj, Object propertyKey,
                     @CachedLibrary(limit = "InteropLibraryLimit") InteropLibrary interop,
                     @Cached ImportValueNode importValueNode,
                     @Cached TruffleString.ReadCharUTF16Node charAtNode) {

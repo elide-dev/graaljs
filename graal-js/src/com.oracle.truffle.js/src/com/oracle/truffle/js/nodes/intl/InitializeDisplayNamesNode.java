@@ -43,8 +43,11 @@ package com.oracle.truffle.js.nodes.intl;
 import java.util.List;
 import java.util.MissingResourceException;
 
+import com.oracle.truffle.api.dsl.Bind;
+import com.oracle.truffle.api.dsl.Cached;
 import com.oracle.truffle.api.dsl.Specialization;
-import com.oracle.truffle.api.profiles.BranchProfile;
+import com.oracle.truffle.api.nodes.Node;
+import com.oracle.truffle.api.profiles.InlinedBranchProfile;
 import com.oracle.truffle.js.nodes.JavaScriptBaseNode;
 import com.oracle.truffle.js.runtime.Errors;
 import com.oracle.truffle.js.runtime.JSContext;
@@ -67,7 +70,6 @@ public abstract class InitializeDisplayNamesNode extends JavaScriptBaseNode {
     @Child GetStringOptionNode getTypeOption;
     @Child GetStringOptionNode getFallbackOption;
     @Child GetStringOptionNode getLanguageDisplayOption;
-    private final BranchProfile errorBranch = BranchProfile.create();
 
     protected InitializeDisplayNamesNode(JSContext context) {
         this.context = context;
@@ -87,11 +89,13 @@ public abstract class InitializeDisplayNamesNode extends JavaScriptBaseNode {
     }
 
     @Specialization
-    public JSDisplayNamesObject initializeDisplayNames(JSDisplayNamesObject displayNamesObject, Object localesArg, Object optionsArg) {
+    public JSDisplayNamesObject initializeDisplayNames(JSDisplayNamesObject displayNamesObject, Object localesArg, Object optionsArg,
+                    @Bind Node profileTarget,
+                    @Cached InlinedBranchProfile errorBranch) {
         try {
             String[] locales = toCanonicalizedLocaleListNode.executeLanguageTags(localesArg);
             if (optionsArg == Undefined.instance) {
-                errorBranch.enter();
+                errorBranch.enter(profileTarget);
                 throw Errors.createTypeError("options not specified");
             }
             Object options = getOptionsObjectNode.execute(optionsArg);
@@ -100,7 +104,7 @@ public abstract class InitializeDisplayNamesNode extends JavaScriptBaseNode {
             String optStyle = getStyleOption.executeValue(options);
             String optType = getTypeOption.executeValue(options);
             if (optType == null) {
-                errorBranch.enter();
+                errorBranch.enter(profileTarget);
                 throw Errors.createTypeError("'type' option not specified");
             }
             String optFallback = getFallbackOption.executeValue(options);
@@ -108,7 +112,7 @@ public abstract class InitializeDisplayNamesNode extends JavaScriptBaseNode {
             JSDisplayNames.InternalState state = displayNamesObject.getInternalState();
             JSDisplayNames.setupInternalState(context, state, locales, optStyle, optType, optFallback, optLanguageDisplay);
         } catch (MissingResourceException e) {
-            errorBranch.enter();
+            errorBranch.enter(profileTarget);
             throw Errors.createICU4JDataError(e);
         }
 

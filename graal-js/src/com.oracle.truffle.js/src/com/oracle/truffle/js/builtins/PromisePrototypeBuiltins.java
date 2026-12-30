@@ -40,6 +40,8 @@
  */
 package com.oracle.truffle.js.builtins;
 
+import org.jspecify.annotations.Nullable;
+
 import com.oracle.truffle.api.CallTarget;
 import com.oracle.truffle.api.CompilerDirectives;
 import com.oracle.truffle.api.dsl.ImportStatic;
@@ -110,7 +112,7 @@ public final class PromisePrototypeBuiltins extends JSBuiltinsContainer.SwitchEn
     }
 
     @Override
-    protected Object createNode(JSContext context, JSBuiltin builtin, boolean construct, boolean newTarget, PromisePrototype builtinEnum) {
+    protected @Nullable Object createNode(JSContext context, JSBuiltin builtin, boolean construct, boolean newTarget, PromisePrototype builtinEnum) {
         switch (builtinEnum) {
             case then:
                 return ThenNodeGen.create(context, builtin, args().withThis().fixedArgs(2).createArgumentNodes(context));
@@ -183,8 +185,8 @@ public final class PromisePrototypeBuiltins extends JSBuiltinsContainer.SwitchEn
         @Child private PropertyGetNode getThen;
         @Child private JSFunctionCallNode callThen;
 
-        @Child private PropertySetNode setConstructor;
-        @Child private PropertySetNode setOnFinally;
+        @Child private @Nullable PropertySetNode setConstructor;
+        @Child private @Nullable PropertySetNode setOnFinally;
 
         static final HiddenKey VALUE_KEY = new HiddenKey("Value");
 

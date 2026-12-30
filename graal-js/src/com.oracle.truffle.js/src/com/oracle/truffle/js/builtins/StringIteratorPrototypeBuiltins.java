@@ -40,10 +40,14 @@
  */
 package com.oracle.truffle.js.builtins;
 
+import org.jspecify.annotations.Nullable;
+
+import com.oracle.truffle.api.dsl.Bind;
 import com.oracle.truffle.api.dsl.Cached;
 import com.oracle.truffle.api.dsl.Fallback;
 import com.oracle.truffle.api.dsl.Specialization;
-import com.oracle.truffle.api.profiles.CountingConditionProfile;
+import com.oracle.truffle.api.nodes.Node;
+import com.oracle.truffle.api.profiles.InlinedCountingConditionProfile;
 import com.oracle.truffle.api.strings.TruffleString;
 import com.oracle.truffle.js.builtins.StringIteratorPrototypeBuiltinsFactory.StringIteratorNextNodeGen;
 import com.oracle.truffle.js.nodes.access.CreateIterResultObjectNode;
@@ -85,7 +89,7 @@ public final class StringIteratorPrototypeBuiltins extends JSBuiltinsContainer.S
     }
 
     @Override
-    protected Object createNode(JSContext context, JSBuiltin builtin, boolean construct, boolean newTarget, StringIteratorPrototype builtinEnum) {
+    protected @Nullable Object createNode(JSContext context, JSBuiltin builtin, boolean construct, boolean newTarget, StringIteratorPrototype builtinEnum) {
         switch (builtinEnum) {
             case next:
                 return StringIteratorNextNodeGen.create(context, builtin, args().withThis().createArgumentNodes(context));
@@ -96,7 +100,6 @@ public final class StringIteratorPrototypeBuiltins extends JSBuiltinsContainer.S
     public abstract static class StringIteratorNextNode extends JSBuiltinNode {
         @Child private CreateIterResultObjectNode createIterResultObjectNode;
         @Child private TruffleString.ReadCharUTF16Node stringReadNode;
-        private final CountingConditionProfile isSurrogatePair = CountingConditionProfile.create();
 
         public StringIteratorNextNode(JSContext context, JSBuiltin builtin) {
             super(context, builtin);
@@ -107,7 +110,8 @@ public final class StringIteratorPrototypeBuiltins extends JSBuiltinsContainer.S
         @Specialization
         protected final JSObject doStringIterator(JSStringIteratorObject iterator,
                         @Cached TruffleString.FromCodePointNode fromCodePointNode,
-                        @Cached TruffleString.SubstringByteIndexNode substringNode) {
+                        @Cached TruffleString.SubstringByteIndexNode substringNode,
+                        @Cached InlinedCountingConditionProfile isSurrogatePair, @Bind Node node) {
             TruffleString string = iterator.getIteratedString();
             if (string == null) {
                 return createIterResultObjectNode.execute(Undefined.instance, true);
@@ -123,7 +127,7 @@ public final class StringIteratorPrototypeBuiltins extends JSBuiltinsContainer.S
 
             char first = Strings.charAt(stringReadNode, string, index);
             TruffleString result;
-            if (isSurrogatePair.profile(Character.isHighSurrogate(first) && index + 1 < length) && Character.isLowSurrogate(Strings.charAt(stringReadNode, string, index + 1))) {
+            if (isSurrogatePair.profile(node, Character.isHighSurrogate(first) && index + 1 < length) && Character.isLowSurrogate(Strings.charAt(stringReadNode, string, index + 1))) {
                 result = Strings.substring(getContext(), substringNode, string, index, 2);
             } else {
                 result = Strings.fromCodePoint(fromCodePointNode, first);

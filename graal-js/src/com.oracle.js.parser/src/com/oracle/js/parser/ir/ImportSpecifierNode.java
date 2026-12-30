@@ -41,28 +41,30 @@
 
 package com.oracle.js.parser.ir;
 
+import org.jspecify.annotations.Nullable;
+
 import com.oracle.js.parser.ir.visitor.NodeVisitor;
 import com.oracle.js.parser.ir.visitor.TranslatorNodeVisitor;
 
 public class ImportSpecifierNode extends Node {
 
-    private final PropertyKey identifier;
+    private final @Nullable PropertyKey identifier;
 
     private final IdentNode bindingIdentifier;
 
-    public ImportSpecifierNode(final long token, final int start, final int finish, final IdentNode bindingIdentifier, final PropertyKey identifier) {
+    public ImportSpecifierNode(final long token, final int start, final int finish, final IdentNode bindingIdentifier, final @Nullable PropertyKey identifier) {
         super(token, start, finish);
         this.identifier = identifier;
         this.bindingIdentifier = bindingIdentifier;
     }
 
-    private ImportSpecifierNode(final ImportSpecifierNode node, final IdentNode bindingIdentifier, final PropertyKey identifier) {
+    private ImportSpecifierNode(final ImportSpecifierNode node, final IdentNode bindingIdentifier, final @Nullable PropertyKey identifier) {
         super(node);
         this.identifier = identifier;
         this.bindingIdentifier = bindingIdentifier;
     }
 
-    public PropertyKey getIdentifier() {
+    public @Nullable PropertyKey getIdentifier() {
         return identifier;
     }
 
@@ -70,7 +72,7 @@ public class ImportSpecifierNode extends Node {
         return bindingIdentifier;
     }
 
-    public ImportSpecifierNode setIdentifier(PropertyKey identifier) {
+    public ImportSpecifierNode setIdentifier(@Nullable PropertyKey identifier) {
         if (this.identifier == identifier) {
             return this;
         }

@@ -367,10 +367,11 @@ example is a host decision. It is unnecessary for in-memory scripts.
 tests, layout generator tests and the Java integration suite against debug and optimized native
 libraries. The optimized run repeats the frontend suite with type hints
 enabled. Use `TS_RELEASE=1 TS_CHECK_HINTS=1 ./run.sh` to repeat both settings
-without rebuilding the debug library. `./check.sh` also runs [Trufflecheck](TRUFFLECHECK.md)
-on 33 frontend and 36 engine integration files. All 38 rules run as errors. The script runs locally after the mx
-build. It is independent of the default JS build and CI. For rapid iteration,
-`./run.sh` runs just the Java suite against one build. Test sources are separate from the runner.
+without rebuilding the debug library. `./check.sh` also runs
+[Trufflecheck and NullAway](TRUFFLECHECK.md) as errors. Every Java package uses JSpecify non-null defaults.
+The frontend check covers the parser, engine and TypeScript adapter. Run
+`./trufflecheck.py --build` to include tests, benchmarks and tools. For rapid
+iteration, `./run.sh` runs just the Java suite against one build.
 
 | Contract | Evidence |
 | --- | --- |

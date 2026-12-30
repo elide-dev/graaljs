@@ -42,6 +42,8 @@ package com.oracle.truffle.js.nodes.binary;
 
 import java.util.Set;
 
+import org.jspecify.annotations.Nullable;
+
 import com.oracle.truffle.api.HostCompilerDirectives.InliningCutoff;
 import com.oracle.truffle.api.bytecode.OperationProxy;
 import com.oracle.truffle.api.dsl.Bind;
@@ -69,7 +71,7 @@ public abstract class JSModuloNode extends JSBinaryNode {
         super(left, right);
     }
 
-    public static JSModuloNode create(JavaScriptNode left, JavaScriptNode right) {
+    public static JSModuloNode create(@Nullable JavaScriptNode left, @Nullable JavaScriptNode right) {
         return JSModuloNodeGen.create(left, right);
     }
 

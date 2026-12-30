@@ -40,6 +40,7 @@
  */
 package com.oracle.truffle.js.nodes.array;
 
+import com.oracle.truffle.api.TruffleSafepoint;
 import com.oracle.truffle.api.dsl.Bind;
 import com.oracle.truffle.api.dsl.Cached;
 import com.oracle.truffle.api.dsl.Cached.Shared;
@@ -93,6 +94,7 @@ public abstract class JSArrayToDenseObjectArrayNode extends JavaScriptBaseNode {
         long pos = cachedArrayType.firstElementIndex(array);
         SimpleArrayList<Object> list = new SimpleArrayList<>();
         while (pos <= cachedArrayType.lastElementIndex(array)) {
+            TruffleSafepoint.poll(node);
             assert cachedArrayType.hasElement(array, pos);
             list.add(cachedArrayType.getElement(array, pos), node, growProfile);
             pos = nextElementIndexNode.executeLong(array, pos, length);

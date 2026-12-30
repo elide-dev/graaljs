@@ -43,6 +43,8 @@ package com.oracle.truffle.js.runtime.objects;
 import java.util.List;
 import java.util.function.Predicate;
 
+import org.jspecify.annotations.Nullable;
+
 import com.oracle.truffle.api.CompilerDirectives.TruffleBoundary;
 import com.oracle.truffle.api.dsl.Cached;
 import com.oracle.truffle.api.dsl.Fallback;
@@ -134,7 +136,7 @@ public abstract sealed class JSDynamicObject extends DynamicObject implements Tr
      * [[GetOwnProperty]] (P).
      */
     @TruffleBoundary
-    public abstract PropertyDescriptor getOwnProperty(Object propertyKey);
+    public abstract @Nullable PropertyDescriptor getOwnProperty(Object propertyKey);
 
     /**
      * [[DefineOwnProperty]] (P, Desc).
@@ -170,28 +172,28 @@ public abstract sealed class JSDynamicObject extends DynamicObject implements Tr
     }
 
     @TruffleBoundary
-    public abstract Object getHelper(Object receiver, Object key, Node encapsulatingNode);
+    public abstract @Nullable Object getHelper(Object receiver, Object key, @Nullable Node encapsulatingNode);
 
     @TruffleBoundary
-    public abstract Object getHelper(Object receiver, long index, Node encapsulatingNode);
+    public abstract @Nullable Object getHelper(Object receiver, long index, @Nullable Node encapsulatingNode);
 
     @TruffleBoundary
-    public abstract Object getOwnHelper(Object receiver, Object key, Node encapsulatingNode);
+    public abstract @Nullable Object getOwnHelper(Object receiver, Object key, @Nullable Node encapsulatingNode);
 
     @TruffleBoundary
-    public abstract Object getOwnHelper(Object receiver, long index, Node encapsulatingNode);
+    public abstract @Nullable Object getOwnHelper(Object receiver, long index, @Nullable Node encapsulatingNode);
 
     @TruffleBoundary
-    public abstract Object getMethodHelper(Object receiver, Object key, Node encapsulatingNode);
+    public abstract @Nullable Object getMethodHelper(Object receiver, Object key, @Nullable Node encapsulatingNode);
 
     /**
      * [[Set]] (P, V, Receiver).
      */
     @TruffleBoundary
-    public abstract boolean set(Object key, Object value, Object receiver, boolean isStrict, Node encapsulatingNode);
+    public abstract boolean set(Object key, Object value, Object receiver, boolean isStrict, @Nullable Node encapsulatingNode);
 
     @TruffleBoundary
-    public abstract boolean set(long index, Object value, Object receiver, boolean isStrict, Node encapsulatingNode);
+    public abstract boolean set(long index, Object value, Object receiver, boolean isStrict, @Nullable Node encapsulatingNode);
 
     /**
      * [[Delete]] (P).
@@ -366,7 +368,7 @@ public abstract sealed class JSDynamicObject extends DynamicObject implements Tr
     /**
      * Returns whether object is a JSDynamicObject (JSObject or null/undefined).
      */
-    public static boolean isJSDynamicObject(Object object) {
+    public static boolean isJSDynamicObject(@Nullable Object object) {
         return object instanceof JSDynamicObject;
     }
 
@@ -386,7 +388,7 @@ public abstract sealed class JSDynamicObject extends DynamicObject implements Tr
         return Properties.getOrDefaultUncached(obj, key, null);
     }
 
-    public static Object getOrDefault(JSDynamicObject obj, Object key, Object defaultValue) {
+    public static Object getOrDefault(JSDynamicObject obj, Object key, @Nullable Object defaultValue) {
         return Properties.getOrDefaultUncached(obj, key, defaultValue);
     }
 

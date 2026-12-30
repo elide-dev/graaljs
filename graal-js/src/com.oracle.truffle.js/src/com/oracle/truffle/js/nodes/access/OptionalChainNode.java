@@ -101,6 +101,8 @@ public final class OptionalChainNode extends JavaScriptNode {
         }
     }
 
+    // UnexpectedResultException rewrites the caller to a more general result type.
+    @SuppressWarnings("TruffleDeoptLoop")
     @Override
     public int executeInt(VirtualFrame frame) throws UnexpectedResultException {
         try {
@@ -111,6 +113,8 @@ public final class OptionalChainNode extends JavaScriptNode {
         }
     }
 
+    // UnexpectedResultException rewrites the caller to a more general result type.
+    @SuppressWarnings("TruffleDeoptLoop")
     @Override
     public double executeDouble(VirtualFrame frame) throws UnexpectedResultException {
         try {

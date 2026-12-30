@@ -49,6 +49,7 @@ import static org.junit.Assert.assertTrue;
 
 import org.graalvm.polyglot.Context;
 import org.graalvm.polyglot.Engine;
+import org.jspecify.annotations.Nullable;
 import org.junit.Test;
 
 import com.oracle.truffle.api.strings.TruffleString;
@@ -243,7 +244,7 @@ public class LocaleCompareTest {
         }
     }
 
-    private static JSCollatorObject getCachedCollator(JSRealm realm, Object locales) {
+    private static @Nullable JSCollatorObject getCachedCollator(JSRealm realm, Object locales) {
         return realm.getCachedCollator(locales, TruffleString.EqualNode.getUncached());
     }
 }

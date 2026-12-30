@@ -45,7 +45,10 @@ import java.util.LinkedHashMap;
 import java.util.List;
 import java.util.Map;
 
+import org.jspecify.annotations.Nullable;
+
 import com.oracle.truffle.api.CompilerDirectives.TruffleBoundary;
+import com.oracle.truffle.api.TruffleSafepoint;
 import com.oracle.truffle.api.dsl.Bind;
 import com.oracle.truffle.api.dsl.Cached;
 import com.oracle.truffle.api.dsl.Specialization;
@@ -100,6 +103,7 @@ public abstract class GroupByNode extends JavaScriptBaseNode {
         IteratorRecord iteratorRecord = getIteratorNode.execute(node, items);
         long k = 0;
         while (true) {
+            TruffleSafepoint.poll(node);
             Object next = iteratorStepNode.execute(iteratorRecord);
             if (next == Boolean.FALSE) {
                 return groups;
@@ -138,11 +142,11 @@ public abstract class GroupByNode extends JavaScriptBaseNode {
         group.add(value);
     }
 
-    protected static JSToPropertyKeyNode maybeCreateToPropertyKeyNode(boolean toPropertyKeyCoercion) {
+    protected static @Nullable JSToPropertyKeyNode maybeCreateToPropertyKeyNode(boolean toPropertyKeyCoercion) {
         return toPropertyKeyCoercion ? JSToPropertyKeyNode.create() : null;
     }
 
-    protected static JSCollectionsNormalizeNode maybeCreateNormalizeKeyNode(boolean toPropertyKeyCoercion) {
+    protected static @Nullable JSCollectionsNormalizeNode maybeCreateNormalizeKeyNode(boolean toPropertyKeyCoercion) {
         return toPropertyKeyCoercion ? null : JSCollectionsNormalizeNode.create();
     }
 

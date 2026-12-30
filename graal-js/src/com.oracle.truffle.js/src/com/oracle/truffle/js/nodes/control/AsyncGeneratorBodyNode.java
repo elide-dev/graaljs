@@ -44,8 +44,11 @@ import java.util.ArrayDeque;
 import java.util.List;
 import java.util.Set;
 
+import org.jspecify.annotations.Nullable;
+
 import com.oracle.truffle.api.CallTarget;
 import com.oracle.truffle.api.CompilerDirectives;
+import com.oracle.truffle.api.CompilerDirectives.TruffleBoundary;
 import com.oracle.truffle.api.RootCallTarget;
 import com.oracle.truffle.api.TruffleStackTraceElement;
 import com.oracle.truffle.api.exception.AbstractTruffleException;
@@ -86,16 +89,16 @@ public final class AsyncGeneratorBodyNode extends JavaScriptNode {
 
         @Child private JavaScriptNode functionBody;
         @Child private JSWriteFrameSlotNode writeYieldValue;
-        @Child private JSReadFrameSlotNode readYieldResult;
+        @Child private @Nullable JSReadFrameSlotNode readYieldResult;
         @Child private JSReadFrameSlotNode readAsyncContext;
         @Child private AsyncGeneratorResolveNode asyncGeneratorResolveNode;
-        @Child private AsyncGeneratorRejectNode asyncGeneratorRejectNode;
+        @Child private @Nullable AsyncGeneratorRejectNode asyncGeneratorRejectNode;
         @Child private AsyncGeneratorResumeNextNode asyncGeneratorResumeNextNode;
-        @Child private TryCatchNode.GetErrorObjectNode getErrorObjectNode;
+        @Child private TryCatchNode.@Nullable GetErrorObjectNode getErrorObjectNode;
         private final JSContext context;
         private final TruffleString functionName;
 
-        AsyncGeneratorRootNode(JSContext context, JavaScriptNode functionBody, JSWriteFrameSlotNode writeYieldValueNode, JSReadFrameSlotNode readYieldResultNode, JSReadFrameSlotNode readAsyncContext,
+        AsyncGeneratorRootNode(JSContext context, JavaScriptNode functionBody, JSWriteFrameSlotNode writeYieldValueNode, @Nullable JSReadFrameSlotNode readYieldResultNode, JSReadFrameSlotNode readAsyncContext,
                         SourceSection functionSourceSection, TruffleString functionName, ScriptOrModule activeScriptOrModule) {
             super(context.getLanguage(), functionSourceSection, null, activeScriptOrModule);
             this.readAsyncContext = readAsyncContext;
@@ -133,6 +136,7 @@ public final class AsyncGeneratorBodyNode extends JavaScriptNode {
                     } catch (YieldException e) {
                         if (e.isYield()) {
                             generatorObject.setAsyncGeneratorState(AsyncGeneratorState.SuspendedYield);
+                            assert e.getResult() != null;
                             asyncGeneratorResolveNode.performResolve(generatorObject, e.getResult(), false);
                         } else {
                             assert e.isAwait();
@@ -190,7 +194,7 @@ public final class AsyncGeneratorBodyNode extends JavaScriptNode {
         }
 
         @Override
-        public JSDynamicObject getAsyncFunctionPromise(Frame asyncFrame, Object generatorObject) {
+        public @Nullable JSDynamicObject getAsyncFunctionPromise(Frame asyncFrame, Object generatorObject) {
             Object[] initialState = (Object[]) readAsyncContext.execute((VirtualFrame) asyncFrame);
             assert ((RootCallTarget) initialState[AsyncRootNode.CALL_TARGET_INDEX]).getRootNode() == this;
             assert initialState[AsyncRootNode.GENERATOR_OBJECT_OR_PROMISE_CAPABILITY_INDEX] == generatorObject;
@@ -205,13 +209,16 @@ public final class AsyncGeneratorBodyNode extends JavaScriptNode {
         }
 
         @SuppressWarnings("unchecked")
-        public List<TruffleStackTraceElement> getSavedStackTrace(Frame asyncFrame) {
+        public @Nullable List<TruffleStackTraceElement> getSavedStackTrace(@Nullable Frame asyncFrame) {
+            if (asyncFrame == null) {
+                return null;
+            }
             Object[] initialState = (Object[]) readAsyncContext.execute((VirtualFrame) asyncFrame);
             return (List<TruffleStackTraceElement>) initialState[AsyncRootNode.STACK_TRACE_INDEX];
         }
 
         @Override
-        protected List<TruffleStackTraceElement> findAsynchronousFrames(Frame frame) {
+        protected @Nullable List<TruffleStackTraceElement> findAsynchronousFrames(Frame frame) {
             if (!context.isOptionAsyncStackTraces() || context.getLanguage().getAsyncStackDepth() == 0) {
                 return null;
             }
@@ -241,7 +248,7 @@ public final class AsyncGeneratorBodyNode extends JavaScriptNode {
         this.resumptionRootNode = resumptionRootNode;
     }
 
-    public static JavaScriptNode create(JSContext context, JavaScriptNode body, JSWriteFrameSlotNode writeYieldValueNode, JSReadFrameSlotNode readYieldResultNode,
+    public static JavaScriptNode create(JSContext context, JavaScriptNode body, JSWriteFrameSlotNode writeYieldValueNode, @Nullable JSReadFrameSlotNode readYieldResultNode,
                     JSWriteFrameSlotNode writeAsyncContext, JSReadFrameSlotNode readAsyncContext,
                     SourceSection functionSourceSection, TruffleString functionName, ScriptOrModule activeScriptOrModule) {
         var resumptionRootNode = new AsyncGeneratorRootNode(context, body, writeYieldValueNode, readYieldResultNode, readAsyncContext, functionSourceSection, functionName, activeScriptOrModule);
@@ -275,6 +282,7 @@ public final class AsyncGeneratorBodyNode extends JavaScriptNode {
                         resumptionRootNode);
     }
 
+    @TruffleBoundary
     @Override
     public InstrumentableNode materializeInstrumentableNodes(Set<Class<? extends Tag>> materializedTags) {
         if (!materializedTags.isEmpty()) {

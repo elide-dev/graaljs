@@ -60,7 +60,7 @@ import java.nio.file.attribute.FileAttribute;
 import java.util.Collections;
 import java.util.HashMap;
 import java.util.HashSet;
-import java.util.LinkedList;
+import java.util.ArrayList;
 import java.util.List;
 import java.util.Map;
 import java.util.Set;
@@ -223,7 +223,7 @@ public class ImportWithCustomFsTest {
 
         CommonJsTracingTestFs(String expectedPath, String moduleBody) {
             super(expectedPath, moduleBody);
-            this.paths = new LinkedList<>();
+            this.paths = new ArrayList<>();
         }
 
         @Override

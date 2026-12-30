@@ -40,6 +40,8 @@
  */
 package com.oracle.truffle.js.runtime.array.dyn;
 
+import org.jspecify.annotations.Nullable;
+
 import com.oracle.truffle.api.nodes.Node;
 import com.oracle.truffle.js.runtime.JSConfig;
 import com.oracle.truffle.js.runtime.array.ScriptArray;
@@ -66,12 +68,12 @@ public final class ContiguousJSObjectArray extends AbstractContiguousJSObjectArr
     }
 
     @Override
-    protected int prepareInBounds(JSDynamicObject object, int index, Node node, SetSupportedProfileAccess profile) {
+    protected int prepareInBounds(JSDynamicObject object, int index, @Nullable Node node, SetSupportedProfileAccess profile) {
         return prepareInBoundsContiguous(object, index, node, profile);
     }
 
     @Override
-    protected int prepareSupported(JSDynamicObject object, int index, Node node, SetSupportedProfileAccess profile) {
+    protected int prepareSupported(JSDynamicObject object, int index, @Nullable Node node, SetSupportedProfileAccess profile) {
         return prepareSupportedContiguous(object, index, node, profile);
     }
 
@@ -81,7 +83,7 @@ public final class ContiguousJSObjectArray extends AbstractContiguousJSObjectArr
     }
 
     @Override
-    public HolesJSObjectArray toHoles(JSDynamicObject object, long index, Object value) {
+    public HolesJSObjectArray toHoles(JSDynamicObject object, long index, @Nullable Object value) {
         JSDynamicObject[] array = getArray(object);
         int length = lengthInt(object);
         int usedLength = getUsedLength(object);
@@ -96,7 +98,7 @@ public final class ContiguousJSObjectArray extends AbstractContiguousJSObjectArr
     }
 
     @Override
-    public ZeroBasedJSObjectArray toNonContiguous(JSDynamicObject object, int index, Object value, Node node, SetSupportedProfileAccess profile) {
+    public ZeroBasedJSObjectArray toNonContiguous(JSDynamicObject object, int index, Object value, @Nullable Node node, SetSupportedProfileAccess profile) {
         setSupported(object, index, (JSDynamicObject) value, node, profile);
 
         JSDynamicObject[] array = getArray(object);

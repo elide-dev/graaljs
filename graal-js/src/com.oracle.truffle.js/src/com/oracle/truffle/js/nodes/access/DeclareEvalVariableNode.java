@@ -42,6 +42,8 @@ package com.oracle.truffle.js.nodes.access;
 
 import java.util.Set;
 
+import org.jspecify.annotations.Nullable;
+
 import com.oracle.truffle.api.frame.VirtualFrame;
 import com.oracle.truffle.api.instrumentation.Tag;
 import com.oracle.truffle.api.strings.TruffleString;
@@ -56,13 +58,13 @@ import com.oracle.truffle.js.runtime.objects.Undefined;
 
 public class DeclareEvalVariableNode extends StatementNode {
     @Child private JavaScriptNode dynamicScopeNode;
-    @Child private WriteNode initScopeNode;
+    @Child private @Nullable WriteNode initScopeNode;
     @Child private HasPropertyCacheNode hasProperty;
     @Child private PropertySetNode defineProperty;
     private final JSContext context;
     private final TruffleString varName;
 
-    public DeclareEvalVariableNode(JSContext context, TruffleString varName, JavaScriptNode dynamicScopeNode, WriteNode writeDynamicScopeNode) {
+    public DeclareEvalVariableNode(JSContext context, TruffleString varName, JavaScriptNode dynamicScopeNode, @Nullable WriteNode writeDynamicScopeNode) {
         this.context = context;
         this.varName = varName;
         this.dynamicScopeNode = dynamicScopeNode;
@@ -77,6 +79,7 @@ public class DeclareEvalVariableNode extends StatementNode {
         if (dynamicScope == Undefined.instance) {
             // NB: dynamic scope object must not have a prototype (visible to user code)
             dynamicScope = JSOrdinary.createWithNullPrototype(context);
+            assert initScopeNode != null;
             initScopeNode.executeWrite(frame, dynamicScope);
         }
         assert isValidDynamicScopeObject(dynamicScope);
@@ -97,6 +100,6 @@ public class DeclareEvalVariableNode extends StatementNode {
 
     @Override
     protected JavaScriptNode copyUninitialized(Set<Class<? extends Tag>> materializedTags) {
-        return new DeclareEvalVariableNode(context, varName, cloneUninitialized(dynamicScopeNode, materializedTags), (WriteNode) cloneUninitialized((JavaScriptNode) initScopeNode, materializedTags));
+        return new DeclareEvalVariableNode(context, varName, cloneUninitialized(dynamicScopeNode, materializedTags), (WriteNode) cloneUninitializedOptional((JavaScriptNode) initScopeNode, materializedTags));
     }
 }

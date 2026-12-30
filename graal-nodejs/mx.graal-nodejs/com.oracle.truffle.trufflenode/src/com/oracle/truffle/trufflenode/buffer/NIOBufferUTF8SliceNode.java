@@ -42,6 +42,8 @@ package com.oracle.truffle.trufflenode.buffer;
 
 import java.nio.ByteBuffer;
 
+import org.jspecify.annotations.Nullable;
+
 import com.oracle.truffle.api.CompilerDirectives.TruffleBoundary;
 import com.oracle.truffle.api.dsl.Cached;
 import com.oracle.truffle.api.dsl.Cached.Shared;
@@ -95,7 +97,8 @@ public abstract class NIOBufferUTF8SliceNode extends NIOBufferAccessNode {
                     @Cached @Shared TruffleString.SwitchEncodingNode switchEncodingNode,
                     @Cached @Shared InlinedBranchProfile errorBranch) {
         JSArrayBufferObject arrayBuffer = target.getArrayBuffer();
-        ByteBuffer rawBuffer = Boundaries.byteBufferWrap(JSArrayBufferObject.getByteArray(arrayBuffer));
+        byte[] bytes = ((JSArrayBufferObject.Heap) arrayBuffer).getByteArray();
+        ByteBuffer rawBuffer = bytes == null ? null : Boundaries.byteBufferWrap(bytes);
 
         return slice(target, start, end, rawBuffer,
                         toIntNode, getLengthNode, fromByteArrayNode, switchEncodingNode, errorBranch, null);
@@ -126,13 +129,13 @@ public abstract class NIOBufferUTF8SliceNode extends NIOBufferAccessNode {
                         toIntNode, getLengthNode, fromByteArrayNode, switchEncodingNode, errorBranch, bufferInterop);
     }
 
-    private Object slice(JSTypedArrayObject target, Object start, Object end, ByteBuffer rawBuffer,
+    private Object slice(JSTypedArrayObject target, Object start, Object end, @Nullable ByteBuffer rawBuffer,
                     JSToIntegerAsLongNode toIntNode,
                     ArrayBufferViewGetByteLengthNode getLengthNode,
                     TruffleString.FromByteArrayNode fromByteArrayNode,
                     TruffleString.SwitchEncodingNode switchEncodingNode,
                     InlinedBranchProfile errorBranch,
-                    InteropLibrary interop) {
+                    @Nullable InteropLibrary interop) {
         int bufferLength = getLengthNode.executeInt(this, target, getContext());
         if (bufferLength == 0) {
             // By default, an empty buffer returns an empty string
@@ -179,9 +182,10 @@ public abstract class NIOBufferUTF8SliceNode extends NIOBufferAccessNode {
         }
 
         byte[] data;
-        if (interop == null || rawBuffer != null) {
+        if (rawBuffer != null) {
             data = copySliceToByteArray(rawBuffer, byteOffset, sliceStart, sliceEnd, length);
         } else {
+            assert interop != null;
             data = copyBufferSliceToByteArray(target.getArrayBuffer(), byteOffset, sliceStart, length, interop, errorBranch);
         }
         LoopNode.reportLoopCount(this, length);

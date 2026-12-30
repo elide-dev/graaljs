@@ -42,7 +42,9 @@ package com.oracle.truffle.js.test.interop;
 
 import java.util.Arrays;
 import java.util.List;
+import java.util.Objects;
 
+import org.jspecify.annotations.Nullable;
 import org.junit.runner.RunWith;
 import org.junit.runners.Parameterized;
 
@@ -74,15 +76,15 @@ public abstract class ParameterizedInteropLibraryTest {
         return Arrays.asList(TestRun.CACHED, TestRun.UNCACHED, TestRun.DISPATCHED_CACHED, TestRun.DISPATCHED_UNCACHED);
     }
 
-    @Parameterized.Parameter(0) public TestRun run;
+    @Parameterized.Parameter(0) public @Nullable TestRun run;
 
-    protected final InteropLibrary createInteropLibrary(Object receiver) {
+    protected final InteropLibrary createInteropLibrary(@Nullable Object receiver) {
         return createLibrary(InteropLibrary.class, receiver);
     }
 
-    protected final <T extends Library> T createLibrary(Class<T> library, Object receiver) {
+    protected final <T extends Library> T createLibrary(Class<T> library, @Nullable Object receiver) {
         LibraryFactory<T> lib = LibraryFactory.resolve(library);
-        return switch (run) {
+        return switch (Objects.requireNonNull(run)) {
             case CACHED -> adoptNode(lib.create(receiver));
             case UNCACHED -> lib.getUncached(receiver);
             case DISPATCHED_CACHED -> adoptNode(lib.createDispatched(2));

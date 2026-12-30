@@ -40,6 +40,8 @@
  */
 package com.oracle.truffle.js.runtime.builtins;
 
+import org.jspecify.annotations.Nullable;
+
 import com.oracle.truffle.api.CompilerAsserts;
 import com.oracle.truffle.api.CompilerDirectives.TruffleBoundary;
 import com.oracle.truffle.api.HostCompilerDirectives.InliningCutoff;
@@ -59,7 +61,7 @@ public abstract class JSFunctionFactory {
     protected final JSContext context;
     protected final JSObjectFactory objectFactory;
 
-    public static JSFunctionFactory create(JSContext context, JSDynamicObject prototype) {
+    public static JSFunctionFactory create(JSContext context, @Nullable JSDynamicObject prototype) {
         Shape initialShape = JSFunction.makeFunctionShape(context, prototype, false, false);
         JSObjectFactory factory = prototype == null ? JSObjectFactory.createUnbound(context, initialShape) : JSObjectFactory.createBound(context, prototype, initialShape);
         return new JSFunctionFactory.Default(context, factory);
@@ -71,7 +73,7 @@ public abstract class JSFunctionFactory {
     }
 
     @SuppressWarnings("unused")
-    static Shape makeShape(JSContext context, JSDynamicObject prototype,
+    static Shape makeShape(JSContext context, @Nullable JSDynamicObject prototype,
                     boolean isStrict, boolean isAnonymous, boolean isConstructor, boolean isGenerator, boolean isBound, boolean isAsync) {
         return JSFunction.makeFunctionShape(context, prototype, isGenerator, isAsync);
     }

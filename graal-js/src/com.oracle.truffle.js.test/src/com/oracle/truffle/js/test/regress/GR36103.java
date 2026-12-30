@@ -60,6 +60,7 @@ import org.graalvm.polyglot.Context;
 import org.graalvm.polyglot.Source;
 import org.graalvm.polyglot.io.FileSystem;
 import org.graalvm.polyglot.io.IOAccess;
+import org.jspecify.annotations.Nullable;
 import org.junit.Assert;
 import org.junit.Test;
 
@@ -67,7 +68,7 @@ import com.oracle.truffle.js.test.builtins.ReadOnlySeekableByteArrayChannel;
 
 public class GR36103 {
 
-    private static void test(String code, String packageJson) {
+    private static void test(String code, @Nullable String packageJson) {
         String moduleBody = "export class Foo { bar() { return 42; } }";
         Context context = createDefaultContext(Context.newBuilder("js").allowAllAccess(true), moduleBody, packageJson);
         Source source = Source.newBuilder("js", code, "test.mjs").buildLiteral();
@@ -93,7 +94,7 @@ public class GR36103 {
         test("import {Foo} from '@js/nested/foo.mjs'; (new Foo).bar();", null);
     }
 
-    static Context createDefaultContext(Context.Builder builder, String moduleBody, String packageJson) {
+    static Context createDefaultContext(Context.Builder builder, String moduleBody, @Nullable String packageJson) {
         Map<String, String> options = new HashMap<>();
         options.put(COMMONJS_REQUIRE_NAME, "true");
         options.put(COMMONJS_REQUIRE_CWD_NAME, "node/npm");
@@ -104,9 +105,9 @@ public class GR36103 {
     private static final class TestFileSystem implements FileSystem {
 
         private final String moduleBody;
-        private final String packageJson;
+        private final @Nullable String packageJson;
 
-        TestFileSystem(String moduleBody, String packageJson) {
+        TestFileSystem(String moduleBody, @Nullable String packageJson) {
             this.moduleBody = moduleBody;
             this.packageJson = packageJson;
         }
@@ -142,7 +143,7 @@ public class GR36103 {
         }
 
         @Override
-        public DirectoryStream<Path> newDirectoryStream(Path dir, DirectoryStream.Filter<? super Path> filter) throws IOException {
+        public @Nullable DirectoryStream<Path> newDirectoryStream(Path dir, DirectoryStream.Filter<? super Path> filter) throws IOException {
             return null;
         }
 

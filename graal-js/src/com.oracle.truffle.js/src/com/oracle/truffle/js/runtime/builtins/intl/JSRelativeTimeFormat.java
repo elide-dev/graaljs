@@ -53,6 +53,7 @@ import org.graalvm.shadowed.com.ibm.icu.text.NumberFormat;
 import org.graalvm.shadowed.com.ibm.icu.text.RelativeDateTimeFormatter;
 import org.graalvm.shadowed.com.ibm.icu.text.RelativeDateTimeFormatter.RelativeDateTimeUnit;
 import org.graalvm.shadowed.com.ibm.icu.util.ULocale;
+import org.jspecify.annotations.Nullable;
 
 import com.oracle.truffle.api.CompilerAsserts;
 import com.oracle.truffle.api.CompilerDirectives.TruffleBoundary;
@@ -108,7 +109,7 @@ public final class JSRelativeTimeFormat extends JSNonProxy implements JSConstruc
     }
 
     @Override
-    public Shape makeInitialShape(JSContext ctx, JSDynamicObject prototype) {
+    public Shape makeInitialShape(JSContext ctx, @Nullable JSDynamicObject prototype) {
         Shape initialShape = JSObjectUtil.getProtoChildShape(prototype, INSTANCE, ctx);
         return initialShape;
     }
@@ -183,14 +184,15 @@ public final class JSRelativeTimeFormat extends JSNonProxy implements JSConstruc
 
     public static class InternalState extends JSNumberFormat.BasicInternalState {
 
-        private RelativeDateTimeFormatter relativeDateTimeFormatter;
+        private @Nullable RelativeDateTimeFormatter relativeDateTimeFormatter;
 
-        private String style;
-        private String numeric;
+        private @Nullable String style;
+        private @Nullable String numeric;
 
         @Override
         void fillResolvedOptions(JSContext context, JSRealm realm, JSDynamicObject result) {
             JSObjectUtil.putDataProperty(result, IntlUtil.KEY_LOCALE, Strings.fromJavaString(getLocale()), JSAttributes.getDefault());
+            assert style != null && numeric != null && getNumberingSystem() != null;
             JSObjectUtil.putDataProperty(result, IntlUtil.KEY_STYLE, Strings.fromJavaString(style), JSAttributes.getDefault());
             JSObjectUtil.putDataProperty(result, IntlUtil.KEY_NUMERIC, Strings.fromJavaString(numeric), JSAttributes.getDefault());
             JSObjectUtil.putDataProperty(result, IntlUtil.KEY_NUMBERING_SYSTEM, Strings.fromJavaString(getNumberingSystem()), JSAttributes.getDefault());
@@ -198,10 +200,12 @@ public final class JSRelativeTimeFormat extends JSNonProxy implements JSConstruc
 
         @TruffleBoundary
         public void initializeRelativeTimeFormatter() {
+            assert style != null;
             relativeDateTimeFormatter = createFormatter(getJavaLocale(), style);
         }
 
         public RelativeDateTimeFormatter getRelativeDateTimeFormatter() {
+            assert relativeDateTimeFormatter != null;
             return relativeDateTimeFormatter;
         }
 
@@ -214,6 +218,7 @@ public final class JSRelativeTimeFormat extends JSNonProxy implements JSConstruc
         }
 
         public String getNumeric() {
+            assert numeric != null;
             return numeric;
         }
     }

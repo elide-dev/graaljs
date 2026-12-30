@@ -42,6 +42,9 @@ package com.oracle.truffle.js.nodes.control;
 
 import java.util.Set;
 
+import org.jspecify.annotations.Nullable;
+
+import com.oracle.truffle.api.CompilerDirectives.TruffleBoundary;
 import com.oracle.truffle.api.Truffle;
 import com.oracle.truffle.api.dsl.Bind;
 import com.oracle.truffle.api.dsl.Cached;
@@ -89,7 +92,7 @@ public final class WhileNode extends StatementNode {
     }
 
     public static RepeatingNode createWhileDoRepeatingNode(JavaScriptNode condition, JavaScriptNode body) {
-        JavaScriptNode nonVoidBody = body instanceof DiscardResultNode ? ((DiscardResultNode) body).getOperand() : body;
+        JavaScriptNode nonVoidBody = body instanceof DiscardResultNode ? ((DiscardResultNode) body).getRequiredOperand() : body;
         return new WhileDoRepeatingNode(condition, nonVoidBody);
     }
 
@@ -114,7 +117,7 @@ public final class WhileNode extends StatementNode {
     }
 
     public static RepeatingNode createDoWhileRepeatingNode(JavaScriptNode condition, JavaScriptNode body) {
-        JavaScriptNode nonVoidBody = body instanceof DiscardResultNode ? ((DiscardResultNode) body).getOperand() : body;
+        JavaScriptNode nonVoidBody = body instanceof DiscardResultNode ? ((DiscardResultNode) body).getRequiredOperand() : body;
         return new DoWhileRepeatingNode(condition, nonVoidBody);
     }
 
@@ -122,8 +125,8 @@ public final class WhileNode extends StatementNode {
         return new WhileNode(loopNode, ControlFlowRootTag.Type.DoWhileIteration);
     }
 
-    public static RepeatingNode createForOfRepeatingNode(JavaScriptNode iteratorNode, JavaScriptNode nextResultNode, JavaScriptNode body, JSWriteFrameSlotNode writeNextValueNode) {
-        JavaScriptNode nonVoidBody = body instanceof DiscardResultNode ? ((DiscardResultNode) body).getOperand() : body;
+    public static RepeatingNode createForOfRepeatingNode(JavaScriptNode iteratorNode, JavaScriptNode nextResultNode, JavaScriptNode body, @Nullable JSWriteFrameSlotNode writeNextValueNode) {
+        JavaScriptNode nonVoidBody = body instanceof DiscardResultNode ? ((DiscardResultNode) body).getRequiredOperand() : body;
         return ForOfRepeatingNode.create(iteratorNode, nextResultNode, nonVoidBody, writeNextValueNode);
     }
 
@@ -155,6 +158,7 @@ public final class WhileNode extends StatementNode {
         return this;
     }
 
+    @TruffleBoundary
     private static boolean hasMaterializationTag(Set<Class<? extends Tag>> materializedTags) {
         return materializedTags.contains(ControlFlowRootTag.class) || materializedTags.contains(ControlFlowBlockTag.class) ||
                         materializedTags.contains(ControlFlowBranchTag.class);
@@ -215,7 +219,7 @@ public final class WhileNode extends StatementNode {
 
         @Override
         protected JavaScriptNode copyUninitialized(Set<Class<? extends Tag>> materializedTags) {
-            return new DoWhileRepeatingNode(cloneUninitialized(conditionNode, materializedTags), cloneUninitialized(bodyNode, materializedTags));
+            return new DoWhileRepeatingNode(cloneUninitialized(getCondition(), materializedTags), cloneUninitialized(bodyNode, materializedTags));
         }
 
         @Override
@@ -260,7 +264,7 @@ public final class WhileNode extends StatementNode {
 
         @Override
         protected JavaScriptNode copyUninitialized(Set<Class<? extends Tag>> materializedTags) {
-            return new WhileDoRepeatingNode(cloneUninitialized(conditionNode, materializedTags), cloneUninitialized(bodyNode, materializedTags));
+            return new WhileDoRepeatingNode(cloneUninitialized(getCondition(), materializedTags), cloneUninitialized(bodyNode, materializedTags));
         }
 
         @Override
@@ -290,7 +294,7 @@ public final class WhileNode extends StatementNode {
             this.writeNextValueNode = writeNextValueNode;
         }
 
-        static ForOfRepeatingNode create(JavaScriptNode iteratorNode, JavaScriptNode nextResultNode, JavaScriptNode body, JSWriteFrameSlotNode writeNextValueNode) {
+        static ForOfRepeatingNode create(JavaScriptNode iteratorNode, JavaScriptNode nextResultNode, JavaScriptNode body, @Nullable JSWriteFrameSlotNode writeNextValueNode) {
             return WhileNodeFactory.ForOfRepeatingNodeGen.create(iteratorNode, nextResultNode, body, writeNextValueNode);
         }
 

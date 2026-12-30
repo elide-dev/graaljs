@@ -1,6 +1,7 @@
 package com.oracle.truffle.js.typescript;
 
 import java.util.List;
+import java.util.Objects;
 
 import org.graalvm.polyglot.Context;
 import org.graalvm.polyglot.PolyglotException;
@@ -72,7 +73,7 @@ final class AssertionTest {
             ts.eval(oxc(text));
             throw new AssertionError("Expected " + expected + " for " + text);
         } catch (PolyglotException e) {
-            check(e.isGuestException() && !e.isSyntaxError() && e.getMessage().contains(expected), e);
+            check(e.isGuestException() && !e.isSyntaxError() && Objects.requireNonNull(e.getMessage()).contains(expected), e);
         }
     }
 

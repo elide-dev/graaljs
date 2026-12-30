@@ -42,6 +42,8 @@ package com.oracle.truffle.js.nodes.access;
 
 import java.util.Set;
 
+import org.jspecify.annotations.Nullable;
+
 import com.oracle.truffle.api.CompilerDirectives;
 import com.oracle.truffle.api.CompilerDirectives.CompilationFinal;
 import com.oracle.truffle.api.dsl.NeverDefault;
@@ -63,9 +65,9 @@ public class RegExpLiteralNode extends JavaScriptNode {
     private final String pattern;
     private final String flags;
 
-    @CompilationFinal private Object compiledRegex;
+    @CompilationFinal private @Nullable Object compiledRegex;
 
-    @Child private CreateRegExpNode createRegExpNode;
+    @Child private @Nullable CreateRegExpNode createRegExpNode;
 
     RegExpLiteralNode(JSContext context, String pattern, String flags) {
         this.context = context;

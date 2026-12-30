@@ -207,7 +207,7 @@ public abstract class KeyInfoNode extends JavaScriptBaseNode {
         if ((query & WRITE_SIDE_EFFECTS) != 0 && writeSideEffects) {
             return true;
         }
-        if ((query & INVOCABLE) != 0 && desc.isDataDescriptor() && isCallable.executeBoolean(desc.getValue())) {
+        if ((query & INVOCABLE) != 0 && desc.isDataDescriptor() && isCallable.executeBoolean(desc.getValueRequired())) {
             return true;
         }
         if ((query & REMOVABLE) != 0 && desc.getConfigurable()) {

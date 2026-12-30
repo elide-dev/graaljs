@@ -4,6 +4,7 @@ import java.io.IOException;
 import java.nio.file.Files;
 import java.nio.file.Path;
 import java.util.Comparator;
+import java.util.Objects;
 
 import org.graalvm.polyglot.Context;
 import org.graalvm.polyglot.Engine;
@@ -297,7 +298,7 @@ final class AsyncModuleTest {
             // A guest turn drains the jobs queued by the initial top-level await.
             ts.eval("js", "0");
             check(ts.eval("js", "typeof loadUpdated === 'function'").asBoolean(), "async closure missing before update");
-            check(root.getRootNodes().update(BytecodeConfig.COMPLETE), "expected a bytecode update");
+            check(Objects.requireNonNull(root).getRootNodes().update(BytecodeConfig.COMPLETE), "expected a bytecode update");
             ts.eval("js", "loadUpdated().then(result => globalThis.updated = result)");
             check(ts.eval("js", "updated").asInt() == 43, "lost closure or referrer on bytecode update");
         }

@@ -40,6 +40,8 @@
  */
 package com.oracle.truffle.js.nodes.promise;
 
+import org.jspecify.annotations.Nullable;
+
 import com.oracle.truffle.api.CallTarget;
 import com.oracle.truffle.api.CompilerDirectives;
 import com.oracle.truffle.api.RootCallTarget;
@@ -119,18 +121,18 @@ public class CreateResolvingFunctionNode extends JavaScriptBaseNode {
     private static JSFunctionData createPromiseResolveFunctionImpl(JSContext context) {
         class PromiseResolveRootNode extends JavaScriptRootNode implements AsyncHandlerRootNode {
             @Child private JavaScriptNode resolutionNode = AccessIndexedArgumentNode.create(0);
-            @Child private PropertyGetNode getThenNode;
+            @Child private @Nullable PropertyGetNode getThenNode;
             @Child private IsCallableNode isCallableNode = IsCallableNode.create();
             @Child private IsObjectNode isObjectNode = IsObjectNode.create();
-            @Child private FulfillPromiseNode fulfillPromiseNode;
-            @Child private RejectPromiseNode rejectPromiseNode;
-            @Child private TryCatchNode.GetErrorObjectNode getErrorObjectNode;
+            @Child private @Nullable FulfillPromiseNode fulfillPromiseNode;
+            @Child private @Nullable RejectPromiseNode rejectPromiseNode;
+            @Child private TryCatchNode.@Nullable GetErrorObjectNode getErrorObjectNode;
             private final ConditionProfile alreadyResolvedProfile = ConditionProfile.create();
 
             // PromiseResolveThenableJob
-            @Child private PropertySetNode setPromiseNode;
-            @Child private PropertySetNode setThenableNode;
-            @Child private PropertySetNode setThenNode;
+            @Child private @Nullable PropertySetNode setPromiseNode;
+            @Child private @Nullable PropertySetNode setThenableNode;
+            @Child private @Nullable PropertySetNode setThenNode;
 
             @Override
             public Object execute(VirtualFrame frame) {
@@ -187,6 +189,7 @@ public class CreateResolvingFunctionNode extends JavaScriptBaseNode {
             }
 
             private Object rejectPromise(JSPromiseObject promise, AbstractTruffleException exception) {
+                assert getErrorObjectNode != null && rejectPromiseNode != null;
                 Object error = getErrorObjectNode.execute(exception);
                 return rejectPromiseNode.execute(promise, error);
             }
@@ -247,6 +250,7 @@ public class CreateResolvingFunctionNode extends JavaScriptBaseNode {
             Object thenable = JSArguments.getUserArgument(args, 1);
             JobCallback then = (JobCallback) JSArguments.getUserArgument(args, 2);
             JSAgent agent = getRealm().getAgent();
+            assert then.hostDefined() != null;
             Object previous = agent.swapContinuationPreservedEmbedderData(then.hostDefined());
             try {
                 return resolve.execute(promise, thenable, then);
@@ -270,6 +274,7 @@ public class CreateResolvingFunctionNode extends JavaScriptBaseNode {
                 Object thenable = getThenableNode.getValue(functionObject);
                 JobCallback then = (JobCallback) getThenNode.getValue(functionObject);
                 JSAgent agent = getRealm().getAgent();
+                assert then.hostDefined() != null;
                 Object previousEmbedderData = agent.swapContinuationPreservedEmbedderData(then.hostDefined());
                 try {
                     return promiseResolveThenable.execute(promiseToResolve, thenable, then);
@@ -288,8 +293,8 @@ public class CreateResolvingFunctionNode extends JavaScriptBaseNode {
 
     private static JSFunctionData createPromiseRejectFunctionImpl(JSContext context) {
         class PromiseRejectRootNode extends JavaScriptRootNode implements AsyncHandlerRootNode {
-            @Child private JavaScriptNode reasonNode;
-            @Child private RejectPromiseNode rejectPromiseNode;
+            @Child private @Nullable JavaScriptNode reasonNode;
+            @Child private @Nullable RejectPromiseNode rejectPromiseNode;
             private final ConditionProfile alreadyResolvedProfile = ConditionProfile.create();
 
             @Override
@@ -297,6 +302,7 @@ public class CreateResolvingFunctionNode extends JavaScriptBaseNode {
                 init();
                 ResolvingState state = getState(JSFrameUtil.getFunctionObject(frame));
                 JSPromiseObject promise = (JSPromiseObject) state.promise;
+                assert reasonNode != null;
                 Object reason = reasonNode.execute(frame);
                 if (alreadyResolvedProfile.profile(state.alreadyResolved)) {
                     context.notifyPromiseRejectionTracker(promise, JSPromise.REJECTION_TRACKER_OPERATION_REJECT_AFTER_RESOLVED, reason, JSAgent.get(this));
@@ -305,6 +311,7 @@ public class CreateResolvingFunctionNode extends JavaScriptBaseNode {
                 state.alreadyResolved = true;
                 context.notifyPromiseHook(PromiseHook.TYPE_RESOLVE, promise);
 
+                assert rejectPromiseNode != null;
                 return rejectPromiseNode.execute(promise, reason);
             }
 

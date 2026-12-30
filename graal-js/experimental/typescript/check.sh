@@ -21,8 +21,7 @@ cargo clippy --locked --all-targets -- -D warnings
 cargo test --locked
 python3 test/layout_test.py
 TS_RELEASE=0 ./run.sh
-(cd ../.. && mx build --dependencies GRAALJS_TYPESCRIPT,TRUFFLE_RUNTIME)
-./trufflecheck.py
+./trufflecheck.py --frontend --build
 TS_RELEASE=1 TS_CHECK_HINTS=1 ./run.sh
 ./package-test.sh "$CARGO_TARGET_DIR/$ts_target/release/libgraaljs_typescript.so"
 if [[ -n $ELIDE_TOOLCHAIN_HOME ]]; then

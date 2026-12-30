@@ -48,8 +48,11 @@ import java.util.Collections;
 import java.util.Comparator;
 import java.util.Iterator;
 import java.util.List;
+import java.util.Objects;
 import java.util.function.Supplier;
 import java.util.function.UnaryOperator;
+
+import org.jspecify.annotations.Nullable;
 
 import com.oracle.js.parser.Lexer;
 import com.oracle.js.parser.TokenType;
@@ -226,16 +229,21 @@ final class GraalJSTranslator extends com.oracle.js.parser.ir.visitor.Translator
     private static final SourceSection unavailableInternalSection = Source.newBuilder(JavaScriptLanguage.ID, "<internal>", "<internal>").mimeType(
                     JavaScriptLanguage.APPLICATION_MIME_TYPE).internal(true).build().createUnavailableSection();
 
-    private Environment environment;
+    private @Nullable Environment environment;
+
+    private Environment currentEnvironment() {
+        return Objects.requireNonNull(environment);
+    }
+
     protected final JSContext context;
     protected final NodeFactory factory;
     protected final Source source;
-    protected final List<String> argumentNames;
+    protected final @Nullable List<String> argumentNames;
     protected final int sourceLength;
     protected final int prologLength;
     protected final ScriptOrModule activeScriptOrModule;
     private final boolean isParentStrict;
-    private UsingScopeInfo currentUsingScope;
+    private @Nullable UsingScopeInfo currentUsingScope;
 
     private static final class UsingScopeInfo {
         final VarRef capabilityVar;
@@ -249,7 +257,7 @@ final class GraalJSTranslator extends com.oracle.js.parser.ir.visitor.Translator
         }
     }
 
-    GraalJSTranslator(LexicalContext lc, NodeFactory factory, JSContext context, Source source, List<String> argumentNames, int prologLength, Environment environment,
+    GraalJSTranslator(LexicalContext lc, NodeFactory factory, JSContext context, Source source, @Nullable List<String> argumentNames, int prologLength, @Nullable Environment environment,
                     boolean isParentStrict, ScriptOrModule scriptOrModule) {
         super(lc);
         this.context = context;
@@ -263,15 +271,16 @@ final class GraalJSTranslator extends com.oracle.js.parser.ir.visitor.Translator
         this.activeScriptOrModule = scriptOrModule;
     }
 
-    GraalJSTranslator(NodeFactory factory, JSContext context, Source source, int prologLength, Environment environment, boolean isParentStrict, ScriptOrModule scriptOrModule) {
+    GraalJSTranslator(NodeFactory factory, JSContext context, Source source, int prologLength, @Nullable Environment environment, boolean isParentStrict, ScriptOrModule scriptOrModule) {
         this(new LexicalContext(), factory, context, source, null, prologLength, environment, isParentStrict, scriptOrModule);
     }
 
     protected JavaScriptNode transform(com.oracle.js.parser.ir.Node node) {
-        if (node != null) {
-            return node.accept(this);
-        }
-        return null;
+        return node.accept(this);
+    }
+
+    private @Nullable JavaScriptNode transformOptional(com.oracle.js.parser.ir.@Nullable Node node) {
+        return node == null ? null : transform(node);
     }
 
     private JavaScriptNode tagStatement(JavaScriptNode resultNode, com.oracle.js.parser.ir.Node parseNode) {
@@ -325,7 +334,7 @@ final class GraalJSTranslator extends com.oracle.js.parser.ir.visitor.Translator
     }
 
     private FunctionEnvironment currentFunction() {
-        return environment.function();
+        return currentEnvironment().function();
     }
 
     private JavaScriptNode createBlock(JavaScriptNode... statements) {
@@ -345,7 +354,7 @@ final class GraalJSTranslator extends com.oracle.js.parser.ir.visitor.Translator
         return transform(functionNode);
     }
 
-    protected GraalJSTranslator newTranslator(Environment env, LexicalContext savedLC) {
+    protected GraalJSTranslator newTranslator(@Nullable Environment env, LexicalContext savedLC) {
         return new GraalJSTranslator(savedLC.copy(), factory, context, source, argumentNames, prologLength, env, false, activeScriptOrModule);
     }
 
@@ -357,7 +366,7 @@ final class GraalJSTranslator extends com.oracle.js.parser.ir.visitor.Translator
             printParse(functionNode);
         }
 
-        boolean isStrict = functionNode.isStrict() || isParentStrict || (environment != null && environment.function() != null && environment.isStrictMode());
+        boolean isStrict = functionNode.isStrict() || isParentStrict || (environment != null && environment.functionOrNull() != null && environment.isStrictMode());
         boolean isArrowFunction = functionNode.isArrow();
         boolean isGeneratorFunction = functionNode.isGenerator();
         boolean isAsyncFunction = functionNode.isAsync();
@@ -380,11 +389,11 @@ final class GraalJSTranslator extends com.oracle.js.parser.ir.visitor.Translator
             isEval = true;
             boolean isDirectEval = ((EvalEnvironment) environment).isDirectEval();
             isIndirectEval = !isDirectEval;
-            Environment evalParent = environment.getParent();
+            Environment evalParent = currentEnvironment().getParent();
             isGlobal = evalParent == null || (isDirectEval && (!isStrict && evalParent.function().isGlobal()));
             inDirectEval = isDirectEval || (evalParent != null && evalParent.function().inDirectEval());
         } else if (environment instanceof DebugEnvironment) {
-            isGlobal = environment.getParent() == null;
+            isGlobal = currentEnvironment().getParent() == null;
             isEval = true;
             inDirectEval = true;
         } else {
@@ -404,7 +413,7 @@ final class GraalJSTranslator extends com.oracle.js.parser.ir.visitor.Translator
 
             // function needs parent frame analysis has already been done
             boolean needsParentFrame = functionNode.usesAncestorScope();
-            blockScopeSlot = needsParentFrame && environment != null ? environment.getCurrentBlockScopeSlot() : null;
+            blockScopeSlot = needsParentFrame && environment != null ? currentEnvironment().getCurrentBlockScopeSlot() : null;
 
             functionData = factory.createFunctionData(context, functionNode.getLength(), functionName, isConstructor, isDerivedConstructor, isStrict, isBuiltin,
                             needsParentFrame, isGeneratorFunction, isAsyncFunction, isClassConstructor, strictFunctionProperties, needsNewTarget);
@@ -547,7 +556,7 @@ final class GraalJSTranslator extends com.oracle.js.parser.ir.visitor.Translator
     private FunctionRootNode createFunctionRoot(FunctionNode functionNode, JSFunctionData functionData, FunctionEnvironment currentFunction, JavaScriptNode body) {
         SourceSection functionSourceSection = createSourceSection(functionNode);
         FunctionBodyNode functionBody = factory.createFunctionBody(body);
-        FunctionRootNode functionRoot = factory.createFunctionRootNode(functionBody, environment.getFunctionFrameDescriptor().toFrameDescriptor(), functionData, functionSourceSection,
+        FunctionRootNode functionRoot = factory.createFunctionRootNode(functionBody, currentEnvironment().getFunctionFrameDescriptor().toFrameDescriptor(), functionData, functionSourceSection,
                         activeScriptOrModule, currentFunction.getInternalFunctionName());
 
         if (JSConfig.PrintAst) {
@@ -569,7 +578,7 @@ final class GraalJSTranslator extends com.oracle.js.parser.ir.visitor.Translator
         }
 
         SourceSection moduleSourceSection = createSourceSection(functionNode);
-        TruffleString internalFunctionName = currentFunction.getInternalFunctionName();
+        TruffleString internalFunctionName = Objects.requireNonNull(currentFunction.getInternalFunctionName());
         JavaScriptNode[] statements = null;
         if (body instanceof SequenceNode) {
             statements = ((SequenceNode) body).getStatements();
@@ -589,7 +598,7 @@ final class GraalJSTranslator extends com.oracle.js.parser.ir.visitor.Translator
                     JavaScriptNode evalBlock = handleModuleBody(factory.createExprBlock(evalHalf));
                     FunctionBodyNode linkBody = factory.createFunctionBody(linkBlock);
                     FunctionBodyNode evalBody = factory.createFunctionBody(evalBlock);
-                    return factory.createModuleRootNode(linkBody, evalBody, environment.getFunctionFrameDescriptor().toFrameDescriptor(), functionData,
+                    return factory.createModuleRootNode(linkBody, evalBody, currentEnvironment().getFunctionFrameDescriptor().toFrameDescriptor(), functionData,
                                     moduleSourceSection, activeScriptOrModule, internalFunctionName);
                 }
             }
@@ -598,7 +607,7 @@ final class GraalJSTranslator extends com.oracle.js.parser.ir.visitor.Translator
         // Fall back to single call target using generator yield logic.
         currentFunction.addYield(); // yield has not been added yet.
         FunctionBodyNode generatorBody = factory.createFunctionBody(handleModuleBody(body));
-        return factory.createModuleRootNode(generatorBody, generatorBody, environment.getFunctionFrameDescriptor().toFrameDescriptor(), functionData,
+        return factory.createModuleRootNode(generatorBody, generatorBody, currentEnvironment().getFunctionFrameDescriptor().toFrameDescriptor(), functionData,
                         moduleSourceSection, activeScriptOrModule, internalFunctionName);
     }
 
@@ -611,7 +620,7 @@ final class GraalJSTranslator extends com.oracle.js.parser.ir.visitor.Translator
     }
 
     private JavaScriptNode finishDerivedConstructorBody(FunctionNode function, JavaScriptNode body) {
-        JavaScriptNode getThisBinding = (function.hasDirectSuper() || function.hasEval() || function.hasArrowEval()) ? environment.findThisVar().createReadNode() : factory.createConstantUndefined();
+        JavaScriptNode getThisBinding = (function.hasDirectSuper() || function.hasEval() || function.hasArrowEval()) ? currentEnvironment().findThisVar().createReadNode() : factory.createConstantUndefined();
         return factory.createDerivedConstructorResult(body, getThisBinding);
     }
 
@@ -622,14 +631,14 @@ final class GraalJSTranslator extends com.oracle.js.parser.ir.visitor.Translator
      */
     private JavaScriptNode handleAsyncFunctionBody(JavaScriptNode body) {
         assert currentFunction().isAsyncFunction() && !currentFunction().isGeneratorFunction();
-        VarRef asyncContextVar = environment.findAsyncContextVar();
-        VarRef asyncResultVar = environment.findAsyncResultVar();
+        VarRef asyncContextVar = currentEnvironment().findAsyncContextVar();
+        VarRef asyncResultVar = currentEnvironment().findAsyncResultVar();
         JSWriteFrameSlotNode writeResultNode = (JSWriteFrameSlotNode) asyncResultVar.createWriteNode(null);
         JSWriteFrameSlotNode writeContextNode = (JSWriteFrameSlotNode) asyncContextVar.createWriteNode(null);
         JSReadFrameSlotNode readContextNode = (JSReadFrameSlotNode) asyncContextVar.createReadNode();
         JavaScriptNode instrumentedBody = instrumentSuspendNodes(body);
         return factory.createAsyncFunctionBody(context, instrumentedBody, writeContextNode, readContextNode, writeResultNode,
-                        createSourceSection(lc.getCurrentFunction()), currentFunction().getExplicitOrInternalFunctionName(), activeScriptOrModule);
+                        createSourceSection(lc.requireCurrentFunction()), currentFunction().getExplicitOrInternalFunctionName(), activeScriptOrModule);
     }
 
     /**
@@ -651,36 +660,36 @@ final class GraalJSTranslator extends com.oracle.js.parser.ir.visitor.Translator
     private JavaScriptNode handleGeneratorBody(JavaScriptNode body) {
         assert currentFunction().isGeneratorFunction() && !currentFunction().isAsyncGeneratorFunction() && !currentFunction().isModule();
         JavaScriptNode instrumentedBody = instrumentSuspendNodes(body);
-        VarRef yieldVar = environment.findYieldValueVar();
+        VarRef yieldVar = currentEnvironment().findYieldValueVar();
         JSWriteFrameSlotNode writeYieldValueNode = (JSWriteFrameSlotNode) yieldVar.createWriteNode(null);
-        JSReadFrameSlotNode readYieldResultNode = JSConfig.YieldResultInFrame ? (JSReadFrameSlotNode) environment.findTempVar(currentFunction().getYieldResultSlot()).createReadNode() : null;
+        JSReadFrameSlotNode readYieldResultNode = JSConfig.YieldResultInFrame ? (JSReadFrameSlotNode) currentEnvironment().findTempVar(currentFunction().getYieldResultSlot()).createReadNode() : null;
         return factory.createGeneratorBody(context, instrumentedBody, writeYieldValueNode, readYieldResultNode,
-                        createSourceSection(lc.getCurrentFunction()), currentFunction().getExplicitOrInternalFunctionName(), activeScriptOrModule);
+                        createSourceSection(lc.requireCurrentFunction()), currentFunction().getExplicitOrInternalFunctionName(), activeScriptOrModule);
     }
 
     private JavaScriptNode handleAsyncGeneratorBody(JavaScriptNode body) {
         assert currentFunction().isAsyncGeneratorFunction() && !currentFunction().isModule();
-        VarRef asyncContextVar = environment.findAsyncContextVar();
+        VarRef asyncContextVar = currentEnvironment().findAsyncContextVar();
         JavaScriptNode instrumentedBody = instrumentSuspendNodes(body);
-        VarRef yieldVar = environment.findAsyncResultVar();
+        VarRef yieldVar = currentEnvironment().findAsyncResultVar();
         JSWriteFrameSlotNode writeAsyncContextNode = (JSWriteFrameSlotNode) asyncContextVar.createWriteNode(null);
         JSReadFrameSlotNode readAsyncContextNode = (JSReadFrameSlotNode) asyncContextVar.createReadNode();
         JSWriteFrameSlotNode writeYieldValueNode = (JSWriteFrameSlotNode) yieldVar.createWriteNode(null);
-        JSReadFrameSlotNode readYieldResultNode = JSConfig.YieldResultInFrame ? (JSReadFrameSlotNode) environment.findTempVar(currentFunction().getYieldResultSlot()).createReadNode() : null;
+        JSReadFrameSlotNode readYieldResultNode = JSConfig.YieldResultInFrame ? (JSReadFrameSlotNode) currentEnvironment().findTempVar(currentFunction().getYieldResultSlot()).createReadNode() : null;
         return factory.createAsyncGeneratorBody(context, instrumentedBody, writeYieldValueNode, readYieldResultNode, writeAsyncContextNode, readAsyncContextNode,
-                        createSourceSection(lc.getCurrentFunction()), currentFunction().getExplicitOrInternalFunctionName(), activeScriptOrModule);
+                        createSourceSection(lc.requireCurrentFunction()), currentFunction().getExplicitOrInternalFunctionName(), activeScriptOrModule);
     }
 
     private JavaScriptNode handleModuleBody(JavaScriptNode body) {
         assert currentFunction().isModule();
         if (currentFunction().isAsyncGeneratorFunction()) {
-            VarRef asyncContextVar = environment.findAsyncContextVar();
+            VarRef asyncContextVar = currentEnvironment().findAsyncContextVar();
             JavaScriptNode instrumentedBody = instrumentSuspendNodes(body);
-            VarRef yieldVar = environment.findAsyncResultVar();
+            VarRef yieldVar = currentEnvironment().findAsyncResultVar();
             JSWriteFrameSlotNode writeAsyncContextNode = (JSWriteFrameSlotNode) asyncContextVar.createWriteNode(null);
             JSWriteFrameSlotNode writeYieldValueNode = (JSWriteFrameSlotNode) yieldVar.createWriteNode(null);
             return factory.createTopLevelAsyncModuleBody(context, instrumentedBody, writeYieldValueNode, writeAsyncContextNode,
-                            createSourceSection(lc.getCurrentFunction()), activeScriptOrModule);
+                            createSourceSection(lc.requireCurrentFunction()), activeScriptOrModule);
         } else {
             JavaScriptNode instrumentedBody = instrumentSuspendNodes(body);
             return factory.createModuleBody(instrumentedBody);
@@ -704,7 +713,7 @@ final class GraalJSTranslator extends com.oracle.js.parser.ir.visitor.Translator
         }
     }
 
-    private Node instrumentSuspendHelper(Node parent, Node grandparent) {
+    private @Nullable Node instrumentSuspendHelper(Node parent, @Nullable Node grandparent) {
         boolean hasSuspendChild = false;
         BitSet suspendableIndices = null;
         if (parent instanceof AbstractBlockNode) {
@@ -787,12 +796,12 @@ final class GraalJSTranslator extends com.oracle.js.parser.ir.visitor.Translator
             return toGeneratorBlockNode((AbstractBlockNode) resumableNode, all);
         }
         assert !(resumableNode instanceof SuspendNode) : resumableNode;
-        JSFrameSlot stateSlot = addGeneratorStateSlot(environment.getFunctionFrameDescriptor(), ((ResumableNode) resumableNode).getStateSlotKind());
+        JSFrameSlot stateSlot = addGeneratorStateSlot(currentEnvironment().getFunctionFrameDescriptor(), ((ResumableNode) resumableNode).getStateSlotKind());
         return factory.createGeneratorWrapper((JavaScriptNode) resumableNode, stateSlot);
     }
 
     private JavaScriptNode toGeneratorBlockNode(AbstractBlockNode blockNode, BitSet suspendableIndices) {
-        JSFrameDescriptor functionFrameDesc = environment.getFunctionFrameDescriptor();
+        JSFrameDescriptor functionFrameDesc = currentEnvironment().getFunctionFrameDescriptor();
         JavaScriptNode[] statements = blockNode.getStatements();
         boolean returnsResult = !blockNode.isResultAlwaysOfType(Undefined.class);
         JavaScriptNode genBlock;
@@ -869,7 +878,7 @@ final class GraalJSTranslator extends com.oracle.js.parser.ir.visitor.Translator
         } else if (child instanceof JavaScriptNode) {
             JavaScriptNode jschild = (JavaScriptNode) child;
             if (NodeUtil.isReplacementSafe(parent, child, ANY_JAVA_SCRIPT_NODE)) {
-                JSFrameDescriptor functionFrameDescriptor = environment.getFunctionFrameDescriptor();
+                JSFrameDescriptor functionFrameDescriptor = currentEnvironment().getFunctionFrameDescriptor();
                 InternalSlotId identifier = factory.createInternalSlotId("generatorexpr", functionFrameDescriptor.getSize());
                 JSFrameSlot frameSlot = functionFrameDescriptor.addFrameSlot(identifier);
                 JavaScriptNode readState = factory.createReadCurrentFrameSlot(frameSlot);
@@ -934,7 +943,7 @@ final class GraalJSTranslator extends com.oracle.js.parser.ir.visitor.Translator
         Environment functionEnv;
         if (environment instanceof EvalEnvironment) {
             assert !function.isArrow() && !function.isGenerator() && !function.isDerivedConstructor() && !function.isAsync();
-            functionEnv = new FunctionEnvironment(environment.getParent(), factory, context, scope, isStrict,
+            functionEnv = new FunctionEnvironment(currentEnvironment().getParent(), factory, context, scope, isStrict,
                             true, ((EvalEnvironment) environment).isDirectEval(), false, false, false, false, isGlobal, hasSyntheticArguments);
         } else if (environment instanceof DebugEnvironment) {
             assert !function.isArrow() && !function.isGenerator() && !function.isDerivedConstructor() && !function.isAsync();
@@ -981,12 +990,12 @@ final class GraalJSTranslator extends com.oracle.js.parser.ir.visitor.Translator
     }
 
     private void prepareParameters(List<JavaScriptNode> init) {
-        FunctionNode function = lc.getCurrentFunction();
+        FunctionNode function = lc.requireCurrentFunction();
         FunctionEnvironment currentFunction = currentFunction();
 
         if (needsThisSlot(function, currentFunction) && !function.isDerivedConstructor()) {
             // Derived constructor: `this` binding is initialized after super() call.
-            assert environment.findThisVar() != null;
+            assert currentEnvironment().findThisVar() != null;
             init.add(prepareThis(function));
         }
         if (function.needsSuper()) {
@@ -1023,10 +1032,10 @@ final class GraalJSTranslator extends com.oracle.js.parser.ir.visitor.Translator
                 continue;
             }
             TruffleString paramName = param.getNameTS();
-            VarRef paramRef = environment.findLocalVar(paramName);
+            VarRef paramRef = currentEnvironment().findLocalVar(paramName);
             init.add(tagHiddenExpression(paramRef.createWriteNode(valueNode)));
             if (hasMappedArguments) {
-                currentFunction.addMappedParameter(paramRef.getFrameSlot(), i);
+                currentFunction.addMappedParameter(paramRef.requireFrameSlot(), i);
             }
         }
     }
@@ -1111,7 +1120,7 @@ final class GraalJSTranslator extends com.oracle.js.parser.ir.visitor.Translator
                         }
                     } else if (node instanceof FunctionNode) {
                         FunctionNode function = (FunctionNode) node;
-                        if (function.isNamedFunctionExpression() && varName.equals(function.getIdent().getName())) {
+                        if (function.isNamedFunctionExpression() && function.getIdent() != null && varName.equals(function.getIdent().getName())) {
                             if (!local) {
                                 markUsesAncestorScopeUntil(lastFunction, true);
                             }
@@ -1130,7 +1139,7 @@ final class GraalJSTranslator extends com.oracle.js.parser.ir.visitor.Translator
                             }
                         } else if (function.isArrow() && isVarLexicallyScopedInArrowFunction(varName)) {
                             assert !varName.equals(ARGUMENTS);
-                            FunctionNode nonArrowFunction = lc.getCurrentNonArrowFunction();
+                            FunctionNode nonArrowFunction = Objects.requireNonNull(lc.getCurrentNonArrowFunction());
                             // `this` is read from the arrow function object,
                             // unless `this` is supplied by a subclass constructor
                             if (!varName.equals("this") || nonArrowFunction.isDerivedConstructor()) {
@@ -1168,7 +1177,7 @@ final class GraalJSTranslator extends com.oracle.js.parser.ir.visitor.Translator
                 return IMPORT.equals(varName) || IMPORT_META.equals(varName);
             }
 
-            private void markUsesAncestorScopeUntil(FunctionNode untilFunction, boolean inclusive) {
+            private void markUsesAncestorScopeUntil(@Nullable FunctionNode untilFunction, boolean inclusive) {
                 for (final Iterator<FunctionNode> functions = lc.getFunctions(); functions.hasNext();) {
                     FunctionNode function = functions.next();
                     if (!inclusive && function == untilFunction) {
@@ -1274,7 +1283,7 @@ final class GraalJSTranslator extends com.oracle.js.parser.ir.visitor.Translator
         return visitor.directArgumentsAccess;
     }
 
-    private static void markTerminalReturnNodes(com.oracle.js.parser.ir.Node node) {
+    private static void markTerminalReturnNodes(com.oracle.js.parser.ir.@Nullable Node node) {
         if (node instanceof Block && ((Block) node).isTerminal()) {
             Statement lastStatement = ((Block) node).getLastStatement();
             if (lastStatement != null) {
@@ -1314,11 +1323,11 @@ final class GraalJSTranslator extends com.oracle.js.parser.ir.visitor.Translator
     }
 
     private JavaScriptNode prepareArguments(FunctionNode functionNode) {
-        VarRef argumentsVar = environment.findLocalVar(Strings.ARGUMENTS);
+        VarRef argumentsVar = currentEnvironment().findLocalVar(Strings.ARGUMENTS);
         boolean unmappedArgumentsObject = currentFunction().isStrictMode() || !currentFunction().hasSimpleParameterList();
         JavaScriptNode argumentsObject = factory.createArgumentsObjectNode(context, unmappedArgumentsObject, currentFunction().getLeadingArgumentCount(), functionNode.getNumOfParams());
         if (!unmappedArgumentsObject) {
-            argumentsObject = environment.findArgumentsVar().createWriteNode(argumentsObject);
+            argumentsObject = currentEnvironment().findArgumentsVar().createWriteNode(argumentsObject);
         }
         return argumentsVar.createWriteNode(argumentsObject);
     }
@@ -1326,12 +1335,12 @@ final class GraalJSTranslator extends com.oracle.js.parser.ir.visitor.Translator
     private JavaScriptNode prepareThis(FunctionNode functionNode) {
         // In a derived class constructor, we cannot get the this value from the arguments.
         assert !currentFunction().getNonArrowParentFunction().isDerivedConstructor();
-        VarRef thisVar = environment.findThisVar();
+        VarRef thisVar = currentEnvironment().findThisVar();
         boolean isLexicalThis = functionNode.isArrow();
         JavaScriptNode getThisNode;
         if (isLexicalThis) {
             getThisNode = factory.createAccessLexicalThis();
-        } else if (environment.isStrictMode()) {
+        } else if (currentEnvironment().isStrictMode()) {
             getThisNode = factory.createAccessThis();
         } else {
             getThisNode = factory.createPrepareThisBinding();
@@ -1344,12 +1353,12 @@ final class GraalJSTranslator extends com.oracle.js.parser.ir.visitor.Translator
 
     private JavaScriptNode prepareSuper() {
         JavaScriptNode getHomeObject = factory.createAccessHomeObject(context);
-        return environment.findSuperVar().createWriteNode(getHomeObject);
+        return currentEnvironment().findSuperVar().createWriteNode(getHomeObject);
     }
 
     private JavaScriptNode prepareNewTarget() {
         JavaScriptNode getNewTarget = factory.createAccessNewTarget();
-        return environment.findNewTargetVar().createWriteNode(getNewTarget);
+        return currentEnvironment().findNewTargetVar().createWriteNode(getNewTarget);
     }
 
     @Override
@@ -1368,14 +1377,14 @@ final class GraalJSTranslator extends com.oracle.js.parser.ir.visitor.Translator
         return tagStatement(returnStatement, returnNode);
     }
 
-    private ReturnNode createReturnNode(JavaScriptNode expression) {
+    private ReturnNode createReturnNode(@Nullable JavaScriptNode expression) {
         FunctionEnvironment currentFunction = currentFunction();
         currentFunction.addReturn();
         if (JSConfig.ReturnValueInFrame) {
-            JavaScriptNode writeReturnSlotNode = environment.findTempVar(currentFunction.getReturnSlot()).createWriteNode(expression);
+            JavaScriptNode writeReturnSlotNode = currentEnvironment().findTempVar(currentFunction.getReturnSlot()).createWriteNode(expression);
             return factory.createFrameReturn(writeReturnSlotNode);
         } else {
-            return factory.createReturn(expression);
+            return factory.createReturn(expression == null ? factory.createConstantUndefined() : expression);
         }
     }
 
@@ -1390,7 +1399,7 @@ final class GraalJSTranslator extends com.oracle.js.parser.ir.visitor.Translator
                 createTemporalDeadZoneInit(block.getScope(), scopeInit);
             }
             if (block.isModuleBody()) {
-                createResolveImports(lc.getCurrentFunction(), scopeInit);
+                createResolveImports(lc.requireCurrentFunction(), scopeInit);
             }
             if (block.getScope().isFunctionTopScope() || block.getScope().isEvalScope()) {
                 prepareParameters(scopeInit);
@@ -1403,7 +1412,7 @@ final class GraalJSTranslator extends com.oracle.js.parser.ir.visitor.Translator
                 // precise w.r.t. dynamic eval scope bindings but probably not worth it since eval
                 // in parameter expressions is rare and there's little cost in an unused frame slot.
                 if (!currentFunction.isGlobal() && currentFunction.isDynamicallyScoped()) {
-                    environment.reserveDynamicScopeSlot();
+                    currentEnvironment().reserveDynamicScopeSlot();
                 }
                 if (block.isFunctionBody()) {
                     if (currentFunction.isCallerContextEval()) {
@@ -1417,7 +1426,7 @@ final class GraalJSTranslator extends com.oracle.js.parser.ir.visitor.Translator
             UsingScopeInfo usingScopeInfo = null;
             UsingScopeInfo parentUsingScope = currentUsingScope;
             if (block.hasDirectUsingDeclarations()) {
-                usingScopeInfo = new UsingScopeInfo(environment.createTempVar(), environment.createTempVar(), block.hasDirectAwaitUsingDeclarations());
+                usingScopeInfo = new UsingScopeInfo(currentEnvironment().createTempVar(), currentEnvironment().createTempVar(), block.hasDirectAwaitUsingDeclarations());
                 currentUsingScope = usingScopeInfo;
             }
             try {
@@ -1426,19 +1435,18 @@ final class GraalJSTranslator extends com.oracle.js.parser.ir.visitor.Translator
                     // body. Therefore, we need to create and tag the body block without the prolog.
                     blockNode = transformStatements(blockStatements, block.isTerminal(), block.isExpressionBlock() || block.isParameterBlock());
 
-                    boolean moduleAsyncUsingScope = block.isModuleBody() && usingScopeInfo != null && usingScopeInfo.async;
                     if (block.isModuleBody()) {
                         blockNode = splitModuleBodyAtYield(blockNode, scopeInit);
                     }
 
-                    FunctionNode function = lc.getCurrentFunction();
+                    FunctionNode function = lc.requireCurrentFunction();
                     blockNode = handleFunctionReturn(function, blockNode);
                     if (currentFunction.isDerivedConstructor()) {
                         blockNode = finishDerivedConstructorBody(function, blockNode);
                     }
                     tagBody(blockNode, block);
 
-                    if (moduleAsyncUsingScope) {
+                    if (block.isModuleBody() && usingScopeInfo != null && usingScopeInfo.async) {
                         blockNode = wrapUsingScope(blockNode, true, usingScopeInfo.capabilityVar, usingScopeInfo.errorVar, true, true);
                         usingScopeWrapped = true;
                     }
@@ -1503,7 +1511,7 @@ final class GraalJSTranslator extends com.oracle.js.parser.ir.visitor.Translator
     }
 
     private boolean annexBBlockToFunctionTransfer(VarNode varNode) {
-        return context.isOptionAnnexB() && !environment.isStrictMode() && varNode.isFunctionDeclaration();
+        return context.isOptionAnnexB() && !currentEnvironment().isStrictMode() && varNode.isFunctionDeclaration();
     }
 
     private boolean allowScopeOptimization() {
@@ -1543,7 +1551,8 @@ final class GraalJSTranslator extends com.oracle.js.parser.ir.visitor.Translator
             if (symbol.isVarRedeclaredHere()) {
                 // redeclaration of parameter binding; initial value is copied from outer scope.
                 assert blockScope.isFunctionBodyScope();
-                VarRef outerVarRef = environment.findBlockScopedVar(symbol.getNameTS());
+                VarRef outerVarRef = currentEnvironment().findBlockScopedVar(symbol.getNameTS());
+                assert outerVarRef != null;
                 VarRef innerVarRef = findScopeVar(symbol.getNameTS(), true);
                 JavaScriptNode outerVar = outerVarRef.createReadNode();
                 blockWithInit.add(innerVarRef.createWriteNode(outerVar));
@@ -1600,20 +1609,20 @@ final class GraalJSTranslator extends com.oracle.js.parser.ir.visitor.Translator
         assert functionNode.isModule();
 
         // Assert: all named exports from module are resolvable.
-        for (ImportEntry importEntry : functionNode.getModule().getImportEntries()) {
-            ModuleRequest moduleRequest = importEntry.getModuleRequest();
+        for (ImportEntry importEntry : Objects.requireNonNull(functionNode.getModule()).getImportEntries()) {
+            ModuleRequest moduleRequest = Objects.requireNonNull(importEntry.getModuleRequest());
             TruffleString localName = importEntry.getLocalName();
             String localNameJS = localName.toJavaStringUncached();
-            JSWriteFrameSlotNode writeLocalNode = (JSWriteFrameSlotNode) environment.findLocalVar(localName).createWriteNode(null);
+            JSWriteFrameSlotNode writeLocalNode = (JSWriteFrameSlotNode) currentEnvironment().findLocalVar(localName).createWriteNode(null);
             JavaScriptNode thisModule = getActiveModule();
             if (importEntry.getImportName().equals(Module.STAR_NAME)) { // namespace-object
-                assert functionNode.getBody().getScope().hasSymbol(localNameJS) && functionNode.getBody().getScope().getExistingSymbol(localNameJS).hasBeenDeclared();
+                assert functionNode.getBody().getScope().hasSymbol(localNameJS) && functionNode.getBody().getScope().requireExistingSymbol(localNameJS).hasBeenDeclared();
                 declarations.add(factory.createResolveStarImport(context, thisModule, moduleRequest, writeLocalNode));
             } else if (importEntry.getImportName().equals(Module.SOURCE_IMPORT_NAME)) { // source
-                assert functionNode.getBody().getScope().hasSymbol(localNameJS) && functionNode.getBody().getScope().getExistingSymbol(localNameJS).hasBeenDeclared();
+                assert functionNode.getBody().getScope().hasSymbol(localNameJS) && functionNode.getBody().getScope().requireExistingSymbol(localNameJS).hasBeenDeclared();
                 declarations.add(factory.createResolveSourceImport(context, thisModule, moduleRequest, writeLocalNode));
             } else {
-                assert functionNode.getBody().getScope().hasSymbol(localNameJS) && functionNode.getBody().getScope().getExistingSymbol(localNameJS).isImportBinding();
+                assert functionNode.getBody().getScope().hasSymbol(localNameJS) && functionNode.getBody().getScope().requireExistingSymbol(localNameJS).isImportBinding();
                 declarations.add(factory.createResolveNamedImport(context, thisModule, moduleRequest, importEntry.getImportName(), writeLocalNode));
             }
         }
@@ -1662,7 +1671,7 @@ final class GraalJSTranslator extends com.oracle.js.parser.ir.visitor.Translator
     private void prependDynamicScopeBindingInit(Block block, List<JavaScriptNode> blockWithInit) {
         assert currentFunction().isCallerContextEval();
         for (Symbol symbol : block.getSymbols()) {
-            if (symbol.isVar() && !environment.getVariableEnvironment().hasLocalVar(symbol.getName())) {
+            if (symbol.isVar() && !currentEnvironment().getVariableEnvironment().hasLocalVar(symbol.getName())) {
                 blockWithInit.add(createDynamicScopeBinding(symbol.getNameTS(), true));
             }
         }
@@ -1670,7 +1679,7 @@ final class GraalJSTranslator extends com.oracle.js.parser.ir.visitor.Translator
 
     private JavaScriptNode createDynamicScopeBinding(TruffleString varName, boolean deleteable) {
         assert deleteable;
-        VarRef dynamicScopeVar = environment.findDynamicScopeVar();
+        VarRef dynamicScopeVar = currentEnvironment().findDynamicScopeVar();
         return new DeclareEvalVariableNode(context, varName, dynamicScopeVar.createReadNode(), (WriteNode) dynamicScopeVar.createWriteNode(null));
     }
 
@@ -1722,14 +1731,14 @@ final class GraalJSTranslator extends com.oracle.js.parser.ir.visitor.Translator
         // Note: indirect eval creates a new environment for lexically-scoped declarations.
         // Note 2: When argument names are present in Source, use standard (local) block environment
         // for function-like semantics, not the global scope.
-        if (block.isFunctionBody() && lc.getCurrentFunction().isScript() && this.argumentNames == null) {
+        if (block.isFunctionBody() && lc.requireCurrentFunction().isScript() && this.argumentNames == null) {
             FunctionEnvironment currentFunction = currentFunction();
             if (!currentFunction.isEval()) {
-                GlobalEnvironment globalEnv = new GlobalEnvironment(environment, factory, context);
+                GlobalEnvironment globalEnv = new GlobalEnvironment(currentEnvironment(), factory, context);
                 setupGlobalEnvironment(globalEnv, block);
                 return new EnvironmentCloseable(globalEnv);
             } else if (currentFunction.isIndirectEval()) {
-                GlobalEnvironment globalEnv = new GlobalEnvironment(environment, factory, context);
+                GlobalEnvironment globalEnv = new GlobalEnvironment(currentEnvironment(), factory, context);
                 BlockEnvironment blockEnv = new BlockEnvironment(globalEnv, factory, context, block.getScope());
                 blockEnv.addFrameSlotsFromSymbols(block.getScope().getSymbols());
                 return new EnvironmentCloseable(blockEnv);
@@ -1753,12 +1762,12 @@ final class GraalJSTranslator extends com.oracle.js.parser.ir.visitor.Translator
                 assert environment instanceof FunctionEnvironment;
                 Environment functionEnv = environment;
 
-                FunctionNode function = lc.getCurrentFunction();
+                FunctionNode function = lc.requireCurrentFunction();
                 assert function.hasClosures() || !hasClosures(function.getBody()) : function;
                 if (!function.isModule() && (allowScopeOptimization()
                                 ? BlockEnvironment.isScopeCaptured(scope)
                                 : (function.hasClosures() || function.hasEval()))) {
-                    functionEnv = new BlockEnvironment(environment, factory, context, scope);
+                    functionEnv = new BlockEnvironment(currentEnvironment(), factory, context, scope);
                 }
 
                 boolean onlyBlockScoped = currentFunction().isCallerContextEval();
@@ -1769,7 +1778,7 @@ final class GraalJSTranslator extends com.oracle.js.parser.ir.visitor.Translator
 
                 return new EnvironmentCloseable(functionEnv);
             } else if (scope.hasDeclarations() || JSConfig.ManyBlockScopes) {
-                BlockEnvironment blockEnv = new BlockEnvironment(environment, factory, context, scope);
+                BlockEnvironment blockEnv = new BlockEnvironment(currentEnvironment(), factory, context, scope);
                 blockEnv.addFrameSlotsFromSymbols(scope.getSymbols());
                 return new EnvironmentCloseable(blockEnv);
             }
@@ -1778,7 +1787,7 @@ final class GraalJSTranslator extends com.oracle.js.parser.ir.visitor.Translator
     }
 
     private Environment newPerIterationEnvironment(Scope scope) {
-        BlockEnvironment blockEnv = new BlockEnvironment(environment, factory, context, scope);
+        BlockEnvironment blockEnv = new BlockEnvironment(currentEnvironment(), factory, context, scope);
         blockEnv.addFrameSlotsFromSymbols(scope.getSymbols(), true, (!scope.hasNestedEval() && allowScopeOptimization()) ? Symbol::isClosedOver : null);
         return blockEnv;
     }
@@ -1819,7 +1828,7 @@ final class GraalJSTranslator extends com.oracle.js.parser.ir.visitor.Translator
             // A method using `super` also needs `this`.
             return true;
         }
-        if (function.isClassConstructor() && (lc.getCurrentClass().needsInitializeInstanceElements())) {
+        if (function.isClassConstructor() && (Objects.requireNonNull(lc.getCurrentClass()).needsInitializeInstanceElements())) {
             // Allocate the this slot to ensure InitializeInstanceElements is performed
             // regardless of whether the class constructor itself uses `this`.
             // Note: the this slot could be elided in this case.
@@ -1882,7 +1891,7 @@ final class GraalJSTranslator extends com.oracle.js.parser.ir.visitor.Translator
         return factory.createConstant(value);
     }
 
-    private JavaScriptNode createArrayLiteral(List<? extends Expression> elementExpressions) {
+    private JavaScriptNode createArrayLiteral(List<? extends @Nullable Expression> elementExpressions) {
         JavaScriptNode[] elements = javaScriptNodeArray(elementExpressions.size());
         boolean hasSpread = false;
         for (int i = 0; i < elementExpressions.size(); i++) {
@@ -1907,9 +1916,9 @@ final class GraalJSTranslator extends com.oracle.js.parser.ir.visitor.Translator
             result = enterImportMeta();
         } else if (identNode.isPrivateInCheck()) {
             TruffleString privateVarName = identNode.getNameTS();
-            VarRef privateVarRef = environment.findLocalVar(privateVarName);
+            VarRef privateVarRef = currentEnvironment().findLocalVar(privateVarName);
             JavaScriptNode readNode = privateVarRef.createReadNode();
-            JSFrameSlot frameSlot = privateVarRef.getFrameSlot();
+            JSFrameSlot frameSlot = privateVarRef.requireFrameSlot();
             if (JSFrameUtil.needsPrivateBrandCheck(frameSlot)) {
                 // Create a brand node so that a brand check can be performed in the InNode.
                 result = getPrivateBrandNode(frameSlot, privateVarRef);
@@ -1925,22 +1934,22 @@ final class GraalJSTranslator extends com.oracle.js.parser.ir.visitor.Translator
     }
 
     private JavaScriptNode enterNewTarget() {
-        return environment.findNewTargetVar().createReadNode();
+        return currentEnvironment().findNewTargetVar().createReadNode();
     }
 
     private JavaScriptNode enterIdentNodeSuper(IdentNode identNode) {
         if (!identNode.isDirectSuper()) {
             // ES6 12.3.5.3 Runtime Semantics: MakeSuperPropertyReference(propertyKey, strict)
             // ES6 8.1.1.3.5 GetSuperBase()
-            JavaScriptNode getSuperBase = factory.createGetPrototype(environment.findSuperVar().createReadNode());
-            JavaScriptNode receiver = checkThisBindingInitialized(environment.findThisVar().createReadNode());
+            JavaScriptNode getSuperBase = factory.createGetPrototype(currentEnvironment().findSuperVar().createReadNode());
+            JavaScriptNode receiver = checkThisBindingInitialized(currentEnvironment().findThisVar().createReadNode());
             return factory.createSuperPropertyReference(getSuperBase, receiver);
         } else {
             // ES6 12.3.5.2 Runtime Semantics: GetSuperConstructor()
             assert identNode.isDirectSuper(); // super accesses should not reach here
             JavaScriptNode activeFunction = factory.createAccessCallee(currentFunction().getThisFunctionLevel());
             JavaScriptNode superConstructor = factory.createGetPrototype(activeFunction);
-            JavaScriptNode receiver = environment.findThisVar().createReadNode();
+            JavaScriptNode receiver = currentEnvironment().findThisVar().createReadNode();
             return factory.createTargetableWrapper(superConstructor, receiver);
         }
     }
@@ -1949,7 +1958,7 @@ final class GraalJSTranslator extends com.oracle.js.parser.ir.visitor.Translator
         if (currentFunction().isGlobal()) {
             return factory.createAccessThis();
         } else {
-            return checkThisBindingInitialized(environment.findThisVar().createReadNode());
+            return checkThisBindingInitialized(currentEnvironment().findThisVar().createReadNode());
         }
     }
 
@@ -1957,7 +1966,7 @@ final class GraalJSTranslator extends com.oracle.js.parser.ir.visitor.Translator
         if (currentFunction().isGlobal()) {
             return factory.createAccessThis();
         } else {
-            return environment.findThisVar().createReadNode();
+            return currentEnvironment().findThisVar().createReadNode();
         }
     }
 
@@ -1975,11 +1984,11 @@ final class GraalJSTranslator extends com.oracle.js.parser.ir.visitor.Translator
 
     private JavaScriptNode getActiveModule() {
         assert lc.inModule();
-        return environment.findActiveModule().createReadNode();
+        return currentEnvironment().findActiveModule().createReadNode();
     }
 
     private VarRef findScopeVar(TruffleString name, boolean skipWith) {
-        return environment.findVar(name, skipWith);
+        return currentEnvironment().findVar(name, skipWith);
     }
 
     private VarRef findScopeVarCheckTDZ(TruffleString name, boolean initializationAssignment) {
@@ -1988,7 +1997,7 @@ final class GraalJSTranslator extends com.oracle.js.parser.ir.visitor.Translator
             if (varRef.hasBeenDeclared()) {
                 return varRef;
             }
-            Symbol symbol = lc.getCurrentScope().findBlockScopedSymbolInFunction(varRef.getName().toJavaStringUncached());
+            Symbol symbol = lc.requireCurrentScope().findBlockScopedSymbolInFunction(varRef.getName().toJavaStringUncached());
             if (symbol == null) {
                 // variable is not block-scoped
                 return varRef;
@@ -2022,7 +2031,7 @@ final class GraalJSTranslator extends com.oracle.js.parser.ir.visitor.Translator
         VarRef varRef = null;
         if (varNode.isBlockScoped()) {
             // below, `symbol!=null` implies `isBlockScoped`
-            symbol = lc.getCurrentScope().getExistingSymbol(varNode.getName().getName());
+            symbol = lc.requireCurrentScope().getExistingSymbol(varNode.getName().getName());
             varRef = findScopeVar(varName, true);
             assert symbol != null && varRef != null : varName;
         }
@@ -2031,7 +2040,7 @@ final class GraalJSTranslator extends com.oracle.js.parser.ir.visitor.Translator
         if (varNode.isAssignment()) {
             assignment = createVarAssignNode(varNode, varName);
         } else if (symbol != null && (!varNode.isDestructuring() || symbol.isDeclaredInSwitchBlock()) && !symbol.hasBeenDeclared()) {
-            assert varNode.isBlockScoped();
+            assert varNode.isBlockScoped() && varRef != null;
             assignment = varRef.createWriteNode(factory.createConstantUndefined());
         } else {
             assignment = factory.createEmpty();
@@ -2040,7 +2049,7 @@ final class GraalJSTranslator extends com.oracle.js.parser.ir.visitor.Translator
         // (a) symbols declared in a switch case always need the dynamic TDZ check
         // (b) destructuring: the symbol does not come alive until the destructuring assignment
         if (symbol != null && (!symbol.isDeclaredInSwitchBlock() && !varNode.isDestructuring())) {
-            assert varNode.isBlockScoped();
+            assert varNode.isBlockScoped() && varRef != null;
             varRef.setHasBeenDeclared(true);
         }
         return assignment;
@@ -2050,21 +2059,21 @@ final class GraalJSTranslator extends com.oracle.js.parser.ir.visitor.Translator
         JavaScriptNode assignment = null;
         if (varNode.isBlockScoped() && varNode.isFunctionDeclaration() && context.isOptionAnnexB()) {
             // B.3.3 Block-Level Function Declarations Web Legacy Compatibility Semantics
-            FunctionNode fn = lc.getCurrentFunction();
+            FunctionNode fn = lc.requireCurrentFunction();
             if (!fn.isStrict()) {
-                Symbol symbol = lc.getCurrentScope().getExistingSymbol(varName.toJavaStringUncached());
+                Symbol symbol = lc.requireCurrentScope().requireExistingSymbol(varName.toJavaStringUncached());
                 if (symbol.isHoistedBlockFunctionDeclaration()) {
                     if (varNode.getFlag(VarNode.IS_ANNEXB_BLOCK_TO_FUNCTION_TRANSFER)) {
                         assert hasVarSymbol(fn.getVarDeclarationBlock().getScope(), varName) : varName;
                         JavaScriptNode blockScopeValue = findScopeVar(varName, false).createReadNode();
-                        assignment = environment.findVar(varName, true, false, true, false, false).withRequired(false).createWriteNode(blockScopeValue);
+                        assignment = Objects.requireNonNull(currentEnvironment().findVar(varName, true, false, true, false, false)).withRequired(false).createWriteNode(blockScopeValue);
                         tagExpression(assignment, varNode);
                     }
                 }
             }
         }
         if (assignment == null) {
-            JavaScriptNode rhs = factory.createTypeHint(transform(varNode.getAssignmentSource()), varNode.getName().getTypeHint());
+            JavaScriptNode rhs = factory.createTypeHint(transform(Objects.requireNonNull(varNode.getAssignmentSource())), varNode.getName().getTypeHint());
             assignment = findScopeVar(varName, false).createWriteNode(rhs);
         }
 
@@ -2133,7 +2142,7 @@ final class GraalJSTranslator extends com.oracle.js.parser.ir.visitor.Translator
 
     private JavaScriptNode wrapGetCompletionValue(JavaScriptNode target) {
         if (currentFunction().returnsLastStatementResult()) {
-            VarRef returnVar = environment.findTempVar(currentFunction().getReturnSlot());
+            VarRef returnVar = currentEnvironment().findTempVar(currentFunction().getReturnSlot());
             return factory.createExprBlock(target, returnVar.createReadNode());
         }
         return target;
@@ -2144,7 +2153,7 @@ final class GraalJSTranslator extends com.oracle.js.parser.ir.visitor.Translator
      */
     private JavaScriptNode wrapSetCompletionValue(JavaScriptNode statement) {
         if (currentFunction().returnsLastStatementResult()) {
-            VarRef returnVar = environment.findTempVar(currentFunction().getReturnSlot());
+            VarRef returnVar = currentEnvironment().findTempVar(currentFunction().getReturnSlot());
             return returnVar.createWriteNode(statement);
         }
         return statement;
@@ -2152,7 +2161,7 @@ final class GraalJSTranslator extends com.oracle.js.parser.ir.visitor.Translator
 
     private JavaScriptNode wrapClearCompletionValue(JavaScriptNode statement) {
         if (currentFunction().returnsLastStatementResult()) {
-            VarRef returnVar = environment.findTempVar(currentFunction().getReturnSlot());
+            VarRef returnVar = currentEnvironment().findTempVar(currentFunction().getReturnSlot());
             return factory.createExprBlock(returnVar.createWriteNode(factory.createConstantUndefined()), statement);
         }
         return statement;
@@ -2164,7 +2173,7 @@ final class GraalJSTranslator extends com.oracle.js.parser.ir.visitor.Translator
      */
     private JavaScriptNode wrapClearAndGetCompletionValue(JavaScriptNode statement) {
         if (currentFunction().returnsLastStatementResult()) {
-            VarRef returnVar = environment.findTempVar(currentFunction().getReturnSlot());
+            VarRef returnVar = currentEnvironment().findTempVar(currentFunction().getReturnSlot());
             return factory.createExprBlock(returnVar.createWriteNode(factory.createConstantUndefined()), statement, returnVar.createReadNode());
         }
         return statement;
@@ -2172,8 +2181,8 @@ final class GraalJSTranslator extends com.oracle.js.parser.ir.visitor.Translator
 
     private JavaScriptNode wrapSaveAndRestoreCompletionValue(JavaScriptNode statement) {
         if (currentFunction().returnsLastStatementResult()) {
-            VarRef returnVar = environment.findTempVar(currentFunction().getReturnSlot());
-            VarRef tempVar = environment.createTempVar();
+            VarRef returnVar = currentEnvironment().findTempVar(currentFunction().getReturnSlot());
+            VarRef tempVar = currentEnvironment().createTempVar();
             return factory.createExprBlock(tempVar.createWriteNode(returnVar.createReadNode()), statement, returnVar.createWriteNode(tempVar.createReadNode()));
         }
         return statement;
@@ -2188,8 +2197,8 @@ final class GraalJSTranslator extends com.oracle.js.parser.ir.visitor.Translator
     private JavaScriptNode wrapSaveAndRestoreCompletionOrReturnValue(JavaScriptNode statement) {
         FunctionEnvironment function = currentFunction();
         if (function.returnsLastStatementResult() || (JSConfig.ReturnValueInFrame && function.hasReturn())) {
-            VarRef returnVar = environment.findTempVar(function.getReturnSlot());
-            VarRef tempVar = environment.createTempVar();
+            VarRef returnVar = currentEnvironment().findTempVar(function.getReturnSlot());
+            VarRef tempVar = currentEnvironment().createTempVar();
             return factory.createExprBlock(tempVar.createWriteNode(returnVar.createReadNode()), statement, returnVar.createWriteNode(tempVar.createReadNode()));
         }
         return statement;
@@ -2201,8 +2210,8 @@ final class GraalJSTranslator extends com.oracle.js.parser.ir.visitor.Translator
         JavaScriptNode finallyBlock;
         if (async) {
             currentFunction().addAwait();
-            JSReadFrameSlotNode asyncContextNode = (JSReadFrameSlotNode) environment.findTempVar(currentFunction().getAsyncContextSlot()).createReadNode();
-            JSReadFrameSlotNode asyncResultNode = (JSReadFrameSlotNode) environment.findTempVar(currentFunction().getAsyncResultSlot()).createReadNode();
+            JSReadFrameSlotNode asyncContextNode = (JSReadFrameSlotNode) currentEnvironment().findTempVar(currentFunction().getAsyncContextSlot()).createReadNode();
+            JSReadFrameSlotNode asyncResultNode = (JSReadFrameSlotNode) currentEnvironment().findTempVar(currentFunction().getAsyncResultSlot()).createReadNode();
             JSFrameSlot stateSlot = addGeneratorStateSlot(currentFunction().getFunctionFrameDescriptor(), FrameSlotKind.Object);
             finallyBlock = factory.createAsyncDisposeResources(context, stateSlot, capabilityVar.createReadNode(), errorVar.createReadNode(), asyncContextNode, asyncResultNode);
         } else {
@@ -2211,7 +2220,7 @@ final class GraalJSTranslator extends com.oracle.js.parser.ir.visitor.Translator
         // The block's value is the body's: a function body yields its return value here.
         return createBlock(new JavaScriptNode[]{
                         capabilityVar.createWriteNode(factory.createDisposeCapability()),
-                        errorVar.createWriteNode(factory.createConstant(null)),
+                        errorVar.createWriteNode(factory.createNoDisposeError()),
                         factory.createTryFinally(tryCatch, wrapSaveAndRestoreCompletionValue(wrapClearCompletionValue(finallyBlock)))}, terminal, expressionBlock);
     }
 
@@ -2242,10 +2251,10 @@ final class GraalJSTranslator extends com.oracle.js.parser.ir.visitor.Translator
 
     private JavaScriptNode desugarFor(ForNode forNode, JavaScriptNode init, JavaScriptNode test, JavaScriptNode modify, JavaScriptNode wrappedBody) {
         if (needsPerIterationScope(forNode)) {
-            VarRef firstTempVar = environment.createTempVar();
-            JSFrameDescriptor iterationBlockFrameDescriptor = environment.getBlockFrameDescriptor();
+            VarRef firstTempVar = currentEnvironment().createTempVar();
+            JSFrameDescriptor iterationBlockFrameDescriptor = currentEnvironment().getBlockFrameDescriptor();
             RepeatingNode repeatingNode = factory.createForRepeatingNode(test, wrappedBody, modify, iterationBlockFrameDescriptor.toFrameDescriptor(), firstTempVar.createReadNode(),
-                            firstTempVar.createWriteNode(factory.createConstantBoolean(false)), environment.getCurrentBlockScopeSlot());
+                            firstTempVar.createWriteNode(factory.createConstantBoolean(false)), Objects.requireNonNull(currentEnvironment().getCurrentBlockScopeSlot()));
             StatementNode newFor = factory.createFor(factory.createLoopNode(repeatingNode));
             ensureHasSourceSection(newFor, forNode);
             return createBlock(init, firstTempVar.createWriteNode(factory.createConstantBoolean(true)), newFor);
@@ -2309,8 +2318,8 @@ final class GraalJSTranslator extends com.oracle.js.parser.ir.visitor.Translator
      */
     private JavaScriptNode desugarForInOrOfBody(ForNode forNode, JavaScriptNode iterator, JumpTargetCloseable<ContinueTarget> jumpTarget) {
         assert forNode.isForInOrOf();
-        VarRef iteratorVar = environment.createTempVar();
-        VarRef nextResultVar = environment.createTempVar();
+        VarRef iteratorVar = currentEnvironment().createTempVar();
+        VarRef nextResultVar = currentEnvironment().createTempVar();
         JavaScriptNode iteratorInit = iteratorVar.createWriteNode(iterator);
 
         JavaScriptNode iteratorNext;
@@ -2324,7 +2333,7 @@ final class GraalJSTranslator extends com.oracle.js.parser.ir.visitor.Translator
 
         JavaScriptNode wrappedBody;
         try (EnvironmentCloseable blockEnv = new EnvironmentCloseable(needsPerIterationScope(forNode) ? newPerIterationEnvironment(lc.getCurrentBlock().getScope()) : environment)) {
-            VarRef nextValueVarInner = environment.findTempVar(nextResultVar.getFrameSlot());
+            VarRef nextValueVarInner = currentEnvironment().findTempVar(nextResultVar.requireFrameSlot());
             JavaScriptNode nextValue = nextValueVarInner.createReadNode();
             JavaScriptNode nextBindingInit = tagStatement(desugarForHeadAssignment(forNode, nextValue), forNode);
             JavaScriptNode clearTempSlot = nextValueVarInner.createWriteNode(factory.createConstant(JSFrameUtil.DEFAULT_VALUE));
@@ -2332,8 +2341,8 @@ final class GraalJSTranslator extends com.oracle.js.parser.ir.visitor.Translator
             JavaScriptNode iterationBody;
             if (forNode.isUsingDeclaration() || forNode.isAwaitUsingDeclaration()) {
                 boolean async = forNode.isAwaitUsingDeclaration();
-                VarRef capabilityVar = environment.createTempVar();
-                VarRef errorVar = environment.createTempVar();
+                VarRef capabilityVar = currentEnvironment().createTempVar();
+                VarRef errorVar = currentEnvironment().createTempVar();
                 JavaScriptNode registerNode = factory.createRegisterDisposableResource(context, capabilityVar.createReadNode(), nextValueVarInner.createReadNode(), async);
                 iterationBody = wrapUsingScope(createBlock(nextBindingInit, registerNode, body), async, capabilityVar, errorVar, false, false);
             } else {
@@ -2370,26 +2379,27 @@ final class GraalJSTranslator extends com.oracle.js.parser.ir.visitor.Translator
             return tagExpression(findScopeVarCheckTDZ(((IdentNode) forNode.getInit()).getNameTS(), lexicalBindingInit).createWriteNode(next), forNode);
         } else {
             // transform destructuring assignment
+            assert forNode.getInit() != null;
             return tagExpression(transformAssignment(forNode.getInit(), forNode.getInit(), next, lexicalBindingInit), forNode);
         }
     }
 
     private JavaScriptNode awaitAsyncIteratorNext(JavaScriptNode iterator) {
         currentFunction().addAwait();
-        JSFrameDescriptor functionFrameDesc = environment.getFunctionFrameDescriptor();
+        JSFrameDescriptor functionFrameDesc = currentEnvironment().getFunctionFrameDescriptor();
         var iterNextStateSlot = addGeneratorStateSlot(functionFrameDesc, FrameSlotKind.Int);
-        var asyncResultNode = (JSReadFrameSlotNode) environment.findTempVar(currentFunction().getAsyncResultSlot()).createReadNode();
-        var asyncContextNode = (JSReadFrameSlotNode) environment.findTempVar(currentFunction().getAsyncContextSlot()).createReadNode();
+        var asyncResultNode = (JSReadFrameSlotNode) currentEnvironment().findTempVar(currentFunction().getAsyncResultSlot()).createReadNode();
+        var asyncContextNode = (JSReadFrameSlotNode) currentEnvironment().findTempVar(currentFunction().getAsyncContextSlot()).createReadNode();
         return factory.createAsyncIteratorNext(context, iterNextStateSlot, iterator,
                         asyncContextNode, asyncResultNode);
     }
 
     private JavaScriptNode wrapAsyncIteratorClose(JavaScriptNode body, JavaScriptNode iterator) {
         currentFunction().addAwait();
-        JSFrameDescriptor functionFrameDesc = environment.getFunctionFrameDescriptor();
+        JSFrameDescriptor functionFrameDesc = currentEnvironment().getFunctionFrameDescriptor();
         var iterCloseStateSlot = addGeneratorStateSlot(functionFrameDesc, FrameSlotKind.Object);
-        var asyncResultNode = (JSReadFrameSlotNode) environment.findTempVar(currentFunction().getAsyncResultSlot()).createReadNode();
-        var asyncContextNode = (JSReadFrameSlotNode) environment.findTempVar(currentFunction().getAsyncContextSlot()).createReadNode();
+        var asyncResultNode = (JSReadFrameSlotNode) currentEnvironment().findTempVar(currentFunction().getAsyncResultSlot()).createReadNode();
+        var asyncContextNode = (JSReadFrameSlotNode) currentEnvironment().findTempVar(currentFunction().getAsyncContextSlot()).createReadNode();
         return factory.createAsyncIteratorCloseWrapper(context, iterCloseStateSlot, body, iterator,
                         asyncContextNode, asyncResultNode);
     }
@@ -2398,7 +2408,7 @@ final class GraalJSTranslator extends com.oracle.js.parser.ir.visitor.Translator
         // for loop init block may contain closures, too; that's why we check the surrounding block.
         if (forNode.hasPerIterationScope()) {
             if (allowScopeOptimization()) {
-                Scope forScope = lc.getCurrentScope();
+                Scope forScope = lc.requireCurrentScope();
                 // assert forScope.hasDeclarations(); // implied by per-iteration scope flag.
                 if (!forScope.hasDeclarations()) {
                     return false;
@@ -2407,7 +2417,7 @@ final class GraalJSTranslator extends com.oracle.js.parser.ir.visitor.Translator
                     return true;
                 }
             } else {
-                FunctionNode function = lc.getCurrentFunction();
+                FunctionNode function = lc.requireCurrentFunction();
                 if (function.hasClosures() && hasClosures(lc.getCurrentBlock())) {
                     return true;
                 } else if (function.hasEval()) {
@@ -2459,7 +2469,7 @@ final class GraalJSTranslator extends com.oracle.js.parser.ir.visitor.Translator
     public JavaScriptNode enterIfNode(com.oracle.js.parser.ir.IfNode ifNode) {
         JavaScriptNode test = transform(ifNode.getTest());
         JavaScriptNode pass = transform(ifNode.getPass());
-        JavaScriptNode fail = transform(ifNode.getFail());
+        JavaScriptNode fail = transformOptional(ifNode.getFail());
         return tagStatement(factory.createIf(test, pass, fail), ifNode);
     }
 
@@ -2526,8 +2536,8 @@ final class GraalJSTranslator extends com.oracle.js.parser.ir.visitor.Translator
     private JavaScriptNode createAwaitNode(JavaScriptNode expression) {
         FunctionEnvironment currentFunction = currentFunction();
         currentFunction.addAwait();
-        JSReadFrameSlotNode asyncContextNode = (JSReadFrameSlotNode) environment.findTempVar(currentFunction.getAsyncContextSlot()).createReadNode();
-        JSReadFrameSlotNode asyncResultNode = (JSReadFrameSlotNode) environment.findTempVar(currentFunction.getAsyncResultSlot()).createReadNode();
+        JSReadFrameSlotNode asyncContextNode = (JSReadFrameSlotNode) currentEnvironment().findTempVar(currentFunction.getAsyncContextSlot()).createReadNode();
+        JSReadFrameSlotNode asyncResultNode = (JSReadFrameSlotNode) currentEnvironment().findTempVar(currentFunction.getAsyncResultSlot()).createReadNode();
         JSFrameSlot stateSlot = addGeneratorStateSlot(currentFunction.getFunctionFrameDescriptor(), FrameSlotKind.Int);
         return factory.createAwait(context, stateSlot, expression, asyncContextNode, asyncResultNode);
     }
@@ -2536,7 +2546,7 @@ final class GraalJSTranslator extends com.oracle.js.parser.ir.visitor.Translator
         FunctionEnvironment currentFunction = currentFunction();
         assert currentFunction.isGeneratorFunction();
         JSFrameDescriptor functionFrameDesc = currentFunction.getFunctionFrameDescriptor();
-        if (lc.getCurrentFunction().isModule()) {
+        if (lc.requireCurrentFunction().isModule()) {
             return factory.createModuleYield();
         }
 
@@ -2547,8 +2557,8 @@ final class GraalJSTranslator extends com.oracle.js.parser.ir.visitor.Translator
         ReturnNode returnNode = createReturnNode(null);
         if (asyncGeneratorYield) {
             currentFunction.addAwait();
-            JSReadFrameSlotNode asyncContextNode = (JSReadFrameSlotNode) environment.findTempVar(currentFunction.getAsyncContextSlot()).createReadNode();
-            JSReadFrameSlotNode asyncResultNode = (JSReadFrameSlotNode) environment.findTempVar(currentFunction.getAsyncResultSlot()).createReadNode();
+            JSReadFrameSlotNode asyncContextNode = (JSReadFrameSlotNode) currentEnvironment().findTempVar(currentFunction.getAsyncContextSlot()).createReadNode();
+            JSReadFrameSlotNode asyncResultNode = (JSReadFrameSlotNode) currentEnvironment().findTempVar(currentFunction.getAsyncResultSlot()).createReadNode();
             JSFrameSlot stateSlot = addGeneratorStateSlot(functionFrameDesc, FrameSlotKind.Int);
             if (yieldStar) {
                 JSFrameSlot iteratorTempSlot = addGeneratorStateSlot(functionFrameDesc, FrameSlotKind.Object);
@@ -2558,10 +2568,10 @@ final class GraalJSTranslator extends com.oracle.js.parser.ir.visitor.Translator
             }
         } else {
             currentFunction.addYield();
-            JSWriteFrameSlotNode writeYieldResultNode = JSConfig.YieldResultInFrame ? (JSWriteFrameSlotNode) environment.findTempVar(currentFunction.getYieldResultSlot()).createWriteNode(null)
+            JSWriteFrameSlotNode writeYieldResultNode = JSConfig.YieldResultInFrame ? (JSWriteFrameSlotNode) currentEnvironment().findTempVar(currentFunction.getYieldResultSlot()).createWriteNode(null)
                             : null;
             JSFrameSlot stateSlot = addGeneratorStateSlot(functionFrameDesc, yieldStar ? FrameSlotKind.Object : FrameSlotKind.Int);
-            return factory.createYield(context, stateSlot, expression, environment.findYieldValueVar().createReadNode(), yieldStar, returnNode, writeYieldResultNode);
+            return factory.createYield(context, stateSlot, expression, currentEnvironment().findYieldValueVar().createReadNode(), yieldStar, returnNode, writeYieldResultNode);
         }
     }
 
@@ -2704,7 +2714,7 @@ final class GraalJSTranslator extends com.oracle.js.parser.ir.visitor.Translator
         if (baseNode.isOptionalChain()) {
             target = filterOptionalChainTarget(target, baseNode.isOptional(), false);
         }
-        JavaScriptNode delete = factory.createDeleteProperty(target, key, environment.isStrictMode());
+        JavaScriptNode delete = factory.createDeleteProperty(target, key, currentEnvironment().isStrictMode());
         tagExpression(delete, deleteNode);
         if (baseNode.isOptionalChain()) {
             delete = factory.createOptionalChain(delete, false);
@@ -2779,7 +2789,7 @@ final class GraalJSTranslator extends com.oracle.js.parser.ir.visitor.Translator
 
     private JavaScriptNode[] insertNewTargetArg(JavaScriptNode[] args) {
         JavaScriptNode[] result = new JavaScriptNode[args.length + 1];
-        result[0] = environment.findNewTargetVar().createReadNode();
+        result[0] = currentEnvironment().findNewTargetVar().createReadNode();
         System.arraycopy(args, 0, result, 1, args.length);
         return result;
     }
@@ -2788,11 +2798,11 @@ final class GraalJSTranslator extends com.oracle.js.parser.ir.visitor.Translator
      * Initialize derived constructor this value.
      */
     private JavaScriptNode initializeThis(JavaScriptNode thisValueNode) {
-        VarRef thisVar = environment.findThisVar();
+        VarRef thisVar = currentEnvironment().findThisVar();
         // (GR-2061) we don't have to do this check if super() can be called only once, provably
         // (incl. possible super calls in nested arrow functions)
         // => return factory.createWriteNode(thisVarNode, thisValueNode, context);
-        VarRef tempVar = environment.createTempVar();
+        VarRef tempVar = currentEnvironment().createTempVar();
         JavaScriptNode uninitialized = factory.createBinary(context, BinaryOperation.IDENTICAL, thisVar.createReadNode(), factory.createConstantUndefined());
         return factory.createIf(factory.createDual(context, tempVar.createWriteNode(thisValueNode), uninitialized),
                         initializeInstanceElements(thisVar.createWriteNode(tempVar.createReadNode())),
@@ -2801,6 +2811,7 @@ final class GraalJSTranslator extends com.oracle.js.parser.ir.visitor.Translator
 
     private JavaScriptNode initializeInstanceElements(JavaScriptNode thisValueNode) {
         ClassNode classNode = lc.getCurrentClass();
+        assert classNode != null;
         if (!classNode.needsInitializeInstanceElements()) {
             return thisValueNode;
         }
@@ -2813,8 +2824,8 @@ final class GraalJSTranslator extends com.oracle.js.parser.ir.visitor.Translator
         assert (currentFunction().isGlobal() || currentFunction().isStrictMode() || currentFunction().isDirectEval()) || currentFunction().isDynamicallyScoped();
         currentFunction().prepareForDirectEval();
         return EvalNode.create(context, function, args, createThisNodeUnchecked(),
-                        new DirectEvalContext(lc.getCurrentScope(), environment, lc.getCurrentClass(), activeScriptOrModule),
-                        environment.getCurrentBlockScopeSlot());
+                        new DirectEvalContext(lc.requireCurrentScope(), currentEnvironment(), lc.getCurrentClass(), activeScriptOrModule),
+                        currentEnvironment().getCurrentBlockScopeSlot());
     }
 
     private JavaScriptNode createCallApplyArgumentsNode(JavaScriptNode function, JavaScriptNode[] args) {
@@ -2823,7 +2834,7 @@ final class GraalJSTranslator extends com.oracle.js.parser.ir.visitor.Translator
 
     private JavaScriptNode createCallDirectSuper(JavaScriptNode function, JavaScriptNode[] args, boolean inDefaultDerivedConstructor) {
         if (inDefaultDerivedConstructor) {
-            VarRef thisVar = environment.findThisVar();
+            VarRef thisVar = currentEnvironment().findThisVar();
             return initializeInstanceElements(thisVar.createWriteNode(factory.createDefaultDerivedConstructorSuperCall(function)));
         } else {
             return initializeThis(factory.createFunctionCallWithNewTarget(context, function, insertNewTargetArg(args)));
@@ -2909,11 +2920,11 @@ final class GraalJSTranslator extends com.oracle.js.parser.ir.visitor.Translator
 
     private JavaScriptNode enterBinaryTransformNode(BinaryNode binaryNode) {
         JavaScriptNode assignedValue = transform(binaryNode.getAssignmentSource());
-        return tagExpression(transformCompoundAssignment(binaryNode, binaryNode.getAssignmentDest(), assignedValue, tokenTypeToBinaryOperation(binaryNode.tokenType()), false, false), binaryNode);
+        return tagExpression(transformCompoundAssignment(binaryNode, binaryNode.getLhs(), assignedValue, tokenTypeToBinaryOperation(binaryNode.tokenType()), false, false), binaryNode);
     }
 
     private JavaScriptNode enterBinaryAssignNode(BinaryNode binaryNode) {
-        Expression assignmentDest = binaryNode.getAssignmentDest();
+        Expression assignmentDest = binaryNode.getLhs();
         JavaScriptNode assignedValue = transform(binaryNode.getAssignmentSource());
         JavaScriptNode assignment = transformAssignment(binaryNode, assignmentDest, assignedValue, binaryNode.isTokenType(TokenType.ASSIGN_INIT));
         assert assignedValue != null && (assignedValue.hasTag(StandardTags.ExpressionTag.class) || !assignedValue.isInstrumentable()) : "ExpressionTag expected but not found for: " + assignedValue;
@@ -2998,13 +3009,13 @@ final class GraalJSTranslator extends com.oracle.js.parser.ir.visitor.Translator
         return transformAssignmentImpl(assignmentExpression, lhsExpression, assignedValue, initializationAssignment, null, false, false);
     }
 
-    private JavaScriptNode transformCompoundAssignment(Expression assignmentExpression, Expression lhsExpression, JavaScriptNode assignedValue,
+    private JavaScriptNode transformCompoundAssignment(Expression assignmentExpression, Expression lhsExpression, @Nullable JavaScriptNode assignedValue,
                     BinaryOperation binaryOp, boolean returnOldValue, boolean convertLHSToNumeric) {
         return transformAssignmentImpl(assignmentExpression, lhsExpression, assignedValue, false, binaryOp, returnOldValue, convertLHSToNumeric);
     }
 
-    private JavaScriptNode transformAssignmentImpl(Expression assignmentExpression, Expression lhsExpression, JavaScriptNode assignedValue, boolean initializationAssignment,
-                    BinaryOperation binaryOp, boolean returnOldValue, boolean convertLHSToNumeric) {
+    private JavaScriptNode transformAssignmentImpl(Expression assignmentExpression, Expression lhsExpression, @Nullable JavaScriptNode assignedValue, boolean initializationAssignment,
+                    @Nullable BinaryOperation binaryOp, boolean returnOldValue, boolean convertLHSToNumeric) {
         JavaScriptNode assignedNode;
         if (lhsExpression instanceof IdentNode identNode) {
             assignedNode = transformAssignmentIdent(identNode, assignedValue, binaryOp, returnOldValue, convertLHSToNumeric, initializationAssignment);
@@ -3013,10 +3024,10 @@ final class GraalJSTranslator extends com.oracle.js.parser.ir.visitor.Translator
         } else if (lhsExpression instanceof AccessNode accessNode) {
             assignedNode = transformPropertyAssignment(accessNode, assignedValue, binaryOp, returnOldValue, convertLHSToNumeric);
         } else if (lhsExpression instanceof LiteralNode.ArrayLiteralNode) {
-            assert binaryOp == null;
+            assert binaryOp == null && assignedValue != null;
             assignedNode = transformDestructuringArrayAssignment(lhsExpression, assignedValue, initializationAssignment);
         } else if (lhsExpression instanceof ObjectNode) {
-            assert binaryOp == null;
+            assert binaryOp == null && assignedValue != null;
             assignedNode = transformDestructuringObjectAssignment(lhsExpression, assignedValue, initializationAssignment);
         } else if (lhsExpression instanceof CallNode callNode) {
             assert callNode.isWebCompatAssignmentTargetType();
@@ -3034,7 +3045,7 @@ final class GraalJSTranslator extends com.oracle.js.parser.ir.visitor.Translator
         return op == BinaryOperation.LOGICAL_AND || op == BinaryOperation.LOGICAL_OR || op == BinaryOperation.NULLISH_COALESCING;
     }
 
-    private JavaScriptNode transformAssignmentIdent(IdentNode identNode, JavaScriptNode assignedValue, BinaryOperation binaryOp, boolean returnOldValue, boolean convertLHSToNumeric,
+    private JavaScriptNode transformAssignmentIdent(IdentNode identNode, @Nullable JavaScriptNode assignedValue, @Nullable BinaryOperation binaryOp, boolean returnOldValue, boolean convertLHSToNumeric,
                     boolean initializationAssignment) {
         JavaScriptNode rhs = assignedValue;
         TruffleString ident = identNode.getNameTS();
@@ -3044,7 +3055,7 @@ final class GraalJSTranslator extends com.oracle.js.parser.ir.visitor.Translator
         boolean constAssignment = !initializationAssignment && scopeVar.isConst();
 
         if (binaryOp == null) {
-            assert assignedValue != null;
+            assert rhs != null;
             if (constAssignment) {
                 JavaScriptNode tdzCheck = scopeVar.createTDZCheckNode();
                 rhs = factory.createWriteConstantVariable(rhs, true, scopeVar.getName(), tdzCheck);
@@ -3052,7 +3063,7 @@ final class GraalJSTranslator extends com.oracle.js.parser.ir.visitor.Translator
             return scopeVar.createWriteNode(rhs);
         } else {
             if (isLogicalOp(binaryOp)) {
-                assert !convertLHSToNumeric && !returnOldValue && assignedValue != null;
+                assert !convertLHSToNumeric && !returnOldValue && rhs != null;
                 if (constAssignment) {
                     rhs = checkMutableBinding(rhs, scopeVar.getName());
                 }
@@ -3071,7 +3082,7 @@ final class GraalJSTranslator extends com.oracle.js.parser.ir.visitor.Translator
                 }
                 VarRef prevValueTemp = null;
                 if (returnOldValue) {
-                    prevValueTemp = environment.createTempVar();
+                    prevValueTemp = currentEnvironment().createTempVar();
                     readNode = prevValueTemp.createWriteNode(readNode);
                 }
                 JavaScriptNode binOpNode = tagExpression(factory.createBinary(context, binaryOp, readNode, rhs), identNode);
@@ -3079,7 +3090,7 @@ final class GraalJSTranslator extends com.oracle.js.parser.ir.visitor.Translator
                     binOpNode = checkMutableBinding(binOpNode, scopeVar.getName());
                 }
                 JavaScriptNode writeNode = pair.getSecond().apply(binOpNode);
-                if (returnOldValue) {
+                if (prevValueTemp != null) {
                     return factory.createDual(context, writeNode, prevValueTemp.createReadNode());
                 } else {
                     return writeNode;
@@ -3096,7 +3107,7 @@ final class GraalJSTranslator extends com.oracle.js.parser.ir.visitor.Translator
         return factory.createWriteConstantVariable(rhsNode, true, identifier);
     }
 
-    private JavaScriptNode transformPropertyAssignment(AccessNode accessNode, JavaScriptNode assignedValue, BinaryOperation binaryOp, boolean returnOldValue, boolean convertToNumeric) {
+    private JavaScriptNode transformPropertyAssignment(AccessNode accessNode, @Nullable JavaScriptNode assignedValue, @Nullable BinaryOperation binaryOp, boolean returnOldValue, boolean convertToNumeric) {
         JavaScriptNode assignedNode;
         JavaScriptNode evaluatedSuperTarget = null;
         JavaScriptNode target = transform(accessNode.getBase());
@@ -3110,7 +3121,7 @@ final class GraalJSTranslator extends com.oracle.js.parser.ir.visitor.Translator
             if (target instanceof SuperPropertyReferenceNode superTarget) {
                 // The property get and put must use the same super base, but both must retain the
                 // super reference so that they select the derived instance as receiver.
-                VarRef targetTemp = environment.createTempVar();
+                VarRef targetTemp = currentEnvironment().createTempVar();
                 evaluatedSuperTarget = tagExpression(factory.createSuperPropertyReference(targetTemp.createWriteNode(superTarget.getBaseValue()), factory.copy(superTarget.getThisValue())),
                                 accessNode.getBase());
                 target1 = tagExpression(factory.createSuperPropertyReference(targetTemp.createReadNode(), factory.copy(superTarget.getThisValue())), accessNode.getBase());
@@ -3119,7 +3130,7 @@ final class GraalJSTranslator extends com.oracle.js.parser.ir.visitor.Translator
                 target1 = target;
                 target2 = factory.copy(target);
             } else {
-                VarRef targetTemp = environment.createTempVar();
+                VarRef targetTemp = currentEnvironment().createTempVar();
                 target1 = targetTemp.createWriteNode(target);
                 target2 = targetTemp.createReadNode();
             }
@@ -3135,12 +3146,12 @@ final class GraalJSTranslator extends com.oracle.js.parser.ir.visitor.Translator
                     readNode = factory.createToNumericOperand(readNode);
                 }
                 if (returnOldValue) {
-                    prevValueTemp = environment.createTempVar();
+                    prevValueTemp = currentEnvironment().createTempVar();
                     readNode = prevValueTemp.createWriteNode(readNode);
                 }
                 JavaScriptNode binOpNode = tagExpression(factory.createBinary(context, binaryOp, readNode, assignedValue), accessNode);
                 JavaScriptNode writeNode = createWriteProperty(accessNode, target1, binOpNode);
-                if (returnOldValue) {
+                if (prevValueTemp != null) {
                     assignedNode = factory.createDual(context, writeNode, prevValueTemp.createReadNode());
                 } else {
                     assignedNode = writeNode;
@@ -3150,7 +3161,7 @@ final class GraalJSTranslator extends com.oracle.js.parser.ir.visitor.Translator
         return evaluatedSuperTarget == null ? assignedNode : factory.createExprBlock(evaluatedSuperTarget, assignedNode);
     }
 
-    private JavaScriptNode transformIndexAssignment(IndexNode indexNode, JavaScriptNode assignedValue, BinaryOperation binaryOp, boolean returnOldValue, boolean convertToNumeric) {
+    private JavaScriptNode transformIndexAssignment(IndexNode indexNode, @Nullable JavaScriptNode assignedValue, @Nullable BinaryOperation binaryOp, boolean returnOldValue, boolean convertToNumeric) {
         JavaScriptNode assignedNode;
         JavaScriptNode target = transform(indexNode.getBase());
         JavaScriptNode elem = transform(indexNode.getIndex());
@@ -3158,12 +3169,12 @@ final class GraalJSTranslator extends com.oracle.js.parser.ir.visitor.Translator
         if (binaryOp == null) {
             assert assignedValue != null;
             if (target instanceof SuperPropertyReferenceNode superTarget) {
-                VarRef keyTemp = environment.createTempVar();
+                VarRef keyTemp = currentEnvironment().createTempVar();
                 JavaScriptNode targetWithIndex = tagExpression(factory.createSuperPropertyReference(superTarget.getBaseValue(), superTarget.getThisValue(), keyTemp.createWriteNode(elem)),
                                 indexNode.getBase());
-                assignedNode = factory.createWriteElementNode(targetWithIndex, keyTemp.createReadNode(), assignedValue, context, environment.isStrictMode());
+                assignedNode = factory.createWriteElementNode(targetWithIndex, keyTemp.createReadNode(), assignedValue, context, currentEnvironment().isStrictMode());
             } else {
-                assignedNode = factory.createWriteElementNode(target, elem, assignedValue, context, environment.isStrictMode());
+                assignedNode = factory.createWriteElementNode(target, elem, assignedValue, context, currentEnvironment().isStrictMode());
             }
         } else {
             // Evaluation order:
@@ -3176,7 +3187,7 @@ final class GraalJSTranslator extends com.oracle.js.parser.ir.visitor.Translator
             // 7. target[key] = result
 
             // Index must be ToPropertyKey-converted only once, save it in temp var
-            VarRef keyTemp = environment.createTempVar();
+            VarRef keyTemp = currentEnvironment().createTempVar();
             JavaScriptNode readIndex = keyTemp.createReadNode();
 
             JavaScriptNode target1;
@@ -3189,7 +3200,7 @@ final class GraalJSTranslator extends com.oracle.js.parser.ir.visitor.Translator
                 target1 = target;
                 target2 = factory.copy(target);
             } else {
-                targetTemp = environment.createTempVar();
+                targetTemp = currentEnvironment().createTempVar();
                 if (computedSuperPropertyReference) {
                     SuperPropertyReferenceNode superTarget = (SuperPropertyReferenceNode) target;
                     target1 = tagExpression(factory.createSuperPropertyReference(targetTemp.createWriteNode(superTarget.getBaseValue()), superTarget.getThisValue(),
@@ -3208,7 +3219,7 @@ final class GraalJSTranslator extends com.oracle.js.parser.ir.visitor.Translator
                                 factory.createRequireObjectCoercible(targetTemp.createReadNode()),
                                 keyTemp.createWriteNode(factory.createToArrayIndexNoString(keyTemp.createReadNode())));
                 JavaScriptNode readNode = tagExpression(factory.createReadElementNode(context, target1, preparedIndex), indexNode);
-                JavaScriptNode writeNode = factory.createCompoundWriteElementNode(target2, readIndex, assignedValue, null, context, environment.isStrictMode());
+                JavaScriptNode writeNode = factory.createCompoundWriteElementNode(target2, readIndex, assignedValue, null, context, currentEnvironment().isStrictMode());
                 assignedNode = factory.createBinary(context, binaryOp, readNode, writeNode);
             } else {
                 JSWriteFrameSlotNode writeIndex = (JSWriteFrameSlotNode) keyTemp.createWriteNode(null);
@@ -3218,13 +3229,13 @@ final class GraalJSTranslator extends com.oracle.js.parser.ir.visitor.Translator
                 }
                 VarRef prevValueTemp = null;
                 if (returnOldValue) {
-                    prevValueTemp = environment.createTempVar();
+                    prevValueTemp = currentEnvironment().createTempVar();
                     readNode = prevValueTemp.createWriteNode(readNode);
                 }
                 JavaScriptNode binOpNode = tagExpression(factory.createBinary(context, binaryOp, readNode, assignedValue), indexNode);
                 JavaScriptNode writeNode = factory.createCompoundWriteElementNode(target1, computedSuperPropertyReference ? readIndex : elem, binOpNode, writeIndex, context,
-                                environment.isStrictMode());
-                if (returnOldValue) {
+                                currentEnvironment().isStrictMode());
+                if (prevValueTemp != null) {
                     assignedNode = factory.createDual(context, writeNode, prevValueTemp.createReadNode());
                 } else {
                     assignedNode = writeNode;
@@ -3236,10 +3247,10 @@ final class GraalJSTranslator extends com.oracle.js.parser.ir.visitor.Translator
 
     private JavaScriptNode transformDestructuringArrayAssignment(Expression lhsExpression, JavaScriptNode assignedValue, boolean initializationAssignment) {
         LiteralNode.ArrayLiteralNode arrayLiteralNode = (LiteralNode.ArrayLiteralNode) lhsExpression;
-        List<Expression> elementExpressions = arrayLiteralNode.getElementExpressions();
+        List<@Nullable Expression> elementExpressions = arrayLiteralNode.getElementExpressions();
         JavaScriptNode[] initElements = javaScriptNodeArray(elementExpressions.size());
-        VarRef iteratorTempVar = environment.createTempVar();
-        VarRef valueTempVar = environment.createTempVar();
+        VarRef iteratorTempVar = currentEnvironment().createTempVar();
+        VarRef valueTempVar = currentEnvironment().createTempVar();
         JavaScriptNode initValue = valueTempVar.createWriteNode(assignedValue);
         // By default, we use the hint to track the type of iterator.
         JavaScriptNode getIterator = factory.createGetIterator(initValue);
@@ -3295,7 +3306,7 @@ final class GraalJSTranslator extends com.oracle.js.parser.ir.visitor.Translator
         JavaScriptNode[] initElements = javaScriptNodeArray(numberOfProperties);
         JavaScriptNode[] excludedKeys = hasRest ? javaScriptNodeArray(numberOfProperties - 1) : null;
 
-        VarRef valueTempVar = environment.createTempVar();
+        VarRef valueTempVar = currentEnvironment().createTempVar();
         JavaScriptNode initValueTempVar = valueTempVar.createWriteNode(requireObjectCoercible ? factory.createRequireObjectCoercible(assignedValue) : assignedValue);
 
         for (int i = 0; i < numberOfProperties; i++) {
@@ -3308,25 +3319,26 @@ final class GraalJSTranslator extends com.oracle.js.parser.ir.visitor.Translator
                 init = ((BinaryNode) property.getValue()).getRhs();
             } else if (property.isRest()) {
                 assert hasRest;
-                lhsExpr = ((UnaryNode) property.getKey()).getExpression();
+                lhsExpr = ((UnaryNode) property.requireKey()).getExpression();
             } else {
-                lhsExpr = property.getValue();
+                lhsExpr = Objects.requireNonNull(property.getValue());
             }
             JavaScriptNode rhsNode;
             JavaScriptNode toPropertyKey = null;
             if (property.isRest()) {
+                assert excludedKeys != null;
                 JavaScriptNode excludedItemsArray = excludedKeys.length == 0 ? null : factory.createArrayLiteral(context, excludedKeys);
                 rhsNode = factory.createRestObject(context, valueTempVar.createReadNode(), excludedItemsArray);
             } else if (property.getKey() instanceof IdentNode && !property.isComputed()) {
-                TruffleString keyName = property.getKeyNameTS();
-                if (hasRest) {
+                TruffleString keyName = property.requireKeyNameTS();
+                if (excludedKeys != null) {
                     excludedKeys[i] = factory.createConstantString(keyName);
                 }
                 rhsNode = factory.createReadProperty(context, valueTempVar.createReadNode(), keyName);
             } else {
-                JavaScriptNode key = transform(property.getKey());
-                VarRef keyTempVar = environment.createTempVar();
-                if (hasRest) {
+                JavaScriptNode key = transform(property.requireKey());
+                VarRef keyTempVar = currentEnvironment().createTempVar();
+                if (excludedKeys != null) {
                     excludedKeys[i] = keyTempVar.createReadNode();
                 }
                 toPropertyKey = keyTempVar.createWriteNode(factory.createToPropertyKey(key));
@@ -3374,18 +3386,18 @@ final class GraalJSTranslator extends com.oracle.js.parser.ir.visitor.Translator
         if (accessNode.isPrivate()) {
             return createPrivateFieldSet(accessNode, base, rhs);
         } else {
-            return factory.createWriteProperty(base, accessNode.getPropertyTS(), rhs, context, environment.isStrictMode());
+            return factory.createWriteProperty(base, accessNode.getPropertyTS(), rhs, context, currentEnvironment().isStrictMode());
         }
     }
 
     private JavaScriptNode createPrivateFieldGet(AccessNode accessNode, JavaScriptNode base) {
-        VarRef privateNameVar = environment.findLocalVar(accessNode.getPrivateNameTS());
+        VarRef privateNameVar = currentEnvironment().findLocalVar(accessNode.getPrivateNameTS());
         JavaScriptNode privateName = privateNameVar.createReadNode();
         return factory.createPrivateFieldGet(context, insertPrivateBrandCheck(base, privateNameVar), privateName, accessNode.getPrivateNameTS());
     }
 
     private JavaScriptNode createPrivateFieldSet(AccessNode accessNode, JavaScriptNode base, JavaScriptNode rhs) {
-        VarRef privateNameVar = environment.findLocalVar(accessNode.getPrivateNameTS());
+        VarRef privateNameVar = currentEnvironment().findLocalVar(accessNode.getPrivateNameTS());
         JavaScriptNode privateName = privateNameVar.createReadNode();
         JavaScriptNode brand = getPrivateBrandNode(privateNameVar);
         return factory.createPrivateFieldSet(context, base, privateName, rhs, brand, accessNode.getPrivateNameTS());
@@ -3396,17 +3408,19 @@ final class GraalJSTranslator extends com.oracle.js.parser.ir.visitor.Translator
         return brand == null ? base : factory.createPrivateBrandCheck(base, brand);
     }
 
-    private JavaScriptNode getPrivateBrandNode(VarRef privateNameVar) {
-        JSFrameSlot frameSlot = privateNameVar.getFrameSlot();
+    private @Nullable JavaScriptNode getPrivateBrandNode(VarRef privateNameVar) {
+        JSFrameSlot frameSlot = privateNameVar.requireFrameSlot();
         return JSFrameUtil.needsPrivateBrandCheck(frameSlot) ? getPrivateBrandNode(frameSlot, privateNameVar) : null;
     }
 
     private JavaScriptNode getPrivateBrandNode(JSFrameSlot frameSlot, VarRef privateNameVar) {
         int frameLevel = ((AbstractFrameVarRef) privateNameVar).getFrameLevel();
         int scopeLevel = ((AbstractFrameVarRef) privateNameVar).getScopeLevel();
-        Environment memberEnv = environment.getParentAt(frameLevel, scopeLevel);
+        Environment memberEnv = currentEnvironment().getParentAt(frameLevel, scopeLevel);
+        assert memberEnv != null;
         JSFrameSlot constructorSlot = memberEnv.findBlockFrameSlot(ClassNode.PRIVATE_CONSTRUCTOR_BINDING_NAME);
-        JavaScriptNode constructor = environment.createLocal(constructorSlot, frameLevel, scopeLevel);
+        assert constructorSlot != null;
+        JavaScriptNode constructor = currentEnvironment().createLocal(constructorSlot, frameLevel, scopeLevel);
         if (JSFrameUtil.isPrivateNameStatic(frameSlot)) {
             return constructor;
         } else {
@@ -3422,7 +3436,7 @@ final class GraalJSTranslator extends com.oracle.js.parser.ir.visitor.Translator
             return createOptionalIndexNode(indexNode, base, index);
         }
         if (base instanceof SuperPropertyReferenceNode superTarget) {
-            VarRef indexTemp = environment.createTempVar();
+            VarRef indexTemp = currentEnvironment().createTempVar();
             base = tagExpression(factory.createSuperPropertyReference(superTarget.getBaseValue(), superTarget.getThisValue(), indexTemp.createWriteNode(index)), indexNode.getBase());
             index = indexTemp.createReadNode();
         }
@@ -3441,7 +3455,7 @@ final class GraalJSTranslator extends com.oracle.js.parser.ir.visitor.Translator
         return tagExpression(factory.createObjectLiteral(context, members), objectNode);
     }
 
-    private ArrayList<ObjectLiteralMemberNode> transformPropertyDefinitionList(List<? extends PropertyNode> properties, boolean isClass, Symbol classNameSymbol) {
+    private ArrayList<ObjectLiteralMemberNode> transformPropertyDefinitionList(List<? extends PropertyNode> properties, boolean isClass, @Nullable Symbol classNameSymbol) {
         ArrayList<ObjectLiteralMemberNode> members = new ArrayList<>(properties.size());
         for (int i = 0; i < properties.size(); i++) {
             PropertyNode property = properties.get(i);
@@ -3452,7 +3466,7 @@ final class GraalJSTranslator extends com.oracle.js.parser.ir.visitor.Translator
                 member = enterObjectPropertyNode(property, isClass, classNameSymbol);
             } else if (property.isRest()) {
                 assert !isClass;
-                JavaScriptNode from = transform(((UnaryNode) property.getKey()).getExpression());
+                JavaScriptNode from = transform(((UnaryNode) property.requireKey()).getExpression());
                 member = factory.createSpreadObjectMember(property.isStatic(), from);
             } else {
                 member = enterObjectAccessorNode(property, isClass);
@@ -3462,8 +3476,8 @@ final class GraalJSTranslator extends com.oracle.js.parser.ir.visitor.Translator
         return members;
     }
 
-    private JavaScriptNode[] transformClassElementsDecorators(List<ClassElement> elements) {
-        JavaScriptNode[] decoratedElements = new JavaScriptNode[elements.size()];
+    private @Nullable JavaScriptNode[] transformClassElementsDecorators(List<ClassElement> elements) {
+        @Nullable JavaScriptNode[] decoratedElements = new JavaScriptNode[elements.size()];
         int i = 0;
         for (ClassElement element : elements) {
             decoratedElements[i++] = transformClassDecorators(element.getDecorators());
@@ -3477,19 +3491,19 @@ final class GraalJSTranslator extends com.oracle.js.parser.ir.visitor.Translator
         JavaScriptNode setter = getAccessor(property.getSetter());
         boolean enumerable = !isClass;
         if (property.isComputed()) {
-            JavaScriptNode key = transform(property.getKey());
+            JavaScriptNode key = transform(property.requireKey());
             JavaScriptNode keyWrapper = factory.createToPropertyKey(key);
             return factory.createComputedAccessorMember(keyWrapper, property.isStatic(), enumerable, getter, setter);
         } else if (property.isPrivate()) {
-            VarRef privateVar = environment.findLocalVar(property.getPrivateNameTS());
+            VarRef privateVar = currentEnvironment().findLocalVar(property.getPrivateNameTS());
             JSWriteFrameSlotNode writePrivateNode = (JSWriteFrameSlotNode) privateVar.createWriteNode(null);
             return factory.createPrivateAccessorMember(property.isStatic(), getter, setter, writePrivateNode);
         } else {
-            return factory.createAccessorMember(property.getKeyNameTS(), property.isStatic(), enumerable, getter, setter);
+            return factory.createAccessorMember(property.requireKeyNameTS(), property.isStatic(), enumerable, getter, setter);
         }
     }
 
-    private JavaScriptNode getAccessor(FunctionNode accessorFunction) {
+    private @Nullable JavaScriptNode getAccessor(@Nullable FunctionNode accessorFunction) {
         if (accessorFunction == null) {
             return null;
         }
@@ -3501,7 +3515,7 @@ final class GraalJSTranslator extends com.oracle.js.parser.ir.visitor.Translator
         return function;
     }
 
-    private JavaScriptNode transformPropertyValue(Expression propertyValue, Symbol classNameSymbol) {
+    private JavaScriptNode transformPropertyValue(@Nullable Expression propertyValue, @Nullable Symbol classNameSymbol) {
         if (propertyValue == null) {
             // class field without an initializer
             return factory.createConstantUndefined();
@@ -3516,7 +3530,7 @@ final class GraalJSTranslator extends com.oracle.js.parser.ir.visitor.Translator
             classNameVarRef.setHasBeenDeclared(true);
         }
         JavaScriptNode value = transform(propertyValue);
-        if (classNameSymbol != null) {
+        if (classNameVarRef != null) {
             classNameVarRef.setHasBeenDeclared(false);
         }
 
@@ -3527,12 +3541,12 @@ final class GraalJSTranslator extends com.oracle.js.parser.ir.visitor.Translator
         return value;
     }
 
-    private ObjectLiteralMemberNode enterObjectPropertyNode(PropertyNode property, boolean isClass, Symbol classNameSymbol) {
+    private ObjectLiteralMemberNode enterObjectPropertyNode(PropertyNode property, boolean isClass, @Nullable Symbol classNameSymbol) {
         JavaScriptNode value = transformPropertyValue(property.getValue(), classNameSymbol);
 
         boolean enumerable = !isClass || property.isClassField();
         if (isClass && property.isPrivate()) {
-            VarRef privateVar = environment.findLocalVar(property.getPrivateNameTS());
+            VarRef privateVar = currentEnvironment().findLocalVar(property.getPrivateNameTS());
             if (((ClassElement) property).isAutoAccessor()) {
                 JSWriteFrameSlotNode writePrivateAccessor = (JSWriteFrameSlotNode) privateVar.createWriteNode(null);
                 JavaScriptNode fieldStorageKey = factory.createNewPrivateName(property.getPrivateNameTS());
@@ -3546,21 +3560,21 @@ final class GraalJSTranslator extends com.oracle.js.parser.ir.visitor.Translator
             }
         } else if (isClass && ((ClassElement) property).isAutoAccessor()) {
             if (property.isComputed()) {
-                JavaScriptNode computedKey = transform(property.getKey());
+                JavaScriptNode computedKey = transform(property.requireKey());
                 return factory.createComputedAutoAccessor(computedKey, property.isStatic(), enumerable, value);
             } else {
-                return factory.createAutoAccessor(property.getKeyNameTS(), property.isStatic(), enumerable, value);
+                return factory.createAutoAccessor(property.requireKeyNameTS(), property.isStatic(), enumerable, value);
             }
         } else if (property.isComputed()) {
-            JavaScriptNode computedKey = transform(property.getKey());
+            JavaScriptNode computedKey = transform(property.requireKey());
             return factory.createComputedDataMember(computedKey, property.isStatic(), enumerable, value, property.isClassField(), property.isAnonymousFunctionDefinition());
         } else if (!isClass && property.isProto()) {
-            return factory.createProtoMember(property.getKeyNameTS(), property.isStatic(), value);
+            return factory.createProtoMember(property.requireKeyNameTS(), property.isStatic(), value);
         } else if (isClass && property.isClassStaticBlock()) {
             return factory.createStaticBlockMember(value);
         } else {
             assert property.getKey() != null;
-            return factory.createDataMember(property.getKeyNameTS(), property.isStatic(), enumerable, value, property.isClassField());
+            return factory.createDataMember(property.requireKeyNameTS(), property.isStatic(), enumerable, value, property.isClassField());
         }
     }
 
@@ -3570,7 +3584,7 @@ final class GraalJSTranslator extends com.oracle.js.parser.ir.visitor.Translator
         JavaScriptNode result = tryBlock;
         if (!tryNode.getCatchBlocks().isEmpty()) {
             for (Block catchParamBlock : tryNode.getCatchBlocks()) {
-                CatchNode catchClause = (CatchNode) catchParamBlock.getLastStatement();
+                CatchNode catchClause = (CatchNode) Objects.requireNonNull(catchParamBlock.getLastStatement());
                 Expression catchParameter = catchClause.getException();
                 Block catchBody = catchClause.getBody();
                 Expression pattern = catchClause.getDestructuringPattern();
@@ -3591,7 +3605,7 @@ final class GraalJSTranslator extends com.oracle.js.parser.ir.visitor.Translator
                         JavaScriptNode destructuring = null;
                         if (catchParameter != null) {
                             TruffleString errorVarName = ((IdentNode) catchParameter).getNameTS();
-                            VarRef errorVar = environment.findLocalVar(errorVarName);
+                            VarRef errorVar = currentEnvironment().findLocalVar(errorVarName);
                             writeErrorVar = errorVar.createWriteNode(null);
                             if (pattern != null) {
                                 // exception is being destructured
@@ -3604,11 +3618,11 @@ final class GraalJSTranslator extends com.oracle.js.parser.ir.visitor.Translator
 
                         JavaScriptNode conditionExpression;
                         if (catchClause.getExceptionCondition() != null) {
-                            conditionExpression = transform(catchClause.getExceptionCondition());
+                            conditionExpression = transformOptional(catchClause.getExceptionCondition());
                         } else {
                             conditionExpression = null; // equivalent to constant true
                         }
-                        BlockScopeNode blockScope = (BlockScopeNode) catchParamEnv.wrapBlockScope(null);
+                        BlockScopeNode blockScope = (BlockScopeNode) catchParamEnv.wrapBlockScopeOrNull(null);
                         result = factory.createTryCatch(context, result, catchBlock, writeErrorVar, blockScope, destructuring, conditionExpression);
                         ensureHasSourceSection(result, tryNode);
                     } finally {
@@ -3636,7 +3650,7 @@ final class GraalJSTranslator extends com.oracle.js.parser.ir.visitor.Translator
         assert switchBlock.isSwitchBlock();
 
         InternalSlotId switchVarName = makeUniqueTempVarNameForStatement("switch", switchNode.getLineNumber());
-        environment.declareLocalVar(switchVarName);
+        currentEnvironment().declareLocalVar(switchVarName);
 
         JavaScriptNode switchExpression = transform(switchNode.getExpression());
         boolean isSwitchTypeofString = isSwitchTypeofStringConstant(switchNode, switchExpression);
@@ -3644,7 +3658,7 @@ final class GraalJSTranslator extends com.oracle.js.parser.ir.visitor.Translator
             switchExpression = ((TypeOfNode) switchExpression).getOperand();
         }
 
-        VarRef switchVar = environment.findInternalSlot(switchVarName);
+        VarRef switchVar = currentEnvironment().findInternalSlot(switchVarName);
         JavaScriptNode writeSwitchNode = switchVar.createWriteNode(switchExpression);
 
         JavaScriptNode switchBody;
@@ -3717,6 +3731,7 @@ final class GraalJSTranslator extends com.oracle.js.parser.ir.visitor.Translator
     }
 
     private JavaScriptNode createSwitchCaseExpr(boolean isSwitchTypeofString, CaseNode switchCase, JavaScriptNode readSwitchVarNode) {
+        assert switchCase.getTest() != null;
         tagHiddenExpression(readSwitchVarNode);
         if (isSwitchTypeofString) {
             TruffleString typeString = (TruffleString) ((LiteralNode<?>) switchCase.getTest()).getValue();
@@ -3775,6 +3790,7 @@ final class GraalJSTranslator extends com.oracle.js.parser.ir.visitor.Translator
                     curNode = factory.createIf(test, pass, curNode);
                     defaultCascade = false;
                 }
+                assert curNode != null;
                 ensureHasSourceSection(curNode, caseNode.getTest());
             }
             lastCase = false;
@@ -3861,14 +3877,14 @@ final class GraalJSTranslator extends com.oracle.js.parser.ir.visitor.Translator
             throw Errors.createSyntaxError("with statement is disabled.");
         }
         // Store with object in synthetic block environment that can be captured by closures/eval.
-        FunctionNode function = lc.getCurrentFunction();
-        Environment withParentEnv = (function.hasClosures() || function.hasEval()) ? new BlockEnvironment(environment, factory, context) : environment;
+        FunctionNode function = lc.requireCurrentFunction();
+        Environment withParentEnv = (function.hasClosures() || function.hasEval()) ? new BlockEnvironment(currentEnvironment(), factory, context) : environment;
         try (EnvironmentCloseable withParent = new EnvironmentCloseable(withParentEnv)) {
             JavaScriptNode withExpression = transform(withNode.getExpression());
             JavaScriptNode toObject = factory.createToObjectForWithStatement(context, withExpression);
             InternalSlotId withVarName = makeUniqueTempVarNameForStatement("with", withNode.getLineNumber());
-            environment.declareInternalSlot(withVarName);
-            JavaScriptNode writeWith = environment.findInternalSlot(withVarName).createWriteNode(toObject);
+            currentEnvironment().declareInternalSlot(withVarName);
+            JavaScriptNode writeWith = currentEnvironment().findInternalSlot(withVarName).createWriteNode(toObject);
             JavaScriptNode withStatement;
             try (EnvironmentCloseable withEnv = enterWithEnvironment(withVarName)) {
                 JavaScriptNode withBody = transform(withNode.getBody());
@@ -3879,7 +3895,7 @@ final class GraalJSTranslator extends com.oracle.js.parser.ir.visitor.Translator
     }
 
     private EnvironmentCloseable enterWithEnvironment(Object withVarName) {
-        return new EnvironmentCloseable(new WithEnvironment(environment, factory, context, withVarName));
+        return new EnvironmentCloseable(new WithEnvironment(currentEnvironment(), factory, context, withVarName));
     }
 
     @Override
@@ -3899,6 +3915,7 @@ final class GraalJSTranslator extends com.oracle.js.parser.ir.visitor.Translator
                 result = result == null ? expr : factory.createBinary(context, BinaryOperation.ADD, result, expr);
             }
         }
+        assert result != null;
         return tagExpression(result, templateLiteralNode);
     }
 
@@ -3915,6 +3932,7 @@ final class GraalJSTranslator extends com.oracle.js.parser.ir.visitor.Translator
 
     @Override
     public JavaScriptNode enterJoinPredecessorExpression(JoinPredecessorExpression expr) {
+        assert expr.getExpression() != null;
         return tagExpression(transform(expr.getExpression()), expr);
     }
 
@@ -3923,7 +3941,7 @@ final class GraalJSTranslator extends com.oracle.js.parser.ir.visitor.Translator
         Scope classHeadScope = classNode.getClassHeadScope();
         Scope classBodyScope = classNode.getScope();
         boolean needsScope = classHeadScope.hasDeclarations() || classBodyScope.hasDeclarations();
-        try (EnvironmentCloseable strictEnv = new EnvironmentCloseable(new StrictEnvironment(environment, factory, context));
+        try (EnvironmentCloseable strictEnv = new EnvironmentCloseable(new StrictEnvironment(currentEnvironment(), factory, context));
                         EnvironmentCloseable blockEnv = new EnvironmentCloseable(needsScope ? newClassEnvironment(classHeadScope) : environment)) {
             TruffleString className = null;
             Symbol classNameSymbol = null;
@@ -3933,29 +3951,29 @@ final class GraalJSTranslator extends com.oracle.js.parser.ir.visitor.Translator
                 classNameSymbol = classHeadScope.getExistingSymbol(ident.getName());
             }
 
-            JavaScriptNode classHeritage = transform(classNode.getClassHeritage());
+            JavaScriptNode classHeritage = transformOptional(classNode.getClassHeritage());
 
             JavaScriptNode classDefinition;
             try (EnvironmentCloseable privateEnv = new EnvironmentCloseable(newPrivateEnvironment(classBodyScope))) {
-                JavaScriptNode classFunction = transform(classNode.getConstructor().getValue());
+                JavaScriptNode classFunction = transform(Objects.requireNonNull(classNode.getConstructor().getValue()));
 
                 List<ObjectLiteralMemberNode> members = transformPropertyDefinitionList(classNode.getClassElements(), true, classNameSymbol);
 
-                JavaScriptNode[] decoratedElementNodes = classNode.hasClassElementDecorators() ? transformClassElementsDecorators(classNode.getClassElements()) : null;
+                @Nullable JavaScriptNode[] decoratedElementNodes = classNode.hasClassElementDecorators() ? transformClassElementsDecorators(classNode.getClassElements()) : null;
                 JavaScriptNode classDecorators = transformClassDecorators(classNode.getDecorators());
 
                 JSWriteFrameSlotNode writeClassBinding = className == null ? null : (JSWriteFrameSlotNode) findScopeVar(className, true).createWriteNode(null);
 
                 // internal constructor binding used for private brand checks.
                 JSWriteFrameSlotNode writeInternalConstructorBrand = classNode.hasPrivateMethods()
-                                ? (JSWriteFrameSlotNode) environment.findLocalVar(ClassNode.PRIVATE_CONSTRUCTOR_BINDING_NAME).createWriteNode(null)
+                                ? (JSWriteFrameSlotNode) currentEnvironment().findLocalVar(ClassNode.PRIVATE_CONSTRUCTOR_BINDING_NAME).createWriteNode(null)
                                 : null;
 
                 classDefinition = factory.createClassDefinition(context, (JSFunctionExpressionNode) classFunction, classHeritage,
                                 members.toArray(ObjectLiteralMemberNode.EMPTY), writeClassBinding, writeInternalConstructorBrand,
                                 classDecorators, decoratedElementNodes, className,
                                 classNode.getInstanceElementCount(), classNode.getStaticElementCount(), classNode.hasPrivateInstanceMethods(), classNode.hasInstanceFieldsOrAccessors(),
-                                environment.getCurrentBlockScopeSlot());
+                                currentEnvironment().getCurrentBlockScopeSlot());
                 classDefinition = privateEnv.wrapBlockScope(classDefinition);
             }
 
@@ -3966,7 +3984,7 @@ final class GraalJSTranslator extends com.oracle.js.parser.ir.visitor.Translator
         }
     }
 
-    private JavaScriptNode transformClassDecorators(List<Expression> decorators) {
+    private @Nullable JavaScriptNode transformClassDecorators(@Nullable List<Expression> decorators) {
         if (decorators == null || decorators.isEmpty()) {
             return null;
         }
@@ -3980,7 +3998,7 @@ final class GraalJSTranslator extends com.oracle.js.parser.ir.visitor.Translator
 
     private Environment newClassEnvironment(Scope scope) {
         assert scope.isClassHeadScope();
-        BlockEnvironment classEnv = new BlockEnvironment(environment, factory, context, scope);
+        BlockEnvironment classEnv = new BlockEnvironment(currentEnvironment(), factory, context, scope);
         classEnv.addFrameSlotsFromSymbols(scope.getSymbols());
         return classEnv;
     }
@@ -3988,11 +4006,11 @@ final class GraalJSTranslator extends com.oracle.js.parser.ir.visitor.Translator
     private Environment newPrivateEnvironment(Scope scope) {
         assert scope.isClassBodyScope();
         if (scope.hasPrivateNames()) {
-            PrivateEnvironment privateEnv = new PrivateEnvironment(environment, factory, context, scope);
+            PrivateEnvironment privateEnv = new PrivateEnvironment(currentEnvironment(), factory, context, scope);
             privateEnv.addFrameSlotsFromSymbols(scope.getSymbols());
             return privateEnv;
         }
-        return environment;
+        return currentEnvironment();
     }
 
     @Override
@@ -4063,26 +4081,31 @@ final class GraalJSTranslator extends com.oracle.js.parser.ir.visitor.Translator
 
     private InternalSlotId makeUniqueTempVarNameForStatement(String prefix, int lineNumber) {
         InternalSlotId name = factory.createInternalSlotId(prefix, lineNumber);
-        assert !environment.hasLocalVar(name);
+        assert !currentEnvironment().hasLocalVar(name);
         return name;
     }
 
     private final class EnvironmentCloseable implements AutoCloseable {
-        private final Environment prevEnv = environment;
-        private final Environment newEnv;
+        private final @Nullable Environment prevEnv = environment;
+        private final @Nullable Environment newEnv;
         private int wrappedInBlockScopeNode;
 
-        EnvironmentCloseable(Environment newEnv) {
+        EnvironmentCloseable(@Nullable Environment newEnv) {
             this.newEnv = newEnv;
             environment = newEnv;
         }
 
         public JavaScriptNode wrapBlockScope(JavaScriptNode block) {
+            return Objects.requireNonNull(wrapBlockScopeOrNull(block));
+        }
+
+        private @Nullable JavaScriptNode wrapBlockScopeOrNull(@Nullable JavaScriptNode block) {
             if (prevEnv != newEnv) {
                 wrappedInBlockScopeNode++;
                 if (newEnv instanceof BlockEnvironment) {
                     BlockEnvironment blockEnv = (BlockEnvironment) newEnv;
                     if (blockEnv.hasScopeFrame()) {
+                        assert blockEnv.getCurrentBlockScopeSlot() != null && blockEnv.getParentSlot() != null;
                         return factory.createBlockScope(block, blockEnv.getCurrentBlockScopeSlot(), blockEnv.getBlockFrameDescriptor().toFrameDescriptor(),
                                         blockEnv.getParentSlot(), blockEnv.isFunctionBlock(), blockEnv.capturesFunctionFrame(), blockEnv.isGeneratorFunctionBlock(), blockEnv.getScopeLevel() > 1,
                                         blockEnv.getStart(), blockEnv.getEnd());

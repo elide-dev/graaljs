@@ -52,6 +52,8 @@ import static com.oracle.truffle.js.runtime.builtins.JSAbstractArray.arraySetUse
 
 import java.util.Locale;
 
+import org.jspecify.annotations.Nullable;
+
 import com.oracle.truffle.api.CompilerDirectives;
 import com.oracle.truffle.api.CompilerDirectives.TruffleBoundary;
 import com.oracle.truffle.api.dsl.InlineSupport;
@@ -124,9 +126,9 @@ public abstract class AbstractWritableArray extends DynamicArray {
         return isSupported(object, index) && rangeCheck(object, (int) index);
     }
 
-    protected abstract int prepareInBounds(JSDynamicObject object, int index, Node node, SetSupportedProfileAccess profile);
+    protected abstract int prepareInBounds(JSDynamicObject object, int index, @Nullable Node node, SetSupportedProfileAccess profile);
 
-    protected static void prepareInBoundsZeroBased(JSDynamicObject object, int index, Node node, SetSupportedProfileAccess profile) {
+    protected static void prepareInBoundsZeroBased(JSDynamicObject object, int index, @Nullable Node node, SetSupportedProfileAccess profile) {
         long length = arrayGetLength(object);
         if (profile.inBoundsZeroBasedSetLength(node, index >= length)) {
             arraySetLength(object, length + 1);
@@ -147,13 +149,13 @@ public abstract class AbstractWritableArray extends DynamicArray {
         return arrayGetUsedLength(object);
     }
 
-    protected final int prepareInBoundsContiguous(JSDynamicObject object, int index, Node node, SetSupportedProfileAccess profile) {
+    protected final int prepareInBoundsContiguous(JSDynamicObject object, int index, @Nullable Node node, SetSupportedProfileAccess profile) {
         int internalIndex = ensureCapacityContiguous(object, prepareInBoundsFast(object, index), node, profile);
         updateContiguousState(object, internalIndex, node, profile);
         return internalIndex;
     }
 
-    protected final int prepareInBoundsHoles(JSDynamicObject object, int index, Node node, SetSupportedProfileAccess profile) {
+    protected final int prepareInBoundsHoles(JSDynamicObject object, int index, @Nullable Node node, SetSupportedProfileAccess profile) {
         int internalIndex = prepareInBoundsFast(object, index);
         fillHoles(object, internalIndex, updateHolesState(object, internalIndex, node, profile), node, profile);
         return internalIndex;
@@ -183,20 +185,20 @@ public abstract class AbstractWritableArray extends DynamicArray {
         return index >= firstElementIndex(object) - JSConfig.MaxArrayHoleSize && index <= lastElementIndex(object) + JSConfig.MaxArrayHoleSize && index < Integer.MAX_VALUE;
     }
 
-    protected abstract int prepareSupported(JSDynamicObject object, int index, Node node, SetSupportedProfileAccess profile);
+    protected abstract int prepareSupported(JSDynamicObject object, int index, @Nullable Node node, SetSupportedProfileAccess profile);
 
-    protected final void prepareSupportedZeroBased(JSDynamicObject object, int index, Node node, SetSupportedProfileAccess profile) {
+    protected final void prepareSupportedZeroBased(JSDynamicObject object, int index, @Nullable Node node, SetSupportedProfileAccess profile) {
         ensureCapacity(object, index, 0, node, profile);
         prepareInBoundsZeroBased(object, index, node, profile);
     }
 
-    protected final int prepareSupportedContiguous(JSDynamicObject object, int index, Node node, SetSupportedProfileAccess profile) {
+    protected final int prepareSupportedContiguous(JSDynamicObject object, int index, @Nullable Node node, SetSupportedProfileAccess profile) {
         int internalIndex = ensureCapacityContiguous(object, prepareInBoundsFast(object, index), node, profile);
         updateContiguousState(object, internalIndex, node, profile);
         return internalIndex;
     }
 
-    protected final int prepareSupportedHoles(JSDynamicObject object, int index, Node node, SetSupportedProfileAccess profile) {
+    protected final int prepareSupportedHoles(JSDynamicObject object, int index, @Nullable Node node, SetSupportedProfileAccess profile) {
         int internalIndex = prepareInBoundsFast(object, index);
         internalIndex = ensureCapacityContiguous(object, internalIndex, node, profile);
         fillHoles(object, internalIndex, updateHolesState(object, internalIndex, node, profile), node, profile);
@@ -239,7 +241,7 @@ public abstract class AbstractWritableArray extends DynamicArray {
         throw Errors.shouldNotReachHere();
     }
 
-    private int ensureCapacity(JSDynamicObject object, int internalIndex, long indexOffset, Node node, SetSupportedProfileAccess profile) {
+    private int ensureCapacity(JSDynamicObject object, int internalIndex, long indexOffset, @Nullable Node node, SetSupportedProfileAccess profile) {
         assert -indexOffset <= internalIndex; // 0 <= index
         int capacity = getArrayCapacity(object);
         if (profile.ensureCapacityGrow(node, internalIndex >= 0 && internalIndex < capacity)) {
@@ -269,7 +271,7 @@ public abstract class AbstractWritableArray extends DynamicArray {
         }
     }
 
-    private int ensureCapacityContiguous(JSDynamicObject object, int internalIndex, Node node, SetSupportedProfileAccess profile) {
+    private int ensureCapacityContiguous(JSDynamicObject object, int internalIndex, @Nullable Node node, SetSupportedProfileAccess profile) {
         int offset = ensureCapacity(object, internalIndex, getIndexOffset(object), node, profile);
         if (offset != 0) {
             setIndexOffset(object, getIndexOffset(object) - offset);
@@ -278,7 +280,7 @@ public abstract class AbstractWritableArray extends DynamicArray {
         return internalIndex + offset;
     }
 
-    private void updateContiguousState(JSDynamicObject object, int internalIndex, Node node, SetSupportedProfileAccess profile) {
+    private void updateContiguousState(JSDynamicObject object, int internalIndex, @Nullable Node node, SetSupportedProfileAccess profile) {
         int offset = getArrayOffset(object);
         int used = getUsedLength(object);
         if (profile.updateStatePrepend(node, internalIndex < offset)) {
@@ -294,7 +296,7 @@ public abstract class AbstractWritableArray extends DynamicArray {
         }
     }
 
-    private int updateHolesState(JSDynamicObject object, int internalIndex, Node node, SetSupportedProfileAccess profile) {
+    private int updateHolesState(JSDynamicObject object, int internalIndex, @Nullable Node node, SetSupportedProfileAccess profile) {
         int offset = getArrayOffset(object);
         int used = getUsedLength(object);
         int size;
@@ -330,7 +332,7 @@ public abstract class AbstractWritableArray extends DynamicArray {
         return size;
     }
 
-    protected void fillHoles(JSDynamicObject object, int internalIndex, int grown, Node node, SetSupportedProfileAccess profile) {
+    protected void fillHoles(JSDynamicObject object, int internalIndex, int grown, @Nullable Node node, SetSupportedProfileAccess profile) {
         int start;
         int end;
         if (profile.fillHolesRight(node, grown > 1)) {
@@ -388,7 +390,7 @@ public abstract class AbstractWritableArray extends DynamicArray {
         return this;
     }
 
-    public final SparseArray toSparse(JSDynamicObject object, long index, Object value) {
+    public final SparseArray toSparse(JSDynamicObject object, long index, @Nullable Object value) {
         SparseArray newArray = SparseArray.makeSparseArray(object, this);
         if (JSConfig.TraceArrayTransitions) {
             traceArrayTransition(this, newArray, index, value);
@@ -494,7 +496,7 @@ public abstract class AbstractWritableArray extends DynamicArray {
     }
 
     @Override
-    public final ScriptArray setLengthImpl(JSDynamicObject object, long length, Node node, SetLengthProfileAccess profile) {
+    public final ScriptArray setLengthImpl(JSDynamicObject object, long length, @Nullable Node node, SetLengthProfileAccess profile) {
         if (profile.lengthZero(node, length == 0)) {
             arraySetLength(object, length);
             arraySetHoleCount(object, 0);
@@ -512,9 +514,9 @@ public abstract class AbstractWritableArray extends DynamicArray {
         return this;
     }
 
-    protected abstract void setLengthLess(JSDynamicObject object, long length, Node node, SetLengthProfileAccess profile);
+    protected abstract void setLengthLess(JSDynamicObject object, long length, @Nullable Node node, SetLengthProfileAccess profile);
 
-    protected void setLengthLessZeroBased(JSDynamicObject object, long length, Node node, SetLengthProfileAccess profile) {
+    protected void setLengthLessZeroBased(JSDynamicObject object, long length, @Nullable Node node, SetLengthProfileAccess profile) {
         long oldLength = arrayGetLength(object);
         arraySetLength(object, length);
         if (profile.zeroBasedSetUsedLength(node, getUsedLength(object) > length)) {
@@ -525,7 +527,7 @@ public abstract class AbstractWritableArray extends DynamicArray {
         }
     }
 
-    protected final void setLengthLessContiguous(JSDynamicObject object, long length, Node node, SetLengthProfileAccess profile) {
+    protected final void setLengthLessContiguous(JSDynamicObject object, long length, @Nullable Node node, SetLengthProfileAccess profile) {
         long indexOffset = getIndexOffset(object);
         int arrayOffset = getArrayOffset(object);
         arraySetLength(object, length);
@@ -564,7 +566,7 @@ public abstract class AbstractWritableArray extends DynamicArray {
     /**
      * After shortening the array, the now unused area has to be cleared.
      */
-    protected void clearUnusedArea(JSDynamicObject object, int startIdx, int endIdx, int arrayOffset, Node node, SetLengthProfileAccess profile) {
+    protected void clearUnusedArea(JSDynamicObject object, int startIdx, int endIdx, int arrayOffset, @Nullable Node node, SetLengthProfileAccess profile) {
         int arrayCapacity = getArrayCapacity(object);
         if (profile.clearUnusedArea(node, startIdx < -1 || (startIdx + arrayOffset) >= arrayCapacity)) {
             return;
@@ -598,7 +600,7 @@ public abstract class AbstractWritableArray extends DynamicArray {
         if (value instanceof Integer) {
             return (int) value;
         } else {
-            CompilerDirectives.transferToInterpreterAndInvalidate();
+            CompilerDirectives.transferToInterpreter();
             throw new UnexpectedResultException(value);
         }
     }
@@ -608,7 +610,7 @@ public abstract class AbstractWritableArray extends DynamicArray {
         if (value instanceof Double) {
             return (double) value;
         } else {
-            CompilerDirectives.transferToInterpreterAndInvalidate();
+            CompilerDirectives.transferToInterpreter();
             throw new UnexpectedResultException(value);
         }
     }
@@ -659,7 +661,7 @@ public abstract class AbstractWritableArray extends DynamicArray {
     }
 
     @SuppressWarnings("unused")
-    public ScriptArray toNonContiguous(JSDynamicObject object, int index, Object value, Node node, SetSupportedProfileAccess profile) {
+    public ScriptArray toNonContiguous(JSDynamicObject object, int index, Object value, @Nullable Node node, SetSupportedProfileAccess profile) {
         return this;
     }
 
@@ -972,51 +974,51 @@ public abstract class AbstractWritableArray extends DynamicArray {
             return new SetSupportedProfileAccess(inlineTarget.getState(0, REQUIRED_BITS));
         }
 
-        protected SetSupportedProfileAccess(InlineSupport.StateField stateField) {
+        protected SetSupportedProfileAccess(InlineSupport.@Nullable StateField stateField) {
             super(stateField);
         }
 
-        public final boolean ensureCapacityGrow(Node node, boolean condition) {
+        public final boolean ensureCapacityGrow(@Nullable Node node, boolean condition) {
             return profile(node, condition, ensureCapacityGrow);
         }
 
-        public final boolean ensureCapacityGrowLeft(Node node, boolean condition) {
+        public final boolean ensureCapacityGrowLeft(@Nullable Node node, boolean condition) {
             return profile(node, condition, ensureCapacityGrowLeft);
         }
 
-        public final boolean inBoundsZeroBasedSetLength(Node node, boolean condition) {
+        public final boolean inBoundsZeroBasedSetLength(@Nullable Node node, boolean condition) {
             return profile(node, condition, inBoundsZeroBasedSetLength);
         }
 
-        public final boolean inBoundsZeroBasedSetUsedLength(Node node, boolean condition) {
+        public final boolean inBoundsZeroBasedSetUsedLength(@Nullable Node node, boolean condition) {
             return profile(node, condition, inBoundsZeroBasedSetUsedLength);
         }
 
-        public final boolean updateStatePrepend(Node node, boolean condition) {
+        public final boolean updateStatePrepend(@Nullable Node node, boolean condition) {
             return profile(node, condition, updateStatePrepend);
         }
 
-        public final boolean updateStateAppend(Node node, boolean condition) {
+        public final boolean updateStateAppend(@Nullable Node node, boolean condition) {
             return profile(node, condition, updateStateAppend);
         }
 
-        public final boolean updateStateSetLength(Node node, boolean condition) {
+        public final boolean updateStateSetLength(@Nullable Node node, boolean condition) {
             return profile(node, condition, updateStateSetLength);
         }
 
-        public final boolean updateHolesStateIsHole(Node node, boolean condition) {
+        public final boolean updateHolesStateIsHole(@Nullable Node node, boolean condition) {
             return profile(node, condition, updateHolesStateIsHole);
         }
 
-        public final boolean fillHolesLeft(Node node, boolean condition) {
+        public final boolean fillHolesLeft(@Nullable Node node, boolean condition) {
             return profile(node, condition, fillHolesLeft);
         }
 
-        public final boolean fillHolesRight(Node node, boolean condition) {
+        public final boolean fillHolesRight(@Nullable Node node, boolean condition) {
             return profile(node, condition, fillHolesRight);
         }
 
-        public final void enterArrayTooLargeBranch(Node node) {
+        public final void enterArrayTooLargeBranch(@Nullable Node node) {
             enter(node, arrayTooLargeBranch);
         }
     }

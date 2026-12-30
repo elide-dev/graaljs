@@ -49,6 +49,7 @@ import java.util.ArrayList;
 import java.util.List;
 
 import org.graalvm.collections.EconomicMap;
+import org.jspecify.annotations.Nullable;
 
 import com.oracle.truffle.api.CompilerAsserts;
 import com.oracle.truffle.api.CompilerDirectives.TruffleBoundary;
@@ -101,7 +102,7 @@ public final class JSDictionary extends JSNonProxy {
      */
     @TruffleBoundary
     @Override
-    public Object getOwnHelper(JSDynamicObject store, Object thisObj, Object key, Node encapsulatingNode) {
+    public @Nullable Object getOwnHelper(JSDynamicObject store, Object thisObj, Object key, @Nullable Node encapsulatingNode) {
         assert JSRuntime.isPropertyKey(key);
         PropertyDescriptor desc = getHashMap(store).get(key);
         if (desc != null) {
@@ -111,9 +112,9 @@ public final class JSDictionary extends JSNonProxy {
         return super.getOwnHelper(store, thisObj, key, encapsulatingNode);
     }
 
-    public static Object getValue(PropertyDescriptor property, Object receiver, Node encapsulatingNode) {
+    public static Object getValue(PropertyDescriptor property, Object receiver, @Nullable Node encapsulatingNode) {
         if (property.isAccessorDescriptor()) {
-            Object getter = property.getGet();
+            Object getter = property.getGetterRequired();
             if (getter != Undefined.instance) {
                 return JSRuntime.call(getter, receiver, JSArguments.EMPTY_ARGUMENTS_ARRAY, encapsulatingNode);
             } else {
@@ -121,7 +122,7 @@ public final class JSDictionary extends JSNonProxy {
             }
         } else {
             assert property.isDataDescriptor();
-            return property.getValue();
+            return property.getValueRequired();
         }
     }
 
@@ -186,19 +187,19 @@ public final class JSDictionary extends JSNonProxy {
 
     @TruffleBoundary
     @Override
-    public boolean set(JSDynamicObject thisObj, long index, Object value, Object receiver, boolean isStrict, Node encapsulatingNode) {
+    public boolean set(JSDynamicObject thisObj, long index, Object value, Object receiver, boolean isStrict, @Nullable Node encapsulatingNode) {
         Object key = Strings.fromLong(index);
         return dictionaryObjectSet(thisObj, key, value, receiver, isStrict, encapsulatingNode);
     }
 
     @TruffleBoundary
     @Override
-    public boolean set(JSDynamicObject thisObj, Object key, Object value, Object receiver, boolean isStrict, Node encapsulatingNode) {
+    public boolean set(JSDynamicObject thisObj, Object key, Object value, Object receiver, boolean isStrict, @Nullable Node encapsulatingNode) {
         assert JSRuntime.isPropertyKey(key);
         return dictionaryObjectSet(thisObj, key, value, receiver, isStrict, encapsulatingNode);
     }
 
-    protected static boolean dictionaryObjectSet(JSDynamicObject thisObj, Object key, Object value, Object receiver, boolean isStrict, Node encapsulatingNode) {
+    protected static boolean dictionaryObjectSet(JSDynamicObject thisObj, Object key, Object value, Object receiver, boolean isStrict, @Nullable Node encapsulatingNode) {
         assert JSRuntime.isPropertyKey(key);
         if (receiver != thisObj) {
             return ordinarySetWithReceiver(thisObj, key, value, receiver, isStrict, encapsulatingNode);
@@ -214,9 +215,9 @@ public final class JSDictionary extends JSNonProxy {
         return setPropertySlow(thisObj, key, value, receiver, isStrict, false, encapsulatingNode);
     }
 
-    private static boolean setValue(Object key, PropertyDescriptor property, JSDynamicObject store, Object thisObj, Object value, boolean isStrict, Node encapsulatingNode) {
+    private static boolean setValue(Object key, PropertyDescriptor property, JSDynamicObject store, Object thisObj, Object value, boolean isStrict, @Nullable Node encapsulatingNode) {
         if (property.isAccessorDescriptor()) {
-            Object setter = property.getSet();
+            Object setter = property.getSetterRequired();
             if (setter != Undefined.instance) {
                 JSRuntime.call(setter, thisObj, new Object[]{value}, encapsulatingNode);
                 return true;
@@ -241,7 +242,7 @@ public final class JSDictionary extends JSNonProxy {
 
     @TruffleBoundary
     @Override
-    public PropertyDescriptor getOwnProperty(JSDynamicObject thisObj, Object key) {
+    public @Nullable PropertyDescriptor getOwnProperty(JSDynamicObject thisObj, Object key) {
         assert JSRuntime.isPropertyKey(key);
         PropertyDescriptor prop = getHashMap(thisObj).get(key);
         if (prop != null) {
@@ -293,7 +294,7 @@ public final class JSDictionary extends JSNonProxy {
             if (desc.hasValue() && desc.hasWritable() && desc.hasEnumerable() && desc.hasConfigurable()) {
                 return desc;
             } else {
-                Object value = desc.hasValue() ? desc.getValue() : Undefined.instance;
+                Object value = desc.hasValue() ? desc.getValueRequired() : Undefined.instance;
                 return PropertyDescriptor.createData(value, desc.getEnumerable(), desc.getWritable(), desc.getConfigurable());
             }
         } else {
@@ -342,7 +343,7 @@ public final class JSDictionary extends JSNonProxy {
             validateAndPutDesc(thisObj, key, newDesc);
             return true;
         } else if (currentDesc.isAccessorDescriptor() && descriptor.isDataDescriptor()) {
-            Object value = descriptor.hasValue() ? descriptor.getValue() : Undefined.instance;
+            Object value = descriptor.hasValue() ? descriptor.getValueRequired() : Undefined.instance;
             PropertyDescriptor newDesc = PropertyDescriptor.createData(value,
                             descriptor.getIfHasEnumerable(currentDesc.getEnumerable()),
                             descriptor.getWritable(),
@@ -360,7 +361,7 @@ public final class JSDictionary extends JSNonProxy {
                 currentDesc.setWritable(descriptor.getWritable());
             }
             if (descriptor.hasValue()) {
-                currentDesc.setValue(descriptor.getValue());
+                currentDesc.setValue(descriptor.getValueRequired());
             }
             if (descriptor.hasGet()) {
                 currentDesc.setGet(descriptor.getGet());
@@ -393,7 +394,7 @@ public final class JSDictionary extends JSNonProxy {
         }
 
         if (JSConfig.TraceDictionaryObject) {
-            System.out.printf("transitioning to dictionary object: %s\n%s\n", reason, obj.getShape());
+            JSRealm.get(null).getOutputWriter().printf("transitioning to dictionary object: %s\n%s\n", reason, obj.getShape());
         }
 
         Shape currentShape = obj.getShape();

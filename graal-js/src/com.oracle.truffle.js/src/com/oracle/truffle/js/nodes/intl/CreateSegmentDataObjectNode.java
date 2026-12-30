@@ -41,6 +41,7 @@
 package com.oracle.truffle.js.nodes.intl;
 
 import org.graalvm.shadowed.com.ibm.icu.text.BreakIterator;
+import org.jspecify.annotations.Nullable;
 import com.oracle.truffle.api.CompilerDirectives;
 import com.oracle.truffle.api.dsl.NeverDefault;
 import com.oracle.truffle.api.strings.TruffleString;
@@ -59,7 +60,7 @@ public class CreateSegmentDataObjectNode extends JavaScriptBaseNode {
     @Child CreateDataPropertyNode createSegmentPropertyNode;
     @Child CreateDataPropertyNode createIndexPropertyNode;
     @Child CreateDataPropertyNode createInputPropertyNode;
-    @Child CreateDataPropertyNode createIsWordLikePropertyNode;
+    @Child @Nullable CreateDataPropertyNode createIsWordLikePropertyNode;
 
     protected CreateSegmentDataObjectNode(JSContext context) {
         super();

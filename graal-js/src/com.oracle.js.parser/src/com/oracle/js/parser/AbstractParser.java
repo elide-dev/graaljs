@@ -50,6 +50,8 @@ import static com.oracle.js.parser.TokenType.IDENT;
 import java.math.BigInteger;
 import java.util.function.Function;
 
+import org.jspecify.annotations.Nullable;
+
 import com.oracle.js.parser.Lexer.LexerToken;
 import com.oracle.js.parser.ir.IdentNode;
 import com.oracle.js.parser.ir.LiteralNode;
@@ -71,6 +73,7 @@ public abstract class AbstractParser {
     protected final ErrorManager errors;
 
     /** Stream of lex tokens to parse. */
+    @SuppressWarnings("NullAway.Init") // Each parser entry point installs its own stream before scanning.
     protected TokenStream stream;
 
     /** Index of current token. */
@@ -101,6 +104,7 @@ public abstract class AbstractParser {
     protected int linePosition;
 
     /** Lexer used to scan source content. */
+    @SuppressWarnings("NullAway.Init") // Lexer construction requires the source range and mode supplied to the parse entry point.
     protected Lexer lexer;
 
     /** Is this parser running under strict mode? */
@@ -208,7 +212,7 @@ public abstract class AbstractParser {
 
         final String comment = (String) lexer.getValueOf(token, isStrictMode);
         // 4 characters for directive comment marker //@\s or //#\s
-        if (comment.regionMatches(4, SOURCE_URL_PREFIX, 0, SOURCE_URL_PREFIX.length())) {
+        if (comment != null && comment.regionMatches(4, SOURCE_URL_PREFIX, 0, SOURCE_URL_PREFIX.length())) {
             source.setExplicitURL(comment.substring(4 + SOURCE_URL_PREFIX.length()));
         }
     }
@@ -333,7 +337,7 @@ public abstract class AbstractParser {
      *
      * @return the message string
      */
-    protected final String expectMessage(final TokenType expected) {
+    protected final String expectMessage(final @Nullable TokenType expected) {
         final String tokenString = Token.toString(source, token);
         String msg;
 
@@ -359,7 +363,7 @@ public abstract class AbstractParser {
      *
      * @throws ParserException on unexpected token type
      */
-    protected final void expect(final TokenType expected) throws ParserException {
+    protected final void expect(final @Nullable TokenType expected) throws ParserException {
         expectDontAdvance(expected);
         next();
     }
@@ -371,7 +375,7 @@ public abstract class AbstractParser {
      *
      * @throws ParserException on unexpected token type
      */
-    protected final void expectDontAdvance(final TokenType expected) throws ParserException {
+    protected final void expectDontAdvance(final @Nullable TokenType expected) throws ParserException {
         if (type != expected) {
             throw error(expectMessage(expected));
         }
@@ -383,7 +387,7 @@ public abstract class AbstractParser {
      *
      * @return JavaScript value of the token.
      */
-    protected final Object getValueNoEscape() {
+    protected final @Nullable Object getValueNoEscape() {
         return getValueNoEscape(token);
     }
 
@@ -393,7 +397,7 @@ public abstract class AbstractParser {
      *
      * @return JavaScript value of the token.
      */
-    protected final Object getValueNoEscape(final long valueToken) {
+    protected final @Nullable Object getValueNoEscape(final long valueToken) {
         try {
             return lexer.getValueOf(valueToken, isStrictMode, false);
         } catch (final ParserException e) {
@@ -407,7 +411,7 @@ public abstract class AbstractParser {
      *
      * @return JavaScript value of the token.
      */
-    protected final Object getValue() {
+    protected final @Nullable Object getValue() {
         return getValue(token);
     }
 
@@ -418,7 +422,7 @@ public abstract class AbstractParser {
      *
      * @return JavaScript value of the token
      */
-    protected final Object getValue(final long valueToken) {
+    protected final @Nullable Object getValue(final long valueToken) {
         try {
             return lexer.getValueOf(valueToken, isStrictMode);
         } catch (final ParserException e) {
@@ -448,14 +452,14 @@ public abstract class AbstractParser {
         long identToken = token;
 
         if (type == IDENT) {
-            final TruffleString ident = (TruffleString) getValue(identToken);
+            final TruffleString ident = getStringValue(identToken);
 
             next();
 
             return createIdentNode(identToken, finish, ident);
         } else if (type.isContextualKeyword() || isNonStrictModeIdent()) {
-            final String spelling = type.getName();
-            final TruffleString ident = lexer.stringIntern(type.getNameTS());
+            final String spelling = type.getNameOrType();
+            final TruffleString ident = lexer.stringIntern(type.requireNameTS());
 
             next();
 
@@ -480,6 +484,13 @@ public abstract class AbstractParser {
     protected IdentNode createIdentNode(final long identToken, final int identFinish, final TruffleString name) {
         assert isInterned(name) : name;
         return new IdentNode(identToken, identFinish, lexer.spelling(name), name);
+    }
+
+    protected final TruffleString getStringValue(long valueToken) {
+        // Required string tokens propagate their lexer error to the enclosing production.
+        Object value = lexer.getValueOf(valueToken, isStrictMode);
+        assert value instanceof TruffleString;
+        return (TruffleString) value;
     }
 
     private boolean isInterned(final TruffleString name) {
@@ -543,14 +554,13 @@ public abstract class AbstractParser {
             // Fake out identifier.
             final long identToken = Token.recast(token, IDENT);
             // Get IDENT.
-            final TruffleString ident = (TruffleString) getValue(identToken);
+            final TruffleString ident = getStringValue(identToken);
             assert isInterned(ident);
             next();
             // Create IDENT node.
             return createIdentNode(identToken, finish, ident);
         } else {
-            expect(IDENT);
-            return null;
+            throw error(expectMessage(IDENT));
         }
     }
 
@@ -569,7 +579,7 @@ public abstract class AbstractParser {
         // Advance to have a correct finish
         next();
 
-        LiteralNode<?> node = null;
+        LiteralNode<?> node;
 
         if (value == null) {
             node = LiteralNode.newInstance(literalToken, finish);
@@ -583,7 +593,7 @@ public abstract class AbstractParser {
             validateLexerToken((LexerToken) value);
             node = LiteralNode.newInstance(literalToken, finish, (LexerToken) value);
         } else {
-            assert false : "unknown type for LiteralNode: " + value.getClass();
+            throw new AssertionError("unknown type for LiteralNode: " + value.getClass());
         }
 
         return node;
@@ -602,7 +612,7 @@ public abstract class AbstractParser {
      *
      * @return custom number-to-string converter or {@code null} to use the default converter
      */
-    protected Function<Number, TruffleString> getNumberToStringConverter() {
+    protected @Nullable Function<Number, TruffleString> getNumberToStringConverter() {
         return null;
     }
 }

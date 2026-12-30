@@ -47,6 +47,8 @@ import java.util.Objects;
 import java.util.Set;
 import java.util.concurrent.locks.Lock;
 
+import org.jspecify.annotations.Nullable;
+
 import com.oracle.truffle.api.CallTarget;
 import com.oracle.truffle.api.CompilerAsserts;
 import com.oracle.truffle.api.CompilerDirectives;
@@ -130,7 +132,7 @@ public abstract class JSFunctionCallNode extends JavaScriptNode implements JavaS
     static final byte NEW_TARGET = 1 << 1;
 
     protected final byte flags;
-    @Child protected AbstractCacheNode cacheNode;
+    @Child protected @Nullable AbstractCacheNode cacheNode;
 
     protected JSFunctionCallNode(byte flags) {
         this.flags = flags;
@@ -172,7 +174,7 @@ public abstract class JSFunctionCallNode extends JavaScriptNode implements JavaS
         return (isNewTarget ? NEW_TARGET : (isNew ? NEW : CALL));
     }
 
-    public static JSFunctionCallNode createCall(JavaScriptNode function, JavaScriptNode target, JavaScriptNode[] arguments, boolean isNew, boolean isNewTarget) {
+    public static JSFunctionCallNode createCall(JavaScriptNode function, @Nullable JavaScriptNode target, JavaScriptNode[] arguments, boolean isNew, boolean isNewTarget) {
         byte flags = createFlags(isNew, isNewTarget);
         boolean spread = hasSpreadArgument(arguments);
         if (spread) {
@@ -187,17 +189,19 @@ public abstract class JSFunctionCallNode extends JavaScriptNode implements JavaS
     }
 
     public static JSFunctionCallNode createInvoke(JSTargetableNode targetFunction, JavaScriptNode[] arguments, boolean isNew, boolean isNewTarget) {
-        byte flags = createFlags(isNew, isNewTarget);
-        boolean spread = hasSpreadArgument(arguments);
-        if (spread) {
-            return new InvokeSpreadNode(targetFunction, arguments, flags);
+        return createInvoke(null, targetFunction, arguments, createFlags(isNew, isNewTarget));
+    }
+
+    private static InvokeNode createInvoke(@Nullable JavaScriptNode target, JSTargetableNode targetFunction, JavaScriptNode[] arguments, byte flags) {
+        if (hasSpreadArgument(arguments)) {
+            return new InvokeSpreadNode(target, targetFunction, arguments, flags);
         }
         if (arguments.length == 0) {
-            return new Invoke0Node(targetFunction, flags);
+            return new Invoke0Node(target, targetFunction, flags);
         } else if (arguments.length == 1) {
-            return new Invoke1Node(targetFunction, arguments[0], flags);
+            return new Invoke1Node(target, targetFunction, arguments[0], flags);
         }
-        return new InvokeNNode(targetFunction, arguments, flags);
+        return new InvokeNNode(target, targetFunction, arguments, flags);
     }
 
     @NeverDefault
@@ -235,7 +239,7 @@ public abstract class JSFunctionCallNode extends JavaScriptNode implements JavaS
         return this instanceof InvokeNode;
     }
 
-    protected Object getPropertyKey() {
+    protected @Nullable Object getPropertyKey() {
         return null;
     }
 
@@ -348,7 +352,7 @@ public abstract class JSFunctionCallNode extends JavaScriptNode implements JavaS
         return c instanceof JSProxyInlineCacheNode || c instanceof JSProxyCallCacheNode || c instanceof ForeignCallNode || c instanceof JSNoSuchMethodAdapterCacheNode;
     }
 
-    private static int getCachedCount(AbstractCacheNode head) {
+    private static int getCachedCount(@Nullable AbstractCacheNode head) {
         int count = 0;
         for (AbstractCacheNode c = head; c != null; c = c.nextNode) {
             if (isCached(c)) {
@@ -358,7 +362,7 @@ public abstract class JSFunctionCallNode extends JavaScriptNode implements JavaS
         return count;
     }
 
-    private AbstractCacheNode specializeDirectCall(JSFunctionObject functionObj, AbstractCacheNode head) {
+    private AbstractCacheNode specializeDirectCall(JSFunctionObject functionObj, @Nullable AbstractCacheNode head) {
         final JSFunctionData functionData = JSFunction.getFunctionData(functionObj);
         if (JSConfig.FunctionCacheOnInstance && !functionData.getContext().isMultiContext()) {
             return specializeDirectCallInstance(functionObj, functionData, head);
@@ -367,7 +371,8 @@ public abstract class JSFunctionCallNode extends JavaScriptNode implements JavaS
         }
     }
 
-    private JSFunctionCacheNode specializeDirectCallInstance(JSFunctionObject functionObj, JSFunctionData functionData, AbstractCacheNode head) {
+    @TruffleBoundary
+    private JSFunctionCacheNode specializeDirectCallInstance(JSFunctionObject functionObj, JSFunctionData functionData, @Nullable AbstractCacheNode head) {
         JSFunctionCacheNode obsoleteNode = null;
         AbstractCacheNode previousNode = null;
         for (AbstractCacheNode p = null, c = head; c != null; p = c, c = c.nextNode) {
@@ -387,7 +392,7 @@ public abstract class JSFunctionCallNode extends JavaScriptNode implements JavaS
             return insertAtFront(directCall, head);
         } else {
             if (JSConfig.TraceFunctionCache) {
-                System.out.printf("FUNCTION CACHE changed function instance to function data cache %s (depth=%d)\n", getEncapsulatingSourceSection(), getCachedCount(head));
+                getRealm().getOutputWriter().printf("FUNCTION CACHE changed function instance to function data cache %s (depth=%d)\n", getEncapsulatingSourceSection(), getCachedCount(head));
             }
             JSFunctionCacheNode newNode;
             if (obsoleteNode instanceof FunctionInstanceCacheNode) {
@@ -402,25 +407,25 @@ public abstract class JSFunctionCallNode extends JavaScriptNode implements JavaS
             } else {
                 newNode = createCallableNode(functionObj, functionData, flags, false);
             }
+            assert head != null;
             return replaceCached(newNode, head, obsoleteNode, previousNode);
         }
     }
 
-    private JSFunctionCacheNode specializeDirectCallShared(JSFunctionObject functionObj, JSFunctionData functionData, AbstractCacheNode head) {
+    private JSFunctionCacheNode specializeDirectCallShared(JSFunctionObject functionObj, JSFunctionData functionData, @Nullable AbstractCacheNode head) {
         final JSFunctionCacheNode directCall = createCallableNode(functionObj, functionData, flags, false);
         return insertAtFront(directCall, head);
     }
 
-    private AbstractCacheNode specializeGenericFunction(AbstractCacheNode head, boolean hasCached) {
+    private AbstractCacheNode specializeGenericFunction(@Nullable AbstractCacheNode head, boolean hasCached) {
         AbstractCacheNode otherGeneric = dropCachedNodes(head, hasCached);
         AbstractCacheNode newNode = new GenericJSFunctionCacheNode(flags, otherGeneric);
-        insert(newNode);
-        this.cacheNode = newNode;
+        this.cacheNode = insert(newNode);
         reportPolymorphicSpecialize();
         return newNode;
     }
 
-    private static AbstractCacheNode dropCachedNodes(AbstractCacheNode head, boolean hasCached) {
+    private static @Nullable AbstractCacheNode dropCachedNodes(@Nullable AbstractCacheNode head, boolean hasCached) {
         if (!hasCached) {
             assert getCachedCount(head) == 0;
             return head;
@@ -436,7 +441,7 @@ public abstract class JSFunctionCallNode extends JavaScriptNode implements JavaS
         return gen;
     }
 
-    private AbstractCacheNode specializeForeignCall(Object[] arguments, AbstractCacheNode head) {
+    private AbstractCacheNode specializeForeignCall(Object[] arguments, @Nullable AbstractCacheNode head) {
         AbstractCacheNode newNode;
         int userArgumentCount = JSArguments.getUserArgumentCount(arguments);
         if (isNew(flags) || isNewTarget(flags)) {
@@ -452,28 +457,26 @@ public abstract class JSFunctionCallNode extends JavaScriptNode implements JavaS
         return insertAtFront(newNode, head);
     }
 
-    private <T extends AbstractCacheNode> T insertAtFront(T newNode, AbstractCacheNode head) {
-        insert(newNode);
-        newNode.nextNode = head;
-        this.cacheNode = newNode;
+    private <T extends AbstractCacheNode> T insertAtFront(T newNode, @Nullable AbstractCacheNode head) {
+        newNode.linkNext(head);
+        this.cacheNode = insert(newNode);
         return newNode;
     }
 
     @SuppressWarnings("unused")
-    private <T extends AbstractCacheNode> T replaceCached(T newNode, AbstractCacheNode head, AbstractCacheNode obsoleteNode, AbstractCacheNode previousNode) {
+    private <T extends AbstractCacheNode> T replaceCached(T newNode, AbstractCacheNode head, AbstractCacheNode obsoleteNode, @Nullable AbstractCacheNode previousNode) {
         assert previousNode == null || previousNode.nextNode == obsoleteNode;
-        insert(newNode);
-        newNode.nextNode = obsoleteNode.nextNode;
+        newNode.linkNext(obsoleteNode.nextNode);
         if (previousNode != null) {
-            previousNode.nextNode = newNode;
+            previousNode.adoptNext(newNode);
         } else {
-            this.cacheNode = newNode;
+            this.cacheNode = insert(newNode);
         }
         return newNode;
     }
 
     @Override
-    public JavaScriptNode getTarget() {
+    public @Nullable JavaScriptNode getTarget() {
         return null;
     }
 
@@ -495,6 +498,7 @@ public abstract class JSFunctionCallNode extends JavaScriptNode implements JavaS
             return JSArguments.create(target, function, arguments[0].execute(frame), arguments[1].execute(frame), arguments[2].execute(frame), arguments[3].execute(frame));
         }
         Object[] args = JSArguments.createInitial(target, function, arguments.length);
+        CompilerAsserts.partialEvaluationConstant(arguments);
         for (int i = 0; i < arguments.length; i++) {
             assert !(arguments[i] instanceof SpreadArgumentNode);
             args[i + JSArguments.RUNTIME_ARGUMENT_COUNT] = arguments[i].execute(frame);
@@ -508,6 +512,7 @@ public abstract class JSFunctionCallNode extends JavaScriptNode implements JavaS
         SimpleArrayList<Object> argList = SimpleArrayList.create((long) JSArguments.RUNTIME_ARGUMENT_COUNT + arguments.length + JSConfig.SpreadArgumentPlaceholderCount);
         argList.addUnchecked(target);
         argList.addUnchecked(function);
+        CompilerAsserts.partialEvaluationConstant(arguments);
         for (int i = 0; i < arguments.length; i++) {
             if (arguments[i] instanceof SpreadArgumentNode) {
                 ((SpreadArgumentNode) arguments[i]).executeToList(frame, argList);
@@ -522,17 +527,17 @@ public abstract class JSFunctionCallNode extends JavaScriptNode implements JavaS
         /**
          * May be {@code null}, the target value is {@code undefined}, then.
          */
-        @Child protected JavaScriptNode targetNode;
+        @Child protected @Nullable JavaScriptNode targetNode;
         @Child protected JavaScriptNode functionNode;
 
-        protected CallNode(JavaScriptNode targetNode, JavaScriptNode functionNode, byte flags) {
+        protected CallNode(@Nullable JavaScriptNode targetNode, JavaScriptNode functionNode, byte flags) {
             super(flags);
             this.targetNode = targetNode;
             this.functionNode = functionNode;
         }
 
         @Override
-        public final JavaScriptNode getTarget() {
+        public final @Nullable JavaScriptNode getTarget() {
             return targetNode;
         }
 
@@ -563,16 +568,18 @@ public abstract class JSFunctionCallNode extends JavaScriptNode implements JavaS
             }
         }
 
+        @TruffleBoundary
         @Override
         public String expressionToString() {
             return Objects.toString(functionNode.expressionToString(), INTERMEDIATE_VALUE) + "(...)";
         }
 
         @Override
-        protected Object getPropertyKey() {
+        protected @Nullable Object getPropertyKey() {
             return null;
         }
 
+        @TruffleBoundary
         @Override
         public InstrumentableNode materializeInstrumentableNodes(Set<Class<? extends Tag>> materializedTags) {
             if (materializedTags.contains(FunctionCallTag.class)) {
@@ -597,7 +604,7 @@ public abstract class JSFunctionCallNode extends JavaScriptNode implements JavaS
     }
 
     static class Call0Node extends CallNode {
-        protected Call0Node(JavaScriptNode targetNode, JavaScriptNode functionNode, byte flags) {
+        protected Call0Node(@Nullable JavaScriptNode targetNode, JavaScriptNode functionNode, byte flags) {
             super(targetNode, functionNode, flags);
         }
 
@@ -608,7 +615,7 @@ public abstract class JSFunctionCallNode extends JavaScriptNode implements JavaS
 
         @Override
         protected JavaScriptNode copyUninitialized(Set<Class<? extends Tag>> materializedTags) {
-            return new Call0Node(cloneUninitialized(targetNode, materializedTags), cloneUninitialized(functionNode, materializedTags), flags);
+            return new Call0Node(cloneUninitializedOptional(targetNode, materializedTags), cloneUninitialized(functionNode, materializedTags), flags);
         }
 
         @Override
@@ -624,7 +631,7 @@ public abstract class JSFunctionCallNode extends JavaScriptNode implements JavaS
     static class Call1Node extends CallNode {
         @Child protected JavaScriptNode argument0;
 
-        protected Call1Node(JavaScriptNode targetNode, JavaScriptNode functionNode, JavaScriptNode argument0, byte flags) {
+        protected Call1Node(@Nullable JavaScriptNode targetNode, JavaScriptNode functionNode, JavaScriptNode argument0, byte flags) {
             super(targetNode, functionNode, flags);
             this.argument0 = argument0;
         }
@@ -637,7 +644,7 @@ public abstract class JSFunctionCallNode extends JavaScriptNode implements JavaS
 
         @Override
         protected JavaScriptNode copyUninitialized(Set<Class<? extends Tag>> materializedTags) {
-            return new Call1Node(cloneUninitialized(targetNode, materializedTags), cloneUninitialized(functionNode, materializedTags), cloneUninitialized(argument0, materializedTags), flags);
+            return new Call1Node(cloneUninitializedOptional(targetNode, materializedTags), cloneUninitialized(functionNode, materializedTags), cloneUninitialized(argument0, materializedTags), flags);
         }
 
         @Override
@@ -656,7 +663,7 @@ public abstract class JSFunctionCallNode extends JavaScriptNode implements JavaS
     static class CallNNode extends CallNode {
         @Children protected final JavaScriptNode[] arguments;
 
-        protected CallNNode(JavaScriptNode targetNode, JavaScriptNode functionNode, JavaScriptNode[] arguments, byte flags) {
+        protected CallNNode(@Nullable JavaScriptNode targetNode, JavaScriptNode functionNode, JavaScriptNode[] arguments, byte flags) {
             super(targetNode, functionNode, flags);
             this.arguments = arguments;
         }
@@ -668,7 +675,7 @@ public abstract class JSFunctionCallNode extends JavaScriptNode implements JavaS
 
         @Override
         protected JavaScriptNode copyUninitialized(Set<Class<? extends Tag>> materializedTags) {
-            return new CallNNode(cloneUninitialized(targetNode, materializedTags), cloneUninitialized(functionNode, materializedTags), cloneUninitialized(arguments, materializedTags), flags);
+            return new CallNNode(cloneUninitializedOptional(targetNode, materializedTags), cloneUninitialized(functionNode, materializedTags), cloneUninitialized(arguments, materializedTags), flags);
         }
 
         @Override
@@ -676,6 +683,7 @@ public abstract class JSFunctionCallNode extends JavaScriptNode implements JavaS
             return arguments;
         }
 
+        @TruffleBoundary
         @Override
         protected void materializeInstrumentableArguments() {
             for (int i = 0; i < arguments.length; i++) {
@@ -688,7 +696,7 @@ public abstract class JSFunctionCallNode extends JavaScriptNode implements JavaS
 
     static class CallSpreadNode extends CallNNode implements ResumableNode.WithObjectState {
 
-        protected CallSpreadNode(JavaScriptNode targetNode, JavaScriptNode functionNode, JavaScriptNode[] arguments, byte flags) {
+        protected CallSpreadNode(@Nullable JavaScriptNode targetNode, JavaScriptNode functionNode, JavaScriptNode[] arguments, byte flags) {
             super(targetNode, functionNode, arguments, flags);
         }
 
@@ -727,7 +735,7 @@ public abstract class JSFunctionCallNode extends JavaScriptNode implements JavaS
 
         @Override
         protected JavaScriptNode copyUninitialized(Set<Class<? extends Tag>> materializedTags) {
-            return new CallSpreadNode(cloneUninitialized(targetNode, materializedTags), cloneUninitialized(functionNode, materializedTags), cloneUninitialized(arguments, materializedTags), flags);
+            return new CallSpreadNode(cloneUninitializedOptional(targetNode, materializedTags), cloneUninitialized(functionNode, materializedTags), cloneUninitialized(arguments, materializedTags), flags);
         }
     }
 
@@ -737,10 +745,10 @@ public abstract class JSFunctionCallNode extends JavaScriptNode implements JavaS
      * object for the member expression that retrieves the function.
      */
     public abstract static class InvokeNode extends JSFunctionCallNode implements ResumableNode.WithObjectState {
-        @Child protected JavaScriptNode targetNode;
+        @Child protected @Nullable JavaScriptNode targetNode;
         @Child protected JSTargetableNode functionTargetNode;
 
-        protected InvokeNode(JavaScriptNode targetNode, JSTargetableNode functionTargetNode, byte flags) {
+        protected InvokeNode(@Nullable JavaScriptNode targetNode, JSTargetableNode functionTargetNode, byte flags) {
             super(flags);
             this.targetNode = targetNode;
             this.functionTargetNode = functionTargetNode;
@@ -799,7 +807,7 @@ public abstract class JSFunctionCallNode extends JavaScriptNode implements JavaS
             return executeCall(createResumableArguments(frame, receiver, function, stateSlot, argumentsState));
         }
 
-        protected Object[] createResumableArguments(VirtualFrame frame, Object receiver, Object function, @SuppressWarnings("unused") int stateSlot, ArgumentsState state) {
+        protected Object[] createResumableArguments(VirtualFrame frame, Object receiver, Object function, @SuppressWarnings("unused") int stateSlot, @Nullable ArgumentsState state) {
             assert state == null;
             return createArguments(frame, receiver, function);
         }
@@ -818,11 +826,13 @@ public abstract class JSFunctionCallNode extends JavaScriptNode implements JavaS
             return functionTargetNode.executeWithTarget(frame, target, receiver);
         }
 
+        @TruffleBoundary
         @Override
         public String expressionToString() {
             return Objects.toString(functionTargetNode.expressionToString(), INTERMEDIATE_VALUE) + "(...)";
         }
 
+        @TruffleBoundary
         @Override
         public InstrumentableNode materializeInstrumentableNodes(Set<Class<? extends Tag>> materializedTags) {
             if (targetNode != null) {
@@ -832,11 +842,11 @@ public abstract class JSFunctionCallNode extends JavaScriptNode implements JavaS
             if (materializedTags.contains(FunctionCallTag.class) || materializedTags.contains(ReadPropertyTag.class) ||
                             materializedTags.contains(ReadElementTag.class)) {
                 materializeInstrumentableArguments();
-                InvokeNode invoke = (InvokeNode) createInvoke(null, cloneUninitialized(getArgumentNodes(), materializedTags), isNew(flags), isNewTarget(flags));
+                JavaScriptNode[] arguments = cloneUninitialized(getArgumentNodes(), materializedTags);
                 JSTargetableNode functionTargetNodeDelegate = cloneUninitialized(getFunctionTargetDelegate(), materializedTags);
                 JavaScriptNode target = functionTargetNodeDelegate.getTarget();
-                invoke.targetNode = !target.isInstrumentable() ? JSInputGeneratingNodeWrapper.create(target) : target;
-                invoke.functionTargetNode = JSMaterializedInvokeTargetableNode.createFor(functionTargetNodeDelegate);
+                JavaScriptNode targetInput = !target.isInstrumentable() ? JSInputGeneratingNodeWrapper.create(target) : target;
+                InvokeNode invoke = JSFunctionCallNode.createInvoke(targetInput, JSMaterializedInvokeTargetableNode.createFor(functionTargetNodeDelegate), arguments, flags);
                 transferSourceSectionAndTags(functionTargetNodeDelegate, invoke.functionTargetNode);
                 transferSourceSectionAndTags(this, invoke);
                 return invoke;
@@ -854,7 +864,7 @@ public abstract class JSFunctionCallNode extends JavaScriptNode implements JavaS
         }
 
         @Override
-        protected Object getPropertyKey() {
+        protected @Nullable Object getPropertyKey() {
             JavaScriptNode propertyNode = JSNodeUtil.getWrappedNode(functionTargetNode);
             if (propertyNode instanceof ShortCircuitTargetableNode shortCircuitNode) {
                 propertyNode = JSNodeUtil.getWrappedNode(shortCircuitNode.getExpressionNode());
@@ -873,11 +883,7 @@ public abstract class JSFunctionCallNode extends JavaScriptNode implements JavaS
     }
 
     static class Invoke0Node extends InvokeNode {
-        protected Invoke0Node(JSTargetableNode functionNode, byte flags) {
-            this(null, functionNode, flags);
-        }
-
-        protected Invoke0Node(JavaScriptNode targetNode, JSTargetableNode functionNode, byte flags) {
+        protected Invoke0Node(@Nullable JavaScriptNode targetNode, JSTargetableNode functionNode, byte flags) {
             super(targetNode, functionNode, flags);
         }
 
@@ -888,7 +894,7 @@ public abstract class JSFunctionCallNode extends JavaScriptNode implements JavaS
 
         @Override
         protected JavaScriptNode copyUninitialized(Set<Class<? extends Tag>> materializedTags) {
-            return new Invoke0Node(cloneUninitialized(targetNode, materializedTags), cloneUninitialized(functionTargetNode, materializedTags), flags);
+            return new Invoke0Node(cloneUninitializedOptional(targetNode, materializedTags), cloneUninitialized(functionTargetNode, materializedTags), flags);
         }
 
         @Override
@@ -904,11 +910,7 @@ public abstract class JSFunctionCallNode extends JavaScriptNode implements JavaS
     static class Invoke1Node extends InvokeNode {
         @Child protected JavaScriptNode argument0;
 
-        protected Invoke1Node(JSTargetableNode functionNode, JavaScriptNode argument0, byte flags) {
-            this(null, functionNode, argument0, flags);
-        }
-
-        protected Invoke1Node(JavaScriptNode targetNode, JSTargetableNode functionNode, JavaScriptNode argument0, byte flags) {
+        protected Invoke1Node(@Nullable JavaScriptNode targetNode, JSTargetableNode functionNode, JavaScriptNode argument0, byte flags) {
             super(targetNode, functionNode, flags);
             this.argument0 = argument0;
         }
@@ -920,7 +922,7 @@ public abstract class JSFunctionCallNode extends JavaScriptNode implements JavaS
         }
 
         @Override
-        protected final Object[] createResumableArguments(VirtualFrame frame, Object receiver, Object function, int stateSlot, ArgumentsState state) {
+        protected final Object[] createResumableArguments(VirtualFrame frame, Object receiver, Object function, int stateSlot, @Nullable ArgumentsState state) {
             Object arg0;
             try {
                 arg0 = argument0.execute(frame);
@@ -934,7 +936,7 @@ public abstract class JSFunctionCallNode extends JavaScriptNode implements JavaS
 
         @Override
         protected JavaScriptNode copyUninitialized(Set<Class<? extends Tag>> materializedTags) {
-            return new Invoke1Node(cloneUninitialized(targetNode, materializedTags), cloneUninitialized(functionTargetNode, materializedTags), cloneUninitialized(argument0, materializedTags), flags);
+            return new Invoke1Node(cloneUninitializedOptional(targetNode, materializedTags), cloneUninitialized(functionTargetNode, materializedTags), cloneUninitialized(argument0, materializedTags), flags);
         }
 
         @Override
@@ -953,11 +955,7 @@ public abstract class JSFunctionCallNode extends JavaScriptNode implements JavaS
     static class InvokeNNode extends InvokeNode {
         @Children protected final JavaScriptNode[] arguments;
 
-        protected InvokeNNode(JSTargetableNode functionNode, JavaScriptNode[] arguments, byte flags) {
-            this(null, functionNode, arguments, flags);
-        }
-
-        protected InvokeNNode(JavaScriptNode targetNode, JSTargetableNode functionNode, JavaScriptNode[] arguments, byte flags) {
+        protected InvokeNNode(@Nullable JavaScriptNode targetNode, JSTargetableNode functionNode, JavaScriptNode[] arguments, byte flags) {
             super(targetNode, functionNode, flags);
             this.arguments = arguments;
         }
@@ -969,8 +967,9 @@ public abstract class JSFunctionCallNode extends JavaScriptNode implements JavaS
 
         @Override
         @ExplodeLoop
-        protected Object[] createResumableArguments(VirtualFrame frame, Object receiver, Object function, int stateSlot, ArgumentsState state) {
+        protected Object[] createResumableArguments(VirtualFrame frame, Object receiver, Object function, int stateSlot, @Nullable ArgumentsState state) {
             Object[] args = state == null ? JSArguments.createInitial(receiver, function, arguments.length) : (Object[]) state.arguments();
+            assert args != null;
             int start = state == null ? 0 : state.argumentIndex();
             for (int i = 0; i < arguments.length; i++) {
                 if (i >= start) {
@@ -988,7 +987,7 @@ public abstract class JSFunctionCallNode extends JavaScriptNode implements JavaS
 
         @Override
         protected JavaScriptNode copyUninitialized(Set<Class<? extends Tag>> materializedTags) {
-            return new InvokeNNode(cloneUninitialized(targetNode, materializedTags), cloneUninitialized(functionTargetNode, materializedTags), cloneUninitialized(arguments, materializedTags), flags);
+            return new InvokeNNode(cloneUninitializedOptional(targetNode, materializedTags), cloneUninitialized(functionTargetNode, materializedTags), cloneUninitialized(arguments, materializedTags), flags);
         }
 
         @Override
@@ -996,6 +995,7 @@ public abstract class JSFunctionCallNode extends JavaScriptNode implements JavaS
             return arguments;
         }
 
+        @TruffleBoundary
         @Override
         protected void materializeInstrumentableArguments() {
             for (int i = 0; i < arguments.length; i++) {
@@ -1008,11 +1008,7 @@ public abstract class JSFunctionCallNode extends JavaScriptNode implements JavaS
 
     static class InvokeSpreadNode extends InvokeNNode {
 
-        protected InvokeSpreadNode(JSTargetableNode functionNode, JavaScriptNode[] arguments, byte flags) {
-            this(null, functionNode, arguments, flags);
-        }
-
-        protected InvokeSpreadNode(JavaScriptNode targetNode, JSTargetableNode functionNode, JavaScriptNode[] arguments, byte flags) {
+        protected InvokeSpreadNode(@Nullable JavaScriptNode targetNode, JSTargetableNode functionNode, JavaScriptNode[] arguments, byte flags) {
             super(targetNode, functionNode, arguments, flags);
         }
 
@@ -1022,13 +1018,13 @@ public abstract class JSFunctionCallNode extends JavaScriptNode implements JavaS
         }
 
         @Override
-        protected Object[] createResumableArguments(VirtualFrame frame, Object receiver, Object function, int stateSlot, ArgumentsState state) {
+        protected Object[] createResumableArguments(VirtualFrame frame, Object receiver, Object function, int stateSlot, @Nullable ArgumentsState state) {
             return JSFunctionArgumentsNode.resumeSpreadArguments(frame, arguments, function, receiver, JSArguments.RUNTIME_ARGUMENT_COUNT, this, stateSlot, state);
         }
 
         @Override
         protected JavaScriptNode copyUninitialized(Set<Class<? extends Tag>> materializedTags) {
-            return new InvokeSpreadNode(cloneUninitialized(targetNode, materializedTags), cloneUninitialized(functionTargetNode, materializedTags), cloneUninitialized(arguments, materializedTags),
+            return new InvokeSpreadNode(cloneUninitializedOptional(targetNode, materializedTags), cloneUninitialized(functionTargetNode, materializedTags), cloneUninitialized(arguments, materializedTags),
                             flags);
         }
     }
@@ -1044,7 +1040,7 @@ public abstract class JSFunctionCallNode extends JavaScriptNode implements JavaS
         }
 
         @Override
-        public String expressionToString() {
+        public @Nullable String expressionToString() {
             SourceSection sourceSection = getSourceSection();
             return sourceSection == null ? null : sourceSection.getCharacters().toString();
         }
@@ -1132,7 +1128,7 @@ public abstract class JSFunctionCallNode extends JavaScriptNode implements JavaS
         }
     }
 
-    private static JSFunctionCacheNode tryInlineBuiltinFunctionCall(JSFunctionObject function, JSFunctionData functionData, CallTarget callTarget, byte flags, boolean cacheOnInstance) {
+    private static @Nullable JSFunctionCacheNode tryInlineBuiltinFunctionCall(JSFunctionObject function, JSFunctionData functionData, CallTarget callTarget, byte flags, boolean cacheOnInstance) {
         if (!JSConfig.InlineTrivialBuiltins) {
             return null;
         }
@@ -1275,15 +1271,25 @@ public abstract class JSFunctionCallNode extends JavaScriptNode implements JavaS
     }
 
     private abstract static class AbstractCacheNode extends JavaScriptBaseNode {
-        @Child protected AbstractCacheNode nextNode;
+        @Child protected @Nullable AbstractCacheNode nextNode;
 
         protected abstract boolean accept(Object function);
 
         public abstract Object executeCall(Object[] arguments);
 
-        protected AbstractCacheNode withNext(AbstractCacheNode newNext) {
+        // Build the chain before the caller inserts its head.
+        @SuppressWarnings("TruffleChildWriteWithoutInsert")
+        final void linkNext(@Nullable AbstractCacheNode next) {
+            this.nextNode = next;
+        }
+
+        final void adoptNext(AbstractCacheNode next) {
+            this.nextNode = insert(next);
+        }
+
+        protected AbstractCacheNode withNext(@Nullable AbstractCacheNode newNext) {
             AbstractCacheNode copy = (AbstractCacheNode) copy();
-            copy.nextNode = newNext;
+            copy.linkNext(newNext);
             return copy;
         }
 
@@ -1336,6 +1342,7 @@ public abstract class JSFunctionCallNode extends JavaScriptNode implements JavaS
         int count = originalCount - skip;
         if (CompilerDirectives.inCompiledCode() && CompilerDirectives.isPartialEvaluationConstant(count) && count <= 4) {
             // A dynamic prefix length can otherwise force the caller's frame to materialize.
+            CompilerAsserts.partialEvaluationConstant(count);
             for (int i = 0; i < count; i++) {
                 arguments[offset + prefix.length + i] = origArgs[offset + i];
             }
@@ -1349,9 +1356,9 @@ public abstract class JSFunctionCallNode extends JavaScriptNode implements JavaS
         @Child private AbstractCacheNode boundNode;
 
         private final JSFunctionObject boundFunctionObj;
-        private final Object boundThis;
+        private final @Nullable Object boundThis;
         private final Object targetFunctionObj;
-        private final Object[] addArguments;
+        @CompilationFinal(dimensions = 1) private final Object[] addArguments;
         private final boolean useDynamicThis;
         private final boolean isNewTarget;
 
@@ -1411,6 +1418,7 @@ public abstract class JSFunctionCallNode extends JavaScriptNode implements JavaS
 
         private Object[] bindExtraArguments(Object[] origArgs) {
             Object target = useDynamicThis ? JSArguments.getThisObject(origArgs) : boundThis;
+            assert target != null;
             return createBoundArguments(target, targetFunctionObj, addArguments, origArgs, isNewTarget);
         }
 
@@ -1516,7 +1524,7 @@ public abstract class JSFunctionCallNode extends JavaScriptNode implements JavaS
     private abstract static class InlinedBuiltinCallNode extends JSFunctionCacheNode {
         private final CallTarget callTarget;
         @Child private JSBuiltinNode.Inlined builtinNode;
-        @Child private DirectCallNode callNode;
+        @Child private @Nullable DirectCallNode callNode;
 
         InlinedBuiltinCallNode(CallTarget callTarget, JSBuiltinNode.Inlined builtinNode, byte flags) {
             super(flags);
@@ -1700,9 +1708,10 @@ public abstract class JSFunctionCallNode extends JavaScriptNode implements JavaS
         private final TruffleString functionName;
         private final String functionNameJavaString;
         private final ValueProfile thisClassProfile = ValueProfile.createClassProfile();
-        @Child private ForeignObjectPrototypeNode foreignObjectPrototypeNode;
-        @Child protected JSFunctionCallNode callJSFunctionNode;
-        @Child protected PropertyGetNode getFunctionNode;
+        @Child private @Nullable ForeignObjectPrototypeNode foreignObjectPrototypeNode;
+        @Child private @Nullable InteropLibrary hashFunctionInterop;
+        @Child protected @Nullable JSFunctionCallNode callJSFunctionNode;
+        @Child protected @Nullable PropertyGetNode getFunctionNode;
         private final BranchProfile errorBranch = BranchProfile.create();
         @CompilationFinal private boolean optimistic = true;
 
@@ -1763,7 +1772,7 @@ public abstract class JSFunctionCallNode extends JavaScriptNode implements JavaS
         }
 
         @InliningCutoff
-        private Object fallback(Object receiver, Object[] arguments, Object[] callArguments, InteropException caughtException) {
+        private Object fallback(Object receiver, Object[] arguments, Object[] callArguments, @Nullable InteropException caughtException) {
             InteropException ex = caughtException;
             if (getContext().getLanguageOptions().hasForeignObjectPrototype() || JSInteropUtil.isBoxedPrimitive(receiver, interop)) {
                 Object function = maybeGetFromPrototype(receiver);
@@ -1774,7 +1783,11 @@ public abstract class JSFunctionCallNode extends JavaScriptNode implements JavaS
             if (getContext().getLanguageOptions().hasForeignHashProperties() && interop.hasHashEntries(receiver) && interop.isHashEntryReadable(receiver, functionName)) {
                 try {
                     Object function = interop.readHashValue(receiver, functionName);
-                    return InteropLibrary.getUncached().execute(function, callArguments);
+                    if (hashFunctionInterop == null) {
+                        CompilerDirectives.transferToInterpreterAndInvalidate();
+                        hashFunctionInterop = insert(InteropLibrary.getFactory().createDispatched(JSConfig.InteropLibraryLimit));
+                    }
+                    return hashFunctionInterop.execute(function, callArguments);
                 } catch (UnsupportedMessageException | UnknownKeyException | UnsupportedTypeException | ArityException e) {
                     ex = e;
                     // fall through
@@ -1848,10 +1861,10 @@ public abstract class JSFunctionCallNode extends JavaScriptNode implements JavaS
         private final byte flags;
 
         @Child private IndirectCallNode indirectCallNode;
-        @Child private AbstractCacheNode next;
+        @Child private @Nullable AbstractCacheNode next;
         private final BranchProfile initBranch;
 
-        GenericJSFunctionCacheNode(byte flags, AbstractCacheNode next) {
+        GenericJSFunctionCacheNode(byte flags, @Nullable AbstractCacheNode next) {
             this.flags = flags;
             this.indirectCallNode = Truffle.getRuntime().createIndirectCallNode();
             this.next = next;
@@ -2008,7 +2021,16 @@ public abstract class JSFunctionCallNode extends JavaScriptNode implements JavaS
     }
 
     private static class Uncached extends JSFunctionCallNode {
+        @Override
+        public boolean isAdoptable() {
+            return false;
+        }
+
+        // Stateless non-adoptable singleton shared across contexts.
+        @SuppressWarnings("TruffleStaticContextState")
         static final Uncached CALL = new Uncached(createFlags(false, false));
+        // Stateless non-adoptable singleton shared across contexts.
+        @SuppressWarnings("TruffleStaticContextState")
         static final Uncached NEW = new Uncached(createFlags(true, false));
 
         protected Uncached(byte flags) {

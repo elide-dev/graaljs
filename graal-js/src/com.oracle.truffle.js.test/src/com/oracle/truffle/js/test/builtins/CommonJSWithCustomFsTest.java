@@ -76,6 +76,7 @@ import org.graalvm.polyglot.Source;
 import org.graalvm.polyglot.Value;
 import org.graalvm.polyglot.io.FileSystem;
 import org.graalvm.polyglot.io.IOAccess;
+import org.jspecify.annotations.Nullable;
 import org.junit.Assert;
 import org.junit.Assume;
 import org.junit.Test;
@@ -100,6 +101,16 @@ public class CommonJSWithCustomFsTest {
         Value doesCatch = ctx.eval(Source.create("js", src));
         Value execute = doesCatch.execute();
         assertEquals("got exception: TypeError: Cannot load module: 'does.not.exist': Not allowed by this FileSystem.", execute.asString());
+    }
+
+    @Test
+    public void testDeniedWithoutMessage() {
+        DenyAllFs fs = new DenyAllFs(null, null);
+        try (Context ctx = createTestContext(fs, "./")) {
+            fs.denyAll();
+            Value error = ctx.eval("js", "try { require('does.not.exist'); } catch (e) { String(e); }");
+            assertEquals("TypeError: Cannot load module: 'does.not.exist'", error.asString());
+        }
     }
 
     @Test
@@ -319,12 +330,18 @@ public class CommonJSWithCustomFsTest {
 
     private static class DenyAllFs implements FileSystem {
 
-        private final String denyPath;
+        private final @Nullable String denyPath;
+        private final @Nullable String message;
         private final FileSystem delegate = FileSystem.newDefaultFileSystem();
         private boolean blockAll = false;
 
-        DenyAllFs(String blockPath) {
+        DenyAllFs(@Nullable String blockPath, @Nullable String message) {
             this.denyPath = blockPath;
+            this.message = message;
+        }
+
+        DenyAllFs(@Nullable String blockPath) {
+            this(blockPath, "Not allowed by this FileSystem.");
         }
 
         DenyAllFs() {
@@ -337,7 +354,7 @@ public class CommonJSWithCustomFsTest {
 
         private void checkAccess() {
             if (blockAll) {
-                throw new SecurityException("Not allowed by this FileSystem.");
+                throw new SecurityException(message);
             }
         }
 
@@ -632,7 +649,7 @@ public class CommonJSWithCustomFsTest {
         return createTestContext(null, fs, cwd);
     }
 
-    private static Context createTestContext(Engine engine, FileSystem fs, String cwd) {
+    private static Context createTestContext(@Nullable Engine engine, FileSystem fs, String cwd) {
         final Map<String, String> options = new HashMap<>();
         options.put(COMMONJS_REQUIRE_NAME, "true");
         options.put(COMMONJS_REQUIRE_CWD_NAME, cwd);

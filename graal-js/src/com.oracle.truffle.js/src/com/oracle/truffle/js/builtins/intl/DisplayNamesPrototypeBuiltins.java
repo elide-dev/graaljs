@@ -40,6 +40,8 @@
  */
 package com.oracle.truffle.js.builtins.intl;
 
+import org.jspecify.annotations.Nullable;
+
 import com.oracle.truffle.api.dsl.Specialization;
 import com.oracle.truffle.api.strings.TruffleString;
 import com.oracle.truffle.js.builtins.JSBuiltinsContainer;
@@ -81,7 +83,7 @@ public final class DisplayNamesPrototypeBuiltins extends JSBuiltinsContainer.Swi
     }
 
     @Override
-    protected Object createNode(JSContext context, JSBuiltin builtin, boolean construct, boolean newTarget, DisplayNamesPrototype builtinEnum) {
+    protected @Nullable Object createNode(JSContext context, JSBuiltin builtin, boolean construct, boolean newTarget, DisplayNamesPrototype builtinEnum) {
         switch (builtinEnum) {
             case resolvedOptions:
                 return JSDisplayNamesResolvedOptionsNodeGen.create(context, builtin, args().withThis().createArgumentNodes(context));

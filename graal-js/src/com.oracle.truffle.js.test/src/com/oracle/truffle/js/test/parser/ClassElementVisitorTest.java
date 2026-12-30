@@ -40,6 +40,8 @@
  */
 package com.oracle.truffle.js.test.parser;
 
+import static com.oracle.truffle.js.test.parser.ParserTest.assertPresent;
+
 import java.util.List;
 
 import org.junit.Assert;
@@ -64,7 +66,7 @@ public class ClassElementVisitorTest {
         ScriptEnvironment env = ScriptEnvironment.builder().ecmaScriptVersion(ScriptEnvironment.ES_STAGING).build();
         FunctionNode tree = new Parser(env, Source.sourceFor("test", "class C { @first @second method() {} }"), new ErrorManager.ThrowErrorManager()).parse();
         ClassNode[] result = new ClassNode[1];
-        tree.accept(new NodeVisitor<>(new LexicalContext()) {
+        assertPresent(tree).accept(new NodeVisitor<>(new LexicalContext()) {
             @Override
             public boolean enterClassNode(ClassNode node) {
                 result[0] = node;
@@ -79,7 +81,7 @@ public class ClassElementVisitorTest {
     @Test
     public void testIdentityVisitorPreservesDecorators() {
         ClassElement original = parseElement();
-        Assert.assertEquals(2, original.getDecorators().size());
+        Assert.assertEquals(2, assertPresent(original.getDecorators()).size());
         Node visited = original.accept(new NodeVisitor<>(new LexicalContext()) {
         });
         Assert.assertSame(original, visited);
@@ -89,8 +91,9 @@ public class ClassElementVisitorTest {
     @Test
     public void testDecoratorAndLeaveRewrites() {
         ClassElement original = parseElement();
-        Expression first = original.getDecorators().get(0);
-        Expression replacement = original.getDecorators().get(1);
+        List<Expression> decorators = assertPresent(original.getDecorators());
+        Expression first = decorators.get(0);
+        Expression replacement = decorators.get(1);
         int[] leaveCount = {0};
         ClassElement visited = (ClassElement) original.accept(new NodeVisitor<>(new LexicalContext()) {
             @Override
@@ -101,9 +104,10 @@ public class ClassElementVisitorTest {
             @Override
             public Node leaveClassElement(ClassElement element) {
                 leaveCount[0]++;
-                Assert.assertEquals(2, element.getDecorators().size());
-                Assert.assertSame(replacement, element.getDecorators().get(0));
-                Assert.assertSame(replacement, element.getDecorators().get(1));
+                List<Expression> rewritten = assertPresent(element.getDecorators());
+                Assert.assertEquals(2, rewritten.size());
+                Assert.assertSame(replacement, rewritten.get(0));
+                Assert.assertSame(replacement, rewritten.get(1));
                 return element.setDecorators(List.of(replacement));
             }
         });

@@ -40,6 +40,9 @@
  */
 package com.oracle.truffle.js.builtins.wasm;
 
+import org.jspecify.annotations.Nullable;
+
+import com.oracle.truffle.api.CompilerDirectives.TruffleBoundary;
 import com.oracle.truffle.api.dsl.Fallback;
 import com.oracle.truffle.api.dsl.Specialization;
 import com.oracle.truffle.api.interop.InteropException;
@@ -101,7 +104,7 @@ public class WebAssemblyModuleFunctionBuiltins extends JSBuiltinsContainer.Switc
     }
 
     @Override
-    protected Object createNode(JSContext context, JSBuiltin builtin, boolean construct, boolean newTarget, ModuleFunction builtinEnum) {
+    protected @Nullable Object createNode(JSContext context, JSBuiltin builtin, boolean construct, boolean newTarget, ModuleFunction builtinEnum) {
         switch (builtinEnum) {
             case exports:
                 return WebAssemblyModuleExportsNodeGen.create(context, builtin, args().fixedArgs(1).createArgumentNodes(context));
@@ -137,9 +140,10 @@ public class WebAssemblyModuleFunctionBuiltins extends JSBuiltinsContainer.Switc
             throw Errors.createTypeError("WebAssembly.Module.exports(): Argument 0 must be a WebAssembly.Module", this);
         }
 
+        @TruffleBoundary
         private Object toJSExports(Object wasmExports, JSRealm realm) throws InteropException {
             InteropLibrary interop = InteropLibrary.getUncached(wasmExports);
-            int size = (int) interop.getArraySize(wasmExports);
+            int size = Math.toIntExact(interop.getArraySize(wasmExports));
             Object[] exports = new Object[size];
             for (int i = 0; i < size; i++) {
                 Object wasmExport = interop.readArrayElement(wasmExports, i);
@@ -148,6 +152,7 @@ public class WebAssemblyModuleFunctionBuiltins extends JSBuiltinsContainer.Switc
             return JSArray.createConstantObjectArray(getContext(), realm, exports);
         }
 
+        @TruffleBoundary
         private Object toJSExport(Object wasmExport) throws InteropException {
             JSObject export = JSOrdinary.create(getContext(), getRealm());
             InteropLibrary interop = InteropLibrary.getUncached(wasmExport);
@@ -184,9 +189,10 @@ public class WebAssemblyModuleFunctionBuiltins extends JSBuiltinsContainer.Switc
             throw Errors.createTypeError("WebAssembly.Module.imports(): Argument 0 must be a WebAssembly.Module", this);
         }
 
+        @TruffleBoundary
         private Object toJSImports(Object wasmImports, JSRealm realm) throws InteropException {
             InteropLibrary interop = InteropLibrary.getUncached(wasmImports);
-            int size = (int) interop.getArraySize(wasmImports);
+            int size = Math.toIntExact(interop.getArraySize(wasmImports));
             Object[] imports = new Object[size];
             for (int i = 0; i < size; i++) {
                 Object wasmImport = interop.readArrayElement(wasmImports, i);
@@ -195,6 +201,7 @@ public class WebAssemblyModuleFunctionBuiltins extends JSBuiltinsContainer.Switc
             return JSArray.createConstantObjectArray(getContext(), realm, imports);
         }
 
+        @TruffleBoundary
         private Object toJSImport(Object wasmImport) throws InteropException {
             JSObject export = JSOrdinary.create(getContext(), getRealm());
             InteropLibrary interop = InteropLibrary.getUncached(wasmImport);
@@ -233,9 +240,10 @@ public class WebAssemblyModuleFunctionBuiltins extends JSBuiltinsContainer.Switc
             }
         }
 
+        @TruffleBoundary
         private Object toJSArrayOfArrayBuffers(Object wasmSections, JSRealm realm) throws InteropException {
             InteropLibrary interop = InteropLibrary.getUncached(wasmSections);
-            int size = (int) interop.getArraySize(wasmSections);
+            int size = Math.toIntExact(interop.getArraySize(wasmSections));
             Object[] sections = new Object[size];
             for (int i = 0; i < size; i++) {
                 Object wasmSection = interop.readArrayElement(wasmSections, i);
@@ -244,9 +252,10 @@ public class WebAssemblyModuleFunctionBuiltins extends JSBuiltinsContainer.Switc
             return JSArray.createConstantObjectArray(getContext(), realm, sections);
         }
 
+        @TruffleBoundary
         private Object toArrayBuffer(Object wasmSection, JSRealm realm) throws InteropException {
             InteropLibrary interop = InteropLibrary.getUncached(wasmSection);
-            int size = (int) interop.getArraySize(wasmSection);
+            int size = Math.toIntExact(interop.getArraySize(wasmSection));
             byte[] data = new byte[size];
             for (int i = 0; i < size; i++) {
                 data[i] = (byte) interop.readArrayElement(wasmSection, i);

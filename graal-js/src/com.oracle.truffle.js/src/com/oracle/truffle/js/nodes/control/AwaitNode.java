@@ -42,6 +42,9 @@ package com.oracle.truffle.js.nodes.control;
 
 import java.util.Set;
 
+import org.jspecify.annotations.Nullable;
+
+import com.oracle.truffle.api.CompilerDirectives.TruffleBoundary;
 import com.oracle.truffle.api.dsl.NeverDefault;
 import com.oracle.truffle.api.frame.VirtualFrame;
 import com.oracle.truffle.api.instrumentation.InstrumentableNode;
@@ -55,10 +58,10 @@ import com.oracle.truffle.js.runtime.JSContext;
 
 public class AwaitNode extends AbstractAwaitNode implements ResumableNode.WithIntState {
 
-    @Child private JSTargetableNode materializedInputNode;
+    @Child private @Nullable JSTargetableNode materializedInputNode;
 
-    protected AwaitNode(JSContext context, int stateSlot, JavaScriptNode expression, JSReadFrameSlotNode readAsyncContextNode, JSReadFrameSlotNode readAsyncResultNode,
-                    JSTargetableNode materializedInputNode) {
+    protected AwaitNode(JSContext context, int stateSlot, @Nullable JavaScriptNode expression, @Nullable JSReadFrameSlotNode readAsyncContextNode, @Nullable JSReadFrameSlotNode readAsyncResultNode,
+                    @Nullable JSTargetableNode materializedInputNode) {
         super(context, stateSlot, expression, readAsyncContextNode, readAsyncResultNode);
         this.materializedInputNode = materializedInputNode;
     }
@@ -77,7 +80,7 @@ public class AwaitNode extends AbstractAwaitNode implements ResumableNode.WithIn
     public Object execute(VirtualFrame frame) {
         int index = getStateAsInt(frame, stateSlot);
         if (index == 0) {
-            Object value = expression.execute(frame);
+            Object value = getAwaitExpression().execute(frame);
             setStateAsInt(frame, stateSlot, 1);
             return suspendAwait(frame, value);
         } else {
@@ -92,27 +95,29 @@ public class AwaitNode extends AbstractAwaitNode implements ResumableNode.WithIn
     }
 
     @Override
-    protected void echoInput(VirtualFrame frame, Object value) {
+    protected void echoInput(@Nullable VirtualFrame frame, Object value) {
         if (materializedInputNode != null) {
+            assert frame != null;
             materializedInputNode.executeWithTarget(frame, value);
         }
     }
 
     @Override
     protected JavaScriptNode copyUninitialized(Set<Class<? extends Tag>> materializedTags) {
-        JavaScriptNode expressionCopy = cloneUninitialized(expression, materializedTags);
-        JSReadFrameSlotNode asyncResultCopy = cloneUninitialized(readAsyncResultNode, materializedTags);
-        JSReadFrameSlotNode asyncContextCopy = cloneUninitialized(readAsyncContextNode, materializedTags);
+        JavaScriptNode expressionCopy = cloneUninitialized(getAwaitExpression(), materializedTags);
+        JSReadFrameSlotNode asyncResultCopy = cloneUninitialized(getAsyncResultNode(), materializedTags);
+        JSReadFrameSlotNode asyncContextCopy = cloneUninitialized(getAsyncContextNode(), materializedTags);
         return create(context, stateSlot, expressionCopy, asyncContextCopy, asyncResultCopy);
     }
 
+    @TruffleBoundary
     @Override
     public InstrumentableNode materializeInstrumentableNodes(Set<Class<? extends Tag>> materializedTags) {
         if (materializationNeeded() && materializedTags.contains(JSTags.ControlFlowBranchTag.class)) {
             JSTargetableNode materializedInput = JSMaterializedInvokeTargetableNode.EchoTargetValueNode.create();
-            AwaitNode materialized = new AwaitNode(context, stateSlot, cloneUninitialized(expression, materializedTags),
-                            cloneUninitialized(readAsyncContextNode, materializedTags),
-                            cloneUninitialized(readAsyncResultNode, materializedTags), materializedInput);
+            AwaitNode materialized = new AwaitNode(context, stateSlot, cloneUninitialized(getAwaitExpression(), materializedTags),
+                            cloneUninitialized(getAsyncContextNode(), materializedTags),
+                            cloneUninitialized(getAsyncResultNode(), materializedTags), materializedInput);
             transferSourceSectionAndTags(this, materialized);
             return materialized;
         }

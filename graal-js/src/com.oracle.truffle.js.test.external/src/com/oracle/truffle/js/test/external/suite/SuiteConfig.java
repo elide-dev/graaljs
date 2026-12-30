@@ -45,6 +45,8 @@ import java.time.ZoneId;
 import java.util.Locale;
 import java.util.Map;
 
+import org.jspecify.annotations.Nullable;
+
 import com.oracle.truffle.js.runtime.JSConfig;
 import com.oracle.truffle.js.runtime.JSContextOptions;
 
@@ -89,13 +91,13 @@ public class SuiteConfig {
      * @see TestSuite#OVERALL_TIMEOUT_SECONDS
      */
     private final int timeoutOverall;
-    private final String containsFilter;
-    private final String regexFilter;
-    private final String endsWithFilter;
+    private final @Nullable String containsFilter;
+    private final @Nullable String regexFilter;
+    private final @Nullable String endsWithFilter;
     private final boolean printFullOutput;
-    private final String outputFilter;
+    private final @Nullable String outputFilter;
 
-    private final String extLauncher;
+    private final @Nullable String extLauncher;
 
     private final String locale;
     private final ZoneId timeZone;
@@ -104,7 +106,7 @@ public class SuiteConfig {
                     String suiteLoc, String suiteTestsLoc, String suiteHarnessLoc, String suiteConfigLoc,
                     boolean useThreads, boolean verbose, boolean verboseFail, boolean runOnGate, boolean gateResume, boolean printCommand, boolean printScript, boolean saveOutput, boolean compile,
                     boolean instrument, boolean snapshot, boolean polyglot, boolean htmlOutput, boolean textOutput, boolean regenerateConfig, int timeoutTest, int timeoutOverall,
-                    String containsFilter, String regexFilter, String endsWithFilter, boolean printFullOutput, String outputFilter, String extLauncher, boolean shareEngine, int minESVersion,
+                    @Nullable String containsFilter, @Nullable String regexFilter, @Nullable String endsWithFilter, boolean printFullOutput, @Nullable String outputFilter, @Nullable String extLauncher, boolean shareEngine, int minESVersion,
                     String locale, ZoneId timeZone) {
         this.suiteName = suiteName;
         this.suiteDescription = suiteDescription;
@@ -245,15 +247,15 @@ public class SuiteConfig {
         return timeoutOverall;
     }
 
-    public String getContainsFilter() {
+    public @Nullable String getContainsFilter() {
         return containsFilter;
     }
 
-    public String getRegexFilter() {
+    public @Nullable String getRegexFilter() {
         return regexFilter;
     }
 
-    public String getEndsWithFilter() {
+    public @Nullable String getEndsWithFilter() {
         return endsWithFilter;
     }
 
@@ -261,7 +263,7 @@ public class SuiteConfig {
         return printFullOutput;
     }
 
-    public String getOutputFilter() {
+    public @Nullable String getOutputFilter() {
         return outputFilter;
     }
 
@@ -269,7 +271,7 @@ public class SuiteConfig {
         return extLauncher != null;
     }
 
-    public String getExtLauncher() {
+    public @Nullable String getExtLauncher() {
         return extLauncher;
     }
 
@@ -306,8 +308,6 @@ public class SuiteConfig {
         private final String suiteTestsRelLoc;
         private final String suiteHarnessRelLoc;
         private String suiteLoc;
-        private String suiteTestsLoc;
-        private String suiteHarnessLoc;
         private String suiteConfigLoc;
 
         // config: options
@@ -331,19 +331,18 @@ public class SuiteConfig {
         private int timeoutTest;
         /** Overall timeout in seconds. */
         private int timeoutOverall;
-        private String containsFilter;
-        private String regexFilter;
-        private String endsWithFilter;
+        private @Nullable String containsFilter;
+        private @Nullable String regexFilter;
+        private @Nullable String endsWithFilter;
         private boolean printFullOutput;
-        private String outputFilter;
+        private @Nullable String outputFilter;
         private int minESVersion = JSConfig.LatestECMAScriptVersion;
 
-        private String extLauncher;
+        private @Nullable String extLauncher;
 
         private String locale = Locale.US.toLanguageTag(); // en-US
         private ZoneId timeZone = ZoneId.of("PST", ZoneId.SHORT_IDS);
 
-        @SuppressWarnings("this-escape")
         public Builder(String suiteName, String suiteDescription, String defaultSuiteLoc, String defaultSuiteConfigLoc, String suiteTestsRelLoc, String suiteHarnessRelLoc) {
             this.suiteName = suiteName;
             this.suiteDescription = suiteDescription;
@@ -353,21 +352,19 @@ public class SuiteConfig {
             this.timeoutTest = TestSuite.INDIVIDUAL_TIMEOUT_SECONDS;
             this.timeoutOverall = TestSuite.OVERALL_TIMEOUT_SECONDS;
             this.useThreads = true;
-            setSuiteLoc(defaultSuiteLoc);
+            this.suiteLoc = defaultSuiteLoc;
         }
 
         public String getSuiteName() {
             return suiteName;
         }
 
-        public Object getEndsWithFilter() {
+        public @Nullable Object getEndsWithFilter() {
             return endsWithFilter;
         }
 
         public void setSuiteLoc(String suiteLoc) {
             this.suiteLoc = suiteLoc;
-            this.suiteTestsLoc = Paths.get(this.suiteLoc, this.suiteTestsRelLoc).toString();
-            this.suiteHarnessLoc = Paths.get(this.suiteLoc, this.suiteHarnessRelLoc).toString();
         }
 
         public void setSuiteConfigLoc(String suiteConfigLoc) {
@@ -442,15 +439,15 @@ public class SuiteConfig {
             this.timeoutOverall = timeoutOverall;
         }
 
-        public void setContainsFilter(String containsFilter) {
+        public void setContainsFilter(@Nullable String containsFilter) {
             this.containsFilter = containsFilter;
         }
 
-        public void setRegexFilter(String regexFilter) {
+        public void setRegexFilter(@Nullable String regexFilter) {
             this.regexFilter = regexFilter;
         }
 
-        public void setEndsWithFilter(String endsWithFilter) {
+        public void setEndsWithFilter(@Nullable String endsWithFilter) {
             this.endsWithFilter = endsWithFilter;
         }
 
@@ -458,11 +455,11 @@ public class SuiteConfig {
             this.printFullOutput = fullOutput;
         }
 
-        public void setOutputFilter(String outputFilter) {
+        public void setOutputFilter(@Nullable String outputFilter) {
             this.outputFilter = outputFilter;
         }
 
-        public void setExtLauncher(String extLauncher) {
+        public void setExtLauncher(@Nullable String extLauncher) {
             this.extLauncher = extLauncher;
         }
 
@@ -475,6 +472,8 @@ public class SuiteConfig {
         }
 
         public SuiteConfig build() {
+            String suiteTestsLoc = Paths.get(suiteLoc, suiteTestsRelLoc).toString();
+            String suiteHarnessLoc = Paths.get(suiteLoc, suiteHarnessRelLoc).toString();
             return new SuiteConfig(suiteName, suiteDescription, suiteLoc, suiteTestsLoc, suiteHarnessLoc, suiteConfigLoc, useThreads, verbose, verboseFail, runOnGate, gateResume, printCommand,
                             printScript, saveOutput, compile, instrument, snapshot, polyglot, htmlOutput, textOutput, regenerateConfig, timeoutTest, timeoutOverall, containsFilter, regexFilter,
                             endsWithFilter, printFullOutput, outputFilter, extLauncher, shareEngine, minESVersion, locale, timeZone);

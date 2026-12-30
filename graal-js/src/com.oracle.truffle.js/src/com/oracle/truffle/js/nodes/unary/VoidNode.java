@@ -95,6 +95,6 @@ public abstract class VoidNode extends JSUnaryNode {
 
     @Override
     protected JavaScriptNode copyUninitialized(Set<Class<? extends Tag>> materializedTags) {
-        return VoidNodeGen.create(cloneUninitialized(getOperand(), materializedTags));
+        return VoidNodeGen.create(cloneUninitializedOptional(getOperand(), materializedTags));
     }
 }

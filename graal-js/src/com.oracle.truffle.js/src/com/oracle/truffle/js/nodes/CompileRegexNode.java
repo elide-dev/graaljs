@@ -40,6 +40,8 @@
  */
 package com.oracle.truffle.js.nodes;
 
+import org.jspecify.annotations.Nullable;
+
 import com.oracle.truffle.api.CompilerDirectives;
 import com.oracle.truffle.api.dsl.Cached;
 import com.oracle.truffle.api.dsl.Cached.Shared;
@@ -59,7 +61,7 @@ import com.oracle.truffle.js.runtime.Strings;
 public abstract class CompileRegexNode extends JavaScriptBaseNode {
 
     private final JSContext context;
-    @Child private InteropLibrary isCompiledRegexNullNode;
+    @Child private @Nullable InteropLibrary isCompiledRegexNullNode;
 
     protected CompileRegexNode(JSContext context) {
         this.context = context;

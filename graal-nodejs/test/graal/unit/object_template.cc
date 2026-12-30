@@ -43,6 +43,10 @@
 
 #ifdef SUITE_INTERNALS
 
+Intercepted EmptyNamedPropertyGetter(Local<Name>, const PropertyCallbackInfo<Value>&) {
+    return Intercepted::kNo;
+}
+
 void EmptyPropertyEnumeratorCallback(const PropertyCallbackInfo<Array>& info) {};
 
 #endif
@@ -116,6 +120,14 @@ EXPORT_TO_JS(CheckNamedHandlerWithInternalFields) {
     Local<Object> instance = objectTemplate->NewInstance(context).ToLocalChecked();
     int actualCount = instance->InternalFieldCount();
     args.GetReturnValue().Set(expectedCount == actualCount);
+}
+
+EXPORT_TO_JS(CreateWithNamedGetterOnly) {
+    Isolate* isolate = args.GetIsolate();
+    Local<ObjectTemplate> objectTemplate = ObjectTemplate::New(isolate);
+    objectTemplate->SetHandler(NamedPropertyHandlerConfiguration(EmptyNamedPropertyGetter));
+    Local<Context> context = isolate->GetCurrentContext();
+    args.GetReturnValue().Set(objectTemplate->NewInstance(context).ToLocalChecked());
 }
 
 EXPORT_TO_JS(CreateWithEmptyIndexedEnumerator) {

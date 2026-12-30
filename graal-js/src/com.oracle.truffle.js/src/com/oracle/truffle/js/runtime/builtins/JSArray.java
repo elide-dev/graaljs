@@ -43,6 +43,8 @@ package com.oracle.truffle.js.runtime.builtins;
 import java.util.ArrayList;
 import java.util.List;
 
+import org.jspecify.annotations.Nullable;
+
 import com.oracle.truffle.api.CompilerDirectives.TruffleBoundary;
 import com.oracle.truffle.api.HostCompilerDirectives.InliningCutoff;
 import com.oracle.truffle.api.nodes.Node;
@@ -173,20 +175,20 @@ public final class JSArray extends JSAbstractArray implements JSConstructorFacto
 
     @InliningCutoff
     public static JSArrayObject createDefaultProto(JSContext context, JSRealm realm,
-                    DynamicArray arrayType, Object array, ArrayAllocationSite site, long length, int usedLength, int indexOffset, int arrayOffset, int holeCount) {
+                    DynamicArray arrayType, Object array, @Nullable ArrayAllocationSite site, long length, int usedLength, int indexOffset, int arrayOffset, int holeCount) {
         JSObjectFactory factory = context.getArrayFactory();
         return createImpl(factory, realm, INSTANCE.getIntrinsicDefaultProto(realm), arrayType, array, site, length, usedLength, indexOffset, arrayOffset, holeCount);
     }
 
     @InliningCutoff
     public static JSArrayObject createWithProto(JSContext context, JSRealm realm, JSDynamicObject prototype,
-                    DynamicArray arrayType, Object array, ArrayAllocationSite site, long length, int usedLength, int indexOffset, int arrayOffset, int holeCount) {
+                    DynamicArray arrayType, Object array, @Nullable ArrayAllocationSite site, long length, int usedLength, int indexOffset, int arrayOffset, int holeCount) {
         JSObjectFactory factory = context.getArrayFactory();
         return createImpl(factory, realm, prototype, arrayType, array, site, length, usedLength, indexOffset, arrayOffset, holeCount);
     }
 
     private static JSArrayObject createImpl(JSObjectFactory factory, JSRealm realm, JSDynamicObject prototype,
-                    DynamicArray arrayType, Object array, ArrayAllocationSite site, long length, int usedLength, int indexOffset, int arrayOffset, int holeCount) {
+                    DynamicArray arrayType, Object array, @Nullable ArrayAllocationSite site, long length, int usedLength, int indexOffset, int arrayOffset, int holeCount) {
         assert JSRuntime.isRepresentableAsUnsignedInt(length);
         var shape = factory.getShape(realm, prototype);
         var newObj = factory.initProto(new JSArrayObject(shape, prototype, arrayType, array, site, length, usedLength, indexOffset, arrayOffset, holeCount), realm, prototype);
@@ -299,7 +301,7 @@ public final class JSArray extends JSAbstractArray implements JSConstructorFacto
     }
 
     @Override
-    public Shape makeInitialShape(JSContext context, JSDynamicObject prototype) {
+    public Shape makeInitialShape(JSContext context, @Nullable JSDynamicObject prototype) {
         Shape initialShape = JSObjectUtil.getProtoChildShape(prototype, INSTANCE, context);
         initialShape = Shape.newBuilder(initialShape).addConstantProperty(LENGTH, ARRAY_LENGTH_PROPERTY_PROXY, JSAttributes.notConfigurableNotEnumerableWritable() | JSProperty.PROXY).build();
         return initialShape;
@@ -330,7 +332,7 @@ public final class JSArray extends JSAbstractArray implements JSConstructorFacto
     }
 
     @TruffleBoundary
-    public static boolean setLength(JSDynamicObject store, Object value, Node originatingNode) {
+    public static boolean setLength(JSDynamicObject store, Object value, @Nullable Node originatingNode) {
         long arrLength;
         if (value instanceof Integer && (int) value >= 0) {
             arrLength = (int) value;
@@ -351,11 +353,11 @@ public final class JSArray extends JSAbstractArray implements JSConstructorFacto
         return createConstantEmptyArray(context, realm, 0);
     }
 
-    public static JSArrayObject createConstantEmptyArray(JSContext context, JSRealm realm, JSDynamicObject prototype, ArrayAllocationSite site) {
+    public static JSArrayObject createConstantEmptyArray(JSContext context, JSRealm realm, JSDynamicObject prototype, @Nullable ArrayAllocationSite site) {
         return createConstantEmptyArray(context, realm, prototype, site, 0);
     }
 
-    public static JSArrayObject createConstantEmptyArray(JSContext context, JSRealm realm, JSDynamicObject prototype, ArrayAllocationSite site, int capacity) {
+    public static JSArrayObject createConstantEmptyArray(JSContext context, JSRealm realm, JSDynamicObject prototype, @Nullable ArrayAllocationSite site, int capacity) {
         var arrayType = ScriptArray.createConstantEmptyArray();
         return createWithProto(context, realm, prototype, arrayType, ScriptArray.EMPTY_OBJECT_ARRAY, site, capacity, 0, 0, 0, 0);
     }

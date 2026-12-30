@@ -43,6 +43,8 @@ package com.oracle.truffle.js.decorators;
 import java.util.Objects;
 import java.util.Set;
 
+import org.jspecify.annotations.Nullable;
+
 import com.oracle.truffle.api.frame.VirtualFrame;
 import com.oracle.truffle.api.instrumentation.Tag;
 import com.oracle.truffle.api.nodes.ExplodeLoop;
@@ -92,7 +94,7 @@ public class DecoratorListEvaluationNode extends JavaScriptNode implements Resum
     }
 
     @Override
-    protected JavaScriptNode copyUninitialized(Set<Class<? extends Tag>> materializedTags) {
+    protected JavaScriptNode copyUninitialized(@Nullable Set<Class<? extends Tag>> materializedTags) {
         return new DecoratorListEvaluationNode(cloneUninitialized(decorators, materializedTags));
     }
 

@@ -43,7 +43,10 @@ package com.oracle.truffle.js.nodes.control;
 import java.util.List;
 import java.util.Set;
 
+import org.jspecify.annotations.Nullable;
+
 import com.oracle.truffle.api.CompilerDirectives;
+import com.oracle.truffle.api.CompilerDirectives.TruffleBoundary;
 import com.oracle.truffle.api.RootCallTarget;
 import com.oracle.truffle.api.TruffleStackTraceElement;
 import com.oracle.truffle.api.exception.AbstractTruffleException;
@@ -85,8 +88,8 @@ public final class AsyncFunctionBodyNode extends JavaScriptNode {
         @Child private JSReadFrameSlotNode readAsyncContext;
         @Child private JSWriteFrameSlotNode writeAsyncResult;
         @Child private JSFunctionCallNode callResolveNode;
-        @Child private JSFunctionCallNode callRejectNode;
-        @Child private TryCatchNode.GetErrorObjectNode getErrorObjectNode;
+        @Child private @Nullable JSFunctionCallNode callRejectNode;
+        @Child private TryCatchNode.@Nullable GetErrorObjectNode getErrorObjectNode;
 
         AsyncFunctionRootNode(JSContext context, JavaScriptNode body, JSWriteFrameSlotNode asyncResult, JSReadFrameSlotNode readAsyncContext,
                         SourceSection functionSourceSection, TruffleString functionName, ScriptOrModule activeScriptOrModule) {
@@ -164,13 +167,16 @@ public final class AsyncFunctionBodyNode extends JavaScriptNode {
         }
 
         @SuppressWarnings("unchecked")
-        public List<TruffleStackTraceElement> getSavedStackTrace(Frame asyncFrame) {
+        public @Nullable List<TruffleStackTraceElement> getSavedStackTrace(@Nullable Frame asyncFrame) {
+            if (asyncFrame == null) {
+                return null;
+            }
             Object[] initialState = (Object[]) readAsyncContext.execute((VirtualFrame) asyncFrame);
             return (List<TruffleStackTraceElement>) initialState[AsyncRootNode.STACK_TRACE_INDEX];
         }
 
         @Override
-        protected List<TruffleStackTraceElement> findAsynchronousFrames(Frame frame) {
+        protected @Nullable List<TruffleStackTraceElement> findAsynchronousFrames(Frame frame) {
             if (!context.isOptionAsyncStackTraces() || context.getLanguage().getAsyncStackDepth() == 0) {
                 return null;
             }
@@ -190,7 +196,7 @@ public final class AsyncFunctionBodyNode extends JavaScriptNode {
     @Child private JSWriteFrameSlotNode writeAsyncContext;
     @Child private NewPromiseCapabilityNode newPromiseCapability;
     private final AsyncFunctionRootNode resumptionRootNode;
-    @Child private volatile DirectCallNode asyncCallNode;
+    @Child private volatile @Nullable DirectCallNode asyncCallNode;
 
     public AsyncFunctionBodyNode(JSContext context, JSWriteFrameSlotNode writeAsyncContext, AsyncFunctionRootNode resumptionRootNode) {
         this.context = context;
@@ -237,6 +243,7 @@ public final class AsyncFunctionBodyNode extends JavaScriptNode {
     private void asyncFunctionStart(VirtualFrame frame, PromiseCapabilityRecord promiseCapability) {
         MaterializedFrame materializedFrame = frame.materialize();
         ensureAsyncCallTargetInitialized();
+        assert asyncCallNode != null;
         writeAsyncContext.executeWrite(frame, AsyncRootNode.createAsyncContext(asyncCallNode.getCallTarget(), promiseCapability, materializedFrame));
         Object unusedInitialResult = Undefined.instance;
         JSFunction.callDirectInFunctionRealm(asyncCallNode, JSArguments.createResumeArguments(materializedFrame, promiseCapability, Completion.Type.Normal, unusedInitialResult));
@@ -258,6 +265,7 @@ public final class AsyncFunctionBodyNode extends JavaScriptNode {
                         resumptionRootNode);
     }
 
+    @TruffleBoundary
     @Override
     public InstrumentableNode materializeInstrumentableNodes(Set<Class<? extends Tag>> materializedTags) {
         if (!materializedTags.isEmpty()) {

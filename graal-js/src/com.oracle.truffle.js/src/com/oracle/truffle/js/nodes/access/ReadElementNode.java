@@ -43,9 +43,13 @@ package com.oracle.truffle.js.nodes.access;
 import java.util.Objects;
 import java.util.Set;
 
+import org.jspecify.annotations.Nullable;
+
 import com.oracle.truffle.api.CompilerDirectives;
 import com.oracle.truffle.api.CompilerDirectives.CompilationFinal;
+import com.oracle.truffle.api.CompilerDirectives.TruffleBoundary;
 import com.oracle.truffle.api.HostCompilerDirectives.InliningCutoff;
+import com.oracle.truffle.api.dsl.Bind;
 import com.oracle.truffle.api.dsl.Cached;
 import com.oracle.truffle.api.dsl.Cached.Shared;
 import com.oracle.truffle.api.dsl.GenerateCached;
@@ -144,9 +148,9 @@ import com.oracle.truffle.js.runtime.util.JSClassProfile;
 import com.oracle.truffle.js.runtime.util.TRegexUtil;
 
 public class ReadElementNode extends JSTargetableNode implements ReadNode {
-    @Child private JavaScriptNode targetNode;
-    @Child private JavaScriptNode indexNode;
-    @Child private ReadElementTypeCacheDispatchNode typeCacheNode;
+    @Child private @Nullable JavaScriptNode targetNode;
+    @Child private @Nullable JavaScriptNode indexNode;
+    @Child private @Nullable ReadElementTypeCacheDispatchNode typeCacheNode;
     protected final JSContext context;
 
     @CompilationFinal private byte indexState;
@@ -161,16 +165,17 @@ public class ReadElementNode extends JSTargetableNode implements ReadNode {
         return new ReadElementNode(null, null, context);
     }
 
-    public static ReadElementNode create(JavaScriptNode targetNode, JavaScriptNode indexNode, JSContext context) {
+    public static ReadElementNode create(@Nullable JavaScriptNode targetNode, @Nullable JavaScriptNode indexNode, JSContext context) {
         return new ReadElementNode(targetNode, indexNode, context);
     }
 
-    protected ReadElementNode(JavaScriptNode targetNode, JavaScriptNode indexNode, JSContext context) {
+    protected ReadElementNode(@Nullable JavaScriptNode targetNode, @Nullable JavaScriptNode indexNode, JSContext context) {
         this.targetNode = targetNode;
         this.indexNode = indexNode;
         this.context = context;
     }
 
+    @TruffleBoundary
     @Override
     public InstrumentableNode materializeInstrumentableNodes(Set<Class<? extends Tag>> materializedTags) {
         if (materializedTags.contains(ReadElementTag.class) && materializationNeeded()) {
@@ -180,10 +185,10 @@ public class ReadElementNode extends JSTargetableNode implements ReadNode {
                 return this;
             }
             if (clonedTarget == targetNode) {
-                clonedTarget = cloneUninitialized(targetNode, materializedTags);
+                clonedTarget = cloneUninitializedOptional(targetNode, materializedTags);
             }
             if (clonedIndex == indexNode) {
-                clonedIndex = cloneUninitialized(indexNode, materializedTags);
+                clonedIndex = cloneUninitializedOptional(indexNode, materializedTags);
             }
             JavaScriptNode cloned = ReadElementNode.create(clonedTarget, clonedIndex, getContext());
             transferSourceSectionAndTags(this, cloned);
@@ -208,7 +213,7 @@ public class ReadElementNode extends JSTargetableNode implements ReadNode {
 
     @Override
     public Object evaluateTarget(VirtualFrame frame) {
-        return targetNode.execute(frame);
+        return getTarget().execute(frame);
     }
 
     @Override
@@ -358,8 +363,9 @@ public class ReadElementNode extends JSTargetableNode implements ReadNode {
         return executeTypeDispatchDouble(target, index, receiver, Undefined.instance);
     }
 
-    public final Object executeWithTargetAndIndexOrDefault(Object target, Object index, Object defaultValue) {
-        return executeTypeDispatch(target, index, target, defaultValue);
+    public final @Nullable Object executeWithTargetAndIndexOrDefault(Object target, Object index, @Nullable Object defaultValue) {
+        Object result = executeTypeDispatch(target, index, target, defaultValue == null ? PropertyGetNode.MISSING : defaultValue);
+        return result == PropertyGetNode.MISSING ? null : result;
     }
 
     private ReadElementTypeCacheDispatchNode initTypeCacheDispatchNode() {
@@ -563,9 +569,9 @@ public class ReadElementNode extends JSTargetableNode implements ReadNode {
 
     abstract static class JSObjectReadElementTypeCacheNode extends JavaScriptBaseNode {
         @Child private IsArrayNode isArrayNode;
-        @Child private ToArrayIndexNode toArrayIndexNode;
-        @Child private JSObjectReadElementNonArrayTypeCacheNode nonArrayCaseNode;
-        @Child private TruffleString.FromLongNode fromLongNode;
+        @Child private @Nullable ToArrayIndexNode toArrayIndexNode;
+        @Child private @Nullable JSObjectReadElementNonArrayTypeCacheNode nonArrayCaseNode;
+        @Child private TruffleString.@Nullable FromLongNode fromLongNode;
         private final JSClassProfile jsclassProfile = JSClassProfile.create();
 
         JSObjectReadElementTypeCacheNode() {
@@ -636,11 +642,12 @@ public class ReadElementNode extends JSTargetableNode implements ReadNode {
         protected int doLongIndexAsInt(Object target, long index, Object receiver, Object defaultValue, ReadElementNode root, @SuppressWarnings("unused") boolean indexIsLong,
                         @Cached @Shared ArrayReadElementCacheDispatchNode arrayDispatch,
                         @Cached @Shared InlinedConditionProfile arrayIf,
-                        @Cached @Shared InlinedConditionProfile arrayIndexIf) throws UnexpectedResultException {
+                        @Cached @Shared InlinedConditionProfile arrayIndexIf,
+                        @Bind Node profileTarget) throws UnexpectedResultException {
             JSDynamicObject targetObject = (JSDynamicObject) target;
-            if (arrayIf.profile(this, isArray(targetObject))) {
+            if (arrayIf.profile(profileTarget, isArray(targetObject))) {
                 ScriptArray array = JSObject.getArray(targetObject);
-                if (arrayIndexIf.profile(this, JSRuntime.isArrayIndex(index))) {
+                if (arrayIndexIf.profile(profileTarget, JSRuntime.isArrayIndex(index))) {
                     return arrayDispatch.executeArrayGetInt(this, targetObject, array, index, receiver, defaultValue, root.context);
                 } else {
                     return JSTypesGen.expectInteger(getProperty(targetObject, stringFromLong(index), receiver, defaultValue));
@@ -654,11 +661,12 @@ public class ReadElementNode extends JSTargetableNode implements ReadNode {
         protected double doLongIndexAsDouble(Object target, long index, Object receiver, Object defaultValue, ReadElementNode root, @SuppressWarnings("unused") boolean indexIsLong,
                         @Cached @Shared ArrayReadElementCacheDispatchNode arrayDispatch,
                         @Cached @Shared InlinedConditionProfile arrayIf,
-                        @Cached @Shared InlinedConditionProfile arrayIndexIf) throws UnexpectedResultException {
+                        @Cached @Shared InlinedConditionProfile arrayIndexIf,
+                        @Bind Node profileTarget) throws UnexpectedResultException {
             JSDynamicObject targetObject = (JSDynamicObject) target;
-            if (arrayIf.profile(this, isArray(targetObject))) {
+            if (arrayIf.profile(profileTarget, isArray(targetObject))) {
                 ScriptArray array = JSObject.getArray(targetObject);
-                if (arrayIndexIf.profile(this, JSRuntime.isArrayIndex(index))) {
+                if (arrayIndexIf.profile(profileTarget, JSRuntime.isArrayIndex(index))) {
                     return arrayDispatch.executeArrayGetDouble(this, targetObject, array, index, receiver, defaultValue, root.context);
                 } else {
                     return JSTypesGen.expectDouble(getProperty(targetObject, stringFromLong(index), receiver, defaultValue));
@@ -672,11 +680,12 @@ public class ReadElementNode extends JSTargetableNode implements ReadNode {
         protected Object doLongIndex(Object target, long index, Object receiver, Object defaultValue, ReadElementNode root, @SuppressWarnings("unused") boolean indexIsLong,
                         @Cached @Shared ArrayReadElementCacheDispatchNode arrayDispatch,
                         @Cached @Shared InlinedConditionProfile arrayIf,
-                        @Cached @Shared InlinedConditionProfile arrayIndexIf) {
+                        @Cached @Shared InlinedConditionProfile arrayIndexIf,
+                        @Bind Node profileTarget) {
             JSDynamicObject targetObject = (JSDynamicObject) target;
-            if (arrayIf.profile(this, isArray(targetObject))) {
+            if (arrayIf.profile(profileTarget, isArray(targetObject))) {
                 ScriptArray array = JSObject.getArray(targetObject);
-                if (arrayIndexIf.profile(this, JSRuntime.isArrayIndex(index))) {
+                if (arrayIndexIf.profile(profileTarget, JSRuntime.isArrayIndex(index))) {
                     return arrayDispatch.executeArrayGet(this, targetObject, array, index, receiver, defaultValue, root.context);
                 } else {
                     return getProperty(targetObject, stringFromLong(index), receiver, defaultValue);
@@ -690,13 +699,14 @@ public class ReadElementNode extends JSTargetableNode implements ReadNode {
         protected int doObjectIndexAsInt(Object target, Object index, Object receiver, Object defaultValue, ReadElementNode root, @SuppressWarnings("unused") boolean indexIsLong,
                         @Cached @Shared ArrayReadElementCacheDispatchNode arrayDispatch,
                         @Cached @Shared InlinedConditionProfile arrayIf,
-                        @Cached @Shared InlinedConditionProfile arrayIndexIf) throws UnexpectedResultException {
+                        @Cached @Shared InlinedConditionProfile arrayIndexIf,
+                        @Bind Node profileTarget) throws UnexpectedResultException {
             JSDynamicObject targetObject = (JSDynamicObject) target;
-            if (arrayIf.profile(this, isArray(targetObject))) {
+            if (arrayIf.profile(profileTarget, isArray(targetObject))) {
                 Object objIndex = toArrayIndex(index);
                 ScriptArray array = JSObject.getArray(targetObject);
 
-                if (arrayIndexIf.profile(this, objIndex instanceof Long)) {
+                if (arrayIndexIf.profile(profileTarget, objIndex instanceof Long)) {
                     long longIndex = (Long) objIndex;
                     return arrayDispatch.executeArrayGetInt(this, targetObject, array, longIndex, receiver, defaultValue, root.context);
                 } else {
@@ -711,13 +721,14 @@ public class ReadElementNode extends JSTargetableNode implements ReadNode {
         protected double doObjectIndexAsDouble(Object target, Object index, Object receiver, Object defaultValue, ReadElementNode root, @SuppressWarnings("unused") boolean indexIsLong,
                         @Cached @Shared ArrayReadElementCacheDispatchNode arrayDispatch,
                         @Cached @Shared InlinedConditionProfile arrayIf,
-                        @Cached @Shared InlinedConditionProfile arrayIndexIf) throws UnexpectedResultException {
+                        @Cached @Shared InlinedConditionProfile arrayIndexIf,
+                        @Bind Node profileTarget) throws UnexpectedResultException {
             JSDynamicObject targetObject = (JSDynamicObject) target;
-            if (arrayIf.profile(this, isArray(targetObject))) {
+            if (arrayIf.profile(profileTarget, isArray(targetObject))) {
                 Object objIndex = toArrayIndex(index);
                 ScriptArray array = JSObject.getArray(targetObject);
 
-                if (arrayIndexIf.profile(this, objIndex instanceof Long)) {
+                if (arrayIndexIf.profile(profileTarget, objIndex instanceof Long)) {
                     long longIndex = (Long) objIndex;
                     return arrayDispatch.executeArrayGetDouble(this, targetObject, array, longIndex, receiver, defaultValue, root.context);
                 } else {
@@ -732,13 +743,14 @@ public class ReadElementNode extends JSTargetableNode implements ReadNode {
         protected Object doObjectIndex(Object target, Object index, Object receiver, Object defaultValue, ReadElementNode root, @SuppressWarnings("unused") boolean indexIsLong,
                         @Cached @Shared ArrayReadElementCacheDispatchNode arrayDispatch,
                         @Cached @Shared InlinedConditionProfile arrayIf,
-                        @Cached @Shared InlinedConditionProfile arrayIndexIf) {
+                        @Cached @Shared InlinedConditionProfile arrayIndexIf,
+                        @Bind Node profileTarget) {
             JSDynamicObject targetObject = (JSDynamicObject) target;
-            if (arrayIf.profile(this, isArray(targetObject))) {
+            if (arrayIf.profile(profileTarget, isArray(targetObject))) {
                 Object objIndex = toArrayIndex(index);
                 ScriptArray array = JSObject.getArray(targetObject);
 
-                if (arrayIndexIf.profile(this, objIndex instanceof Long)) {
+                if (arrayIndexIf.profile(profileTarget, objIndex instanceof Long)) {
                     long longIndex = (Long) objIndex;
                     return arrayDispatch.executeArrayGet(this, targetObject, array, longIndex, receiver, defaultValue, root.context);
                 } else {
@@ -778,7 +790,7 @@ public class ReadElementNode extends JSTargetableNode implements ReadNode {
 
     private static class JSObjectReadElementNonArrayTypeCacheNode extends JavaScriptBaseNode {
 
-        @Child private CachedGetPropertyNode getPropertyCachedNode;
+        @Child private @Nullable CachedGetPropertyNode getPropertyCachedNode;
 
         JSObjectReadElementNonArrayTypeCacheNode() {
         }
@@ -945,8 +957,9 @@ public class ReadElementNode extends JSTargetableNode implements ReadNode {
         @Specialization
         protected Object doConstantArray(JSDynamicObject target, AbstractConstantArray constantArray, long index, Object receiver, Object defaultValue, JSContext context,
                         @Cached InlinedConditionProfile inBounds,
-                        @Cached InlinedConditionProfile needGetProperty) {
-            if (inBounds.profile(this, constantArray.hasElement(target, index))) {
+                        @Cached InlinedConditionProfile needGetProperty,
+                        @Bind Node profileTarget) {
+            if (inBounds.profile(profileTarget, constantArray.hasElement(target, index))) {
                 return constantArray.getElementInBounds(target, (int) index);
             } else {
                 return readOutOfBounds(target, index, receiver, defaultValue, context, needGetProperty);
@@ -970,13 +983,14 @@ public class ReadElementNode extends JSTargetableNode implements ReadNode {
                         @Cached InlinedConditionProfile inBounds,
                         @Cached InlinedConditionProfile notHoleArray,
                         @Cached InlinedConditionProfile notHoleValue,
-                        @Cached InlinedConditionProfile needGetProperty) {
-            if (inBounds.profile(this, constantObjectArray.isInBoundsFast(target, index))) {
+                        @Cached InlinedConditionProfile needGetProperty,
+                        @Bind Node profileTarget) {
+            if (inBounds.profile(profileTarget, constantObjectArray.isInBoundsFast(target, index))) {
                 Object value = ConstantObjectArray.getElementInBoundsDirect(target, (int) index);
-                if (notHoleArray.profile(this, !constantObjectArray.hasHoles(target))) {
+                if (notHoleArray.profile(profileTarget, !constantObjectArray.hasHoles(target))) {
                     return value;
                 } else {
-                    if (notHoleValue.profile(this, !HolesObjectArray.isHoleValue(value))) {
+                    if (notHoleValue.profile(profileTarget, !HolesObjectArray.isHoleValue(value))) {
                         return value;
                     }
                 }
@@ -996,9 +1010,10 @@ public class ReadElementNode extends JSTargetableNode implements ReadNode {
         @Specialization
         protected Object doLazyRegexResultArray(JSDynamicObject target, LazyRegexResultArray lazyRegexResultArray, long index, Object receiver, Object defaultValue, JSContext context,
                         @Cached InlinedConditionProfile inBounds,
-                        @Cached InlinedConditionProfile needGetProperty) {
+                        @Cached InlinedConditionProfile needGetProperty,
+                        @Bind Node profileTarget) {
             int intIndex = (int) index;
-            if (inBounds.profile(this, lazyRegexResultArray.hasElement(target, intIndex))) {
+            if (inBounds.profile(profileTarget, lazyRegexResultArray.hasElement(target, intIndex))) {
                 return LazyRegexResultArray.materializeGroup(context, target, intIndex,
                                 lazyRegexResultNode, lazyRegexResultOriginalInputNode, null, substringNode, getStartNode, getEndNode);
             } else {
@@ -1015,10 +1030,11 @@ public class ReadElementNode extends JSTargetableNode implements ReadNode {
         @Specialization
         protected Object doLazyRegexResultIndicesArray(JSDynamicObject target, ScriptArray array, long index, Object receiver, Object defaultValue, JSContext context,
                         @Cached InlinedConditionProfile inBounds,
-                        @Cached InlinedConditionProfile needGetProperty) {
+                        @Cached InlinedConditionProfile needGetProperty,
+                        @Bind Node profileTarget) {
             LazyRegexResultIndicesArray lazyRegexResultIndicesArray = (LazyRegexResultIndicesArray) array;
             int intIndex = (int) index;
-            if (inBounds.profile(this, lazyRegexResultIndicesArray.hasElement(target, intIndex))) {
+            if (inBounds.profile(profileTarget, lazyRegexResultIndicesArray.hasElement(target, intIndex))) {
                 return LazyRegexResultIndicesArray.materializeGroup(context, target, intIndex,
                                 null, getStartNode, getEndNode);
             } else {
@@ -1033,10 +1049,11 @@ public class ReadElementNode extends JSTargetableNode implements ReadNode {
         @Specialization
         protected Object doLazyArray(JSDynamicObject target, ScriptArray array, long index, Object receiver, Object defaultValue, JSContext context,
                         @Cached InlinedConditionProfile inBounds,
-                        @Cached InlinedConditionProfile needGetProperty) {
+                        @Cached InlinedConditionProfile needGetProperty,
+                        @Bind Node profileTarget) {
             LazyArray lazyRegexResultArray = (LazyArray) array;
             int intIndex = (int) index;
-            if (inBounds.profile(this, lazyRegexResultArray.hasElement(target, intIndex))) {
+            if (inBounds.profile(profileTarget, lazyRegexResultArray.hasElement(target, intIndex))) {
                 return lazyRegexResultArray.getElementInBounds(target, intIndex, listGetNode);
             } else {
                 return readOutOfBounds(target, index, receiver, defaultValue, context, needGetProperty);
@@ -1049,9 +1066,10 @@ public class ReadElementNode extends JSTargetableNode implements ReadNode {
         @Specialization(rewriteOn = UnexpectedResultException.class)
         protected int doWritableArrayInt(JSDynamicObject target, AbstractWritableArray writableArray, long index, Object receiver, Object defaultValue, JSContext context,
                         @Cached @Shared InlinedConditionProfile inBounds,
-                        @Cached @Shared InlinedConditionProfile needGetProperty)
+                        @Cached @Shared InlinedConditionProfile needGetProperty,
+                        @Bind Node profileTarget)
                         throws UnexpectedResultException {
-            if (inBounds.profile(this, writableArray.isInBoundsFast(target, index))) {
+            if (inBounds.profile(profileTarget, writableArray.isInBoundsFast(target, index))) {
                 return writableArray.getInBoundsFastInt(target, (int) index);
             } else {
                 return JSTypesGen.expectInteger(readOutOfBounds(target, index, receiver, defaultValue, context, needGetProperty));
@@ -1061,9 +1079,10 @@ public class ReadElementNode extends JSTargetableNode implements ReadNode {
         @Specialization(rewriteOn = UnexpectedResultException.class)
         protected double doWritableArrayDouble(JSDynamicObject target, AbstractWritableArray writableArray, long index, Object receiver, Object defaultValue, JSContext context,
                         @Cached @Shared InlinedConditionProfile inBounds,
-                        @Cached @Shared InlinedConditionProfile needGetProperty)
+                        @Cached @Shared InlinedConditionProfile needGetProperty,
+                        @Bind Node profileTarget)
                         throws UnexpectedResultException {
-            if (inBounds.profile(this, writableArray.isInBoundsFast(target, index))) {
+            if (inBounds.profile(profileTarget, writableArray.isInBoundsFast(target, index))) {
                 return writableArray.getInBoundsFastDouble(target, (int) index);
             } else {
                 return JSTypesGen.expectDouble(readOutOfBounds(target, index, receiver, defaultValue, context, needGetProperty));
@@ -1073,8 +1092,9 @@ public class ReadElementNode extends JSTargetableNode implements ReadNode {
         @Specialization(replaces = {"doWritableArrayInt", "doWritableArrayDouble"})
         protected Object doWritableArray(JSDynamicObject target, AbstractWritableArray writableArray, long index, Object receiver, Object defaultValue, JSContext context,
                         @Cached @Shared InlinedConditionProfile inBounds,
-                        @Cached @Shared InlinedConditionProfile needGetProperty) {
-            if (inBounds.profile(this, writableArray.isInBoundsFast(target, index))) {
+                        @Cached @Shared InlinedConditionProfile needGetProperty,
+                        @Bind Node profileTarget) {
+            if (inBounds.profile(profileTarget, writableArray.isInBoundsFast(target, index))) {
                 return writableArray.getInBoundsFast(target, (int) index);
             } else {
                 return readOutOfBounds(target, index, receiver, defaultValue, context, needGetProperty);
@@ -1088,10 +1108,11 @@ public class ReadElementNode extends JSTargetableNode implements ReadNode {
         protected Object doHolesIntArray(JSDynamicObject target, HolesIntArray holesIntArray, long index, Object receiver, Object defaultValue, JSContext context,
                         @Cached InlinedConditionProfile inBounds,
                         @Cached InlinedConditionProfile notHoleValue,
-                        @Cached InlinedConditionProfile needGetProperty) {
-            if (inBounds.profile(this, holesIntArray.isInBoundsFast(target, index))) {
+                        @Cached InlinedConditionProfile needGetProperty,
+                        @Bind Node profileTarget) {
+            if (inBounds.profile(profileTarget, holesIntArray.isInBoundsFast(target, index))) {
                 int value = holesIntArray.getInBoundsFastInt(target, (int) index);
-                if (notHoleValue.profile(this, !HolesIntArray.isHoleValue(value))) {
+                if (notHoleValue.profile(profileTarget, !HolesIntArray.isHoleValue(value))) {
                     return value;
                 }
             }
@@ -1105,10 +1126,11 @@ public class ReadElementNode extends JSTargetableNode implements ReadNode {
         protected Object doHolesDoubleArray(JSDynamicObject target, HolesDoubleArray holesDoubleArray, long index, Object receiver, Object defaultValue, JSContext context,
                         @Cached InlinedConditionProfile inBounds,
                         @Cached InlinedConditionProfile notHoleValue,
-                        @Cached InlinedConditionProfile needGetProperty) {
-            if (inBounds.profile(this, holesDoubleArray.isInBoundsFast(target, index))) {
+                        @Cached InlinedConditionProfile needGetProperty,
+                        @Bind Node profileTarget) {
+            if (inBounds.profile(profileTarget, holesDoubleArray.isInBoundsFast(target, index))) {
                 double value = holesDoubleArray.getInBoundsFastDouble(target, (int) index);
-                if (notHoleValue.profile(this, !HolesDoubleArray.isHoleValue(value))) {
+                if (notHoleValue.profile(profileTarget, !HolesDoubleArray.isHoleValue(value))) {
                     return value;
                 }
             }
@@ -1122,10 +1144,11 @@ public class ReadElementNode extends JSTargetableNode implements ReadNode {
         protected Object doHolesJSObjectArray(JSDynamicObject target, HolesJSObjectArray holesArray, long index, Object receiver, Object defaultValue, JSContext context,
                         @Cached InlinedConditionProfile inBounds,
                         @Cached InlinedConditionProfile notHoleValue,
-                        @Cached InlinedConditionProfile needGetProperty) {
-            if (inBounds.profile(this, holesArray.isInBoundsFast(target, index))) {
+                        @Cached InlinedConditionProfile needGetProperty,
+                        @Bind Node profileTarget) {
+            if (inBounds.profile(profileTarget, holesArray.isInBoundsFast(target, index))) {
                 JSDynamicObject value = holesArray.getInBoundsFastJSObject(target, (int) index);
-                if (notHoleValue.profile(this, !HolesJSObjectArray.isHoleValue(value))) {
+                if (notHoleValue.profile(profileTarget, !HolesJSObjectArray.isHoleValue(value))) {
                     return value;
                 }
             }
@@ -1139,10 +1162,11 @@ public class ReadElementNode extends JSTargetableNode implements ReadNode {
         protected Object doHolesObjectArray(JSDynamicObject target, HolesObjectArray holesArray, long index, Object receiver, Object defaultValue, JSContext context,
                         @Cached InlinedConditionProfile inBounds,
                         @Cached InlinedConditionProfile notHoleValue,
-                        @Cached InlinedConditionProfile needGetProperty) {
-            if (inBounds.profile(this, holesArray.isInBoundsFast(target, index))) {
+                        @Cached InlinedConditionProfile needGetProperty,
+                        @Bind Node profileTarget) {
+            if (inBounds.profile(profileTarget, holesArray.isInBoundsFast(target, index))) {
                 Object value = holesArray.getInBoundsFastObject(target, (int) index);
-                if (notHoleValue.profile(this, !HolesObjectArray.isHoleValue(value))) {
+                if (notHoleValue.profile(profileTarget, !HolesObjectArray.isHoleValue(value))) {
                     return value;
                 }
             }
@@ -1165,10 +1189,13 @@ public class ReadElementNode extends JSTargetableNode implements ReadNode {
             super(arrayType);
         }
 
+        // UnexpectedResultException rewrites the caller to a more general result type.
+        @SuppressWarnings("TruffleDeoptLoop")
         @Specialization(rewriteOn = UnexpectedResultException.class)
         protected int doTypedIntArrayInt(JSDynamicObject target, TypedArray.TypedIntArray typedArray, long index, @SuppressWarnings("unused") Object receiver, Object defaultValue, JSContext context,
-                        @Cached @Shared InlinedConditionProfile inBounds) throws UnexpectedResultException {
-            if (inBounds.profile(this, !JSArrayBufferView.isOutOfBounds((JSTypedArrayObject) target, context) && typedArray.hasElement(target, index))) {
+                        @Cached @Shared InlinedConditionProfile inBounds,
+                        @Bind Node profileTarget) throws UnexpectedResultException {
+            if (inBounds.profile(profileTarget, !JSArrayBufferView.isOutOfBounds((JSTypedArrayObject) target, context) && typedArray.hasElement(target, index))) {
                 return typedArray.getInt(target, (int) index, interop);
             } else {
                 CompilerDirectives.transferToInterpreterAndInvalidate();
@@ -1176,11 +1203,14 @@ public class ReadElementNode extends JSTargetableNode implements ReadNode {
             }
         }
 
+        // UnexpectedResultException rewrites the caller to a more general result type.
+        @SuppressWarnings("TruffleDeoptLoop")
         @Specialization(rewriteOn = UnexpectedResultException.class)
         protected double doTypedIntArrayDouble(JSDynamicObject target, TypedArray.TypedIntArray typedArray, long index, @SuppressWarnings("unused") Object receiver, Object defaultValue,
                         JSContext context,
-                        @Cached @Shared InlinedConditionProfile inBounds) throws UnexpectedResultException {
-            if (inBounds.profile(this, !JSArrayBufferView.isOutOfBounds((JSTypedArrayObject) target, context) && typedArray.hasElement(target, index))) {
+                        @Cached @Shared InlinedConditionProfile inBounds,
+                        @Bind Node profileTarget) throws UnexpectedResultException {
+            if (inBounds.profile(profileTarget, !JSArrayBufferView.isOutOfBounds((JSTypedArrayObject) target, context) && typedArray.hasElement(target, index))) {
                 return typedArray.getInt(target, (int) index, interop);
             } else {
                 CompilerDirectives.transferToInterpreterAndInvalidate();
@@ -1191,8 +1221,9 @@ public class ReadElementNode extends JSTargetableNode implements ReadNode {
         @SuppressWarnings("unused")
         @Specialization(replaces = {"doTypedIntArrayInt", "doTypedIntArrayDouble"})
         protected Object doTypedIntArray(JSDynamicObject target, TypedArray.TypedIntArray typedArray, long index, Object receiver, Object defaultValue, JSContext context,
-                        @Cached @Shared InlinedConditionProfile inBounds) {
-            if (inBounds.profile(this, !JSArrayBufferView.isOutOfBounds((JSTypedArrayObject) target, context) && typedArray.hasElement(target, index))) {
+                        @Cached @Shared InlinedConditionProfile inBounds,
+                        @Bind Node profileTarget) {
+            if (inBounds.profile(profileTarget, !JSArrayBufferView.isOutOfBounds((JSTypedArrayObject) target, context) && typedArray.hasElement(target, index))) {
                 return typedArray.getInt(target, (int) index, interop);
             } else {
                 return defaultValue;
@@ -1206,12 +1237,14 @@ public class ReadElementNode extends JSTargetableNode implements ReadNode {
             super(arrayType);
         }
 
-        @SuppressWarnings("unused")
+        // UnexpectedResultException rewrites the caller to a more general result type.
+        @SuppressWarnings({"unused", "TruffleDeoptLoop"})
         @Specialization(rewriteOn = UnexpectedResultException.class)
         protected int doTypedUint32Array(JSDynamicObject target, TypedArray.AbstractUint32Array typedArray, long index, Object receiver, Object defaultValue, JSContext context,
                         @Cached @Shared InlinedConditionProfile inBounds,
-                        @Cached @Shared InlinedConditionProfile notNegative) throws UnexpectedResultException {
-            if (inBounds.profile(this, !JSArrayBufferView.isOutOfBounds((JSTypedArrayObject) target, context) && typedArray.hasElement(target, index))) {
+                        @Cached @Shared InlinedConditionProfile notNegative,
+                        @Bind Node profileTarget) throws UnexpectedResultException {
+            if (inBounds.profile(profileTarget, !JSArrayBufferView.isOutOfBounds((JSTypedArrayObject) target, context) && typedArray.hasElement(target, index))) {
                 int intValue = typedArray.getInt(target, (int) index, interop);
                 if (intValue >= 0) {
                     return intValue;
@@ -1225,12 +1258,14 @@ public class ReadElementNode extends JSTargetableNode implements ReadNode {
             }
         }
 
-        @SuppressWarnings("unused")
+        // UnexpectedResultException rewrites the caller to a more general result type.
+        @SuppressWarnings({"unused", "TruffleDeoptLoop"})
         @Specialization(rewriteOn = UnexpectedResultException.class)
         protected double doTypedUint32ArrayDouble(JSDynamicObject target, TypedArray.AbstractUint32Array typedArray, long index, Object receiver, Object defaultValue, JSContext context,
                         @Cached @Shared InlinedConditionProfile inBounds,
-                        @Cached @Shared InlinedConditionProfile notNegative) throws UnexpectedResultException {
-            if (inBounds.profile(this, !JSArrayBufferView.isOutOfBounds((JSTypedArrayObject) target, context) && typedArray.hasElement(target, index))) {
+                        @Cached @Shared InlinedConditionProfile notNegative,
+                        @Bind Node profileTarget) throws UnexpectedResultException {
+            if (inBounds.profile(profileTarget, !JSArrayBufferView.isOutOfBounds((JSTypedArrayObject) target, context) && typedArray.hasElement(target, index))) {
                 return typedArray.getInt(target, (int) index, interop) & 0xffff_ffffL;
             } else {
                 CompilerDirectives.transferToInterpreterAndInvalidate();
@@ -1242,10 +1277,11 @@ public class ReadElementNode extends JSTargetableNode implements ReadNode {
         @Specialization(replaces = {"doTypedUint32Array", "doTypedUint32ArrayDouble"})
         protected Object doTypedUint32ArrayGet(JSDynamicObject target, TypedArray.AbstractUint32Array typedArray, long index, Object receiver, Object defaultValue, JSContext context,
                         @Cached @Shared InlinedConditionProfile inBounds,
-                        @Cached @Shared InlinedConditionProfile notNegative) {
-            if (inBounds.profile(this, !JSArrayBufferView.isOutOfBounds((JSTypedArrayObject) target, context) && typedArray.hasElement(target, index))) {
+                        @Cached @Shared InlinedConditionProfile notNegative,
+                        @Bind Node profileTarget) {
+            if (inBounds.profile(profileTarget, !JSArrayBufferView.isOutOfBounds((JSTypedArrayObject) target, context) && typedArray.hasElement(target, index))) {
                 int intValue = typedArray.getInt(target, (int) index, interop);
-                if (notNegative.profile(this, intValue >= 0)) {
+                if (notNegative.profile(profileTarget, intValue >= 0)) {
                     return intValue;
                 } else {
                     return (double) (intValue & 0xffff_ffffL);
@@ -1262,11 +1298,14 @@ public class ReadElementNode extends JSTargetableNode implements ReadNode {
             super(arrayType);
         }
 
+        // UnexpectedResultException rewrites the caller to a more general result type.
+        @SuppressWarnings("TruffleDeoptLoop")
         @Specialization(rewriteOn = UnexpectedResultException.class)
         protected double doTypedFloatArrayDouble(JSDynamicObject target, TypedArray.TypedFloatArray typedArray, long index, @SuppressWarnings("unused") Object receiver, Object defaultValue,
                         JSContext context,
-                        @Cached @Shared InlinedConditionProfile inBounds) throws UnexpectedResultException {
-            if (inBounds.profile(this, !JSArrayBufferView.isOutOfBounds((JSTypedArrayObject) target, context) && typedArray.hasElement(target, index))) {
+                        @Cached @Shared InlinedConditionProfile inBounds,
+                        @Bind Node profileTarget) throws UnexpectedResultException {
+            if (inBounds.profile(profileTarget, !JSArrayBufferView.isOutOfBounds((JSTypedArrayObject) target, context) && typedArray.hasElement(target, index))) {
                 return typedArray.getDouble(target, (int) index, interop);
             } else {
                 CompilerDirectives.transferToInterpreterAndInvalidate();
@@ -1277,8 +1316,9 @@ public class ReadElementNode extends JSTargetableNode implements ReadNode {
         @Specialization(replaces = {"doTypedFloatArrayDouble"})
         protected Object doTypedFloatArray(JSDynamicObject target, TypedArray.TypedFloatArray typedArray, long index, @SuppressWarnings("unused") Object receiver, Object defaultValue,
                         JSContext context,
-                        @Cached @Shared InlinedConditionProfile inBounds) {
-            if (inBounds.profile(this, !JSArrayBufferView.isOutOfBounds((JSTypedArrayObject) target, context) && typedArray.hasElement(target, index))) {
+                        @Cached @Shared InlinedConditionProfile inBounds,
+                        @Bind Node profileTarget) {
+            if (inBounds.profile(profileTarget, !JSArrayBufferView.isOutOfBounds((JSTypedArrayObject) target, context) && typedArray.hasElement(target, index))) {
                 return typedArray.getDouble(target, (int) index, interop);
             } else {
                 return defaultValue;
@@ -1296,8 +1336,9 @@ public class ReadElementNode extends JSTargetableNode implements ReadNode {
         @Specialization
         protected Object doTypedBigIntArray(JSDynamicObject target, TypedArray.TypedBigIntArray typedArray, long index, @SuppressWarnings("unused") Object receiver, Object defaultValue,
                         JSContext context,
-                        @Cached InlinedConditionProfile inBounds) {
-            if (inBounds.profile(this, !JSArrayBufferView.isOutOfBounds((JSTypedArrayObject) target, context) && typedArray.hasElement(target, index))) {
+                        @Cached InlinedConditionProfile inBounds,
+                        @Bind Node profileTarget) {
+            if (inBounds.profile(profileTarget, !JSArrayBufferView.isOutOfBounds((JSTypedArrayObject) target, context) && typedArray.hasElement(target, index))) {
                 return typedArray.getBigInt(target, (int) index, interop);
             } else {
                 return defaultValue;
@@ -1306,7 +1347,7 @@ public class ReadElementNode extends JSTargetableNode implements ReadNode {
     }
 
     private abstract static class ToPropertyKeyCachedReadElementTypeCacheNode extends GuardedReadElementTypeCacheNode {
-        @Child private CachedGetPropertyNode getPropertyCachedNode;
+        @Child private @Nullable CachedGetPropertyNode getPropertyCachedNode;
         protected final JSClassProfile jsclassProfile = JSClassProfile.create();
 
         ToPropertyKeyCachedReadElementTypeCacheNode() {
@@ -1333,9 +1374,10 @@ public class ReadElementNode extends JSTargetableNode implements ReadNode {
 
         @Specialization
         protected Object doStringLongIndex(Object target, long index, Object receiver, Object defaultValue, ReadElementNode root,
-                        @Cached @Shared InlinedConditionProfile stringIndexInBounds) {
+                        @Cached @Shared InlinedConditionProfile stringIndexInBounds,
+                        @Bind Node profileTarget) {
             TruffleString string = (TruffleString) target;
-            if (stringIndexInBounds.profile(this, index >= 0 && index < Strings.length(string))) {
+            if (stringIndexInBounds.profile(profileTarget, index >= 0 && index < Strings.length(string))) {
                 return Strings.substring(root.context, substringByteIndexNode, string, (int) index, 1);
             } else {
                 return doStringLongIndexOOB(string, index, receiver, defaultValue, root);
@@ -1351,10 +1393,11 @@ public class ReadElementNode extends JSTargetableNode implements ReadNode {
         protected Object doString(Object target, Object index, Object receiver, Object defaultValue, ReadElementNode root,
                         @Cached @Shared InlinedConditionProfile stringIndexInBounds,
                         @Cached @Shared ToArrayIndexNoToPropertyKeyNode toArrayIndexNode,
-                        @Cached JSToPropertyKeyNode indexToPropertyKeyNode) {
+                        @Cached JSToPropertyKeyNode indexToPropertyKeyNode,
+                        @Bind Node profileTarget) {
             TruffleString string = (TruffleString) target;
             long longIndex = toArrayIndexNode.executeLong(this, index);
-            if (stringIndexInBounds.profile(this, longIndex >= 0 && longIndex < Strings.length(string))) {
+            if (stringIndexInBounds.profile(profileTarget, longIndex >= 0 && longIndex < Strings.length(string))) {
                 return Strings.substring(root.context, substringByteIndexNode, string, (int) longIndex, 1);
             }
             return doStringOOB(string, index, receiver, defaultValue, root, indexToPropertyKeyNode);
@@ -1473,13 +1516,13 @@ public class ReadElementNode extends JSTargetableNode implements ReadNode {
     abstract static class ForeignObjectReadElementTypeCacheNode extends GuardedReadElementTypeCacheNode {
 
         @Child private InteropLibrary interop;
-        @Child private JSToPropertyKeyNode toPropertyKeyNode;
+        @Child private @Nullable JSToPropertyKeyNode toPropertyKeyNode;
         @Child private ImportValueNode importValueNode;
-        @Child private InteropLibrary getterInterop;
-        @Child private ForeignObjectPrototypeNode foreignObjectPrototypeNode;
-        @Child private CachedGetPropertyNode readFromPrototypeNode;
-        @Child private ToArrayIndexNode toArrayIndexNode;
-        @Child private TruffleString.ToJavaStringNode toJavaStringNode;
+        @Child private @Nullable InteropLibrary getterInterop;
+        @Child private @Nullable ForeignObjectPrototypeNode foreignObjectPrototypeNode;
+        @Child private @Nullable CachedGetPropertyNode readFromPrototypeNode;
+        @Child private @Nullable ToArrayIndexNode toArrayIndexNode;
+        @Child private TruffleString.@Nullable ToJavaStringNode toJavaStringNode;
 
         @CompilationFinal private boolean optimistic = true;
 
@@ -1492,10 +1535,11 @@ public class ReadElementNode extends JSTargetableNode implements ReadNode {
         @Specialization
         protected Object doForeignObject(Object target, Object index, Object receiver, Object defaultValue, ReadElementNode root,
                         @Cached InlinedExactClassProfile classProfile,
-                        @Cached InlinedBranchProfile errorBranch) {
-            Object truffleObject = classProfile.profile(this, target);
+                        @Cached InlinedBranchProfile errorBranch,
+                        @Bind Node profileTarget) {
+            Object truffleObject = classProfile.profile(profileTarget, target);
             if (interop.isNull(truffleObject)) {
-                errorBranch.enter(this);
+                errorBranch.enter(profileTarget);
                 throw Errors.createTypeErrorCannotGetProperty(index, target, false, this);
             }
             Object foreignResult = getImpl(truffleObject, index, receiver, defaultValue, root, errorBranch);
@@ -1568,7 +1612,7 @@ public class ReadElementNode extends JSTargetableNode implements ReadNode {
             }
         }
 
-        private Object tryGetters(Object thisObj, TruffleString key, JSContext context) {
+        private @Nullable Object tryGetters(Object thisObj, TruffleString key, JSContext context) {
             assert context.isOptionNashornCompatibilityMode();
             if (interop.isHostObject(thisObj)) {
                 Object result = tryInvokeGetter(thisObj, Strings.GET, key);
@@ -1583,7 +1627,7 @@ public class ReadElementNode extends JSTargetableNode implements ReadNode {
             return null;
         }
 
-        private Object tryInvokeGetter(Object thisObj, TruffleString prefix, TruffleString key) {
+        private @Nullable Object tryInvokeGetter(Object thisObj, TruffleString prefix, TruffleString key) {
             TruffleString getterKey = PropertyCacheNode.getAccessorKey(prefix, key);
             if (getterKey == null) {
                 return null;
@@ -1628,6 +1672,8 @@ public class ReadElementNode extends JSTargetableNode implements ReadNode {
             }
         }
 
+        // This overload implements the abstract execution entry point for long indices.
+        @SuppressWarnings("TruffleExecuteNamedHelper")
         @Override
         protected Object executeWithTargetAndIndexUnchecked(Object target, long index, Object receiver, Object defaultValue, ReadElementNode root) {
             return executeWithTargetAndIndexUnchecked(target, (Object) index, receiver, defaultValue, root);
@@ -1665,6 +1711,7 @@ public class ReadElementNode extends JSTargetableNode implements ReadNode {
 
     @Override
     public final JavaScriptNode getTarget() {
+        assert targetNode != null;
         return targetNode;
     }
 
@@ -1678,11 +1725,12 @@ public class ReadElementNode extends JSTargetableNode implements ReadNode {
 
     @Override
     protected JavaScriptNode copyUninitialized(Set<Class<? extends Tag>> materializedTags) {
-        return create(cloneUninitialized(targetNode, materializedTags), cloneUninitialized(getIndexNode(), materializedTags), getContext());
+        return create(cloneUninitializedOptional(targetNode, materializedTags), cloneUninitializedOptional(indexNode, materializedTags), getContext());
     }
 
+    @TruffleBoundary
     @Override
-    public String expressionToString() {
+    public @Nullable String expressionToString() {
         if (targetNode != null && indexNode != null) {
             return Objects.toString(targetNode.expressionToString(), INTERMEDIATE_VALUE) + "[" + Objects.toString(indexNode.expressionToString(), INTERMEDIATE_VALUE) + "]";
         }
@@ -1690,6 +1738,7 @@ public class ReadElementNode extends JSTargetableNode implements ReadNode {
     }
 
     public JavaScriptNode getIndexNode() {
+        assert indexNode != null;
         return indexNode;
     }
 }

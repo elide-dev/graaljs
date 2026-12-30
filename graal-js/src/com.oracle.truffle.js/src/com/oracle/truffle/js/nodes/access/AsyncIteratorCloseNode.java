@@ -40,6 +40,8 @@
  */
 package com.oracle.truffle.js.nodes.access;
 
+import org.jspecify.annotations.Nullable;
+
 import com.oracle.truffle.api.RootCallTarget;
 import com.oracle.truffle.api.exception.AbstractTruffleException;
 import com.oracle.truffle.api.frame.VirtualFrame;
@@ -179,10 +181,10 @@ public class AsyncIteratorCloseNode extends JavaScriptBaseNode {
     }
 
     public static class AsyncIteratorCloseRootNode extends JavaScriptRootNode implements AsyncHandlerRootNode {
-        @Child protected JavaScriptNode valueNode;
+        @Child protected @Nullable JavaScriptNode valueNode;
 
         @Child private PropertyGetNode getCompletionNode;
-        @Child private IsObjectNode isObjectNode;
+        @Child private @Nullable IsObjectNode isObjectNode;
 
         private final boolean isAbrupt;
 
@@ -202,6 +204,7 @@ public class AsyncIteratorCloseNode extends JavaScriptBaseNode {
             if (isAbrupt) {
                 return completion;
             } else {
+                assert valueNode != null && isObjectNode != null;
                 Object innerResult = valueNode.execute(frame);
                 if (!isObjectNode.executeBoolean(innerResult)) {
                     throw Errors.createTypeErrorIterResultNotAnObject(innerResult, this);

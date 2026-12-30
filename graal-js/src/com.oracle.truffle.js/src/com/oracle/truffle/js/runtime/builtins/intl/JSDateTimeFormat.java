@@ -66,6 +66,7 @@ import org.graalvm.shadowed.com.ibm.icu.util.Calendar;
 import org.graalvm.shadowed.com.ibm.icu.util.GregorianCalendar;
 import org.graalvm.shadowed.com.ibm.icu.util.TimeZone;
 import org.graalvm.shadowed.com.ibm.icu.util.ULocale;
+import org.jspecify.annotations.Nullable;
 
 import com.oracle.truffle.api.CompilerAsserts;
 import com.oracle.truffle.api.CompilerDirectives.TruffleBoundary;
@@ -157,7 +158,7 @@ public final class JSDateTimeFormat extends JSNonProxy implements JSConstructorF
     }
 
     @Override
-    public Shape makeInitialShape(JSContext ctx, JSDynamicObject prototype) {
+    public Shape makeInitialShape(JSContext ctx, @Nullable JSDynamicObject prototype) {
         Shape initialShape = JSObjectUtil.getProtoChildShape(prototype, INSTANCE, ctx);
         return initialShape;
     }
@@ -307,6 +308,7 @@ public final class JSDateTimeFormat extends JSNonProxy implements JSConstructorF
             state.hourCycle = hc;
         }
 
+        assert dateFormat != null;
         if (ctx.isOptionTemporal()) {
             String resolvedHourCycle = hc;
             if (timeStyleOpt != null || dateStyleOpt != null) {
@@ -371,16 +373,16 @@ public final class JSDateTimeFormat extends JSNonProxy implements JSConstructorF
     }
 
     private static LazyDateFormat createLazyDateTimeFormat(
-                    String weekday,
-                    String era,
-                    String year,
-                    String month,
-                    String day,
-                    String dayPeriod,
-                    String hour,
-                    String hc,
-                    String minute,
-                    String second,
+                    @Nullable String weekday,
+                    @Nullable String era,
+                    @Nullable String year,
+                    @Nullable String month,
+                    @Nullable String day,
+                    @Nullable String dayPeriod,
+                    @Nullable String hour,
+                    @Nullable String hc,
+                    @Nullable String minute,
+                    @Nullable String second,
                     int fractionalSecondDigits,
                     Required required,
                     Defaults defaults,
@@ -410,7 +412,7 @@ public final class JSDateTimeFormat extends JSNonProxy implements JSConstructorF
         }
     }
 
-    private static DateIntervalFormat intervalFormatFrom(DateFormat dateFormat, Locale javaLocale, String hc) {
+    private static DateIntervalFormat intervalFormatFrom(DateFormat dateFormat, Locale javaLocale, @Nullable String hc) {
         String pattern = ((SimpleDateFormat) dateFormat).toPattern();
         String skeleton = DateTimePatternGenerator.getInstance(javaLocale).getSkeleton(pattern);
         Locale intervalFormatLocale = new Locale.Builder().setLocale(javaLocale).setUnicodeLocaleKeyword("hc", hc).build();
@@ -431,26 +433,26 @@ public final class JSDateTimeFormat extends JSNonProxy implements JSConstructorF
         return intervalFormat;
     }
 
-    private static DateFormat getDateTimeFormat(
-                    String weekday,
-                    String era,
-                    String yearParam,
-                    String monthParam,
-                    String dayParam,
-                    String dayPeriod,
-                    String hourParam,
-                    String hc,
-                    String minuteParam,
-                    String secondParam,
+    private static @Nullable DateFormat getDateTimeFormat(
+                    @Nullable String weekday,
+                    @Nullable String era,
+                    @Nullable String yearParam,
+                    @Nullable String monthParam,
+                    @Nullable String dayParam,
+                    @Nullable String dayPeriod,
+                    @Nullable String hourParam,
+                    @Nullable String hc,
+                    @Nullable String minuteParam,
+                    @Nullable String secondParam,
                     int fractionalSecondDigits,
-                    String tzNameParam,
+                    @Nullable String tzNameParam,
                     Required required,
                     Defaults defaults,
                     boolean inheritAll,
                     boolean anyPresent,
                     DateTimePatternGenerator patternGenerator,
                     Locale javaLocale,
-                    InternalState state) {
+                    @Nullable InternalState state) {
         String year = yearParam;
         String month = monthParam;
         String day = dayParam;
@@ -624,7 +626,7 @@ public final class JSDateTimeFormat extends JSNonProxy implements JSConstructorF
         }
     }
 
-    private static String hourCycleFromPattern(String pattern) {
+    private static @Nullable String hourCycleFromPattern(String pattern) {
         boolean quoted = false;
         for (char c : pattern.toCharArray()) {
             if (c == '\'') {
@@ -657,12 +659,12 @@ public final class JSDateTimeFormat extends JSNonProxy implements JSConstructorF
         return hourCycle24;
     }
 
-    private static String bestPatternWithHourCycle(DateTimePatternGenerator patternGenerator, String skeleton, String hc) {
+    private static String bestPatternWithHourCycle(DateTimePatternGenerator patternGenerator, String skeleton, @Nullable String hc) {
         String bestPattern = patternGenerator.getBestPattern(adjustHourCycle(skeleton, hc), DateTimePatternGenerator.MATCH_HOUR_FIELD_LENGTH);
         return adjustHourCycle(bestPattern, hc);
     }
 
-    private static String adjustHourCycle(String pattern, String hc) {
+    private static String adjustHourCycle(String pattern, @Nullable String hc) {
         if (hc != null && !Objects.equals(hourCycleFromPattern(pattern), hc)) {
             return replaceHourCycle(pattern, hc);
         }
@@ -718,7 +720,7 @@ public final class JSDateTimeFormat extends JSNonProxy implements JSConstructorF
         return false;
     }
 
-    private static String weekdayOptToSkeleton(String weekdayOpt) {
+    private static String weekdayOptToSkeleton(@Nullable String weekdayOpt) {
         if (weekdayOpt == null) {
             return "";
         }
@@ -733,7 +735,7 @@ public final class JSDateTimeFormat extends JSNonProxy implements JSConstructorF
         return "";
     }
 
-    private static String eraOptToSkeleton(String eraOpt) {
+    private static String eraOptToSkeleton(@Nullable String eraOpt) {
         if (eraOpt == null) {
             return "";
         }
@@ -748,7 +750,7 @@ public final class JSDateTimeFormat extends JSNonProxy implements JSConstructorF
         return "";
     }
 
-    private static String yearOptToSkeleton(String yearOpt) {
+    private static String yearOptToSkeleton(@Nullable String yearOpt) {
         if (yearOpt == null) {
             return "";
         }
@@ -761,7 +763,7 @@ public final class JSDateTimeFormat extends JSNonProxy implements JSConstructorF
         return "";
     }
 
-    private static String monthOptToSkeleton(String monthOpt) {
+    private static String monthOptToSkeleton(@Nullable String monthOpt) {
         if (monthOpt == null) {
             return "";
         }
@@ -780,7 +782,7 @@ public final class JSDateTimeFormat extends JSNonProxy implements JSConstructorF
         return "";
     }
 
-    private static String dayOptToSkeleton(String dayOpt) {
+    private static String dayOptToSkeleton(@Nullable String dayOpt) {
         if (dayOpt == null) {
             return "";
         }
@@ -793,7 +795,7 @@ public final class JSDateTimeFormat extends JSNonProxy implements JSConstructorF
         return "";
     }
 
-    private static String dayPeriodOptToSkeleton(String dayPeriodOpt) {
+    private static String dayPeriodOptToSkeleton(@Nullable String dayPeriodOpt) {
         if (dayPeriodOpt == null) {
             return "";
         }
@@ -808,10 +810,11 @@ public final class JSDateTimeFormat extends JSNonProxy implements JSConstructorF
         return "";
     }
 
-    private static String hourOptToSkeleton(String hourOpt, String hcOpt) {
+    private static String hourOptToSkeleton(@Nullable String hourOpt, @Nullable String hcOpt) {
         if (hourOpt == null) {
             return "";
         }
+        assert hcOpt != null;
         switch (hourOpt) {
             case IntlUtil._2_DIGIT:
                 switch (hcOpt) {
@@ -841,7 +844,7 @@ public final class JSDateTimeFormat extends JSNonProxy implements JSConstructorF
         return "";
     }
 
-    private static String minuteOptToSkeleton(String minuteOpt) {
+    private static String minuteOptToSkeleton(@Nullable String minuteOpt) {
         if (minuteOpt == null) {
             return "";
         }
@@ -854,7 +857,7 @@ public final class JSDateTimeFormat extends JSNonProxy implements JSConstructorF
         return "";
     }
 
-    private static String secondOptToSkeleton(String secondOpt, int fractionalSecondDigitsOpt) {
+    private static String secondOptToSkeleton(@Nullable String secondOpt, int fractionalSecondDigitsOpt) {
         StringBuilder skeleton = new StringBuilder();
         if (secondOpt != null) {
             if (IntlUtil.NUMERIC.equals(secondOpt)) {
@@ -870,7 +873,7 @@ public final class JSDateTimeFormat extends JSNonProxy implements JSConstructorF
         return skeleton.toString();
     }
 
-    private static String timeZoneNameOptToSkeleton(String timeZoneNameOpt) {
+    private static String timeZoneNameOptToSkeleton(@Nullable String timeZoneNameOpt) {
         if (timeZoneNameOpt == null) {
             return "";
         }
@@ -891,8 +894,8 @@ public final class JSDateTimeFormat extends JSNonProxy implements JSConstructorF
         return "";
     }
 
-    private static String makeSkeleton(String weekdayOpt, String eraOpt, String yearOpt, String monthOpt, String dayOpt, String dayPeriodOpt, String hourOpt, String hcOpt,
-                    String minuteOpt, String secondOpt, int fractionalSecondDigitsOpt, String timeZoneNameOpt) {
+    private static String makeSkeleton(@Nullable String weekdayOpt, @Nullable String eraOpt, @Nullable String yearOpt, @Nullable String monthOpt, @Nullable String dayOpt, @Nullable String dayPeriodOpt, @Nullable String hourOpt,
+                    @Nullable String hcOpt, @Nullable String minuteOpt, @Nullable String secondOpt, int fractionalSecondDigitsOpt, @Nullable String timeZoneNameOpt) {
         return weekdayOptToSkeleton(weekdayOpt) + eraOptToSkeleton(eraOpt) + yearOptToSkeleton(yearOpt) + monthOptToSkeleton(monthOpt) + dayOptToSkeleton(dayOpt) +
                         dayPeriodOptToSkeleton(dayPeriodOpt) + hourOptToSkeleton(hourOpt, hcOpt) + minuteOptToSkeleton(minuteOpt) + secondOptToSkeleton(secondOpt, fractionalSecondDigitsOpt) +
                         timeZoneNameOptToSkeleton(timeZoneNameOpt);
@@ -919,7 +922,7 @@ public final class JSDateTimeFormat extends JSNonProxy implements JSConstructorF
     }
 
     @TruffleBoundary
-    private static Pair<String, String> getNamedTimeZoneIdentifier(String tzId) {
+    private static @Nullable Pair<String, String> getNamedTimeZoneIdentifier(String tzId) {
         String ucTzId = IntlUtil.toUpperCase(tzId);
         // Common system zones have fixed primary IDs. Preserve the alias for explicit options
         // without resolving every IANA identifier on the first Intl or Temporal call.
@@ -942,7 +945,7 @@ public final class JSDateTimeFormat extends JSNonProxy implements JSConstructorF
     }
 
     @TruffleBoundary
-    public static Pair<String, String> getAvailableNamedTimeZoneIdentifier(String tzId, boolean zoneRulesBasedTimeZones) {
+    public static @Nullable Pair<String, String> getAvailableNamedTimeZoneIdentifier(String tzId, boolean zoneRulesBasedTimeZones) {
         Pair<String, String> entry = getNamedTimeZoneIdentifier(tzId);
         if (!zoneRulesBasedTimeZones) {
             return entry;
@@ -960,7 +963,7 @@ public final class JSDateTimeFormat extends JSNonProxy implements JSConstructorF
         return !"Z".equalsIgnoreCase(tzId) && !"UT".equalsIgnoreCase(tzId) && TemporalParser.isNamedTimeZoneIdentifier(tzId);
     }
 
-    public static String findZoneRulesProviderTimeZoneId(String primaryId, Set<String> zoneRuleIds) {
+    public static @Nullable String findZoneRulesProviderTimeZoneId(String primaryId, Set<String> zoneRuleIds) {
         if (zoneRuleIds.contains(primaryId) && getNamedTimeZoneIdentifier(primaryId) != null) {
             return primaryId;
         }
@@ -1020,7 +1023,7 @@ public final class JSDateTimeFormat extends JSNonProxy implements JSConstructorF
     @TruffleBoundary
     public static TruffleString format(JSDateTimeFormatObject numberFormatObj, Object n) {
         Pair<LazyDateFormat, Double> pair = handleDateTimeValue(numberFormatObj, n);
-        String formatted = pair.getFirst().get().format(pair.getSecond());
+        String formatted = pair.getFirst().getRequired().format(pair.getSecond());
         formatted = maybeReplaceNarrowSpaces(formatted);
         return Strings.fromJavaString(formatted);
     }
@@ -1059,7 +1062,7 @@ public final class JSDateTimeFormat extends JSNonProxy implements JSConstructorF
 
     private static double handleDateTimeTemporalDate(JSDateTimeFormatObject dateTimeFormat, JSTemporalPlainDateObject date) {
         TruffleString calendar = date.getCalendar();
-        if (!TemporalConstants.ISO8601.equals(calendar) && !dateTimeFormat.getInternalState().calendar.equals(calendar.toJavaStringUncached())) {
+        if (!TemporalConstants.ISO8601.equals(calendar) && !calendar.toJavaStringUncached().equals(dateTimeFormat.getInternalState().calendar)) {
             throw Errors.createRangeErrorInvalidCalendar(calendar.toJavaStringUncached());
         }
 
@@ -1069,7 +1072,7 @@ public final class JSDateTimeFormat extends JSNonProxy implements JSConstructorF
 
     private static double handleDateTimeTemporalYearMonth(JSDateTimeFormatObject dateTimeFormat, JSTemporalPlainYearMonthObject yearMonth) {
         TruffleString calendar = yearMonth.getCalendar();
-        if (!dateTimeFormat.getInternalState().calendar.equals(calendar.toJavaStringUncached())) {
+        if (!calendar.toJavaStringUncached().equals(dateTimeFormat.getInternalState().calendar)) {
             throw Errors.createRangeErrorInvalidCalendar(calendar.toJavaStringUncached());
         }
 
@@ -1079,7 +1082,7 @@ public final class JSDateTimeFormat extends JSNonProxy implements JSConstructorF
 
     private static double handleDateTimeTemporalMonthDay(JSDateTimeFormatObject dateTimeFormat, JSTemporalPlainMonthDayObject monthDay) {
         TruffleString calendar = monthDay.getCalendar();
-        if (!dateTimeFormat.getInternalState().calendar.equals(calendar.toJavaStringUncached())) {
+        if (!calendar.toJavaStringUncached().equals(dateTimeFormat.getInternalState().calendar)) {
             throw Errors.createRangeErrorInvalidCalendar(calendar.toJavaStringUncached());
         }
 
@@ -1094,7 +1097,7 @@ public final class JSDateTimeFormat extends JSNonProxy implements JSConstructorF
 
     private static double handleDateTimeTemporalDateTime(JSDateTimeFormatObject dateTimeFormat, JSTemporalPlainDateTimeObject dateTime) {
         TruffleString calendar = dateTime.getCalendar();
-        if (!TemporalConstants.ISO8601.equals(calendar) && !dateTimeFormat.getInternalState().calendar.equals(calendar.toJavaStringUncached())) {
+        if (!TemporalConstants.ISO8601.equals(calendar) && !calendar.toJavaStringUncached().equals(dateTimeFormat.getInternalState().calendar)) {
             throw Errors.createRangeErrorInvalidCalendar(calendar.toJavaStringUncached());
         }
 
@@ -1161,9 +1164,9 @@ public final class JSDateTimeFormat extends JSNonProxy implements JSConstructorF
     }
 
     @TruffleBoundary
-    public static JSDynamicObject formatToParts(JSContext context, JSRealm realm, JSDateTimeFormatObject numberFormatObj, Object n, String source) {
+    public static JSDynamicObject formatToParts(JSContext context, JSRealm realm, JSDateTimeFormatObject numberFormatObj, Object n, @Nullable String source) {
         Pair<LazyDateFormat, Double> pair = handleDateTimeValue(numberFormatObj, n);
-        DateFormat dateFormat = pair.getFirst().get();
+        DateFormat dateFormat = pair.getFirst().getRequired();
         double x = pair.getSecond();
 
         int yearPatternIndex = 0;
@@ -1230,10 +1233,11 @@ public final class JSDateTimeFormat extends JSNonProxy implements JSConstructorF
         startDate = xFormatRecord.getSecond();
         endDate = yFormatRecord.getSecond();
         LazyDateFormat format = xFormatRecord.getFirst();
-        DateFormat dateFormat = format.get();
+        DateFormat dateFormat = format.getRequired();
         DateIntervalFormat intervalFormat;
         if (x instanceof Double) {
             assert (y instanceof Double);
+            assert state.javaLocale != null;
             intervalFormat = format.getDateIntervalFormat(state.javaLocale, state.resolvedHourCycle);
         } else {
             assert isTemporalObject(x) && isTemporalObject(y);
@@ -1388,7 +1392,7 @@ public final class JSDateTimeFormat extends JSNonProxy implements JSConstructorF
         return "";
     }
 
-    private static Object makePart(JSContext context, JSRealm realm, String type, String value, String source) {
+    private static Object makePart(JSContext context, JSRealm realm, String type, String value, @Nullable String source) {
         JSObject p = JSOrdinary.create(context, realm);
         JSObject.set(p, IntlUtil.KEY_TYPE, Strings.fromJavaString(type));
         JSObject.set(p, IntlUtil.KEY_VALUE, Strings.fromJavaString(value));
@@ -1399,11 +1403,11 @@ public final class JSDateTimeFormat extends JSNonProxy implements JSConstructorF
     }
 
     private static final class LazyDateFormat {
-        private Supplier<DateFormat> initializer;
+        private @Nullable Supplier<DateFormat> initializer;
         private final TimeZone timeZone;
-        private DateFormat dateFormat;
-        private DateIntervalFormat dateIntervalFormat;
-        private String yearPattern;
+        private @Nullable DateFormat dateFormat;
+        private @Nullable DateIntervalFormat dateIntervalFormat;
+        private @Nullable String yearPattern;
 
         private LazyDateFormat(DateFormat dateFormat, TimeZone timeZone) {
             this.dateFormat = dateFormat;
@@ -1415,7 +1419,7 @@ public final class JSDateTimeFormat extends JSNonProxy implements JSConstructorF
             this.timeZone = timeZone;
         }
 
-        private DateFormat get() {
+        private @Nullable DateFormat get() {
             if (initializer != null) {
                 DateFormat format = initializer.get();
                 configureDateFormat(format, timeZone);
@@ -1426,24 +1430,31 @@ public final class JSDateTimeFormat extends JSNonProxy implements JSConstructorF
             return dateFormat;
         }
 
+        // handleDateTimeValue rejects incompatible option sets before returning a formatter.
+        private DateFormat getRequired() {
+            DateFormat format = get();
+            assert format != null;
+            return format;
+        }
+
         private String getYearRelatedSubpattern() {
             if (yearPattern == null) {
-                yearPattern = yearRelatedSubpattern(get());
+                yearPattern = yearRelatedSubpattern(getRequired());
             }
             return yearPattern;
         }
 
-        private DateIntervalFormat getDateIntervalFormat(String hc) {
+        private DateIntervalFormat getDateIntervalFormat(@Nullable String hc) {
             if (dateIntervalFormat == null) {
-                DateFormat format = get();
+                DateFormat format = getRequired();
                 return getDateIntervalFormat(format.getCalendar().getLocale(ULocale.ACTUAL_LOCALE).toLocale(), hc);
             }
             return dateIntervalFormat;
         }
 
-        private DateIntervalFormat getDateIntervalFormat(Locale javaLocale, String hc) {
+        private DateIntervalFormat getDateIntervalFormat(Locale javaLocale, @Nullable String hc) {
             if (dateIntervalFormat == null) {
-                dateIntervalFormat = intervalFormatFrom(get(), javaLocale, hc);
+                dateIntervalFormat = intervalFormatFrom(getRequired(), javaLocale, hc);
             }
             return dateIntervalFormat;
         }
@@ -1452,42 +1463,42 @@ public final class JSDateTimeFormat extends JSNonProxy implements JSConstructorF
     public static class InternalState {
 
         private boolean initialized = false;
-        private LazyDateFormat dateFormat;
-        private LazyDateFormat temporalInstanceFormat;
-        private LazyDateFormat temporalPlainDateFormat;
-        private LazyDateFormat temporalPlainYearMonthFormat;
-        private LazyDateFormat temporalPlainMonthDayFormat;
-        private LazyDateFormat temporalPlainDateTimeFormat;
-        private LazyDateFormat temporalPlainTimeFormat;
+        private @Nullable LazyDateFormat dateFormat;
+        private @Nullable LazyDateFormat temporalInstanceFormat;
+        private @Nullable LazyDateFormat temporalPlainDateFormat;
+        private @Nullable LazyDateFormat temporalPlainYearMonthFormat;
+        private @Nullable LazyDateFormat temporalPlainMonthDayFormat;
+        private @Nullable LazyDateFormat temporalPlainDateTimeFormat;
+        private @Nullable LazyDateFormat temporalPlainTimeFormat;
 
-        private JSDynamicObject boundFormatFunction = null;
+        private @Nullable JSDynamicObject boundFormatFunction;
 
-        private Locale javaLocale;
-        private String locale;
-        private String calendar;
-        private String numberingSystem;
-        private String numberingSystemDescription;
+        private @Nullable Locale javaLocale;
+        private @Nullable String locale;
+        private @Nullable String calendar;
+        private @Nullable String numberingSystem;
+        private @Nullable String numberingSystemDescription;
 
-        private String weekday;
-        private String era;
-        private String year;
-        private String month;
-        private String day;
-        private String dayPeriod;
-        private String hour;
-        private String minute;
-        private String second;
+        private @Nullable String weekday;
+        private @Nullable String era;
+        private @Nullable String year;
+        private @Nullable String month;
+        private @Nullable String day;
+        private @Nullable String dayPeriod;
+        private @Nullable String hour;
+        private @Nullable String minute;
+        private @Nullable String second;
         private int fractionalSecondDigits;
 
-        private String hourCycle;
+        private @Nullable String hourCycle;
         // Also set for date-only formats, whose resolved options omit hourCycle.
-        private String resolvedHourCycle;
+        private @Nullable String resolvedHourCycle;
 
-        private String timeZoneName;
-        private String timeZone;
+        private @Nullable String timeZoneName;
+        private @Nullable String timeZone;
 
-        private String dateStyle;
-        private String timeStyle;
+        private @Nullable String dateStyle;
+        private @Nullable String timeStyle;
 
         private String getNumberingSystemDescription() {
             if (numberingSystemDescription == null) {
@@ -1498,6 +1509,7 @@ public final class JSDateTimeFormat extends JSNonProxy implements JSConstructorF
 
         JSObject toResolvedOptionsObject(JSContext context, JSRealm realm) {
             JSObject result = JSOrdinary.create(context, realm);
+            assert locale != null && numberingSystem != null;
             JSObjectUtil.putDataProperty(result, IntlUtil.KEY_LOCALE, Strings.fromJavaString(locale), JSAttributes.getDefault());
             if (calendar != null) {
                 JSObjectUtil.putDataProperty(result, IntlUtil.KEY_CALENDAR, Strings.fromJavaString(calendar), JSAttributes.getDefault());
@@ -1561,7 +1573,7 @@ public final class JSDateTimeFormat extends JSNonProxy implements JSConstructorF
             return (calendar == null) ? Strings.EMPTY_STRING : Strings.fromJavaString(calendar);
         }
 
-        public JSDynamicObject getBoundFormatFunction() {
+        public @Nullable JSDynamicObject getBoundFormatFunction() {
             return boundFormatFunction;
         }
 

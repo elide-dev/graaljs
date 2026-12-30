@@ -45,6 +45,7 @@ import org.graalvm.shadowed.com.ibm.icu.util.BasicTimeZone;
 import org.graalvm.shadowed.com.ibm.icu.util.InitialTimeZoneRule;
 import org.graalvm.shadowed.com.ibm.icu.util.TimeZoneRule;
 import org.graalvm.shadowed.com.ibm.icu.util.TimeZoneTransition;
+import org.jspecify.annotations.Nullable;
 import com.oracle.truffle.js.runtime.Errors;
 import java.time.Instant;
 import java.time.LocalDate;
@@ -66,7 +67,7 @@ public class ZoneRulesBasedTimeZone extends BasicTimeZone {
     private static final long serialVersionUID = 3774721234048749245L;
     private final ZoneRules rules;
 
-    @SuppressWarnings("deprecation")
+    @SuppressWarnings({"deprecation", "TruffleDeprecatedApi"}) // ICU requires the subclass to initialize its ID.
     public ZoneRulesBasedTimeZone(String id, ZoneRules rules) {
         super(id);
         this.rules = rules;
@@ -122,16 +123,16 @@ public class ZoneRulesBasedTimeZone extends BasicTimeZone {
     }
 
     @Override
-    public TimeZoneTransition getNextTransition(long base, boolean inclusive) {
+    public @Nullable TimeZoneTransition getNextTransition(long base, boolean inclusive) {
         return toTimeZoneTransition(rules.nextTransition(Instant.ofEpochMilli(base - (inclusive ? 1 : 0))));
     }
 
     @Override
-    public TimeZoneTransition getPreviousTransition(long base, boolean inclusive) {
+    public @Nullable TimeZoneTransition getPreviousTransition(long base, boolean inclusive) {
         return toTimeZoneTransition(rules.previousTransition(Instant.ofEpochMilli(base + (inclusive ? 1 : 0))));
     }
 
-    private TimeZoneTransition toTimeZoneTransition(ZoneOffsetTransition transition) {
+    private @Nullable TimeZoneTransition toTimeZoneTransition(ZoneOffsetTransition transition) {
         if (transition == null) {
             return null;
         }

@@ -49,6 +49,8 @@ import java.util.function.Predicate;
 import java.util.function.Supplier;
 import java.util.function.UnaryOperator;
 
+import org.jspecify.annotations.Nullable;
+
 import com.oracle.js.parser.ir.Scope;
 import com.oracle.js.parser.ir.Symbol;
 import com.oracle.truffle.api.frame.FrameSlotKind;
@@ -81,18 +83,18 @@ import com.oracle.truffle.js.runtime.util.Pair;
 
 public abstract class Environment {
 
-    private final Environment parent;
-    private final FunctionEnvironment functionEnvironment;
+    private final @Nullable Environment parent;
+    private final @Nullable FunctionEnvironment functionEnvironment;
     private final boolean strictMode;
     protected final NodeFactory factory;
     protected final JSContext context;
     protected final BytecodeFactory bytecodeFactory = BytecodeFactory.getDefaultInstance();
 
-    public Environment(Environment parent, NodeFactory factory, JSContext context) {
+    public Environment(@Nullable Environment parent, NodeFactory factory, JSContext context) {
         this(parent, factory, context, parent != null && parent.isStrictMode());
     }
 
-    protected Environment(Environment parent, NodeFactory factory, JSContext context, boolean strictMode) {
+    protected Environment(@Nullable Environment parent, NodeFactory factory, JSContext context, boolean strictMode) {
         this.parent = parent;
         this.factory = factory;
         this.context = context;
@@ -186,14 +188,14 @@ public abstract class Environment {
     }
 
     public final VarRef findInternalSlot(Object name) {
-        return findInternalSlot(name, false, 0);
+        return Objects.requireNonNull(findInternalSlot(name, false, 0));
     }
 
     public final VarRef findInternalSlot(Object name, boolean allowDebug) {
-        return findInternalSlot(name, allowDebug, 0);
+        return Objects.requireNonNull(findInternalSlot(name, allowDebug, 0));
     }
 
-    protected final VarRef findInternalSlot(Object name, boolean allowDebug, int skippedFrames) {
+    protected final @Nullable VarRef findInternalSlot(Object name, boolean allowDebug, int skippedFrames) {
         Environment current = this;
         int frameLevel = 0;
         int scopeLevel = 0;
@@ -229,7 +231,7 @@ public abstract class Environment {
     /**
      * Like {@link Function#compose(Function)}, but allows the receiver function to be null.
      */
-    static <T> Function<T, T> compose(Function<T, T> inner, Function<T, T> before) {
+    static <T> Function<T, T> compose(@Nullable Function<T, T> inner, Function<T, T> before) {
         Objects.requireNonNull(before);
         if (inner == null) {
             return before;
@@ -238,22 +240,22 @@ public abstract class Environment {
     }
 
     public final VarRef findLocalVar(TruffleString name) {
-        return findVar(name, true, true, false, true, true, false);
+        return Objects.requireNonNull(findVar(name, true, true, false, true, true, false));
     }
 
     public final VarRef findVar(TruffleString name, boolean skipWith) {
-        return findVar(name, skipWith, skipWith, false, false, false, false);
+        return Objects.requireNonNull(findVar(name, skipWith, skipWith, false, false, false, false));
     }
 
-    public final VarRef findBlockScopedVar(TruffleString name) {
+    public final @Nullable VarRef findBlockScopedVar(TruffleString name) {
         return findVar(name, true, true, false, true, true, true);
     }
 
-    public final VarRef findVar(TruffleString name, boolean skipWith, boolean skipEval, boolean skipBlockScoped, boolean skipGlobal, boolean skipMapped) {
+    public final @Nullable VarRef findVar(TruffleString name, boolean skipWith, boolean skipEval, boolean skipBlockScoped, boolean skipGlobal, boolean skipMapped) {
         return findVar(name, skipWith, skipEval, skipBlockScoped, skipGlobal, skipMapped, false);
     }
 
-    public final VarRef findVar(TruffleString name, boolean skipWith, boolean skipEval, boolean skipBlockScoped, boolean skipGlobal, boolean skipMapped, boolean skipVar) {
+    public final @Nullable VarRef findVar(TruffleString name, boolean skipWith, boolean skipEval, boolean skipBlockScoped, boolean skipGlobal, boolean skipMapped, boolean skipVar) {
         Environment current = this;
         int frameLevel = 0;
         int scopeLevel = 0;
@@ -340,12 +342,12 @@ public abstract class Environment {
 
     void ensureFrameLevelAvailable(int frameLevel) {
         int level = 0;
-        for (FunctionEnvironment currentFunction = this.function(); currentFunction != null && level < frameLevel; currentFunction = currentFunction.getParentFunction(), level++) {
+        for (FunctionEnvironment currentFunction = this.functionOrNull(); currentFunction != null && level < frameLevel; currentFunction = currentFunction.getParentFunction(), level++) {
             currentFunction.setNeedsParentFrame(true);
         }
     }
 
-    private Function<VarRef, VarRef> makeEvalWrapClosure(Function<VarRef, VarRef> wrapClosure, TruffleString name, int frameLevel, int scopeLevel, Environment current) {
+    private Function<VarRef, VarRef> makeEvalWrapClosure(@Nullable Function<VarRef, VarRef> wrapClosure, TruffleString name, int frameLevel, int scopeLevel, Environment current) {
         JSFrameSlot dynamicScopeSlot = Objects.requireNonNull(current.findBlockFrameSlot(FunctionEnvironment.DYNAMIC_SCOPE_IDENTIFIER));
         return compose(wrapClosure, wrappee -> {
             VarRef dynamicScopeRef = new FrameSlotVarRef(dynamicScopeSlot, scopeLevel, frameLevel, FunctionEnvironment.DYNAMIC_SCOPE_IDENTIFIER, current);
@@ -353,33 +355,33 @@ public abstract class Environment {
         });
     }
 
-    private Function<VarRef, VarRef> makeWithWrapClosure(Function<VarRef, VarRef> wrapClosure, TruffleString name, Object withVarName) {
+    private Function<VarRef, VarRef> makeWithWrapClosure(@Nullable Function<VarRef, VarRef> wrapClosure, TruffleString name, Object withVarName) {
         return compose(wrapClosure, wrappee -> {
             VarRef withObjVarRef = Objects.requireNonNull(findInternalSlot(withVarName));
             return new WrappedWithVarRef(name, wrappee, withObjVarRef);
         });
     }
 
-    private Function<VarRef, VarRef> makeGlobalWrapClosure(Function<VarRef, VarRef> wrapClosure, TruffleString name) {
+    private Function<VarRef, VarRef> makeGlobalWrapClosure(@Nullable Function<VarRef, VarRef> wrapClosure, TruffleString name) {
         return compose(wrapClosure, wrappee -> new WrappedGlobalVarRef(name, wrappee));
     }
 
-    private Function<VarRef, VarRef> makeDebugWrapClosure(Function<VarRef, VarRef> wrapClosure, TruffleString name, int frameLevel) {
+    private Function<VarRef, VarRef> makeDebugWrapClosure(@Nullable Function<VarRef, VarRef> wrapClosure, TruffleString name, int frameLevel) {
         return compose(wrapClosure, wrappee -> new WrappedDebugVarRef(name, wrappee, frameLevel));
     }
 
-    private static VarRef wrapIn(Function<VarRef, VarRef> wrapClosure, VarRef wrappee) {
+    private static VarRef wrapIn(@Nullable Function<VarRef, VarRef> wrapClosure, VarRef wrappee) {
         if (wrapClosure != null) {
             return wrapClosure.apply(wrappee);
         }
         return wrappee;
     }
 
-    public JSFrameSlot findBlockFrameSlot(@SuppressWarnings("unused") Object name) {
+    public @Nullable JSFrameSlot findBlockFrameSlot(@SuppressWarnings("unused") Object name) {
         return null;
     }
 
-    public JSFrameSlot findFunctionFrameSlot(@SuppressWarnings("unused") Object name) {
+    public @Nullable JSFrameSlot findFunctionFrameSlot(@SuppressWarnings("unused") Object name) {
         return null;
     }
 
@@ -392,15 +394,19 @@ public abstract class Environment {
         return function.hasMappedParameters() && !function.isStrictMode() && function.hasSimpleParameterList() && JSFrameUtil.isParam(slot);
     }
 
-    public final Environment getParent() {
+    public final @Nullable Environment getParent() {
         return parent;
     }
 
-    public final FunctionEnvironment function() {
+    public final @Nullable FunctionEnvironment functionOrNull() {
         return functionEnvironment;
     }
 
-    public final Environment getParentAt(int frameLevel, int scopeLevel) {
+    public final FunctionEnvironment function() {
+        return Objects.requireNonNull(functionEnvironment);
+    }
+
+    public final @Nullable Environment getParentAt(int frameLevel, int scopeLevel) {
         Environment current = this;
         int currentFrameLevel = 0;
         int currentScopeLevel = 0;
@@ -443,7 +449,7 @@ public abstract class Environment {
             }
 
             @Override
-            public JavaScriptNode createWriteNode(JavaScriptNode rhs) {
+            public JavaScriptNode createWriteNode(@Nullable JavaScriptNode rhs) {
                 return factory.createWriteCurrentFrameSlot(frameSlot, rhs);
             }
 
@@ -489,7 +495,7 @@ public abstract class Environment {
         return false;
     }
 
-    public Scope getScope() {
+    public @Nullable Scope getScope() {
         return null;
     }
 
@@ -497,9 +503,10 @@ public abstract class Environment {
         return new UnsupportedOperationException(getClass().getName());
     }
 
-    public final JSFrameSlot getBlockScopeSlot(int frameLevel, int scopeLevel) {
+    public final @Nullable JSFrameSlot getBlockScopeSlot(int frameLevel, int scopeLevel) {
         Environment current = this;
         for (int currentFrameLevel = frameLevel; currentFrameLevel > 0; currentFrameLevel--) {
+            assert current != null;
             current = current.function().getParent();
         }
         int currentScopeLevel = scopeLevel;
@@ -518,7 +525,7 @@ public abstract class Environment {
         return null;
     }
 
-    public JSFrameSlot getCurrentBlockScopeSlot() {
+    public @Nullable JSFrameSlot getCurrentBlockScopeSlot() {
         return null;
     }
 
@@ -526,7 +533,7 @@ public abstract class Environment {
         addFrameSlotsFromSymbols(symbols, false, null);
     }
 
-    public void addFrameSlotsFromSymbols(Iterable<com.oracle.js.parser.ir.Symbol> symbols, boolean onlyBlockScoped, Predicate<Symbol> filter) {
+    public void addFrameSlotsFromSymbols(Iterable<com.oracle.js.parser.ir.Symbol> symbols, boolean onlyBlockScoped, @Nullable Predicate<Symbol> filter) {
         for (com.oracle.js.parser.ir.Symbol symbol : symbols) {
             if (symbol.isBlockScoped() || (!onlyBlockScoped && symbol.isVar() && !symbol.isGlobal() && !symbol.isThis() && !symbol.isSuper() && !symbol.isNewTarget())) {
                 if (symbol.isFunctionSelf()) {
@@ -562,9 +569,9 @@ public abstract class Environment {
     }
 
     public abstract static class VarRef {
-        protected final Object name;
+        protected final @Nullable Object name;
 
-        protected VarRef(Object name) {
+        protected VarRef(@Nullable Object name) {
             assert name == null || JSFrameSlot.isAllowedIdentifierType(name) : name;
             this.name = name;
         }
@@ -577,11 +584,11 @@ public abstract class Environment {
             return emitRead();
         }
 
-        public ParseResult.Reference emitReference() {
+        public ParseResult.@Nullable Reference emitReference() {
             return null;
         }
 
-        public abstract JavaScriptNode createWriteNode(JavaScriptNode rhs);
+        public abstract JavaScriptNode createWriteNode(@Nullable JavaScriptNode rhs);
 
         public abstract ParseResult.Expr emitWrite(ParseResult.Expr rhs);
 
@@ -601,8 +608,12 @@ public abstract class Environment {
             return false;
         }
 
-        public JSFrameSlot getFrameSlot() {
+        public @Nullable JSFrameSlot getFrameSlot() {
             return null;
+        }
+
+        public final JSFrameSlot requireFrameSlot() {
+            return Objects.requireNonNull(getFrameSlot());
         }
 
         public TruffleString getName() {
@@ -641,11 +652,11 @@ public abstract class Environment {
         /**
          * Creates a TDZ check for this binding, or {@code null} if no check is needed.
          */
-        public JavaScriptNode createTDZCheckNode() {
+        public @Nullable JavaScriptNode createTDZCheckNode() {
             return hasTDZCheck() ? createReadNode() : null;
         }
 
-        public ParseResult.Expr emitTDZCheck() {
+        public ParseResult.@Nullable Expr emitTDZCheck() {
             return hasTDZCheck() ? emitRead() : null;
         }
 
@@ -672,7 +683,7 @@ public abstract class Environment {
         protected final int frameLevel;
         protected final Environment resolvedEnv;
 
-        public AbstractFrameVarRef(int scopeLevel, int frameLevel, Object name, Environment resolvedEnv) {
+        public AbstractFrameVarRef(int scopeLevel, int frameLevel, @Nullable Object name, Environment resolvedEnv) {
             super(name);
             this.scopeLevel = scopeLevel;
             this.frameLevel = frameLevel;
@@ -716,7 +727,7 @@ public abstract class Environment {
             return bytecodeFactory.createScopeFrame(frameLevel, getEffectiveScopeLevel(), getBlockScopeSlot());
         }
 
-        public JSFrameSlot getBlockScopeSlot() {
+        public @Nullable JSFrameSlot getBlockScopeSlot() {
             if (frameLevel != 0) {
                 // block scope slot is only needed for function-local accesses
                 return null;
@@ -772,17 +783,17 @@ public abstract class Environment {
         }
 
         @Override
-        public JavaScriptNode createTDZCheckNode() {
+        public @Nullable JavaScriptNode createTDZCheckNode() {
             return checkTDZ ? factory.createReadFrameSlot(frameSlot, createScopeFrameNode(), true) : null;
         }
 
         @Override
-        public ParseResult.Expr emitTDZCheck() {
+        public ParseResult.@Nullable Expr emitTDZCheck() {
             return checkTDZ ? bytecodeFactory.createReadFrameSlot(frameSlot, emitLoadScopeFrame(), true) : null;
         }
 
         @Override
-        public JavaScriptNode createWriteNode(JavaScriptNode rhs) {
+        public JavaScriptNode createWriteNode(@Nullable JavaScriptNode rhs) {
             return factory.createWriteFrameSlot(frameSlot, createScopeFrameNode(), rhs, checkTDZ);
         }
 
@@ -791,7 +802,7 @@ public abstract class Environment {
             if (this.checkTDZ == checkTDZ || !JSFrameUtil.hasTemporalDeadZone(frameSlot)) {
                 return this;
             }
-            return new FrameSlotVarRef(frameSlot, scopeLevel, frameLevel, name, resolvedEnv, checkTDZ);
+            return new FrameSlotVarRef(frameSlot, scopeLevel, frameLevel, Objects.requireNonNull(name), resolvedEnv, checkTDZ);
         }
 
         @Override
@@ -815,14 +826,15 @@ public abstract class Environment {
     }
 
     private abstract class AbstractArgumentsVarRef extends AbstractFrameVarRef {
-        AbstractArgumentsVarRef(int scopeLevel, int frameLevel, TruffleString name, Environment current) {
+        AbstractArgumentsVarRef(int scopeLevel, int frameLevel, @Nullable TruffleString name, Environment current) {
             super(scopeLevel, frameLevel, name, current);
         }
 
         @Override
-        public JSFrameSlot getFrameSlot() {
+        public @Nullable JSFrameSlot getFrameSlot() {
             return null;
         }
+
     }
 
     private final class FunctionCalleeVarRef extends AbstractArgumentsVarRef {
@@ -836,7 +848,8 @@ public abstract class Environment {
         }
 
         @Override
-        public JavaScriptNode createWriteNode(JavaScriptNode rhs) {
+        public JavaScriptNode createWriteNode(@Nullable JavaScriptNode rhs) {
+            assert rhs != null;
             return factory.createWriteConstantVariable(rhs, isStrictMode(), getName());
         }
 
@@ -874,7 +887,7 @@ public abstract class Environment {
         }
 
         @Override
-        public JavaScriptNode createWriteNode(JavaScriptNode rhs) {
+        public JavaScriptNode createWriteNode(@Nullable JavaScriptNode rhs) {
             assert !resolvedEnv.function().isDirectArgumentsAccess();
             return factory.createWriteFrameSlot(frameSlot, createScopeFrameNode(), rhs);
         }
@@ -910,7 +923,7 @@ public abstract class Environment {
         }
 
         private VarRef findArgumentsObject() {
-            return findInternalSlot(FunctionEnvironment.ARGUMENTS_SLOT_IDENTIFIER, false, getFrameLevel());
+            return Objects.requireNonNull(findInternalSlot(FunctionEnvironment.ARGUMENTS_SLOT_IDENTIFIER, false, getFrameLevel()));
         }
 
         @Override
@@ -922,10 +935,11 @@ public abstract class Environment {
         }
 
         @Override
-        public JavaScriptNode createWriteNode(JavaScriptNode rhs) {
+        public JavaScriptNode createWriteNode(@Nullable JavaScriptNode rhs) {
             VarRef argumentsObject = findArgumentsObject();
             WriteElementNode writeArgumentsObjectElement = factory.createWriteElementNode(argumentsObject.createReadNode(), factory.createConstantInteger(parameterIndex), null, context, false);
             JSWriteFrameSlotNode writeUnconnectedArgument = factory.createWriteFrameSlot(frameSlot, createScopeFrameNode(), null);
+            assert rhs != null;
             return factory.createGuardDisconnectedArgumentWrite(parameterIndex, writeArgumentsObjectElement, argumentsObject.createReadNode(), rhs, writeUnconnectedArgument, frameSlot);
         }
 
@@ -957,7 +971,7 @@ public abstract class Environment {
 
         @Override
         public JavaScriptNode createReadNode() {
-            if (name.equals(Undefined.NAME)) {
+            if (Undefined.NAME.equals(name)) {
                 return factory.createConstantUndefined();
             }
 
@@ -969,12 +983,12 @@ public abstract class Environment {
         }
 
         @Override
-        public JavaScriptNode createWriteNode(JavaScriptNode rhs) {
+        public JavaScriptNode createWriteNode(@Nullable JavaScriptNode rhs) {
             return factory.createWriteProperty(factory.createGlobalObject(), getName(), rhs, context, isStrictMode(), isGlobal(), required);
         }
 
         @Override
-        public JSFrameSlot getFrameSlot() {
+        public @Nullable JSFrameSlot getFrameSlot() {
             return null;
         }
 
@@ -1000,7 +1014,7 @@ public abstract class Environment {
 
         @Override
         public ParseResult.Expr emitRead() {
-            if (name.equals(Undefined.NAME)) {
+            if (Undefined.NAME.equals(name)) {
                 return bytecodeFactory.createConstantUndefined();
             }
             return bytecodeFactory.createReadGlobalProperty(context, getName(), required);
@@ -1008,7 +1022,7 @@ public abstract class Environment {
 
         @Override
         public ParseResult.Expr emitReadForCall() {
-            if (name.equals(Undefined.NAME)) {
+            if (Undefined.NAME.equals(name)) {
                 return bytecodeFactory.createConstantUndefined();
             }
             return bytecodeFactory.createReadGlobalPropertyForCall(context, getName(), required);
@@ -1054,12 +1068,13 @@ public abstract class Environment {
         }
 
         @Override
-        public JavaScriptNode createTDZCheckNode() {
+        public @Nullable JavaScriptNode createTDZCheckNode() {
             return checkTDZ ? factory.createGlobalScopeTDZCheck(context, getName(), true) : null;
         }
 
         @Override
-        public JavaScriptNode createWriteNode(JavaScriptNode rhs) {
+        public JavaScriptNode createWriteNode(@Nullable JavaScriptNode rhs) {
+            assert rhs != null;
             return factory.createWriteLexicalGlobal(getName(), rhs, checkTDZ, context, required);
         }
 
@@ -1069,7 +1084,7 @@ public abstract class Environment {
         }
 
         @Override
-        public JSFrameSlot getFrameSlot() {
+        public @Nullable JSFrameSlot getFrameSlot() {
             return null;
         }
 
@@ -1093,7 +1108,7 @@ public abstract class Environment {
         @Override
         public VarRef withRequired(@SuppressWarnings("hiding") boolean required) {
             if (this.required != required) {
-                return new GlobalLexVarRef(name, isConst, globalEnv, required, checkTDZ);
+                return new GlobalLexVarRef(getName(), isConst, globalEnv, required, checkTDZ);
             }
             return this;
         }
@@ -1101,7 +1116,7 @@ public abstract class Environment {
         @Override
         public VarRef withTDZCheck(@SuppressWarnings("hiding") boolean checkTDZ) {
             if (this.checkTDZ != checkTDZ) {
-                return new GlobalLexVarRef(name, isConst, globalEnv, required, checkTDZ);
+                return new GlobalLexVarRef(getName(), isConst, globalEnv, required, checkTDZ);
             }
             return this;
         }
@@ -1113,12 +1128,12 @@ public abstract class Environment {
 
         @Override
         public boolean hasBeenDeclared() {
-            return globalEnv.hasBeenDeclared((TruffleString) name);
+            return globalEnv.hasBeenDeclared(getName());
         }
 
         @Override
         public void setHasBeenDeclared(boolean declared) {
-            globalEnv.setHasBeenDeclared((TruffleString) name, declared);
+            globalEnv.setHasBeenDeclared(getName(), declared);
         }
 
         @Override
@@ -1154,16 +1169,17 @@ public abstract class Environment {
         }
 
         @Override
-        public JavaScriptNode createWriteNode(JavaScriptNode rhs) {
+        public JavaScriptNode createWriteNode(@Nullable JavaScriptNode rhs) {
             JavaScriptNode delegateNode = createWriteDelegate(rhs);
             assert delegateNode instanceof WriteNode : delegateNode;
             JSTargetableNode scopeAccessNode = factory.createWriteProperty(null, getName(), null, context, isStrictMode());
             return createAccessWrapperNode(delegateNode, scopeAccessNode);
         }
 
-        protected final JavaScriptNode createWriteDelegate(JavaScriptNode rhs) {
+        protected final JavaScriptNode createWriteDelegate(@Nullable JavaScriptNode rhs) {
             if (wrappee.isConst()) {
                 JavaScriptNode tdzCheck = wrappee.createTDZCheckNode();
+                assert rhs != null;
                 return factory.createWriteConstantVariable(rhs, true, getName(), tdzCheck);
             }
             return wrappee.createWriteNode(rhs);
@@ -1193,7 +1209,7 @@ public abstract class Environment {
         }
 
         @Override
-        public JSFrameSlot getFrameSlot() {
+        public @Nullable JSFrameSlot getFrameSlot() {
             return null;
         }
 
@@ -1220,12 +1236,12 @@ public abstract class Environment {
 
         @Override
         public VarRef withTDZCheck(boolean withTDZCheck) {
-            return new WrappedGlobalVarRef(name, wrappee.withTDZCheck(withTDZCheck));
+            return new WrappedGlobalVarRef(getName(), wrappee.withTDZCheck(withTDZCheck));
         }
 
         @Override
         public VarRef withRequired(boolean required) {
-            return new WrappedGlobalVarRef(name, wrappee.withRequired(required));
+            return new WrappedGlobalVarRef(getName(), wrappee.withRequired(required));
         }
 
         @Override
@@ -1311,12 +1327,12 @@ public abstract class Environment {
 
         @Override
         public VarRef withTDZCheck(boolean withTDZCheck) {
-            return new WrappedEvalVarRef(name, wrappee.withTDZCheck(withTDZCheck), dynamicScopeRef);
+            return new WrappedEvalVarRef(getName(), wrappee.withTDZCheck(withTDZCheck), dynamicScopeRef);
         }
 
         @Override
         public VarRef withRequired(boolean required) {
-            return new WrappedEvalVarRef(name, wrappee.withRequired(required), dynamicScopeRef);
+            return new WrappedEvalVarRef(getName(), wrappee.withRequired(required), dynamicScopeRef);
         }
 
         @Override
@@ -1402,12 +1418,12 @@ public abstract class Environment {
 
         @Override
         public VarRef withTDZCheck(boolean withTDZCheck) {
-            return new WrappedWithVarRef(name, wrappee.withTDZCheck(withTDZCheck), withObjVarRef);
+            return new WrappedWithVarRef(getName(), wrappee.withTDZCheck(withTDZCheck), withObjVarRef);
         }
 
         @Override
         public VarRef withRequired(boolean required) {
-            return new WrappedWithVarRef(name, wrappee.withRequired(required), withObjVarRef);
+            return new WrappedWithVarRef(getName(), wrappee.withRequired(required), withObjVarRef);
         }
 
         @Override
@@ -1417,7 +1433,7 @@ public abstract class Environment {
         }
 
         @Override
-        public JavaScriptNode createWriteNode(JavaScriptNode rhs) {
+        public JavaScriptNode createWriteNode(@Nullable JavaScriptNode rhs) {
             JavaScriptNode delegateNode = createWriteDelegate(rhs);
             assert delegateNode instanceof WriteNode : delegateNode;
             JSTargetableNode withAccessNode = factory.createWriteProperty(null, getName(), null, context, isStrictMode(), false, true);
@@ -1660,7 +1676,8 @@ public abstract class Environment {
         }
 
         @Override
-        public JavaScriptNode createWriteNode(JavaScriptNode rhs) {
+        public JavaScriptNode createWriteNode(@Nullable JavaScriptNode rhs) {
+            assert rhs != null;
             return factory.createWriteConstantVariable(rhs, isStrictMode(), getName());
         }
 
@@ -1697,12 +1714,12 @@ public abstract class Environment {
 
         @Override
         public VarRef withTDZCheck(boolean withTDZCheck) {
-            return new WrappedDebugVarRef(name, wrappee.withTDZCheck(withTDZCheck), frameLevel);
+            return new WrappedDebugVarRef(getName(), wrappee.withTDZCheck(withTDZCheck), frameLevel);
         }
 
         @Override
         public VarRef withRequired(boolean required) {
-            return new WrappedDebugVarRef(name, wrappee.withRequired(required), frameLevel);
+            return new WrappedDebugVarRef(getName(), wrappee.withRequired(required), frameLevel);
         }
 
         @Override
@@ -1802,7 +1819,7 @@ public abstract class Environment {
         }
 
         @Override
-        public JavaScriptNode createWriteNode(JavaScriptNode rhs) {
+        public JavaScriptNode createWriteNode(@Nullable JavaScriptNode rhs) {
             throw Errors.shouldNotReachHere();
         }
 

@@ -78,9 +78,11 @@ import org.graalvm.shadowed.com.ibm.icu.util.PersianCalendar;
 import org.graalvm.shadowed.com.ibm.icu.util.TaiwanCalendar;
 import org.graalvm.shadowed.com.ibm.icu.util.TimeZone;
 import org.graalvm.shadowed.com.ibm.icu.util.ULocale;
+import org.jspecify.annotations.Nullable;
 
 import com.oracle.truffle.api.CompilerDirectives.TruffleBoundary;
-import com.oracle.truffle.api.profiles.BranchProfile;
+import com.oracle.truffle.api.nodes.Node;
+import com.oracle.truffle.api.profiles.InlinedBranchProfile;
 import com.oracle.truffle.api.strings.TruffleString;
 import com.oracle.truffle.js.lang.JavaScriptLanguage;
 import com.oracle.truffle.js.runtime.Errors;
@@ -448,7 +450,7 @@ public final class IntlUtil {
         return lookupMatcher(ctx, locales);
     }
 
-    public static Locale bestAvailableLocale(JSContext context, Locale locale) {
+    public static @Nullable Locale bestAvailableLocale(JSContext context, Locale locale) {
         Locale candidate = locale;
         while (true) {
             if (isAvailableLocale(context, candidate)) {
@@ -529,7 +531,7 @@ public final class IntlUtil {
 
     private static final LazyValue<Set<String>> AVAILABLE_NUMBERING_SYSTEMS = new LazyValue<>(() -> Set.of(NumberingSystem.getAvailableNames()));
 
-    public static boolean isValidNumberingSystem(String numberingSystem) {
+    public static boolean isValidNumberingSystem(@Nullable String numberingSystem) {
         return numberingSystem != null && AVAILABLE_NUMBERING_SYSTEMS.get().contains(numberingSystem);
     }
 
@@ -543,9 +545,9 @@ public final class IntlUtil {
         return NumberingSystem.getInstance(locale).getName();
     }
 
-    public static void validateUnicodeLocaleIdentifierType(String type, BranchProfile errorBranch) {
+    public static void validateUnicodeLocaleIdentifierType(String type, Node node, InlinedBranchProfile errorBranch) {
         if (!UTS35Validator.isStructurallyValidType(type)) {
-            errorBranch.enter();
+            errorBranch.enter(node);
             throw Errors.createRangeErrorFormat("Invalid option: %s", null, type);
         }
     }
@@ -851,11 +853,11 @@ public final class IntlUtil {
         return makePart(context, realm, type, value, null);
     }
 
-    public static JSObject makePart(JSContext context, JSRealm realm, String type, String value, String unit) {
+    public static JSObject makePart(JSContext context, JSRealm realm, String type, String value, @Nullable String unit) {
         return makePart(context, realm, type, value, unit, null);
     }
 
-    public static JSObject makePart(JSContext context, JSRealm realm, String type, String value, String unit, String source) {
+    public static JSObject makePart(JSContext context, JSRealm realm, String type, String value, @Nullable String unit, @Nullable String source) {
         JSObject p = JSOrdinary.create(context, realm);
         JSObject.set(p, KEY_TYPE, Strings.fromJavaString(type));
         JSObject.set(p, KEY_VALUE, Strings.fromJavaString(value));
@@ -1018,11 +1020,13 @@ public final class IntlUtil {
 
     @TruffleBoundary
     public static String canonicalizeCalendar(String id) {
-        return canonicalizeCalendar(id, true);
+        String calendar = canonicalizeCalendar(id, true);
+        assert calendar != null;
+        return calendar;
     }
 
     @TruffleBoundary
-    public static String canonicalizeCalendar(String id, boolean throwForUnsupported) {
+    public static @Nullable String canonicalizeCalendar(String id, boolean throwForUnsupported) {
         // AvailableCalendars() in the spec contains aliases,
         // but our cached set is normalized already
         // => we must normalize before the lookup
@@ -1070,7 +1074,7 @@ public final class IntlUtil {
     }
 
     @TruffleBoundary
-    public static String[] availableCollations(ULocale locale, boolean commonOnly) {
+    public static String[] availableCollations(@Nullable ULocale locale, boolean commonOnly) {
         String[] collations;
         if (locale == null) {
             collations = Collator.getKeywordValues(IntlUtil.COLLATION);
@@ -1342,7 +1346,7 @@ public final class IntlUtil {
     }
 
     @TruffleBoundary
-    public static Integer canonicalizeEraInCalendar(Calendar cal, TruffleString era) {
+    public static @Nullable Integer canonicalizeEraInCalendar(Calendar cal, TruffleString era) {
         if (cal instanceof JapaneseCalendar) {
             if (Strings.equals(REIWA, era)) {
                 return JapaneseCalendar.REIWA;
@@ -1442,7 +1446,7 @@ public final class IntlUtil {
         return cal.getActualMaximum(Calendar.DAY_OF_MONTH);
     }
 
-    @SuppressWarnings("deprecation")
+    @SuppressWarnings({"deprecation", "TruffleDeprecatedApi"}) // ICU still returns PersianCalendar for the Persian calendar.
     private static boolean isPersianCalendar(Calendar cal) {
         return (cal instanceof PersianCalendar);
     }

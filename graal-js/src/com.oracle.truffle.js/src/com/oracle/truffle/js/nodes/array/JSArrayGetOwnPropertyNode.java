@@ -40,6 +40,8 @@
  */
 package com.oracle.truffle.js.nodes.array;
 
+import org.jspecify.annotations.Nullable;
+
 import com.oracle.truffle.api.dsl.Cached;
 import com.oracle.truffle.api.dsl.GenerateCached;
 import com.oracle.truffle.api.dsl.GenerateInline;
@@ -66,7 +68,7 @@ public abstract class JSArrayGetOwnPropertyNode extends JavaScriptBaseNode {
                     boolean needValue, boolean needEnumerability, boolean needConfigurability, boolean needWritability);
 
     @Specialization(guards = {"arrayType.isInstance(arrayGetArrayType(arrayObject))"}, limit = "MAX_TYPE_COUNT")
-    protected static PropertyDescriptor doCached(JSArrayObject arrayObject, long index,
+    protected static @Nullable PropertyDescriptor doCached(JSArrayObject arrayObject, long index,
                     boolean needValue, boolean needEnumerability, boolean needConfigurability, boolean needWritability,
                     @Cached("arrayGetArrayType(arrayObject)") ScriptArray arrayType) {
         if (arrayType.hasElement(arrayObject, index)) {
@@ -89,7 +91,7 @@ public abstract class JSArrayGetOwnPropertyNode extends JavaScriptBaseNode {
     }
 
     @Specialization(replaces = "doCached")
-    protected static PropertyDescriptor doUncached(JSArrayObject target, long index,
+    protected static @Nullable PropertyDescriptor doUncached(JSArrayObject target, long index,
                     boolean needValue, boolean needEnumerability, boolean needConfigurability, boolean needWritability) {
         ScriptArray arrayType = JSArray.arrayGetArrayType(target);
         return doCached(target, index, needValue, needEnumerability, needConfigurability, needWritability, arrayType);

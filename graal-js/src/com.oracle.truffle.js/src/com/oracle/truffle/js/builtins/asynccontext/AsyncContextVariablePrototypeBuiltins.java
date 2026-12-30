@@ -40,6 +40,8 @@
  */
 package com.oracle.truffle.js.builtins.asynccontext;
 
+import org.jspecify.annotations.Nullable;
+
 import com.oracle.truffle.api.dsl.Cached;
 import com.oracle.truffle.api.dsl.ImportStatic;
 import com.oracle.truffle.api.dsl.Specialization;
@@ -93,7 +95,7 @@ public final class AsyncContextVariablePrototypeBuiltins extends JSBuiltinsConta
     }
 
     @Override
-    protected Object createNode(JSContext context, JSBuiltin builtin, boolean construct, boolean newTarget, AsyncContextVariablePrototype builtinEnum) {
+    protected @Nullable Object createNode(JSContext context, JSBuiltin builtin, boolean construct, boolean newTarget, AsyncContextVariablePrototype builtinEnum) {
         switch (builtinEnum) {
             case run:
                 return AsyncContextRunNodeGen.create(context, builtin, args().withThis().fixedArgs(2).varArgs().createArgumentNodes(context));

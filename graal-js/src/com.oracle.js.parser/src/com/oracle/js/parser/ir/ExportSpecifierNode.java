@@ -43,6 +43,8 @@ package com.oracle.js.parser.ir;
 
 import java.util.Objects;
 
+import org.jspecify.annotations.Nullable;
+
 import com.oracle.js.parser.ir.visitor.NodeVisitor;
 import com.oracle.js.parser.ir.visitor.TranslatorNodeVisitor;
 
@@ -50,15 +52,15 @@ public class ExportSpecifierNode extends Node {
 
     private final PropertyKey identifier;
 
-    private final PropertyKey exportIdentifier;
+    private final @Nullable PropertyKey exportIdentifier;
 
-    public ExportSpecifierNode(final long token, final int start, final int finish, final PropertyKey identifier, final PropertyKey exportIdentifier) {
+    public ExportSpecifierNode(final long token, final int start, final int finish, final PropertyKey identifier, final @Nullable PropertyKey exportIdentifier) {
         super(token, start, finish);
         this.identifier = Objects.requireNonNull(identifier);
         this.exportIdentifier = exportIdentifier;
     }
 
-    private ExportSpecifierNode(final ExportSpecifierNode node, final PropertyKey identifier, final PropertyKey exportIdentifier) {
+    private ExportSpecifierNode(final ExportSpecifierNode node, final PropertyKey identifier, final @Nullable PropertyKey exportIdentifier) {
         super(node);
         this.identifier = Objects.requireNonNull(identifier);
         this.exportIdentifier = exportIdentifier;
@@ -68,7 +70,7 @@ public class ExportSpecifierNode extends Node {
         return identifier;
     }
 
-    public PropertyKey getExportIdentifier() {
+    public @Nullable PropertyKey getExportIdentifier() {
         return exportIdentifier;
     }
 
@@ -79,7 +81,7 @@ public class ExportSpecifierNode extends Node {
         return new ExportSpecifierNode(this, identifier, exportIdentifier);
     }
 
-    public ExportSpecifierNode setExportIdentifier(PropertyKey exportIdentifier) {
+    public ExportSpecifierNode setExportIdentifier(@Nullable PropertyKey exportIdentifier) {
         if (this.exportIdentifier == exportIdentifier) {
             return this;
         }

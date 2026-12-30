@@ -140,6 +140,8 @@ public abstract class IsObjectNode extends JavaScriptBaseNode {
         return IsObjectNodeGen.create();
     }
 
+    // Factory for explicit uncached use by callers without an AST.
+    @SuppressWarnings("TruffleUncachedOnFastPath")
     public static IsObjectNode getUncached() {
         return IsObjectNodeGen.getUncached();
     }

@@ -51,6 +51,7 @@ import java.util.Arrays;
 import org.graalvm.polyglot.Context;
 import org.graalvm.polyglot.PolyglotException;
 import org.graalvm.polyglot.Value;
+import org.jspecify.annotations.Nullable;
 import org.junit.Test;
 import org.junit.runner.RunWith;
 import org.junit.runners.Parameterized;
@@ -75,7 +76,7 @@ public class ForeignBufferTypedArrayTest {
                         toList();
     }
 
-    @Parameter(0) public String typedArrayConstructorName;
+    @Parameter(0) public @Nullable String typedArrayConstructorName;
     @Parameter(1) public int elementSize;
 
     /**

@@ -50,6 +50,8 @@ import java.nio.ByteOrder;
 import java.util.Comparator;
 import java.util.EnumSet;
 
+import org.jspecify.annotations.Nullable;
+
 import com.oracle.truffle.api.CompilerDirectives;
 import com.oracle.truffle.api.TruffleSafepoint;
 import com.oracle.truffle.api.dsl.Bind;
@@ -222,7 +224,7 @@ public final class TypedArrayPrototypeBuiltins extends JSBuiltinsContainer.Switc
     }
 
     @Override
-    protected Object createNode(JSContext context, JSBuiltin builtin, boolean construct, boolean newTarget, TypedArrayPrototype builtinEnum) {
+    protected @Nullable Object createNode(JSContext context, JSBuiltin builtin, boolean construct, boolean newTarget, TypedArrayPrototype builtinEnum) {
         switch (builtinEnum) {
             case subarray:
                 return JSArrayBufferViewSubarrayNodeGen.create(context, builtin, args().withThis().fixedArgs(2).createArgumentNodes(context));
@@ -301,7 +303,7 @@ public final class TypedArrayPrototypeBuiltins extends JSBuiltinsContainer.Switc
 
     public abstract static class JSArrayBufferViewSubarrayNode extends JSArrayBufferOperation {
 
-        @Child private ArraySpeciesConstructorNode arraySpeciesCreateNode;
+        @Child private @Nullable ArraySpeciesConstructorNode arraySpeciesCreateNode;
 
         public JSArrayBufferViewSubarrayNode(JSContext context, JSBuiltin builtin) {
             super(context, builtin);
@@ -330,11 +332,12 @@ public final class TypedArrayPrototypeBuiltins extends JSBuiltinsContainer.Switc
                         @Cached TypedArrayLengthNode typedArrayLength,
                         @Cached InlinedConditionProfile negativeBegin,
                         @Cached InlinedConditionProfile negativeEnd,
-                        @Cached InlinedConditionProfile smallerEnd) {
+                        @Cached InlinedConditionProfile smallerEnd,
+                        @Bind Node profileTarget) {
             TypedArray array = typedArrayGetArrayType(thisObj);
-            long srcLength = typedArrayLength.execute(this, thisObj, getContext());
+            long srcLength = typedArrayLength.execute(profileTarget, thisObj, getContext());
             long relativeStart = toInteger(start);
-            long startIndex = negativeBegin.profile(this, relativeStart < 0) ? Math.max(srcLength + relativeStart, 0) : Math.min(relativeStart, srcLength);
+            long startIndex = negativeBegin.profile(profileTarget, relativeStart < 0) ? Math.max(srcLength + relativeStart, 0) : Math.min(relativeStart, srcLength);
             int srcByteOffset = thisObj.getByteOffset();
             int beginByteOffset = (int) (srcByteOffset + startIndex * array.bytesPerElement());
             JSArrayBufferObject buffer = thisObj.getArrayBuffer();
@@ -343,9 +346,9 @@ public final class TypedArrayPrototypeBuiltins extends JSBuiltinsContainer.Switc
                 argumentsList = new Object[]{buffer, beginByteOffset};
             } else {
                 long relativeEnd = end == Undefined.instance ? srcLength : toInteger(end);
-                long endIndex = negativeEnd.profile(this, relativeEnd < 0) ? Math.max(srcLength + relativeEnd, 0) : Math.min(relativeEnd, srcLength);
+                long endIndex = negativeEnd.profile(profileTarget, relativeEnd < 0) ? Math.max(srcLength + relativeEnd, 0) : Math.min(relativeEnd, srcLength);
                 int newLength;
-                if (smallerEnd.profile(this, endIndex < startIndex)) {
+                if (smallerEnd.profile(profileTarget, endIndex < startIndex)) {
                     newLength = 0;
                 } else {
                     newLength = (int) (endIndex - startIndex);
@@ -403,14 +406,15 @@ public final class TypedArrayPrototypeBuiltins extends JSBuiltinsContainer.Switc
         @Specialization
         protected Object set(JSTypedArrayObject targetObj, Object array, Object offset,
                         @Cached SetTypedArrayNode setTypedArrayNode,
-                        @Cached InlinedBranchProfile errorBranch) {
+                        @Cached InlinedBranchProfile errorBranch,
+                        @Bind Node profileTarget) {
             if (targetObj.getArrayBuffer().isImmutable()) {
-                errorBranch.enter(this);
+                errorBranch.enter(profileTarget);
                 throw Errors.createTypeErrorImmutableBuffer();
             }
             long targetOffset = toInteger(offset);
             if (targetOffset < 0) {
-                errorBranch.enter(this);
+                errorBranch.enter(profileTarget);
                 throw Errors.createRangeError("out of bounds");
             }
             SetTypedArrayNode.checkOutOfBounds(targetObj, getContext(), errorBranch, this);
@@ -427,9 +431,9 @@ public final class TypedArrayPrototypeBuiltins extends JSBuiltinsContainer.Switc
 
     abstract static class SetTypedArrayNode extends JavaScriptBaseNode {
 
-        @Child private InteropLibrary interopLibrary;
-        @Child private JSToNumberNode toNumberNode;
-        @Child private JSToBigIntNode toBigIntNode;
+        @Child private @Nullable InteropLibrary interopLibrary;
+        @Child private @Nullable JSToNumberNode toNumberNode;
+        @Child private @Nullable JSToBigIntNode toBigIntNode;
 
         abstract void execute(JSTypedArrayObject targetObj, Object array, long targetOffset, JSContext context);
 
@@ -439,12 +443,13 @@ public final class TypedArrayPrototypeBuiltins extends JSBuiltinsContainer.Switc
                         @Shared @Cached TypedArrayLengthNode typedArrayLengthNode,
                         @Shared @Cached InlinedBranchProfile errorBranch,
                         @Shared @Cached InlinedConditionProfile sameBufferProf,
-                        @Shared @Cached InlinedConditionProfile isDirectProf) {
+                        @Shared @Cached InlinedConditionProfile isDirectProf,
+                        @Bind Node profileTarget) {
             checkOutOfBounds(array, context, errorBranch, this);
             TypedArray sourceArray = array.getArrayType();
             TypedArray targetArray = targetObj.getArrayType();
-            long sourceLength = typedArrayLengthNode.execute(this, array, context);
-            long targetLength = typedArrayLengthNode.execute(this, targetObj, context);
+            long sourceLength = typedArrayLengthNode.execute(profileTarget, array, context);
+            long targetLength = typedArrayLengthNode.execute(profileTarget, targetObj, context);
 
             rangeCheck(0, sourceLength, targetOffset, targetLength, errorBranch, this);
             int targetOffsetInt = (int) targetOffset;
@@ -459,7 +464,7 @@ public final class TypedArrayPrototypeBuiltins extends JSBuiltinsContainer.Switc
             int targetElementSize = targetArray.bytesPerElement();
             int targetByteIndex = targetByteOffset + targetOffsetInt * targetElementSize;
             int srcByteIndex;
-            if (sameBufferProf.profile(this, hasSameDataBlock(sourceBuffer, targetBuffer))) {
+            if (sameBufferProf.profile(profileTarget, hasSameDataBlock(sourceBuffer, targetBuffer))) {
                 int srcByteLength = sourceLen * sourceElementSize;
                 int targetByteLength = sourceLen * targetElementSize;
 
@@ -496,10 +501,11 @@ public final class TypedArrayPrototypeBuiltins extends JSBuiltinsContainer.Switc
                         @Shared @Cached TypedArrayLengthNode typedArrayLengthNode,
                         @Shared @Cached(parameters = "context") ReadElementNode readElementNode,
                         @Shared @Cached SetBufferElementTypeDispatchNode setBufferElementNode,
-                        @Shared @Cached InlinedBranchProfile errorBranch) {
+                        @Shared @Cached InlinedBranchProfile errorBranch,
+                        @Bind Node profileTarget) {
             TypedArray targetArray = targetObj.getArrayType();
             long sourceLen = JSArray.arrayGetLength(array);
-            long targetLength = typedArrayLengthNode.execute(this, targetObj, context);
+            long targetLength = typedArrayLengthNode.execute(profileTarget, targetObj, context);
             rangeCheck(0, sourceLen, targetOffset, targetLength, errorBranch, this);
             int targetElementSize = targetArray.bytesPerElement();
             int targetBufferByteOffset = targetArray.getOffset(targetObj);
@@ -513,7 +519,7 @@ public final class TypedArrayPrototypeBuiltins extends JSBuiltinsContainer.Switc
                 // IntegerIndexedElementSet
                 Object numValue = isBigInt ? toBigInt(value) : toNumber(value);
                 long targetIndex = targetOffset + i;
-                if (targetIndex < typedArrayLengthNode.execute(this, targetObj, context)) {
+                if (targetIndex < typedArrayLengthNode.execute(profileTarget, targetObj, context)) {
                     int targetBufferIndex = (int) (targetBufferByteOffset + targetIndex * targetElementSize);
                     setBufferElementNode.execute(this, targetBuffer, targetBufferIndex, littleEndian, numValue, targetArrayFactory, null);
                 }
@@ -529,10 +535,11 @@ public final class TypedArrayPrototypeBuiltins extends JSBuiltinsContainer.Switc
                         @Shared @Cached SetBufferElementTypeDispatchNode setBufferElementNode,
                         @Shared @Cached InlinedBranchProfile errorBranch,
                         @Cached JSToObjectNode toObjectNode,
-                        @Cached(parameters = {"context"}) JSGetLengthNode getLengthNode) {
+                        @Cached(parameters = {"context"}) JSGetLengthNode getLengthNode,
+                        @Bind Node profileTarget) {
             assert !(array instanceof JSTypedArrayObject) && !JSArray.isJSFastArray(array);
             TypedArray targetArray = targetObj.getArrayType();
-            long targetLength = typedArrayLengthNode.execute(this, targetObj, context);
+            long targetLength = typedArrayLengthNode.execute(profileTarget, targetObj, context);
             Object src = toObjectNode.execute(array);
             long srcLength = getLengthNode.executeLong(src);
             rangeCheck(0, srcLength, targetOffset, targetLength, errorBranch, this);
@@ -550,7 +557,7 @@ public final class TypedArrayPrototypeBuiltins extends JSBuiltinsContainer.Switc
                 // IntegerIndexedElementSet
                 Object numValue = isBigInt ? toBigInt(value) : toNumber(value);
                 int targetIndex = targetOffsetInt + i;
-                if (targetIndex < typedArrayLengthNode.execute(this, targetObj, context)) {
+                if (targetIndex < typedArrayLengthNode.execute(profileTarget, targetObj, context)) {
                     int targetBufferIndex = targetBufferByteOffset + targetIndex * targetElementSize;
                     setBufferElementNode.execute(this, targetBuffer, targetBufferIndex, littleEndian, numValue, targetArrayFactory, null);
                 }
@@ -632,7 +639,8 @@ public final class TypedArrayPrototypeBuiltins extends JSBuiltinsContainer.Switc
             InteropLibrary lib = interopLibrary;
             if (lib == null) {
                 CompilerDirectives.transferToInterpreterAndInvalidate();
-                interopLibrary = lib = insert(InteropLibrary.getFactory().createDispatched(JSConfig.InteropLibraryLimit));
+                interopLibrary = insert(InteropLibrary.getFactory().createDispatched(JSConfig.InteropLibraryLimit));
+                lib = interopLibrary;
             }
             return lib;
         }
@@ -640,8 +648,8 @@ public final class TypedArrayPrototypeBuiltins extends JSBuiltinsContainer.Switc
 
     abstract static class CopyTypedArrayElementsNode extends JavaScriptBaseNode {
 
-        @Child private InteropLibrary asByteBufferInterop;
-        @Child private InteropLibrary hostInterop;
+        @Child private @Nullable InteropLibrary asByteBufferInterop;
+        @Child private @Nullable InteropLibrary hostInterop;
 
         final void execute(JSArrayBufferObject targetBuffer, JSArrayBufferObject sourceBuffer,
                         int targetByteIndex, int sourceByteIndex, int sourceLength,
@@ -669,7 +677,7 @@ public final class TypedArrayPrototypeBuiltins extends JSBuiltinsContainer.Switc
             reportLoopCount(this, sourceLength);
         }
 
-        private ByteBuffer getByteBufferFromInteropBuffer(JSArrayBufferObject interopBuffer) {
+        private @Nullable ByteBuffer getByteBufferFromInteropBuffer(JSArrayBufferObject interopBuffer) {
             if (asByteBufferInterop == null || hostInterop == null) {
                 CompilerDirectives.transferToInterpreterAndInvalidate();
                 asByteBufferInterop = insert(InteropLibrary.getFactory().createDispatched(1));
@@ -682,8 +690,8 @@ public final class TypedArrayPrototypeBuiltins extends JSBuiltinsContainer.Switc
                         int targetByteIndex, int sourceByteIndex, int sourceLength,
                         int targetElementSize, int sourceElementSize,
                         TypedArray targetType, TypedArray sourceType,
-                        ByteBuffer sourceByteBuffer,
-                        ByteBuffer targetByteBuffer,
+                        @Nullable ByteBuffer sourceByteBuffer,
+                        @Nullable ByteBuffer targetByteBuffer,
                         boolean distinctBuffers);
 
         /**
@@ -912,7 +920,7 @@ public final class TypedArrayPrototypeBuiltins extends JSBuiltinsContainer.Switc
     @GenerateCached(false)
     @ImportStatic({TypedArrayFactory.class})
     public abstract static class GetBufferElementTypeDispatchNode extends JavaScriptBaseNode {
-        public abstract Object execute(Node node, JSArrayBufferObject buffer, int bufferIndex, boolean littleEndian, TypedArrayFactory factory, ByteBuffer sourceByteBuffer);
+        public abstract Object execute(Node node, JSArrayBufferObject buffer, int bufferIndex, boolean littleEndian, TypedArrayFactory factory, @Nullable ByteBuffer sourceByteBuffer);
 
         @Specialization(guards = {"factory == cachedFactory"}, limit = "NUMBER_OF_ELEMENT_TYPES")
         static Object doCached(Node node, JSArrayBufferObject buffer, int bufferIndex, boolean littleEndian,
@@ -930,7 +938,7 @@ public final class TypedArrayPrototypeBuiltins extends JSBuiltinsContainer.Switc
     @GenerateCached(false)
     @ImportStatic({TypedArrayFactory.class})
     public abstract static class SetBufferElementTypeDispatchNode extends JavaScriptBaseNode {
-        public abstract void execute(Node node, JSArrayBufferObject buffer, int bufferIndex, boolean littleEndian, Object value, TypedArrayFactory factory, ByteBuffer targetByteBuffer);
+        public abstract void execute(Node node, JSArrayBufferObject buffer, int bufferIndex, boolean littleEndian, Object value, TypedArrayFactory factory, @Nullable ByteBuffer targetByteBuffer);
 
         @Specialization(guards = {"factory == cachedFactory"}, limit = "NUMBER_OF_ELEMENT_TYPES")
         static void doCached(Node node, JSArrayBufferObject buffer, int bufferIndex, boolean littleEndian, Object value,
@@ -1038,7 +1046,8 @@ public final class TypedArrayPrototypeBuiltins extends JSBuiltinsContainer.Switc
                         @Cached CopyTypedArrayElementsNode copyTypedArrayElements,
                         @Cached InlinedConditionProfile sizeIsZero,
                         @Cached InlinedConditionProfile offsetProfile1,
-                        @Cached InlinedConditionProfile offsetProfile2) {
+                        @Cached InlinedConditionProfile offsetProfile2,
+                        @Bind Node profileTarget) {
             JSTypedArrayObject sourceTypedArray = validateTypedArray(thisObj, false);
             long len = getLength(sourceTypedArray);
             long startPos = begin != Undefined.instance ? JSRuntime.getOffset(toIntegerAsLong.executeLong(begin), len, this, offsetProfile1) : 0;
@@ -1052,7 +1061,7 @@ public final class TypedArrayPrototypeBuiltins extends JSBuiltinsContainer.Switc
 
             long size = startPos <= endPos ? endPos - startPos : 0;
             JSTypedArrayObject resultTypedArray = getArraySpeciesConstructorNode().typedArraySpeciesCreateInWriteMode(sourceTypedArray, JSRuntime.longToIntOrDouble(size));
-            if (sizeIsZero.profile(this, size > 0)) {
+            if (sizeIsZero.profile(profileTarget, size > 0)) {
                 checkOutOfBounds(sourceTypedArray);
                 endPos = Math.min(endPos, getLength(sourceTypedArray));
                 size = startPos <= endPos ? endPos - startPos : 0;
@@ -1132,8 +1141,8 @@ public final class TypedArrayPrototypeBuiltins extends JSBuiltinsContainer.Switc
 
             while (lower != middle) {
                 long upper = len - lower - 1;
-                Object lowerValue = null;
-                Object upperValue = null;
+                Object lowerValue = Undefined.instance;
+                Object upperValue = Undefined.instance;
                 boolean lowerExists = hasProperty(thisObj, lower);
                 if (lowerExists) {
                     lowerValue = read(thisObj, lower);
@@ -1216,10 +1225,11 @@ public final class TypedArrayPrototypeBuiltins extends JSBuiltinsContainer.Switc
         protected final JSTypedArrayObject sortTypedArray(Object thisObj, Object compare,
                         @Cached JSTypedArraySortNode typedArraySortNode,
                         @Cached TypedArrayLengthNode typedArrayLengthNode,
-                        @Cached InlinedConditionProfile isCompareUndefined) {
+                        @Cached InlinedConditionProfile isCompareUndefined,
+                        @Bind Node profileTarget) {
             checkCompareCallableOrUndefined(compare);
             JSTypedArrayObject thisArray = validateTypedArray(thisObj, !toSorted);
-            int len = typedArrayLengthNode.execute(this, thisArray, getContext());
+            int len = typedArrayLengthNode.execute(profileTarget, thisArray, getContext());
 
             JSTypedArrayObject resultArray;
             if (toSorted) {
@@ -1235,7 +1245,7 @@ public final class TypedArrayPrototypeBuiltins extends JSBuiltinsContainer.Switc
                 }
             }
 
-            Comparator<Object> comparator = isCompareUndefined.profile(this, compare == Undefined.instance) ? null : new SortComparator(compare);
+            Comparator<Object> comparator = isCompareUndefined.profile(profileTarget, compare == Undefined.instance) ? null : new SortComparator(compare);
             typedArraySortNode.execute(thisArray, resultArray, len, comparator);
             return resultArray;
         }
@@ -1255,9 +1265,10 @@ public final class TypedArrayPrototypeBuiltins extends JSBuiltinsContainer.Switc
 
         @Specialization
         protected final JSObject doObject(JSTypedArrayObject thisObj,
-                        @Cached InlinedBranchProfile errorBranch) {
+                        @Cached InlinedBranchProfile errorBranch,
+                        @Bind Node profileTarget) {
             if (JSArrayBufferView.isOutOfBounds(thisObj, getContext())) {
-                errorBranch.enter(this);
+                errorBranch.enter(profileTarget);
                 throw Errors.createTypeErrorOutOfBoundsTypedArray();
             }
             return createArrayIterator(thisObj);
@@ -1282,12 +1293,13 @@ public final class TypedArrayPrototypeBuiltins extends JSBuiltinsContainer.Switc
 
         @Specialization(guards = {"!isOutOfBounds(typedArray, getContext())"})
         protected final int doTypedArray(JSTypedArrayObject typedArray,
-                        @Cached TypedArrayLengthNode typedArrayLengthNode) {
+                        @Cached TypedArrayLengthNode typedArrayLengthNode,
+                        @Bind Node profileTarget) {
             switch (getter) {
                 case length:
-                    return typedArrayLengthNode.execute(this, typedArray, getContext());
+                    return typedArrayLengthNode.execute(profileTarget, typedArray, getContext());
                 case byteLength:
-                    return typedArrayLengthNode.execute(this, typedArray, getContext()) << typedArray.getArrayType().bytesPerElementShift();
+                    return typedArrayLengthNode.execute(profileTarget, typedArray, getContext()) << typedArray.getArrayType().bytesPerElementShift();
                 case byteOffset:
                     return typedArray.getByteOffset();
                 default:

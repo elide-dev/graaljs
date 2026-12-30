@@ -41,6 +41,7 @@
 package com.oracle.truffle.js.nodes.array;
 
 import com.oracle.truffle.api.CompilerDirectives.TruffleBoundary;
+import com.oracle.truffle.api.TruffleSafepoint;
 import com.oracle.truffle.api.dsl.Bind;
 import com.oracle.truffle.api.dsl.Cached;
 import com.oracle.truffle.api.dsl.Cached.Shared;
@@ -110,9 +111,10 @@ public abstract class JSArrayFirstElementIndexNode extends JSArrayElementIndexNo
     public long doWithHolesUncached(JSDynamicObject object, long length, @SuppressWarnings("unused") boolean isArray,
                     @Cached("create(context)") @Shared JSArrayNextElementIndexNode nextElementIndexNode,
                     @Cached @Shared InlinedConditionProfile isZero,
-                    @Cached @Shared InlinedExactClassProfile arrayTypeProfile) {
+                    @Cached @Shared InlinedExactClassProfile arrayTypeProfile,
+                    @Bind Node profileTarget) {
         assert isSupportedArray(object);
-        ScriptArray array = arrayTypeProfile.profile(this, getArrayType(object));
+        ScriptArray array = arrayTypeProfile.profile(profileTarget, getArrayType(object));
         return holesArrayImpl(object, length, array, this, nextElementIndexNode, isZero);
     }
 
@@ -129,6 +131,7 @@ public abstract class JSArrayFirstElementIndexNode extends JSArrayElementIndexNo
         // object itself might have larger indices in the shape
         JSDynamicObject prototype = object;
         while (prototype != Null.instance) {
+            TruffleSafepoint.poll(this);
             long firstProtoIndex = nextElementIndexNode.executeLong(prototype, -1, length);
             if (firstProtoIndex == 0) {
                 return 0;

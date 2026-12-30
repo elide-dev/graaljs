@@ -44,8 +44,12 @@ import static com.oracle.truffle.js.runtime.util.TemporalConstants.OFFSET;
 import static com.oracle.truffle.js.runtime.util.TemporalConstants.RELATIVE_TO;
 import static com.oracle.truffle.js.runtime.util.TemporalConstants.TIME_ZONE;
 
+import org.jspecify.annotations.Nullable;
+
+import com.oracle.truffle.api.dsl.Bind;
 import com.oracle.truffle.api.dsl.Cached;
 import com.oracle.truffle.api.dsl.Specialization;
+import com.oracle.truffle.api.nodes.Node;
 import com.oracle.truffle.api.profiles.InlinedBranchProfile;
 import com.oracle.truffle.api.profiles.InlinedConditionProfile;
 import com.oracle.truffle.api.strings.TruffleString;
@@ -89,8 +93,8 @@ public abstract class ToRelativeTemporalObjectNode extends JavaScriptBaseNode {
     }
 
     public record Result(
-                    JSTemporalPlainDateObject plainRelativeTo,
-                    JSTemporalZonedDateTimeObject zonedRelativeTo) {
+                    @Nullable JSTemporalPlainDateObject plainRelativeTo,
+                    @Nullable JSTemporalZonedDateTimeObject zonedRelativeTo) {
     }
 
     public abstract Result execute(JSDynamicObject options);
@@ -109,9 +113,10 @@ public abstract class ToRelativeTemporalObjectNode extends JavaScriptBaseNode {
                     @Cached ToTemporalTimeZoneIdentifierNode toTimeZoneIdentifier,
                     @Cached GetTemporalCalendarIdentifierWithISODefaultNode getTemporalCalendarWithISODefaultNode,
                     @Cached TruffleString.ToJavaStringNode toJavaString,
-                    @Cached TruffleString.FromJavaStringNode fromJavaString) {
+                    @Cached TruffleString.FromJavaStringNode fromJavaString,
+                    @Bind Node profileTarget) {
         Object value = getRelativeToNode.getValue(options);
-        if (valueIsUndefined.profile(this, value == Undefined.instance)) {
+        if (valueIsUndefined.profile(profileTarget, value == Undefined.instance)) {
             return none();
         }
         JSTemporalDateTimeRecord result;
@@ -123,14 +128,14 @@ public abstract class ToRelativeTemporalObjectNode extends JavaScriptBaseNode {
         JSContext ctx = getLanguage().getJSContext();
         JSRealm realm = getRealm();
         if (value instanceof JSTemporalPlainDateObject plainDate) {
-            valueIsPlainDate.enter(this);
+            valueIsPlainDate.enter(profileTarget);
             return plainDate(plainDate);
         } else if (value instanceof JSTemporalZonedDateTimeObject zonedDateTime) {
-            valueIsZonedDateTime.enter(this);
+            valueIsZonedDateTime.enter(profileTarget);
             return zonedDateTime(zonedDateTime);
         }
-        if (valueIsObject.profile(this, isObjectNode.executeBoolean(value))) {
-            if (valueIsPlainDateTime.profile(this, value instanceof JSTemporalPlainDateTimeObject)) {
+        if (valueIsObject.profile(profileTarget, isObjectNode.executeBoolean(value))) {
+            if (valueIsPlainDateTime.profile(profileTarget, value instanceof JSTemporalPlainDateTimeObject)) {
                 JSTemporalPlainDateTimeObject pd = (JSTemporalPlainDateTimeObject) value;
                 return plainDate(JSTemporalPlainDate.create(ctx, realm, pd.getYear(), pd.getMonth(), pd.getDay(), pd.getCalendar(), this, errorBranch));
             }
@@ -165,6 +170,9 @@ public abstract class ToRelativeTemporalObjectNode extends JavaScriptBaseNode {
             matchBehaviour = TemporalUtil.MatchBehaviour.MATCH_MINUTES;
             if (offsetString != null) {
                 JSTemporalParserRecord rec = TemporalUtil.parseTimeZoneOffsetStringHelper((TruffleString) offsetString);
+                if (rec == null) {
+                    throw Errors.createRangeError("TemporalTimeZoneNumericUTCOffset expected");
+                }
                 if (rec.hasOffsetSecond()) {
                     matchBehaviour = TemporalUtil.MatchBehaviour.MATCH_EXACTLY;
                 }
@@ -177,12 +185,13 @@ public abstract class ToRelativeTemporalObjectNode extends JavaScriptBaseNode {
                 calendar = Strings.fromJavaString(fromJavaString, IntlUtil.canonicalizeCalendar(calendarJLS));
             }
         } else {
-            errorBranch.enter(this);
+            errorBranch.enter(profileTarget);
             throw Errors.createTypeErrorNotAString(value);
         }
-        if (timeZoneAvailable.profile(this, timeZone != null)) {
+        if (timeZoneAvailable.profile(profileTarget, timeZone != null)) {
             long offsetNs;
             if (offsetBehaviour == TemporalUtil.OffsetBehaviour.OPTION) {
+                assert offsetString != null;
                 offsetNs = TemporalUtil.parseTimeZoneOffsetString((TruffleString) offsetString);
             } else {
                 offsetNs = 0;

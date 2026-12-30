@@ -42,6 +42,8 @@ package com.oracle.truffle.js.nodes.cast;
 
 import java.util.Set;
 
+import org.jspecify.annotations.Nullable;
+
 import com.oracle.truffle.api.HostCompilerDirectives.InliningCutoff;
 import com.oracle.truffle.api.bytecode.OperationProxy;
 import com.oracle.truffle.api.dsl.Bind;
@@ -328,16 +330,16 @@ public abstract class JSToInt32Node extends JavaScriptBaseNode {
 
         @Override
         protected JavaScriptNode copyUninitialized(Set<Class<? extends Tag>> materializedTags) {
-            return JSToInt32UnaryNodeGen.create(cloneUninitialized(getOperand(), materializedTags), bitwiseOr);
+            return JSToInt32UnaryNodeGen.create(cloneUninitializedOptional(getOperand(), materializedTags), bitwiseOr);
         }
 
         @Override
-        public String expressionToString() {
-            return getOperand().expressionToString();
+        public @Nullable String expressionToString() {
+            return getRequiredOperand().expressionToString();
         }
 
         @Override
-        public Object getNodeObject() {
+        public @Nullable Object getNodeObject() {
             return isBitwiseOr() ? super.getNodeObject() : null;
         }
     }

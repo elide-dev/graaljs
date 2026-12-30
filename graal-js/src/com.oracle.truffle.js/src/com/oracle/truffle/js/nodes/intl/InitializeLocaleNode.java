@@ -44,9 +44,12 @@ import java.util.Locale;
 import java.util.MissingResourceException;
 
 import com.oracle.truffle.api.CompilerDirectives.TruffleBoundary;
+import com.oracle.truffle.api.dsl.Bind;
 import com.oracle.truffle.api.dsl.Cached;
+import com.oracle.truffle.api.dsl.Cached.Shared;
 import com.oracle.truffle.api.dsl.Specialization;
-import com.oracle.truffle.api.profiles.BranchProfile;
+import com.oracle.truffle.api.nodes.Node;
+import com.oracle.truffle.api.profiles.InlinedBranchProfile;
 import com.oracle.truffle.api.strings.TruffleString;
 import com.oracle.truffle.js.nodes.JavaScriptBaseNode;
 import com.oracle.truffle.js.nodes.cast.JSToStringNode;
@@ -80,7 +83,6 @@ public abstract class InitializeLocaleNode extends JavaScriptBaseNode {
     @Child GetStringOptionNode getCaseFirstOption;
     @Child GetBooleanOptionNode getNumericOption;
     @Child GetStringOptionNode getNumberingSystemOption;
-    private final BranchProfile errorBranch = BranchProfile.create();
 
     protected InitializeLocaleNode(JSContext context) {
         this.coerceOptionsToObjectNode = CoerceOptionsToObjectNodeGen.create(context);
@@ -104,55 +106,61 @@ public abstract class InitializeLocaleNode extends JavaScriptBaseNode {
     }
 
     @Specialization
-    public JSLocaleObject initializeLocaleUsingString(JSLocaleObject localeObject, TruffleString tagArg, Object optionsArg) {
-        return initializeLocaleUsingJString(localeObject, Strings.toJavaString(tagArg), optionsArg);
+    public JSLocaleObject initializeLocaleUsingString(JSLocaleObject localeObject, TruffleString tagArg, Object optionsArg,
+                    @Bind Node profileTarget,
+                    @Cached @Shared("errorBranch") InlinedBranchProfile errorBranch) {
+        return initializeLocaleUsingJString(localeObject, Strings.toJavaString(tagArg), optionsArg, profileTarget, errorBranch);
     }
 
-    private JSLocaleObject initializeLocaleUsingJString(JSLocaleObject localeObject, String tagArg, Object optionsArg) {
+    private JSLocaleObject initializeLocaleUsingJString(JSLocaleObject localeObject, String tagArg, Object optionsArg, Node profileTarget, InlinedBranchProfile errorBranch) {
         try {
             Object options = coerceOptionsToObjectNode.execute(optionsArg);
             String tag = IntlUtil.validateAndCanonicalizeLanguageTag(tagArg);
             tag = updateLanguageId(tag, options);
             String optCalendar = getCalendarOption.executeValue(options);
             if (optCalendar != null) {
-                IntlUtil.validateUnicodeLocaleIdentifierType(optCalendar, errorBranch);
+                IntlUtil.validateUnicodeLocaleIdentifierType(optCalendar, profileTarget, errorBranch);
             }
             String optCollation = getCollationOption.executeValue(options);
             if (optCollation != null) {
-                IntlUtil.validateUnicodeLocaleIdentifierType(optCollation, errorBranch);
+                IntlUtil.validateUnicodeLocaleIdentifierType(optCollation, profileTarget, errorBranch);
             }
             String optFirstDayOfWeek = getFirstDayOfWeekOption.executeValue(options);
             if (optFirstDayOfWeek != null) {
                 optFirstDayOfWeek = weekDayToString(optFirstDayOfWeek);
-                IntlUtil.validateUnicodeLocaleIdentifierType(optFirstDayOfWeek, errorBranch);
+                IntlUtil.validateUnicodeLocaleIdentifierType(optFirstDayOfWeek, profileTarget, errorBranch);
             }
             String optHourCycle = getHourCycleOption.executeValue(options);
             String optCaseFirst = getCaseFirstOption.executeValue(options);
             Boolean optNumeric = getNumericOption.executeValue(options);
             String optNumberingSystem = getNumberingSystemOption.executeValue(options);
             if (optNumberingSystem != null) {
-                IntlUtil.validateUnicodeLocaleIdentifierType(optNumberingSystem, errorBranch);
+                IntlUtil.validateUnicodeLocaleIdentifierType(optNumberingSystem, profileTarget, errorBranch);
             }
             Locale locale = applyUnicodeExtensionToTag(tag, optCalendar, optCollation, optFirstDayOfWeek, optHourCycle, optCaseFirst, optNumeric, optNumberingSystem);
             JSLocale.InternalState state = localeObject.getInternalState();
             JSLocale.setupInternalState(state, locale);
         } catch (MissingResourceException e) {
-            errorBranch.enter();
+            errorBranch.enter(profileTarget);
             throw Errors.createICU4JDataError(e);
         }
         return localeObject;
     }
 
     @Specialization
-    public JSLocaleObject initializeLocaleUsingLocale(JSLocaleObject localeObject, JSLocaleObject tagArg, Object optionsArg) {
+    public JSLocaleObject initializeLocaleUsingLocale(JSLocaleObject localeObject, JSLocaleObject tagArg, Object optionsArg,
+                    @Bind Node profileTarget,
+                    @Cached @Shared("errorBranch") InlinedBranchProfile errorBranch) {
         JSLocale.InternalState state = tagArg.getInternalState();
-        return initializeLocaleUsingJString(localeObject, state.getLocale(), optionsArg);
+        return initializeLocaleUsingJString(localeObject, state.getLocale(), optionsArg, profileTarget, errorBranch);
     }
 
     @Specialization(guards = {"!isJSLocale(tagArg)"})
     public JSLocaleObject initializeLocaleUsingObject(JSLocaleObject localeObject, JSObject tagArg, Object optionsArg,
-                    @Cached JSToStringNode toStringNode) {
-        return initializeLocaleUsingString(localeObject, toStringNode.executeString(tagArg), optionsArg);
+                    @Cached JSToStringNode toStringNode,
+                    @Bind Node profileTarget,
+                    @Cached @Shared("errorBranch") InlinedBranchProfile errorBranch) {
+        return initializeLocaleUsingString(localeObject, toStringNode.executeString(tagArg), optionsArg, profileTarget, errorBranch);
     }
 
     @Specialization(guards = {"!isJSObject(tagArg)", "!isString(tagArg)"})

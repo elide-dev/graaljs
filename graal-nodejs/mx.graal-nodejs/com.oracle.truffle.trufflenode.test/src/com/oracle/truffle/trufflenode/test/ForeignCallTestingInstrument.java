@@ -40,6 +40,7 @@
  */
 package com.oracle.truffle.trufflenode.test;
 
+import com.oracle.truffle.api.CompilerDirectives;
 import com.oracle.truffle.api.Option;
 import com.oracle.truffle.api.TruffleContext;
 import com.oracle.truffle.api.frame.VirtualFrame;
@@ -48,6 +49,7 @@ import com.oracle.truffle.api.instrumentation.ExecutionEventNode;
 import com.oracle.truffle.api.instrumentation.SourceSectionFilter;
 import com.oracle.truffle.api.instrumentation.StandardTags;
 import com.oracle.truffle.api.instrumentation.TruffleInstrument;
+import com.oracle.truffle.api.interop.InteropException;
 import com.oracle.truffle.api.interop.InteropLibrary;
 import com.oracle.truffle.api.interop.UnknownIdentifierException;
 import com.oracle.truffle.api.interop.UnsupportedMessageException;
@@ -57,12 +59,13 @@ import com.oracle.truffle.js.nodes.instrumentation.JSTags;
 import org.graalvm.options.OptionCategory;
 import org.graalvm.options.OptionDescriptors;
 import org.graalvm.options.OptionKey;
+import org.jspecify.annotations.Nullable;
 
 @Option.Group(ForeignCallTestingInstrument.ID)
 @TruffleInstrument.Registration(id = ForeignCallTestingInstrument.ID, name = "Test Instrument", services = {ForeignCallTestingInstrument.class})
 public class ForeignCallTestingInstrument extends TruffleInstrument implements ContextsListener {
     static final String ID = "testing-agent";
-    private TruffleInstrument.Env env;
+    private TruffleInstrument.@Nullable Env env;
 
     public ForeignCallTestingInstrument() {
         super();
@@ -97,13 +100,13 @@ public class ForeignCallTestingInstrument extends TruffleInstrument implements C
                  * affect the application's execution semantics.
                  */
                 try {
-                    InteropLibrary interopLibrary = InteropLibrary.getUncached();
-                    if (interopLibrary.isMemberReadable(env.getPolyglotBindings(), "emptyFunction")) {
-                        Object func = interopLibrary.readMember(env.getPolyglotBindings(), "emptyFunction");
+                    Object bindings = environment.getPolyglotBindings();
+                    if (dispatch.isMemberReadable(bindings, "emptyFunction")) {
+                        Object func = dispatch.readMember(bindings, "emptyFunction");
                         dispatch.execute(func);
                     }
-                } catch (Exception e) {
-                    throw new AssertionError(e);
+                } catch (InteropException e) {
+                    throw CompilerDirectives.shouldNotReachHere(e);
                 }
             }
         });
@@ -114,6 +117,7 @@ public class ForeignCallTestingInstrument extends TruffleInstrument implements C
         // Leak a global value that can be used by tests to assert that the instrumentation agent is
         // enabled.
         try {
+            assert env != null;
             InteropLibrary.getUncached().writeMember(env.getPolyglotBindings(), "testingControlValue", 42);
         } catch (UnsupportedMessageException | UnknownIdentifierException | UnsupportedTypeException e) {
             throw new AssertionError(e);

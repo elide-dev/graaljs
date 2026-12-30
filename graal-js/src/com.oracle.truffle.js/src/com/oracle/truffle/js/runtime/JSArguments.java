@@ -40,6 +40,8 @@
  */
 package com.oracle.truffle.js.runtime;
 
+import org.jspecify.annotations.Nullable;
+
 import com.oracle.truffle.api.frame.MaterializedFrame;
 import com.oracle.truffle.js.runtime.builtins.JSFunctionObject;
 import com.oracle.truffle.js.runtime.objects.Completion;
@@ -64,7 +66,10 @@ public final class JSArguments {
     }
 
     static Object[] createNullArguments() {
-        return createZeroArg(Null.instance, null);
+        // The sentinel frame has no associated function.
+        Object[] arguments = new Object[RUNTIME_ARGUMENT_COUNT];
+        arguments[THIS_OBJECT_INDEX] = Null.instance;
+        return arguments;
     }
 
     // Fixed-arity calls build only the frame arguments. An Object[] argument still selects
@@ -81,7 +86,7 @@ public final class JSArguments {
         return new Object[]{target, function, arg0, arg1};
     }
 
-    public static Object[] create(Object target, Object function, Object arg0, Object arg1, Object arg2) {
+    public static Object[] create(Object target, Object function, Object arg0, Object arg1, @Nullable Object arg2) {
         return new Object[]{target, function, arg0, arg1, arg2};
     }
 
@@ -182,7 +187,7 @@ public final class JSArguments {
         return arguments[NEW_TARGET_INDEX];
     }
 
-    public static Object[] createResumeArguments(Object executionContext, Object generatorOrPromiseCapability, Completion.Type completionType, Object completionValue) {
+    public static Object[] createResumeArguments(Object executionContext, @Nullable Object generatorOrPromiseCapability, Completion.Type completionType, @Nullable Object completionValue) {
         MaterializedFrame contextFrame = JSFrameUtil.castMaterializedFrame(executionContext);
         Object[] arguments = contextFrame.getArguments();
         return new Object[]{arguments[0], arguments[1], contextFrame, generatorOrPromiseCapability, completionType, completionValue};

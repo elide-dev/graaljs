@@ -51,6 +51,7 @@ import java.util.HashMap;
 import java.util.Iterator;
 import java.util.List;
 import java.util.Map;
+import java.util.Objects;
 import java.util.Set;
 import java.util.stream.Collectors;
 import java.util.stream.IntStream;
@@ -60,6 +61,7 @@ import org.graalvm.polyglot.HostAccess;
 import org.graalvm.polyglot.Value;
 import org.graalvm.polyglot.proxy.ProxyArray;
 import org.graalvm.polyglot.proxy.ProxyObject;
+import org.jspecify.annotations.Nullable;
 import org.junit.Test;
 
 import com.oracle.truffle.js.runtime.JSContextOptions;
@@ -204,7 +206,7 @@ public class InteropArrayTest {
     private static final String JS_ARRAY_STRING = Arrays.toString(JAVA_ARRAY);
 
     public static class ToBePassedToJS {
-        private List<?> list;
+        private @Nullable List<?> list;
 
         @HostAccess.Export
         public void methodWithListArgument(List<?> argList) {
@@ -286,7 +288,7 @@ public class InteropArrayTest {
             ToBePassedToJS objectFromJava = new ToBePassedToJS();
             bindings.putMember("objectFromJava", objectFromJava);
             context.eval(ID, "objectFromJava." + methodName + "(" + JS_ARRAY_STRING + ")");
-            assertEquals(JAVA_ARRAY.length, objectFromJava.list.size());
+            assertEquals(JAVA_ARRAY.length, Objects.requireNonNull(objectFromJava.list).size());
             assertEquals(JS_ARRAY_STRING, Arrays.toString(objectFromJava.list.toArray()));
         }
     }
@@ -528,7 +530,7 @@ public class InteropArrayTest {
         }
 
         @Override
-        public Object get(long index) {
+        public @Nullable Object get(long index) {
             if (index == at) {
                 at++;
                 return it.next();

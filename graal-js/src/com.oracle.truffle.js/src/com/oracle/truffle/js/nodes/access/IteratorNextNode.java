@@ -40,10 +40,14 @@
  */
 package com.oracle.truffle.js.nodes.access;
 
+import org.jspecify.annotations.Nullable;
+
+import com.oracle.truffle.api.dsl.Bind;
 import com.oracle.truffle.api.dsl.Cached;
 import com.oracle.truffle.api.dsl.GenerateUncached;
 import com.oracle.truffle.api.dsl.NeverDefault;
 import com.oracle.truffle.api.dsl.Specialization;
+import com.oracle.truffle.api.nodes.Node;
 import com.oracle.truffle.api.profiles.InlinedBranchProfile;
 import com.oracle.truffle.js.nodes.JavaScriptBaseNode;
 import com.oracle.truffle.js.nodes.function.JSFunctionCallNode;
@@ -68,20 +72,21 @@ public abstract class IteratorNextNode extends JavaScriptBaseNode {
         return execute(iteratorRecord, null, false);
     }
 
-    protected abstract Object execute(IteratorRecord iteratorRecord, Object value, boolean passValue);
+    protected abstract Object execute(IteratorRecord iteratorRecord, @Nullable Object value, boolean passValue);
 
     @Specialization
     protected final Object iteratorNext(IteratorRecord iteratorRecord, Object value, boolean passValue,
                     @Cached(value = "createCall()", uncached = "getUncachedCall()") JSFunctionCallNode methodCallNode,
                     @Cached IsObjectNode isObjectNode,
-                    @Cached InlinedBranchProfile errorBranch) {
+                    @Cached InlinedBranchProfile errorBranch,
+                    @Bind Node profileTarget) {
         Object nextMethod = iteratorRecord.getNextMethod();
         Object iterator = iteratorRecord.getIterator();
         Object result = methodCallNode.executeCall(passValue
                         ? JSArguments.createOneArg(iterator, nextMethod, value)
                         : JSArguments.createZeroArg(iterator, nextMethod));
         if (!isObjectNode.executeBoolean(result)) {
-            errorBranch.enter(this);
+            errorBranch.enter(profileTarget);
             throw Errors.createTypeErrorIteratorResultNotObject(result, this);
         }
         return result;
@@ -92,6 +97,8 @@ public abstract class IteratorNextNode extends JavaScriptBaseNode {
         return IteratorNextNodeGen.create();
     }
 
+    // Factory for explicit uncached use by callers without an AST.
+    @SuppressWarnings("TruffleUncachedOnFastPath")
     @NeverDefault
     public static IteratorNextNode getUncached() {
         return IteratorNextNodeGen.getUncached();

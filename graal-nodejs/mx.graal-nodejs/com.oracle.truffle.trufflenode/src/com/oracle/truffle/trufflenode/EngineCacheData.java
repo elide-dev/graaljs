@@ -46,6 +46,8 @@ import java.util.Map;
 import java.util.concurrent.ConcurrentHashMap;
 import java.util.function.Function;
 
+import org.jspecify.annotations.Nullable;
+
 import com.oracle.truffle.api.CompilerAsserts;
 import com.oracle.truffle.api.strings.TruffleString;
 import com.oracle.truffle.js.runtime.JSConfig;
@@ -140,13 +142,13 @@ public final class EngineCacheData {
     static class SingletonSymbolUsageDescriptor {
 
         private final Symbol singleton;
-        private Object symbolUsageMarker;
+        private @Nullable Object symbolUsageMarker;
 
         SingletonSymbolUsageDescriptor(Symbol symbol) {
             this.singleton = symbol;
         }
 
-        public Symbol tryUsingSingleton(JSContext context) {
+        public @Nullable Symbol tryUsingSingleton(JSContext context) {
             Object currentMarker = context.getSymbolUsageMarker();
             if (symbolUsageMarker != currentMarker) {
                 symbolUsageMarker = currentMarker;

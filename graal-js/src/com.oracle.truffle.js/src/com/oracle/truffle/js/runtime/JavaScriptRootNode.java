@@ -42,6 +42,8 @@ package com.oracle.truffle.js.runtime;
 
 import java.util.List;
 
+import org.jspecify.annotations.Nullable;
+
 import com.oracle.truffle.api.CompilerDirectives;
 import com.oracle.truffle.api.CompilerDirectives.CompilationFinal;
 import com.oracle.truffle.api.TruffleStackTraceElement;
@@ -73,12 +75,12 @@ public abstract class JavaScriptRootNode extends RootNode {
         this(lang, sourceSection, null);
     }
 
-    protected JavaScriptRootNode(JavaScriptLanguage lang, SourceSection sourceSection, FrameDescriptor frameDescriptor) {
+    protected JavaScriptRootNode(@Nullable JavaScriptLanguage lang, @Nullable SourceSection sourceSection, @Nullable FrameDescriptor frameDescriptor) {
         super(lang, substituteNullWithSharedEmptyFrameDescriptor(frameDescriptor));
         this.sourceSection = (sourceSection == null) ? JSFunction.BUILTIN_SOURCE_SECTION : sourceSection;
     }
 
-    private static FrameDescriptor substituteNullWithSharedEmptyFrameDescriptor(FrameDescriptor frameDescriptor) {
+    private static FrameDescriptor substituteNullWithSharedEmptyFrameDescriptor(@Nullable FrameDescriptor frameDescriptor) {
         return frameDescriptor == null ? SHARED_EMPTY_FRAMEDESCRIPTOR : frameDescriptor;
     }
 
@@ -149,7 +151,6 @@ public abstract class JavaScriptRootNode extends RootNode {
         return JSRealm.get(this);
     }
 
-    @SuppressWarnings("all")
     protected final JavaScriptLanguage getLanguage() {
         return JavaScriptLanguage.get(this);
     }

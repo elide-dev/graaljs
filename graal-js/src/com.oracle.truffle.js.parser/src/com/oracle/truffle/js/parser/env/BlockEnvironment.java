@@ -45,6 +45,8 @@ import java.util.List;
 import java.util.Map;
 import java.util.Objects;
 
+import org.jspecify.annotations.Nullable;
+
 import com.oracle.js.parser.ir.Scope;
 import com.oracle.js.parser.ir.Symbol;
 import com.oracle.truffle.api.frame.FrameSlotKind;
@@ -58,12 +60,12 @@ import com.oracle.truffle.js.runtime.util.DebugCounter;
 
 public final class BlockEnvironment extends Environment {
 
-    private final JSFrameDescriptor blockFrameDescriptor;
-    private final JSFrameSlot parentSlot;
+    private final @Nullable JSFrameDescriptor blockFrameDescriptor;
+    private final @Nullable JSFrameSlot parentSlot;
     private final int scopeLevel;
     private final boolean isFunctionBlock;
-    private final Scope scope;
-    private final JSFrameSlot blockScopeSlot;
+    private final @Nullable Scope scope;
+    private final @Nullable JSFrameSlot blockScopeSlot;
     private int frameStart = -1;
     private int frameEnd = -1;
     private final List<JSFrameSlot> bytecodeSlots = new ArrayList<>();
@@ -71,7 +73,7 @@ public final class BlockEnvironment extends Environment {
     private static final DebugCounter reifiedScopes = DebugCounter.create("Reified scopes");
     private static final DebugCounter virtualScopes = DebugCounter.create("Virtual scopes");
 
-    public BlockEnvironment(Environment parent, NodeFactory factory, JSContext context, Scope blockScope) {
+    public BlockEnvironment(Environment parent, NodeFactory factory, JSContext context, @Nullable Scope blockScope) {
         super(parent, factory, context);
         this.isFunctionBlock = blockScope != null && (blockScope.isFunctionTopScope() || blockScope.isEvalScope());
         this.scope = blockScope;
@@ -90,7 +92,7 @@ public final class BlockEnvironment extends Environment {
         }
     }
 
-    public static boolean isScopeCaptured(Scope blockScope) {
+    public static boolean isScopeCaptured(@Nullable Scope blockScope) {
         return blockScope == null || blockScope.hasClosures() || blockScope.hasNestedEval() || blockScope.isClassHeadScope() || blockScope.isModuleScope();
     }
 
@@ -99,7 +101,7 @@ public final class BlockEnvironment extends Environment {
     }
 
     @Override
-    public JSFrameSlot findBlockFrameSlot(Object name) {
+    public @Nullable JSFrameSlot findBlockFrameSlot(Object name) {
         if (!hasScopeFrame()) {
             return null;
         }
@@ -125,7 +127,7 @@ public final class BlockEnvironment extends Environment {
         }
     }
 
-    public JSFrameSlot getParentSlot() {
+    public @Nullable JSFrameSlot getParentSlot() {
         return parentSlot;
     }
 
@@ -140,7 +142,7 @@ public final class BlockEnvironment extends Environment {
     }
 
     @Override
-    public JSFrameSlot getCurrentBlockScopeSlot() {
+    public @Nullable JSFrameSlot getCurrentBlockScopeSlot() {
         return blockScopeSlot;
     }
 
@@ -200,7 +202,7 @@ public final class BlockEnvironment extends Environment {
     }
 
     @Override
-    public Scope getScope() {
+    public @Nullable Scope getScope() {
         return scope;
     }
 

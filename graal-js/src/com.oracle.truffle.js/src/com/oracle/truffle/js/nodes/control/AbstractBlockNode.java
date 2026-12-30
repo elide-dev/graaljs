@@ -43,6 +43,8 @@ package com.oracle.truffle.js.nodes.control;
 import java.util.ArrayList;
 import java.util.Arrays;
 
+import com.oracle.truffle.api.CompilerAsserts;
+import com.oracle.truffle.api.CompilerDirectives.TruffleBoundary;
 import com.oracle.truffle.api.frame.VirtualFrame;
 import com.oracle.truffle.api.nodes.ExplodeLoop;
 import com.oracle.truffle.js.nodes.JSNodeUtil;
@@ -68,6 +70,7 @@ public abstract class AbstractBlockNode extends StatementNode implements Sequenc
     @Override
     public void executeVoid(VirtualFrame frame) {
         JavaScriptNode[] stmts = statements;
+        CompilerAsserts.partialEvaluationConstant(stmts);
         for (int i = 0; i < stmts.length; ++i) {
             stmts[i].executeVoid(frame);
         }
@@ -78,6 +81,7 @@ public abstract class AbstractBlockNode extends StatementNode implements Sequenc
     public Object execute(VirtualFrame frame) {
         JavaScriptNode[] stmts = statements;
         int last = stmts.length - 1;
+        CompilerAsserts.partialEvaluationConstant(last);
         for (int i = 0; i < last; ++i) {
             stmts[i].executeVoid(frame);
         }
@@ -112,7 +116,7 @@ public abstract class AbstractBlockNode extends StatementNode implements Sequenc
                 } else if (statement instanceof DiscardResultNode) {
                     DiscardResultNode voidNode = (DiscardResultNode) statement;
                     filteredStatements.add(voidNode.getOperand());
-                    transferSourceSectionAndTags(statement, voidNode.getOperand());
+                    transferSourceSectionAndTags(statement, voidNode.getRequiredOperand());
                 } else {
                     assert statement instanceof EmptyNode || statement instanceof JSConstantUndefinedNode;
                 }
@@ -151,6 +155,7 @@ public abstract class AbstractBlockNode extends StatementNode implements Sequenc
         }
     }
 
+    @TruffleBoundary
     protected static ArrayList<JavaScriptNode> newListFromRange(JavaScriptNode[] statements, int from, int to) {
         return new ArrayList<>(Arrays.asList(statements).subList(from, to));
     }

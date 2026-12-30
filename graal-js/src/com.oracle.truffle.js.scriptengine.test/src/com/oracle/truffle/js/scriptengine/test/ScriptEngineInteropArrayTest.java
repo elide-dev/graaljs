@@ -45,6 +45,7 @@ import static org.junit.Assert.assertTrue;
 
 import java.util.Arrays;
 import java.util.List;
+import java.util.Objects;
 import java.util.stream.Collectors;
 
 import javax.script.Bindings;
@@ -53,6 +54,7 @@ import javax.script.ScriptException;
 
 import org.graalvm.polyglot.Engine;
 import org.graalvm.polyglot.HostAccess;
+import org.jspecify.annotations.Nullable;
 import org.junit.Test;
 
 import com.oracle.truffle.js.scriptengine.GraalJSScriptEngine;
@@ -67,7 +69,7 @@ public class ScriptEngineInteropArrayTest {
     private static final String JS_ARRAY_STRING = Arrays.toString(JAVA_ARRAY);
 
     public static class ToBePassedToJS {
-        private List<?> list;
+        private @Nullable List<?> list;
 
         @HostAccess.Export
         public void methodWithListArgument(List<?> argList) {
@@ -142,7 +144,7 @@ public class ScriptEngineInteropArrayTest {
             ToBePassedToJS objectFromJava = new ToBePassedToJS();
             bindings.put("objectFromJava", objectFromJava);
             graalJSScriptEngine.eval("objectFromJava." + methodName + "(" + JS_ARRAY_STRING + ")");
-            assertEquals(JAVA_ARRAY.length, objectFromJava.list.size());
+            assertEquals(JAVA_ARRAY.length, Objects.requireNonNull(objectFromJava.list).size());
             assertEquals(JS_ARRAY_STRING, Arrays.toString(objectFromJava.list.toArray()));
         }
     }

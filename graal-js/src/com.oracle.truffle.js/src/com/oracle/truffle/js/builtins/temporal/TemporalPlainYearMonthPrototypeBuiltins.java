@@ -104,6 +104,7 @@ import com.oracle.truffle.js.runtime.util.TemporalUtil.ShowCalendar;
 import com.oracle.truffle.js.runtime.util.TemporalUtil.Unit;
 import com.oracle.truffle.js.runtime.util.TemporalUtil.UnitGroup;
 import org.graalvm.shadowed.com.ibm.icu.util.Calendar;
+import org.jspecify.annotations.Nullable;
 
 public class TemporalPlainYearMonthPrototypeBuiltins extends JSBuiltinsContainer.SwitchEnum<TemporalPlainYearMonthPrototypeBuiltins.TemporalPlainYearMonthPrototype> {
 
@@ -158,7 +159,7 @@ public class TemporalPlainYearMonthPrototypeBuiltins extends JSBuiltinsContainer
     }
 
     @Override
-    protected Object createNode(JSContext context, JSBuiltin builtin, boolean construct, boolean newTarget, TemporalPlainYearMonthPrototype builtinEnum) {
+    protected @Nullable Object createNode(JSContext context, JSBuiltin builtin, boolean construct, boolean newTarget, TemporalPlainYearMonthPrototype builtinEnum) {
         switch (builtinEnum) {
             case calendarId:
                 return JSTemporalPlainYearMonthCalendarGetterNodeGen.create(context, builtin, args().withThis().createArgumentNodes(context));
@@ -212,32 +213,33 @@ public class TemporalPlainYearMonthPrototypeBuiltins extends JSBuiltinsContainer
         @Specialization
         protected Object dateGetter(JSTemporalPlainYearMonthObject temporalYM,
                         @Cached TruffleString.EqualNode equalNode,
-                        @Cached InlinedConditionProfile isoCalendarProfile) {
+                        @Cached InlinedConditionProfile isoCalendarProfile,
+                        @Bind Node profileTarget) {
             TruffleString calendar = temporalYM.getCalendar();
-            boolean isoCalendar = isoCalendarProfile.profile(this, Strings.equals(equalNode, TemporalConstants.ISO8601, calendar));
+            boolean isoCalendar = isoCalendarProfile.profile(profileTarget, Strings.equals(equalNode, TemporalConstants.ISO8601, calendar));
             Calendar cal = null;
             if (!isoCalendar) {
                 cal = IntlUtil.getCalendar(calendar, temporalYM.getYear(), temporalYM.getMonth(), temporalYM.getDay());
             }
             switch (property) {
                 case era:
-                    return isoCalendar ? Undefined.instance : IntlUtil.getEra(cal);
+                    return cal == null ? Undefined.instance : IntlUtil.getEra(cal);
                 case eraYear:
-                    return isoCalendar ? Undefined.instance : IntlUtil.getEraYear(cal);
+                    return cal == null ? Undefined.instance : IntlUtil.getEraYear(cal);
                 case year:
-                    return isoCalendar ? temporalYM.getYear() : IntlUtil.getExtendedYear(cal);
+                    return cal == null ? temporalYM.getYear() : IntlUtil.getExtendedYear(cal);
                 case month:
-                    return isoCalendar ? temporalYM.getMonth() : (IntlUtil.getCalendarField(cal, Calendar.ORDINAL_MONTH) + 1);
+                    return cal == null ? temporalYM.getMonth() : (IntlUtil.getCalendarField(cal, Calendar.ORDINAL_MONTH) + 1);
                 case monthCode:
-                    return isoCalendar ? TemporalUtil.buildISOMonthCode(temporalYM.getMonth()) : Strings.fromJavaString(IntlUtil.getTemporalMonthCode(cal));
+                    return cal == null ? TemporalUtil.buildISOMonthCode(temporalYM.getMonth()) : Strings.fromJavaString(IntlUtil.getTemporalMonthCode(cal));
                 case daysInYear:
-                    return isoCalendar ? TemporalUtil.isoDaysInYear(temporalYM.getYear()) : IntlUtil.getCalendarFieldMax(cal, Calendar.DAY_OF_YEAR);
+                    return cal == null ? TemporalUtil.isoDaysInYear(temporalYM.getYear()) : IntlUtil.getCalendarFieldMax(cal, Calendar.DAY_OF_YEAR);
                 case daysInMonth:
-                    return isoCalendar ? TemporalUtil.isoDaysInMonth(temporalYM.getYear(), temporalYM.getMonth()) : IntlUtil.getCalendarFieldMax(cal, Calendar.DAY_OF_MONTH);
+                    return cal == null ? TemporalUtil.isoDaysInMonth(temporalYM.getYear(), temporalYM.getMonth()) : IntlUtil.getCalendarFieldMax(cal, Calendar.DAY_OF_MONTH);
                 case monthsInYear:
-                    return isoCalendar ? 12 : (IntlUtil.getCalendarFieldMax(cal, Calendar.ORDINAL_MONTH) + 1);
+                    return cal == null ? 12 : (IntlUtil.getCalendarFieldMax(cal, Calendar.ORDINAL_MONTH) + 1);
                 case inLeapYear:
-                    return isoCalendar ? JSDate.isLeapYear(temporalYM.getYear()) : IntlUtil.isLeapYear(cal);
+                    return cal == null ? JSDate.isLeapYear(temporalYM.getYear()) : IntlUtil.isLeapYear(cal);
             }
             throw Errors.shouldNotReachHere();
         }
@@ -338,9 +340,10 @@ public class TemporalPlainYearMonthPrototypeBuiltins extends JSBuiltinsContainer
         @Specialization
         protected JSTemporalPlainDateObject toPlainDate(JSTemporalPlainYearMonthObject yearMonth, Object item,
                         @Cached TemporalCalendarDateFromFieldsNode dateFromFieldsNode,
-                        @Cached InlinedBranchProfile errorBranch) {
+                        @Cached InlinedBranchProfile errorBranch,
+                        @Bind Node profileTarget) {
             if (!JSRuntime.isObject(item)) {
-                errorBranch.enter(this);
+                errorBranch.enter(profileTarget);
                 throw TemporalErrors.createTypeErrorTemporalPlainYearMonthExpected();
             }
 
@@ -401,9 +404,10 @@ public class TemporalPlainYearMonthPrototypeBuiltins extends JSBuiltinsContainer
                         @Cached TemporalYearMonthFromFieldsNode yearMonthFromFieldsNode,
                         @Cached("create(getJSContext())") GetOptionsObjectNode getOptionsObject,
                         @Cached TemporalGetOptionNode getOptionNode,
-                        @Cached InlinedBranchProfile errorBranch) {
+                        @Cached InlinedBranchProfile errorBranch,
+                        @Bind Node profileTarget) {
             if (!isPartialTemporalObjectNode.execute(temporalYearMonthLike)) {
-                errorBranch.enter(this);
+                errorBranch.enter(profileTarget);
                 throw TemporalErrors.createTypeErrorPartialTemporalObjectExpected();
             }
 

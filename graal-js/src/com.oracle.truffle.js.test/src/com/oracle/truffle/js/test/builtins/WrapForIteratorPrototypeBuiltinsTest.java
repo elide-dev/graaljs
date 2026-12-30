@@ -40,6 +40,8 @@
  */
 package com.oracle.truffle.js.test.builtins;
 
+import java.util.Objects;
+
 import org.graalvm.polyglot.Context;
 import org.graalvm.polyglot.PolyglotException;
 import org.graalvm.polyglot.Value;
@@ -77,7 +79,7 @@ public class WrapForIteratorPrototypeBuiltinsTest {
                 context.eval(JavaScriptLanguage.ID, "Iterator.from({next: () => ({value: typeof this, done: true})}).next.call([].values())");
                 Assert.fail("No exception thrown");
             } catch (PolyglotException e) {
-                Assert.assertTrue("Should be TypeError, was " + e.getMessage(), e.getMessage().startsWith("TypeError: "));
+                Assert.assertTrue("Should be TypeError, was " + e.getMessage(), Objects.requireNonNull(e.getMessage()).startsWith("TypeError: "));
             }
         }
     }
@@ -105,7 +107,7 @@ public class WrapForIteratorPrototypeBuiltinsTest {
                 context.eval(JavaScriptLanguage.ID, "Iterator.from({next: () => ({value: typeof this, done: true}), return: () => ({done: true})}).return.call([].values())");
                 Assert.fail("No exception thrown");
             } catch (PolyglotException e) {
-                Assert.assertTrue("Should be TypeError, was " + e.getMessage(), e.getMessage().startsWith("TypeError: "));
+                Assert.assertTrue("Should be TypeError, was " + e.getMessage(), Objects.requireNonNull(e.getMessage()).startsWith("TypeError: "));
             }
         }
     }

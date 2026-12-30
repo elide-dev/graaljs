@@ -40,6 +40,8 @@
  */
 package com.oracle.truffle.js.runtime.util;
 
+import org.jspecify.annotations.Nullable;
+
 import com.oracle.truffle.api.CompilerDirectives;
 import com.oracle.truffle.api.dsl.InlineSupport;
 import com.oracle.truffle.api.dsl.InlineSupport.StateField;
@@ -53,7 +55,7 @@ public abstract class InlinedProfileBag {
     protected static final int BRANCH_PROFILE_STATE_BITS = 1;
     protected static final int CONDITION_PROFILE_STATE_BITS = 2;
 
-    private final InlineSupport.StateField state;
+    private final InlineSupport.@Nullable StateField state;
 
     public static final class Builder extends InlinedProfileBuilder implements AutoCloseable {
 
@@ -75,11 +77,11 @@ public abstract class InlinedProfileBag {
 
     }
 
-    protected InlinedProfileBag(StateField state) {
+    protected InlinedProfileBag(@Nullable StateField state) {
         this.state = state;
     }
 
-    protected final boolean profile(Node node, boolean value, int offset) {
+    protected final boolean profile(@Nullable Node node, boolean value, int offset) {
         if (state != null) {
             int s = this.state.get(node);
             if (value) {
@@ -101,7 +103,7 @@ public abstract class InlinedProfileBag {
         return value;
     }
 
-    protected final void enter(Node node, int offset) {
+    protected final void enter(@Nullable Node node, int offset) {
         if (state == null) {
             return;
         }

@@ -41,12 +41,14 @@
 package com.oracle.truffle.js.nodes.wasm;
 
 import com.oracle.truffle.api.CompilerDirectives.TruffleBoundary;
+import com.oracle.truffle.api.dsl.Bind;
 import com.oracle.truffle.api.dsl.Cached;
 import com.oracle.truffle.api.dsl.Cached.Shared;
 import com.oracle.truffle.api.dsl.Fallback;
 import com.oracle.truffle.api.dsl.GenerateUncached;
 import com.oracle.truffle.api.dsl.ImportStatic;
 import com.oracle.truffle.api.dsl.Specialization;
+import com.oracle.truffle.api.nodes.Node;
 import com.oracle.truffle.api.profiles.InlinedBranchProfile;
 import com.oracle.truffle.js.nodes.JavaScriptBaseNode;
 import com.oracle.truffle.js.nodes.cast.JSToBigIntNode;
@@ -107,14 +109,15 @@ public abstract class ToWebAssemblyValueNode extends JavaScriptBaseNode {
 
     @Specialization(guards = "type == funcref")
     final Object anyfunc(Object value, @SuppressWarnings("unused") WebAssemblyType type,
-                    @Cached InlinedBranchProfile errorBranch) {
+                    @Cached InlinedBranchProfile errorBranch,
+                    @Bind Node profileTarget) {
         if (value == Null.instance) {
             return getRealm().getWasmRefNull();
         } else {
             if (JSWebAssembly.isExportedFunction(value)) {
                 return JSWebAssembly.getExportedFunction((JSDynamicObject) value);
             }
-            errorBranch.enter(this);
+            errorBranch.enter(profileTarget);
             throw notAnExportedFunctionError();
         }
     }

@@ -40,6 +40,8 @@
  */
 package com.oracle.truffle.js.runtime;
 
+import org.jspecify.annotations.Nullable;
+
 import com.oracle.truffle.api.CompilerAsserts;
 import com.oracle.truffle.api.CompilerDirectives.TruffleBoundary;
 import com.oracle.truffle.api.exception.AbstractTruffleException;
@@ -54,7 +56,7 @@ public final class JSInterruptedExecutionException extends AbstractTruffleExcept
 
     private static final long serialVersionUID = 5656896390677153564L;
 
-    public JSInterruptedExecutionException(String message, Node originatedBy) {
+    public JSInterruptedExecutionException(@Nullable String message, @Nullable Node originatedBy) {
         super(message, originatedBy);
         CompilerAsserts.neverPartOfCompilation();
     }

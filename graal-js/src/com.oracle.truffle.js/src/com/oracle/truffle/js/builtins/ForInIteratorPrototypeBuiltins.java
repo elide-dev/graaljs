@@ -42,10 +42,15 @@ package com.oracle.truffle.js.builtins;
 
 import java.util.List;
 
+import org.jspecify.annotations.Nullable;
+
 import com.oracle.truffle.api.CompilerDirectives.TruffleBoundary;
+import com.oracle.truffle.api.TruffleSafepoint;
+import com.oracle.truffle.api.dsl.Bind;
 import com.oracle.truffle.api.dsl.Cached;
 import com.oracle.truffle.api.dsl.Fallback;
 import com.oracle.truffle.api.dsl.Specialization;
+import com.oracle.truffle.api.nodes.Node;
 import com.oracle.truffle.api.object.Property;
 import com.oracle.truffle.api.object.Shape;
 import com.oracle.truffle.api.profiles.InlinedBranchProfile;
@@ -88,7 +93,7 @@ public final class ForInIteratorPrototypeBuiltins extends JSBuiltinsContainer.Sw
     }
 
     @Override
-    protected Object createNode(JSContext context, JSBuiltin builtin, boolean construct, boolean newTarget) {
+    protected @Nullable Object createNode(JSContext context, JSBuiltin builtin, boolean construct, boolean newTarget) {
         if (Strings.equals(Strings.NEXT, builtin.getName())) {
             return ForInIteratorPrototypeNextNodeGen.create(context, builtin, args().withThis().createArgumentNodes(context));
         }
@@ -100,7 +105,7 @@ public final class ForInIteratorPrototypeBuiltins extends JSBuiltinsContainer.Sw
         @Child private GetPrototypeNode getPrototypeNode;
         @Child private JSGetOwnPropertyNode getOwnPropertyNode;
 
-        private static final Object DONE = null;
+        private static final Object DONE = new Object();
         private static final int MAX_PROTO_DEPTH = 1000;
 
         public ForInIteratorPrototypeNextNode(JSContext context, JSBuiltin builtin) {
@@ -119,14 +124,15 @@ public final class ForInIteratorPrototypeBuiltins extends JSBuiltinsContainer.Sw
                         @Cached InlinedConditionProfile sameShapeProfile,
                         @Cached ListGetNode listGet,
                         @Cached ListSizeNode listSize,
-                        @Cached HasOnlyShapePropertiesNode hasOnlyShapePropertiesNode) {
+                        @Cached HasOnlyShapePropertiesNode hasOnlyShapePropertiesNode,
+                        @Bind Node profileTarget) {
             Object nextValue = findNext(state,
                             errorBranch, growProfile, fastOwnKeysProfile, sameShapeProfile, listGet, listSize, hasOnlyShapePropertiesNode);
             boolean done = nextValue == DONE;
             if (done) {
                 nextValue = Undefined.instance;
             } else {
-                if (valuesProfile.profile(this, state.iterateValues)) {
+                if (valuesProfile.profile(profileTarget, state.iterateValues)) {
                     nextValue = JSObject.get(state.object, nextValue);
                 } else {
                     assert JSGuards.isString(nextValue);
@@ -164,8 +170,10 @@ public final class ForInIteratorPrototypeBuiltins extends JSBuiltinsContainer.Sw
                     state.objectWasVisited = true;
                 }
 
+                assert state.remainingKeys != null;
                 assert state.remainingKeysSize == state.remainingKeys.size();
                 while (state.remainingKeysIndex < state.remainingKeysSize) {
+                    TruffleSafepoint.poll(this);
                     final Object next = listGet.execute(state.remainingKeys, state.remainingKeysIndex++);
                     final Object key = getKey(next);
                     if (!JSGuards.isString(key)) {
@@ -215,6 +223,7 @@ public final class ForInIteratorPrototypeBuiltins extends JSBuiltinsContainer.Sw
                     return DONE;
                 } else {
                     if (fastOwnKeysProfile.profile(this, state.fastOwnKeys)) {
+                        assert state.objectShape != null;
                         state.addVisitedShape(state.objectShape, this, growProfile);
                     } else {
                         // check for Proxy prototype cycles
@@ -234,6 +243,7 @@ public final class ForInIteratorPrototypeBuiltins extends JSBuiltinsContainer.Sw
         @TruffleBoundary
         private static void addPreviouslyVisitedKeys(JSForInIteratorObject state) {
             for (int i = 0; i < state.remainingKeysIndex - 1; i++) {
+                assert state.remainingKeys != null;
                 state.addVisitedKey(getKey(state.remainingKeys.get(i)));
             }
         }

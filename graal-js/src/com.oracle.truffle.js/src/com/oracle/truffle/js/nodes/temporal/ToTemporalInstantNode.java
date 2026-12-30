@@ -40,8 +40,10 @@
  */
 package com.oracle.truffle.js.nodes.temporal;
 
+import com.oracle.truffle.api.dsl.Bind;
 import com.oracle.truffle.api.dsl.Cached;
 import com.oracle.truffle.api.dsl.Specialization;
+import com.oracle.truffle.api.nodes.Node;
 import com.oracle.truffle.api.profiles.InlinedBranchProfile;
 import com.oracle.truffle.api.profiles.InlinedConditionProfile;
 import com.oracle.truffle.api.strings.TruffleString;
@@ -70,9 +72,10 @@ public abstract class ToTemporalInstantNode extends JavaScriptBaseNode {
                     @Cached IsObjectNode isObjectNode,
                     @Cached JSToPrimitiveNode toPrimitiveNode,
                     @Cached InlinedConditionProfile isObjectProfile,
-                    @Cached InlinedBranchProfile errorBranch) {
+                    @Cached InlinedBranchProfile errorBranch,
+                    @Bind Node profileTarget) {
         Object primitiveItem;
-        if (isObjectProfile.profile(this, isObjectNode.executeBoolean(item))) {
+        if (isObjectProfile.profile(profileTarget, isObjectNode.executeBoolean(item))) {
             BigInt nanoseconds = null;
             if (item instanceof JSTemporalInstantObject instant) {
                 nanoseconds = instant.getNanoseconds();
@@ -91,7 +94,7 @@ public abstract class ToTemporalInstantNode extends JavaScriptBaseNode {
             BigInt epochNanoseconds = TemporalUtil.parseTemporalInstant(string);
             return JSTemporalInstant.create(getLanguage().getJSContext(), getRealm(), epochNanoseconds);
         } else {
-            errorBranch.enter(this);
+            errorBranch.enter(profileTarget);
             throw Errors.createTypeErrorNotAString(primitiveItem);
         }
     }

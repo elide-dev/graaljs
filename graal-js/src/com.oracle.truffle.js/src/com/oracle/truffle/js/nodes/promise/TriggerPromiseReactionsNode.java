@@ -40,6 +40,8 @@
  */
 package com.oracle.truffle.js.nodes.promise;
 
+import org.jspecify.annotations.Nullable;
+
 import com.oracle.truffle.api.profiles.BranchProfile;
 import com.oracle.truffle.js.nodes.JavaScriptBaseNode;
 import com.oracle.truffle.js.nodes.control.AbstractAwaitNode.AwaitState;
@@ -70,13 +72,14 @@ public class TriggerPromiseReactionsNode extends JavaScriptBaseNode {
      * For each reaction in reactions, in original insertion order, do Perform
      * EnqueueJob("PromiseJobs", PromiseReactionJob, << reaction, argument >>).
      */
-    public Object execute(Object reactions, Object argument) {
+    public Object execute(@Nullable Object reactions, Object argument) {
         if (reactions instanceof PromiseReactionRecord reaction) {
             singleReaction.enter();
             enqueue(reaction, argument);
         } else if (reactions instanceof AwaitState state) {
             pendingAwait.enter();
             JSRealm realm = getRealm();
+            assert state.job() != null;
             if (state.job().getRealm() == realm && context.canEnqueueFulfilledAwait(realm)) {
                 state.enqueueFulfilled(realm, argument);
             } else {

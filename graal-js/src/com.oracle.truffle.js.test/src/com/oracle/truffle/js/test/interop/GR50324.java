@@ -48,6 +48,7 @@ import java.util.List;
 import org.graalvm.polyglot.Context;
 import org.graalvm.polyglot.Value;
 import org.graalvm.polyglot.proxy.ProxyIterator;
+import org.jspecify.annotations.Nullable;
 import org.junit.Test;
 
 import com.oracle.truffle.js.runtime.JSContextOptions;
@@ -87,7 +88,7 @@ public class GR50324 {
         }
     }
 
-    private static void checkIterResult(Value result, boolean expectedDone, String expectedValue) {
+    private static void checkIterResult(Value result, boolean expectedDone, @Nullable String expectedValue) {
         assertEquals(expectedDone, result.getMember("done").asBoolean());
         if (!expectedDone) {
             assertEquals(expectedValue, result.getMember("value").asString());

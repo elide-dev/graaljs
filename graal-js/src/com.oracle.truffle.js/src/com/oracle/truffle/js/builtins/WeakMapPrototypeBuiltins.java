@@ -43,12 +43,16 @@ package com.oracle.truffle.js.builtins;
 import java.util.Map;
 import java.util.WeakHashMap;
 
+import org.jspecify.annotations.Nullable;
+
 import com.oracle.truffle.api.CompilerDirectives;
 import com.oracle.truffle.api.CompilerDirectives.TruffleBoundary;
+import com.oracle.truffle.api.dsl.Bind;
 import com.oracle.truffle.api.dsl.Cached;
 import com.oracle.truffle.api.dsl.Cached.Shared;
 import com.oracle.truffle.api.dsl.ImportStatic;
 import com.oracle.truffle.api.dsl.Specialization;
+import com.oracle.truffle.api.nodes.Node;
 import com.oracle.truffle.api.object.DynamicObject;
 import com.oracle.truffle.api.profiles.InlinedBranchProfile;
 import com.oracle.truffle.api.profiles.InlinedConditionProfile;
@@ -120,7 +124,7 @@ public final class WeakMapPrototypeBuiltins extends JSBuiltinsContainer.SwitchEn
     }
 
     @Override
-    protected Object createNode(JSContext context, JSBuiltin builtin, boolean construct, boolean newTarget, WeakMapPrototype builtinEnum) {
+    protected @Nullable Object createNode(JSContext context, JSBuiltin builtin, boolean construct, boolean newTarget, WeakMapPrototype builtinEnum) {
         switch (builtinEnum) {
             case delete:
                 return JSWeakMapDeleteNodeGen.create(context, builtin, args().withThis().fixedArgs(1).createArgumentNodes(context));
@@ -168,10 +172,11 @@ public final class WeakMapPrototypeBuiltins extends JSBuiltinsContainer.SwitchEn
         @Specialization
         protected boolean deleteJSObject(JSWeakMapObject thisObj, JSObject key,
                         @Cached DynamicObject.GetNode invertedGetter,
-                        @Cached @Shared InlinedConditionProfile hasInvertedProfile) {
+                        @Cached @Shared InlinedConditionProfile hasInvertedProfile,
+                        @Bind Node profileTarget) {
             WeakMap map = (WeakMap) thisObj.getWeakHashMap();
             Object inverted = getInvertedMap(key, invertedGetter);
-            if (hasInvertedProfile.profile(this, inverted != null)) {
+            if (hasInvertedProfile.profile(profileTarget, inverted != null)) {
                 WeakHashMap<WeakMap, Object> invertedMap = castWeakHashMap(inverted);
                 return Boundaries.mapRemove(invertedMap, map) != null;
             }
@@ -181,10 +186,11 @@ public final class WeakMapPrototypeBuiltins extends JSBuiltinsContainer.SwitchEn
         @Specialization(guards = {"canBeHeldWeakly.execute(this, key)"})
         protected boolean deleteSymbol(JSWeakMapObject thisObj, Symbol key,
                         @Cached @Shared @SuppressWarnings("unused") CanBeHeldWeaklyNode canBeHeldWeakly,
-                        @Cached @Shared InlinedConditionProfile hasInvertedProfile) {
+                        @Cached @Shared InlinedConditionProfile hasInvertedProfile,
+                        @Bind Node profileTarget) {
             WeakMap map = (WeakMap) thisObj.getWeakHashMap();
             Map<WeakMap, Object> invertedMap = key.getInvertedMap();
-            if (hasInvertedProfile.profile(this, invertedMap != null)) {
+            if (hasInvertedProfile.profile(profileTarget, invertedMap != null)) {
                 return Boundaries.mapRemove(invertedMap, map) != null;
             }
             return false;
@@ -215,12 +221,13 @@ public final class WeakMapPrototypeBuiltins extends JSBuiltinsContainer.SwitchEn
         public abstract Object execute(JSWeakMapObject thisObject, Object key);
 
         @Specialization
-        protected Object getJSObject(JSWeakMapObject thisObj, JSObject key,
+        protected @Nullable Object getJSObject(JSWeakMapObject thisObj, JSObject key,
                         @Cached DynamicObject.GetNode invertedGetter,
-                        @Cached @Shared InlinedConditionProfile hasInvertedProfile) {
+                        @Cached @Shared InlinedConditionProfile hasInvertedProfile,
+                        @Bind Node profileTarget) {
             WeakMap map = (WeakMap) thisObj.getWeakHashMap();
             Object inverted = getInvertedMap(key, invertedGetter);
-            if (hasInvertedProfile.profile(this, inverted != null)) {
+            if (hasInvertedProfile.profile(profileTarget, inverted != null)) {
                 WeakHashMap<WeakMap, Object> invertedMap = castWeakHashMap(inverted);
                 return mapGet(invertedMap, map);
             }
@@ -228,12 +235,13 @@ public final class WeakMapPrototypeBuiltins extends JSBuiltinsContainer.SwitchEn
         }
 
         @Specialization(guards = {"canBeHeldWeakly.execute(this, key)"})
-        protected Object getSymbol(JSWeakMapObject thisObj, Symbol key,
+        protected @Nullable Object getSymbol(JSWeakMapObject thisObj, Symbol key,
                         @Cached @Shared @SuppressWarnings("unused") CanBeHeldWeaklyNode canBeHeldWeakly,
-                        @Cached @Shared InlinedConditionProfile hasInvertedProfile) {
+                        @Cached @Shared InlinedConditionProfile hasInvertedProfile,
+                        @Bind Node profileTarget) {
             WeakMap map = (WeakMap) thisObj.getWeakHashMap();
             Map<WeakMap, Object> invertedMap = key.getInvertedMap();
-            if (hasInvertedProfile.profile(this, invertedMap != null)) {
+            if (hasInvertedProfile.profile(profileTarget, invertedMap != null)) {
                 return Boundaries.mapGet(invertedMap, map);
             }
             return null;
@@ -241,7 +249,7 @@ public final class WeakMapPrototypeBuiltins extends JSBuiltinsContainer.SwitchEn
 
         @SuppressWarnings("unused")
         @Specialization(guards = {"!canBeHeldWeakly.execute(this, key)"})
-        protected Object getInvalidKey(JSWeakMapObject thisObj, Object key,
+        protected @Nullable Object getInvalidKey(JSWeakMapObject thisObj, Object key,
                         @Cached @Shared @SuppressWarnings("unused") CanBeHeldWeaklyNode canBeHeldWeakly) {
             if (throwForInvalidKey) {
                 throw typeErrorKeyIsNotValid();
@@ -251,7 +259,7 @@ public final class WeakMapPrototypeBuiltins extends JSBuiltinsContainer.SwitchEn
         }
 
         @TruffleBoundary(allowInlining = true)
-        private static Object mapGet(WeakHashMap<WeakMap, Object> invertedMap, WeakMap map) {
+        private static @Nullable Object mapGet(WeakHashMap<WeakMap, Object> invertedMap, WeakMap map) {
             return invertedMap.get(map);
         }
     }
@@ -287,10 +295,11 @@ public final class WeakMapPrototypeBuiltins extends JSBuiltinsContainer.SwitchEn
         protected Object setJSObject(JSWeakMapObject thisObj, JSObject key, Object value,
                         @Cached DynamicObject.GetNode invertedGetter,
                         @Cached DynamicObject.PutNode invertedSetter,
-                        @Cached @Shared InlinedConditionProfile hasInvertedProfile) {
+                        @Cached @Shared InlinedConditionProfile hasInvertedProfile,
+                        @Bind Node profileTarget) {
             WeakMap map = (WeakMap) thisObj.getWeakHashMap();
             Object inverted = getInvertedMap(key, invertedGetter);
-            if (hasInvertedProfile.profile(this, inverted != null)) {
+            if (hasInvertedProfile.profile(profileTarget, inverted != null)) {
                 WeakHashMap<WeakMap, Object> invertedMap = castWeakHashMap(inverted);
                 mapPut(invertedMap, map, value);
             } else {
@@ -303,10 +312,11 @@ public final class WeakMapPrototypeBuiltins extends JSBuiltinsContainer.SwitchEn
         @Specialization(guards = {"canBeHeldWeakly.execute(this, key)"})
         protected Object setSymbol(JSWeakMapObject thisObj, Symbol key, Object value,
                         @Cached @Shared @SuppressWarnings("unused") CanBeHeldWeaklyNode canBeHeldWeakly,
-                        @Cached @Shared InlinedConditionProfile hasInvertedProfile) {
+                        @Cached @Shared InlinedConditionProfile hasInvertedProfile,
+                        @Bind Node profileTarget) {
             WeakMap map = (WeakMap) thisObj.getWeakHashMap();
             Map<WeakMap, Object> invertedMap = key.getInvertedMap();
-            if (hasInvertedProfile.profile(this, invertedMap != null)) {
+            if (hasInvertedProfile.profile(profileTarget, invertedMap != null)) {
                 Boundaries.mapPut(invertedMap, map, value);
             } else {
                 Map<WeakMap, Object> newInvertedMap = map.newInvertedMapWithEntry(key, value);
@@ -364,10 +374,11 @@ public final class WeakMapPrototypeBuiltins extends JSBuiltinsContainer.SwitchEn
         @Specialization
         protected boolean hasJSObject(JSWeakMapObject thisObj, JSObject key,
                         @Cached DynamicObject.GetNode invertedGetter,
-                        @Cached @Shared InlinedConditionProfile hasInvertedProfile) {
+                        @Cached @Shared InlinedConditionProfile hasInvertedProfile,
+                        @Bind Node profileTarget) {
             WeakMap map = (WeakMap) thisObj.getWeakHashMap();
             Object inverted = getInvertedMap(key, invertedGetter);
-            if (hasInvertedProfile.profile(this, inverted != null)) {
+            if (hasInvertedProfile.profile(profileTarget, inverted != null)) {
                 WeakHashMap<WeakMap, Object> invertedMap = castWeakHashMap(inverted);
                 return mapHas(invertedMap, map);
             }
@@ -377,10 +388,11 @@ public final class WeakMapPrototypeBuiltins extends JSBuiltinsContainer.SwitchEn
         @Specialization(guards = {"canBeHeldWeakly.execute(this, key)"})
         protected boolean hasSymbol(JSWeakMapObject thisObj, Symbol key,
                         @Cached @Shared @SuppressWarnings("unused") CanBeHeldWeaklyNode canBeHeldWeakly,
-                        @Cached @Shared InlinedConditionProfile hasInvertedProfile) {
+                        @Cached @Shared InlinedConditionProfile hasInvertedProfile,
+                        @Bind Node profileTarget) {
             WeakMap map = (WeakMap) thisObj.getWeakHashMap();
             Map<WeakMap, Object> invertedMap = key.getInvertedMap();
-            if (hasInvertedProfile.profile(this, invertedMap != null)) {
+            if (hasInvertedProfile.profile(profileTarget, invertedMap != null)) {
                 return Boundaries.mapContainsKey(invertedMap, map);
             }
             return false;
@@ -449,9 +461,10 @@ public final class WeakMapPrototypeBuiltins extends JSBuiltinsContainer.SwitchEn
                         @Cached("create(true)") WeakMapGetHelperNode getNode,
                         @Cached("createCall()") JSFunctionCallNode callNode,
                         @Cached WeakMapSetHelperNode setNode,
-                        @Cached InlinedBranchProfile errorBranch) {
+                        @Cached InlinedBranchProfile errorBranch,
+                        @Bind Node profileTarget) {
             if (!isCallable.executeBoolean(callbackfn)) {
-                errorBranch.enter(this);
+                errorBranch.enter(profileTarget);
                 throw Errors.createTypeErrorCallableExpected();
             }
             Object current = getNode.execute(thisObj, key);

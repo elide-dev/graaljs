@@ -40,6 +40,8 @@
  */
 package com.oracle.truffle.js.nodes.access;
 
+import org.jspecify.annotations.Nullable;
+
 import com.oracle.truffle.api.CompilerDirectives.TruffleBoundary;
 import com.oracle.truffle.api.HostCompilerDirectives.InliningCutoff;
 import com.oracle.truffle.api.dsl.NeverDefault;
@@ -76,7 +78,7 @@ public class HasPropertyCacheNode extends PropertyCacheNode<HasPropertyCacheNode
     // Read and updated only while specializing in the interpreter.
     @SuppressWarnings("TruffleMutableNodeField")
     private boolean propertyAssumptionCheckEnabled = true;
-    @Child protected HasCacheNode cacheNode;
+    @Child protected @Nullable HasCacheNode cacheNode;
 
     @NeverDefault
     public static HasPropertyCacheNode create(Object key, JSContext context, boolean hasOwnProperty) {
@@ -100,11 +102,11 @@ public class HasPropertyCacheNode extends PropertyCacheNode<HasPropertyCacheNode
                 return generic.hasProperty(thisObj, this);
             }
             boolean isSimpleShapeCheck = c.isSimpleShapeCheck();
-            ReceiverCheckNode receiverCheck = c.receiverCheck;
+            ReceiverCheckNode receiverCheck = c.getReceiverCheck();
             boolean guard;
             Object castObj;
             if (isSimpleShapeCheck) {
-                Shape shape = receiverCheck.getShape();
+                Shape shape = receiverCheck.getRequiredShape();
                 if (isDynamicObject(thisObj, shape)) {
                     JSDynamicObject jsobj = castDynamicObject(thisObj, shape);
                     guard = jsobj.getShape() == shape;
@@ -137,31 +139,31 @@ public class HasPropertyCacheNode extends PropertyCacheNode<HasPropertyCacheNode
     }
 
     @Override
-    protected HasCacheNode getCacheNode() {
+    protected @Nullable HasCacheNode getCacheNode() {
         return this.cacheNode;
     }
 
     @Override
-    protected void setCacheNode(HasCacheNode cache) {
+    protected void setCacheNode(@Nullable HasCacheNode cache) {
         this.cacheNode = insert(cache);
     }
 
     public abstract static class HasCacheNode extends PropertyCacheNode.CacheNode<HasCacheNode> {
-        @Child protected HasCacheNode next;
+        @Child protected @Nullable HasCacheNode next;
 
-        protected HasCacheNode(ReceiverCheckNode receiverCheck) {
+        protected HasCacheNode(@Nullable ReceiverCheckNode receiverCheck) {
             super(receiverCheck);
         }
 
         @Override
-        protected final HasCacheNode getNext() {
+        protected final @Nullable HasCacheNode getNext() {
             return next;
         }
 
         @Override
         // Build the chain off-tree. setCacheNode adopts it once all links are in place.
         @SuppressWarnings("TruffleChildWriteWithoutInsert")
-        protected final void setNext(HasCacheNode next) {
+        protected final void setNext(@Nullable HasCacheNode next) {
             this.next = next;
         }
 
@@ -217,8 +219,8 @@ public class HasPropertyCacheNode extends PropertyCacheNode<HasPropertyCacheNode
     public static final class JSProxyDispatcherPropertyHasNode extends LinkedHasPropertyCacheNode {
 
         private final boolean hasOwnProperty;
-        @Child private JSProxyHasPropertyNode proxyGet;
-        @Child private JSGetOwnPropertyNode getOwnPropertyNode;
+        @Child private @Nullable JSProxyHasPropertyNode proxyGet;
+        @Child private @Nullable JSGetOwnPropertyNode getOwnPropertyNode;
 
         public JSProxyDispatcherPropertyHasNode(JSContext context, Object key, ReceiverCheckNode receiverCheck, boolean hasOwnProperty) {
             super(receiverCheck);
@@ -231,10 +233,12 @@ public class HasPropertyCacheNode extends PropertyCacheNode<HasPropertyCacheNode
         @Override
         protected boolean hasProperty(Object thisObj, HasPropertyCacheNode root) {
             Object key = root.getKey();
-            JSDynamicObject store = receiverCheck.getStore(thisObj);
+            JSDynamicObject store = getReceiverCheck().getStore(thisObj);
             if (hasOwnProperty) {
+                assert getOwnPropertyNode != null;
                 return getOwnPropertyNode.execute(store, key) != null;
             } else {
+                assert proxyGet != null;
                 return proxyGet.executeWithTargetAndKeyBoolean(store, key);
             }
         }
@@ -255,7 +259,7 @@ public class HasPropertyCacheNode extends PropertyCacheNode<HasPropertyCacheNode
 
         @Override
         protected boolean hasProperty(Object thisObj, HasPropertyCacheNode root) {
-            JSModuleNamespaceObject store = (JSModuleNamespaceObject) receiverCheck.getStore(thisObj);
+            JSModuleNamespaceObject store = (JSModuleNamespaceObject) getReceiverCheck().getStore(thisObj);
             assert !store.isDeferred(); // guaranteed by shape check
             if (root.isOwnProperty()) {
                 // [[GetOwnProperty]] semantics: Performs a [[Get]].
@@ -269,12 +273,12 @@ public class HasPropertyCacheNode extends PropertyCacheNode<HasPropertyCacheNode
 
     static final class DeferredModuleNamespaceHasOwnPropertyNode extends LinkedHasPropertyCacheNode {
 
-        private final Property property;
+        private final @Nullable Property property;
         @Child private ReadImportBindingNode readBindingNode;
         @Child private DynamicObject.GetNode getBinding = DynamicObject.GetNode.create();
         private final BranchProfile evaluateDeferredBranch = BranchProfile.create();
 
-        DeferredModuleNamespaceHasOwnPropertyNode(ReceiverCheckNode receiverCheck, Property property) {
+        DeferredModuleNamespaceHasOwnPropertyNode(ReceiverCheckNode receiverCheck, @Nullable Property property) {
             super(receiverCheck);
             this.property = property;
             this.readBindingNode = ReadImportBindingNode.create();
@@ -282,7 +286,7 @@ public class HasPropertyCacheNode extends PropertyCacheNode<HasPropertyCacheNode
 
         @Override
         protected boolean hasProperty(Object thisObj, HasPropertyCacheNode root) {
-            JSModuleNamespaceObject store = (JSModuleNamespaceObject) receiverCheck.getStore(thisObj);
+            JSModuleNamespaceObject store = (JSModuleNamespaceObject) getReceiverCheck().getStore(thisObj);
             assert store.isDeferred(); // guaranteed by shape check
             // Trigger module evaluation if needed (either not evaluated or errored).
             var module = store.getModule();
@@ -377,7 +381,7 @@ public class HasPropertyCacheNode extends PropertyCacheNode<HasPropertyCacheNode
      * @param property The particular entry of the property being accessed.
      */
     @Override
-    protected HasCacheNode createCachedPropertyNode(Property property, Object thisObj, JSDynamicObject proto, int depth, Object value, HasCacheNode currentHead) {
+    protected HasCacheNode createCachedPropertyNode(Property property, Object thisObj, JSDynamicObject proto, int depth, @Nullable Object value, @Nullable HasCacheNode currentHead) {
         assert !isOwnProperty() || depth == 0;
         ReceiverCheckNode check;
         if (JSDynamicObject.isJSDynamicObject(thisObj)) {
@@ -398,7 +402,7 @@ public class HasPropertyCacheNode extends PropertyCacheNode<HasPropertyCacheNode
     }
 
     @Override
-    protected HasCacheNode createUndefinedPropertyNode(Object thisObj, Object store, JSDynamicObject proto, int depth, Object value) {
+    protected HasCacheNode createUndefinedPropertyNode(Object thisObj, Object store, JSDynamicObject proto, int depth, @Nullable Object value) {
         HasCacheNode specialized = createJavaPropertyNodeMaybe(thisObj, proto, depth);
         if (specialized != null) {
             return specialized;
@@ -430,7 +434,7 @@ public class HasPropertyCacheNode extends PropertyCacheNode<HasPropertyCacheNode
     }
 
     @Override
-    protected HasCacheNode createJavaPropertyNodeMaybe(Object thisObj, JSDynamicObject proto, int depth) {
+    protected @Nullable HasCacheNode createJavaPropertyNodeMaybe(Object thisObj, JSDynamicObject proto, int depth) {
         if (JavaPackage.isJavaPackage(thisObj)) {
             return new PresentHasPropertyCacheNode(createJSClassCheck(thisObj, proto, depth));
         } else if (JavaImporter.isJavaImporter(thisObj)) {
@@ -473,7 +477,7 @@ public class HasPropertyCacheNode extends PropertyCacheNode<HasPropertyCacheNode
     }
 
     @Override
-    protected boolean canCombineShapeCheck(Shape parentShape, Shape cacheShape, Object thisObj, int depth, Object value, Property property) {
+    protected boolean canCombineShapeCheck(Shape parentShape, Shape cacheShape, Object thisObj, int depth, @Nullable Object value, Property property) {
         assert shapesHaveCommonLayoutForKey(parentShape, cacheShape);
         if (JSDynamicObject.isJSDynamicObject(thisObj) && JSProperty.isData(property) && !JSProperty.isModuleNamespaceExport(property)) {
             assert depth == 0;
@@ -483,7 +487,7 @@ public class HasPropertyCacheNode extends PropertyCacheNode<HasPropertyCacheNode
     }
 
     @Override
-    protected HasCacheNode createCombinedIcPropertyNode(Shape parentShape, Shape cacheShape, Object thisObj, int depth, Object value, Property property) {
+    protected HasCacheNode createCombinedIcPropertyNode(Shape parentShape, Shape cacheShape, Object thisObj, int depth, @Nullable Object value, Property property) {
         return new PresentHasPropertyCacheNode(new PropertyGetNode.CombinedShapeCheckNode(parentShape, cacheShape));
     }
 }

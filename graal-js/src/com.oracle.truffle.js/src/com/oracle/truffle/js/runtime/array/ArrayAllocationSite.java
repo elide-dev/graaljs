@@ -40,11 +40,13 @@
  */
 package com.oracle.truffle.js.runtime.array;
 
+import org.jspecify.annotations.Nullable;
+
 public interface ArrayAllocationSite {
     default void notifyArrayTransition(@SuppressWarnings("unused") DynamicArray arrayType, @SuppressWarnings("unused") int length) {
     }
 
-    default DynamicArray getInitialArrayType() {
+    default @Nullable DynamicArray getInitialArrayType() {
         return null;
     }
 }

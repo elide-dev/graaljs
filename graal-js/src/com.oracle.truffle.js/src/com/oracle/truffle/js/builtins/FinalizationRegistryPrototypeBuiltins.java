@@ -40,9 +40,13 @@
  */
 package com.oracle.truffle.js.builtins;
 
+import org.jspecify.annotations.Nullable;
+
 import com.oracle.truffle.api.CompilerDirectives.TruffleBoundary;
+import com.oracle.truffle.api.dsl.Bind;
 import com.oracle.truffle.api.dsl.Cached;
 import com.oracle.truffle.api.dsl.Specialization;
+import com.oracle.truffle.api.nodes.Node;
 import com.oracle.truffle.api.profiles.InlinedBranchProfile;
 import com.oracle.truffle.js.builtins.FinalizationRegistryPrototypeBuiltinsFactory.JSFinalizationRegistryCleanupSomeNodeGen;
 import com.oracle.truffle.js.builtins.FinalizationRegistryPrototypeBuiltinsFactory.JSFinalizationRegistryRegisterNodeGen;
@@ -100,7 +104,7 @@ public final class FinalizationRegistryPrototypeBuiltins extends JSBuiltinsConta
     }
 
     @Override
-    protected Object createNode(JSContext context, JSBuiltin builtin, boolean construct, boolean newTarget, FinalizationRegistryPrototype builtinEnum) {
+    protected @Nullable Object createNode(JSContext context, JSBuiltin builtin, boolean construct, boolean newTarget, FinalizationRegistryPrototype builtinEnum) {
         switch (builtinEnum) {
             case register:
                 return JSFinalizationRegistryRegisterNodeGen.create(context, builtin, args().withThis().fixedArgs(3).createArgumentNodes(context));
@@ -130,19 +134,20 @@ public final class FinalizationRegistryPrototypeBuiltins extends JSBuiltinsConta
         protected JSDynamicObject register(JSFinalizationRegistryObject thisObj, Object target, Object holdings, Object unregisterTokenArg,
                         @Cached CanBeHeldWeaklyNode canBeHeldWeakly,
                         @Cached("createSameValue()") JSIdenticalNode sameValueNode,
-                        @Cached InlinedBranchProfile errorBranch) {
+                        @Cached InlinedBranchProfile errorBranch,
+                        @Bind Node profileTarget) {
             if (!canBeHeldWeakly.execute(this, target)) {
-                errorBranch.enter(this);
+                errorBranch.enter(profileTarget);
                 throw Errors.createTypeError("FinalizationRegistry.prototype.register: invalid target");
             }
             if (sameValueNode.executeBoolean(target, holdings)) {
-                errorBranch.enter(this);
+                errorBranch.enter(profileTarget);
                 throw Errors.createTypeError("FinalizationRegistry.prototype.register: target and holdings must not be same");
             }
             Object unregisterToken = unregisterTokenArg;
             if (!canBeHeldWeakly.execute(this, unregisterToken)) {
                 if (unregisterToken != Undefined.instance) {
-                    errorBranch.enter(this);
+                    errorBranch.enter(profileTarget);
                     throw invalidUnregisterToken(unregisterToken);
                 }
                 unregisterToken = Undefined.instance;
@@ -170,9 +175,10 @@ public final class FinalizationRegistryPrototypeBuiltins extends JSBuiltinsConta
         @Specialization
         protected boolean unregister(JSFinalizationRegistryObject thisObj, Object unregisterToken,
                         @Cached CanBeHeldWeaklyNode canBeHeldWeakly,
-                        @Cached InlinedBranchProfile errorBranch) {
+                        @Cached InlinedBranchProfile errorBranch,
+                        @Bind Node profileTarget) {
             if (!canBeHeldWeakly.execute(this, unregisterToken)) {
-                errorBranch.enter(this);
+                errorBranch.enter(profileTarget);
                 throw invalidUnregisterToken(unregisterToken);
             }
             return JSFinalizationRegistry.removeFromCells(thisObj, unregisterToken);
@@ -197,9 +203,10 @@ public final class FinalizationRegistryPrototypeBuiltins extends JSBuiltinsConta
         @Specialization
         protected JSDynamicObject cleanupSome(JSFinalizationRegistryObject thisObj, Object callback,
                         @Cached IsCallableNode isCallableNode,
-                        @Cached InlinedBranchProfile errorBranch) {
+                        @Cached InlinedBranchProfile errorBranch,
+                        @Bind Node profileTarget) {
             if (callback != Undefined.instance && !isCallableNode.executeBoolean(callback)) {
-                errorBranch.enter(this);
+                errorBranch.enter(profileTarget);
                 throw Errors.createTypeError("FinalizationRegistry: cleanup must be callable");
             }
             JSFinalizationRegistry.cleanupFinalizationRegistry(thisObj, callback);

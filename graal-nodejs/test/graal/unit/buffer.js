@@ -150,6 +150,11 @@ describe('Buffer.utf8Write', function() {
 });
 
 describe('Buffer.utf8Slice', function() {
+    it('should return an empty string for a detached buffer', function() {
+        const buffer = Buffer.alloc(10);
+        module.ArrayBuffer_Detach(buffer.buffer);
+        assert.strictEqual(buffer.utf8Slice(), '');
+    });
     it('should convert arguments', function() {
         assert.strictEqual(Buffer.alloc(10).utf8Slice(false, true), '\u0000');
     });

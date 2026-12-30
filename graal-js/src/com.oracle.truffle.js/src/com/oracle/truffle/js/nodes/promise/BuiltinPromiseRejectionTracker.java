@@ -42,9 +42,9 @@ package com.oracle.truffle.js.nodes.promise;
 
 import java.io.PrintWriter;
 import java.util.ArrayList;
+import java.util.ArrayDeque;
 import java.util.Deque;
 import java.util.LinkedHashSet;
-import java.util.LinkedList;
 import java.util.List;
 import java.util.Map;
 import java.util.Set;
@@ -80,7 +80,7 @@ public class BuiltinPromiseRejectionTracker implements PromiseRejectionTracker {
     }
 
     private final Set<JSDynamicObject> pendingUnhandledRejections = new LinkedHashSet<>();
-    private final Deque<PromiseChainInfoRecord> asyncHandledRejections = new LinkedList<>();
+    private final Deque<PromiseChainInfoRecord> asyncHandledRejections = new ArrayDeque<>();
     private final Map<JSDynamicObject, PromiseChainInfoRecord> maybeUnhandledPromises = new WeakHashMap<>();
 
     @Override

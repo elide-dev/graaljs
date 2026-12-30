@@ -40,7 +40,10 @@
  */
 package com.oracle.truffle.js.nodes.module;
 
+import java.util.Objects;
 import java.util.Set;
+
+import org.jspecify.annotations.Nullable;
 
 import com.oracle.js.parser.ir.Module;
 import com.oracle.truffle.api.dsl.Bind;
@@ -67,10 +70,11 @@ public abstract class ResolveStarImportNode extends StatementNode {
 
     private final JSContext context;
     private final Module.ModuleRequest moduleRequest;
-    @Child protected JavaScriptNode moduleNode;
-    @Child private JSWriteFrameSlotNode writeLocalNode;
+    // Bytecode supplies the referrer directly and consumes the result without frame-slot children.
+    @Child protected @Nullable JavaScriptNode moduleNode;
+    @Child private @Nullable JSWriteFrameSlotNode writeLocalNode;
 
-    protected ResolveStarImportNode(JSContext context, JavaScriptNode moduleNode, Module.ModuleRequest moduleRequest, JSWriteFrameSlotNode writeLocalNode) {
+    protected ResolveStarImportNode(JSContext context, @Nullable JavaScriptNode moduleNode, Module.ModuleRequest moduleRequest, @Nullable JSWriteFrameSlotNode writeLocalNode) {
         this.context = context;
         this.moduleRequest = moduleRequest;
         this.moduleNode = moduleNode;
@@ -82,7 +86,7 @@ public abstract class ResolveStarImportNode extends StatementNode {
         return ResolveStarImportNodeGen.create(context, null, moduleRequest, null);
     }
 
-    public static StatementNode create(JSContext context, JavaScriptNode moduleNode, Module.ModuleRequest moduleRequest, JSWriteFrameSlotNode writeLocalNode) {
+    public static StatementNode create(JSContext context, @Nullable JavaScriptNode moduleNode, Module.ModuleRequest moduleRequest, @Nullable JSWriteFrameSlotNode writeLocalNode) {
         return ResolveStarImportNodeGen.create(context, moduleNode, moduleRequest, writeLocalNode);
     }
 
@@ -98,7 +102,7 @@ public abstract class ResolveStarImportNode extends StatementNode {
 
     @Override
     public final Object execute(VirtualFrame frame) {
-        JSModuleRecord referrer = (JSModuleRecord) moduleNode.execute(frame);
+        JSModuleRecord referrer = (JSModuleRecord) Objects.requireNonNull(moduleNode).execute(frame);
         Object namespace = execute(referrer, moduleRequest);
         if (writeLocalNode != null) {
             // envRec.CreateImmutableBinding(in.[[LocalName]], true).
@@ -130,8 +134,8 @@ public abstract class ResolveStarImportNode extends StatementNode {
     }
 
     @Override
-    protected JavaScriptNode copyUninitialized(Set<Class<? extends Tag>> materializedTags) {
-        return create(context, cloneUninitialized(moduleNode, materializedTags), moduleRequest, cloneUninitialized(writeLocalNode, materializedTags));
+    protected JavaScriptNode copyUninitialized(@Nullable Set<Class<? extends Tag>> materializedTags) {
+        return create(context, cloneUninitializedOptional(moduleNode, materializedTags), moduleRequest, cloneUninitializedOptional(writeLocalNode, materializedTags));
     }
 
 }

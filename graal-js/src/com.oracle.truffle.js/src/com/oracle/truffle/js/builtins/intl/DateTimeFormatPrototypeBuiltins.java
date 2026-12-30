@@ -40,10 +40,14 @@
  */
 package com.oracle.truffle.js.builtins.intl;
 
+import org.jspecify.annotations.Nullable;
+
+import com.oracle.truffle.api.dsl.Bind;
 import com.oracle.truffle.api.dsl.Cached;
 import com.oracle.truffle.api.dsl.Fallback;
 import com.oracle.truffle.api.dsl.Specialization;
 import com.oracle.truffle.api.frame.VirtualFrame;
+import com.oracle.truffle.api.nodes.Node;
 import com.oracle.truffle.api.object.HiddenKey;
 import com.oracle.truffle.api.profiles.InlinedBranchProfile;
 import com.oracle.truffle.api.strings.TruffleString;
@@ -120,7 +124,7 @@ public final class DateTimeFormatPrototypeBuiltins extends JSBuiltinsContainer.S
     }
 
     @Override
-    protected Object createNode(JSContext context, JSBuiltin builtin, boolean construct, boolean newTarget, DateTimeFormatPrototype builtinEnum) {
+    protected @Nullable Object createNode(JSContext context, JSBuiltin builtin, boolean construct, boolean newTarget, DateTimeFormatPrototype builtinEnum) {
         switch (builtinEnum) {
             case resolvedOptions:
                 return JSDateTimeFormatResolvedOptionsNodeGen.create(context, builtin, args().withThis().createArgumentNodes(context));
@@ -205,9 +209,10 @@ public final class DateTimeFormatPrototypeBuiltins extends JSBuiltinsContainer.S
         public TruffleString doFormatRange(JSDateTimeFormatObject dateTimeFormat, Object startDate, Object endDate,
                         @Cached JSToNumberNode startDateToNumberNode,
                         @Cached JSToNumberNode endDateToNumberNode,
-                        @Cached InlinedBranchProfile errorBranch) {
+                        @Cached InlinedBranchProfile errorBranch,
+                        @Bind Node profileTarget) {
             if (startDate == Undefined.instance || endDate == Undefined.instance) {
-                errorBranch.enter(this);
+                errorBranch.enter(profileTarget);
                 throw Errors.createTypeErrorInvalidTimeValue();
             }
             Object x = JSDateTimeFormat.toDateTimeFormattable(startDate, startDateToNumberNode);
@@ -232,9 +237,10 @@ public final class DateTimeFormatPrototypeBuiltins extends JSBuiltinsContainer.S
         public Object doFormatRangeToParts(JSDateTimeFormatObject dateTimeFormat, Object startDate, Object endDate,
                         @Cached JSToNumberNode startDateToNumberNode,
                         @Cached JSToNumberNode endDateToNumberNode,
-                        @Cached InlinedBranchProfile errorBranch) {
+                        @Cached InlinedBranchProfile errorBranch,
+                        @Bind Node profileTarget) {
             if (startDate == Undefined.instance || endDate == Undefined.instance) {
-                errorBranch.enter(this);
+                errorBranch.enter(profileTarget);
                 throw Errors.createTypeErrorInvalidTimeValue();
             }
             Object x = JSDateTimeFormat.toDateTimeFormattable(startDate, startDateToNumberNode);
@@ -262,12 +268,13 @@ public final class DateTimeFormatPrototypeBuiltins extends JSBuiltinsContainer.S
 
         @Specialization
         public Object doDateTimeFormat(Object dateTimeFormat,
-                        @Cached InlinedBranchProfile errorBranch) {
+                        @Cached InlinedBranchProfile errorBranch,
+                        @Bind Node profileTarget) {
             JSDateTimeFormatObject dateTimeFormatObj = unwrapDateTimeFormat(dateTimeFormat, errorBranch);
             JSDateTimeFormat.InternalState state = dateTimeFormatObj.getInternalState();
 
             if (state == null || !state.isInitialized()) {
-                errorBranch.enter(this);
+                errorBranch.enter(profileTarget);
                 throw Errors.createTypeErrorMethodCalledOnNonObjectOrWrongType("format");
             }
 
@@ -278,6 +285,7 @@ public final class DateTimeFormatPrototypeBuiltins extends JSBuiltinsContainer.S
                 state.setBoundFormatFunction(formatFn);
             }
 
+            assert state.getBoundFormatFunction() != null;
             return state.getBoundFormatFunction();
         }
 

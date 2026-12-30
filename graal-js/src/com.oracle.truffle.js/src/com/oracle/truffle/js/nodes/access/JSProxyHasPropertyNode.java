@@ -40,12 +40,16 @@
  */
 package com.oracle.truffle.js.nodes.access;
 
+import org.jspecify.annotations.Nullable;
+
 import com.oracle.truffle.api.CompilerDirectives;
 import com.oracle.truffle.api.HostCompilerDirectives.InliningCutoff;
+import com.oracle.truffle.api.dsl.Bind;
 import com.oracle.truffle.api.dsl.Cached;
 import com.oracle.truffle.api.dsl.ImportStatic;
 import com.oracle.truffle.api.dsl.NeverDefault;
 import com.oracle.truffle.api.dsl.Specialization;
+import com.oracle.truffle.api.nodes.Node;
 import com.oracle.truffle.api.profiles.InlinedBranchProfile;
 import com.oracle.truffle.api.profiles.InlinedConditionProfile;
 import com.oracle.truffle.js.nodes.JavaScriptBaseNode;
@@ -71,7 +75,7 @@ public abstract class JSProxyHasPropertyNode extends JavaScriptBaseNode {
     @Child private JSFunctionCallNode callNode;
     @Child private JSToBooleanNode toBooleanNode;
     @Child private JSToPropertyKeyNode toPropertyKeyNode;
-    @Child private ForeignObjectPrototypeNode foreignObjectPrototypeNode;
+    @Child private @Nullable ForeignObjectPrototypeNode foreignObjectPrototypeNode;
 
     public JSProxyHasPropertyNode(JSContext context) {
         this.callNode = JSFunctionCallNode.createCall();
@@ -90,7 +94,8 @@ public abstract class JSProxyHasPropertyNode extends JavaScriptBaseNode {
     @Specialization
     protected boolean doGeneric(JSDynamicObject proxy, Object key,
                     @Cached InlinedConditionProfile trapFunProfile,
-                    @Cached InlinedBranchProfile errorBranch) {
+                    @Cached InlinedBranchProfile errorBranch,
+                    @Bind Node profileTarget) {
         assert JSProxy.isJSProxy(proxy);
         Object propertyKey = toPropertyKeyNode.execute(key);
         if (JSRuntime.isPrivateSymbol(propertyKey)) {
@@ -98,12 +103,12 @@ public abstract class JSProxyHasPropertyNode extends JavaScriptBaseNode {
         }
         JSDynamicObject handler = JSProxy.getHandler(proxy);
         if (handler == Null.instance) {
-            errorBranch.enter(this);
+            errorBranch.enter(profileTarget);
             throw Errors.createTypeErrorProxyRevoked(JSProxy.HAS, this);
         }
         Object target = JSProxy.getTarget(proxy);
         Object trapFun = trapGetter.executeWithTarget(handler);
-        if (trapFunProfile.profile(this, trapFun == Undefined.instance)) {
+        if (trapFunProfile.profile(profileTarget, trapFun == Undefined.instance)) {
             if (JSDynamicObject.isJSDynamicObject(target)) {
                 return JSObject.hasProperty((JSDynamicObject) target, propertyKey);
             } else {
@@ -118,7 +123,7 @@ public abstract class JSProxyHasPropertyNode extends JavaScriptBaseNode {
             boolean trapResult = toBooleanNode.executeBoolean(callResult);
             if (!trapResult) {
                 if (!JSProxy.checkPropertyIsSettable(target, propertyKey)) {
-                    errorBranch.enter(this);
+                    errorBranch.enter(profileTarget);
                     throw Errors.createTypeError("Proxy can't successfully access a non-writable, non-configurable property", this);
                 }
             }

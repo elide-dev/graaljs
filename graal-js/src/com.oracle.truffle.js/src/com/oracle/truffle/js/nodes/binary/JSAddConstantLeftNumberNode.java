@@ -45,8 +45,11 @@ import static com.oracle.truffle.js.nodes.JSGuards.isString;
 import java.util.Objects;
 import java.util.Set;
 
+import org.jspecify.annotations.Nullable;
+
 import com.oracle.truffle.api.CompilerAsserts;
 import com.oracle.truffle.api.CompilerDirectives.CompilationFinal;
+import com.oracle.truffle.api.CompilerDirectives.TruffleBoundary;
 import com.oracle.truffle.api.HostCompilerDirectives.InliningCutoff;
 import com.oracle.truffle.api.dsl.Bind;
 import com.oracle.truffle.api.dsl.Cached;
@@ -98,11 +101,12 @@ public abstract class JSAddConstantLeftNumberNode extends JSUnaryNode implements
         }
     }
 
+    @TruffleBoundary
     @Override
     public InstrumentableNode materializeInstrumentableNodes(Set<Class<? extends Tag>> materializedTags) {
         if (materializedTags.contains(BinaryOperationTag.class)) {
             JSConstantNode constantNode = isInt ? JSConstantNode.createInt(leftInt) : JSConstantNode.createDouble(leftDouble);
-            JavaScriptNode node = JSAddNode.createUnoptimized(constantNode, cloneUninitialized(getOperand(), materializedTags), truncate);
+            JavaScriptNode node = JSAddNode.createUnoptimized(constantNode, cloneUninitialized(getRequiredOperand(), materializedTags), truncate);
             transferSourceSectionAddExpressionTag(this, constantNode);
             transferSourceSectionAndTags(this, node);
             return node;
@@ -189,7 +193,7 @@ public abstract class JSAddConstantLeftNumberNode extends JSUnaryNode implements
         if (!truncate) {
             truncate = true;
             if (isInt) {
-                JavaScriptNode truncatedOperand = Truncatable.truncate(getOperand());
+                JavaScriptNode truncatedOperand = Truncatable.truncate(getRequiredOperand());
                 return JSAddConstantLeftNumberNodeGen.create(getLeftValue(), truncatedOperand, truncate);
             }
         }
@@ -198,11 +202,12 @@ public abstract class JSAddConstantLeftNumberNode extends JSUnaryNode implements
 
     @Override
     protected JavaScriptNode copyUninitialized(Set<Class<? extends Tag>> materializedTags) {
-        return JSAddConstantLeftNumberNodeGen.create(getLeftValue(), cloneUninitialized(getOperand(), materializedTags), truncate);
+        return JSAddConstantLeftNumberNodeGen.create(getLeftValue(), cloneUninitializedOptional(getOperand(), materializedTags), truncate);
     }
 
+    @TruffleBoundary
     @Override
-    public String expressionToString() {
+    public @Nullable String expressionToString() {
         if (getOperand() != null) {
             return "(" + JSRuntime.numberToString(getLeftValue()) + " + " + Objects.toString(getOperand().expressionToString(), INTERMEDIATE_VALUE) + ")";
         }

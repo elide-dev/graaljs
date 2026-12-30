@@ -41,6 +41,8 @@
 
 package com.oracle.js.parser.ir;
 
+import org.jspecify.annotations.Nullable;
+
 import com.oracle.js.parser.ir.visitor.NodeVisitor;
 import com.oracle.js.parser.ir.visitor.TranslatorNodeVisitor;
 
@@ -49,7 +51,7 @@ import com.oracle.js.parser.ir.visitor.TranslatorNodeVisitor;
  */
 public class JoinPredecessorExpression extends Expression {
 
-    private final Expression expression;
+    private final @Nullable Expression expression;
 
     /**
      * A no-arg constructor does not wrap any expression on its own, but can be used as a place to
@@ -66,7 +68,7 @@ public class JoinPredecessorExpression extends Expression {
      *
      * @param expression the expression to wrap
      */
-    public JoinPredecessorExpression(final Expression expression) {
+    public JoinPredecessorExpression(final @Nullable Expression expression) {
         super(expression == null ? 0L : expression.getToken(), expression == null ? 0 : expression.getStart(), expression == null ? 0 : expression.getFinish());
         this.expression = expression;
     }
@@ -86,7 +88,7 @@ public class JoinPredecessorExpression extends Expression {
      *
      * @return the underlying expression.
      */
-    public Expression getExpression() {
+    public @Nullable Expression getExpression() {
         return expression;
     }
 

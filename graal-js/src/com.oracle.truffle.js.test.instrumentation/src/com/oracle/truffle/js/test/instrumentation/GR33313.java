@@ -41,11 +41,13 @@
 package com.oracle.truffle.js.test.instrumentation;
 
 import java.io.IOException;
+import java.util.Objects;
 
 import org.graalvm.options.OptionCategory;
 import org.graalvm.options.OptionDescriptors;
 import org.graalvm.options.OptionKey;
 import org.graalvm.polyglot.Context;
+import org.jspecify.annotations.Nullable;
 import org.junit.Test;
 
 import com.oracle.truffle.api.Option;
@@ -68,7 +70,7 @@ public class GR33313 {
     public static class GR33313Instrument extends TruffleInstrument implements ContextsListener {
 
         static final String ID = "gr33313-instrument";
-        private TruffleInstrument.Env env;
+        private TruffleInstrument.@Nullable Env env;
 
         @Option(name = "", help = "Enable broken instrument.", category = OptionCategory.USER) //
         static final OptionKey<Boolean> ENABLED = new OptionKey<>(true);
@@ -90,7 +92,7 @@ public class GR33313 {
                 Source source = Source.newBuilder("js", "(function() {})", "fun").build();
                 // Used to trigger AssertionError/NullPointerException for
                 // a child realm because its agent was initialized too late
-                env.parse(source).call();
+                Objects.requireNonNull(env).parse(source).call();
             } catch (IOException ioex) {
                 throw new RuntimeException(ioex);
             }

@@ -44,7 +44,10 @@ import java.util.Collection;
 import java.util.Collections;
 import java.util.HashSet;
 import java.util.List;
+import java.util.Objects;
 import java.util.Set;
+
+import org.jspecify.annotations.Nullable;
 
 import com.oracle.js.parser.ir.Module;
 import com.oracle.js.parser.ir.Module.ExportEntry;
@@ -74,12 +77,12 @@ public class JSModuleRecord extends CyclicModuleRecord {
     private final JSModuleData parsedModule;
     private final JSModuleLoader moduleLoader;
     /** URL exposed through the default import.meta initializer; derived from the source if null. */
-    private final String moduleURL;
+    private final @Nullable String moduleURL;
 
     /** Lazily initialized import.meta object ({@code [[ImportMeta]]}). */
-    private JSObject importMeta;
+    private @Nullable JSObject importMeta;
 
-    private MaterializedFrame continuationFrame;
+    private @Nullable MaterializedFrame continuationFrame;
 
     public JSModuleRecord(JSModuleData parsedModule, JSModuleLoader moduleLoader) {
         this(parsedModule, moduleLoader, null, null);
@@ -89,8 +92,8 @@ public class JSModuleRecord extends CyclicModuleRecord {
         this(parsedModule, moduleLoader, hostDefined, null);
     }
 
-    public JSModuleRecord(JSModuleData parsedModule, JSModuleLoader moduleLoader, Object hostDefined, String moduleURL) {
-        super(parsedModule.getContext(), parsedModule.getSource(), hostDefined, parsedModule.getFunctionData().getRootNode().getFrameDescriptor(), parsedModule.getFunctionData().isAsync());
+    public JSModuleRecord(JSModuleData parsedModule, JSModuleLoader moduleLoader, @Nullable Object hostDefined, @Nullable String moduleURL) {
+        super(parsedModule.getContext(), parsedModule.getSource(), hostDefined, Objects.requireNonNull(parsedModule.getFunctionData().getRootNode()).getFrameDescriptor(), parsedModule.getFunctionData().isAsync());
         this.parsedModule = parsedModule;
         this.moduleLoader = moduleLoader;
         this.moduleURL = moduleURL;
@@ -112,7 +115,7 @@ public class JSModuleRecord extends CyclicModuleRecord {
         return parsedModule;
     }
 
-    public JSObject getImportMetaOrNull() {
+    public @Nullable JSObject getImportMetaOrNull() {
         return importMeta;
     }
 
@@ -156,6 +159,7 @@ public class JSModuleRecord extends CyclicModuleRecord {
             exportedNames.add(exportEntry.getExportName());
         }
         for (ExportEntry exportEntry : getModule().getStarExportEntries()) {
+            assert exportEntry.getModuleRequest() != null;
             AbstractModuleRecord requestedModule = getImportedModule(exportEntry.getModuleRequest());
             Collection<TruffleString> starNames = requestedModule.getExportedNames(exportStarSet);
             for (TruffleString starName : starNames) {
@@ -193,13 +197,16 @@ public class JSModuleRecord extends CyclicModuleRecord {
         }
         resolveSet.add(resolved);
         for (ExportEntry exportEntry : getModule().getLocalExportEntries()) {
+            assert exportEntry.getExportName() != null;
             if (exportEntry.getExportName().equals(exportName)) {
-                // Assert: module provides the direct binding for this export.
+                assert exportEntry.getLocalName() != null;
                 return ExportResolution.resolved(this, exportEntry.getLocalName());
             }
         }
         for (ExportEntry exportEntry : getModule().getIndirectExportEntries()) {
+            assert exportEntry.getExportName() != null;
             if (exportEntry.getExportName().equals(exportName)) {
+                assert exportEntry.getModuleRequest() != null && exportEntry.getImportName() != null;
                 AbstractModuleRecord importedModule = getImportedModule(exportEntry.getModuleRequest());
                 if (exportEntry.getImportName().equals(Module.STAR_NAME)) {
                     // Assert: module does not provide the direct binding for this export.
@@ -224,6 +231,7 @@ public class JSModuleRecord extends CyclicModuleRecord {
         }
         ExportResolution starResolution = ExportResolution.notFound();
         for (ExportEntry exportEntry : getModule().getStarExportEntries()) {
+            assert exportEntry.getModuleRequest() != null;
             AbstractModuleRecord importedModule = getImportedModule(exportEntry.getModuleRequest());
             ExportResolution resolution = importedModule.resolveExport(exportName, resolveSet);
             if (resolution.isAmbiguous()) {
@@ -260,6 +268,7 @@ public class JSModuleRecord extends CyclicModuleRecord {
         assert getStatus() == Status.Linking : getStatus();
         Module module = this.getModule();
         for (ExportEntry exportEntry : module.getIndirectExportEntries()) {
+            assert exportEntry.getExportName() != null;
             ExportResolution resolution = this.resolveExport(exportEntry.getExportName());
             if (resolution.isNull() || resolution.isAmbiguous()) {
                 throw Errors.createSyntaxError("Could not resolve indirect export entry");
@@ -276,7 +285,7 @@ public class JSModuleRecord extends CyclicModuleRecord {
     }
 
     @Override
-    public Object executeModule(JSRealm realm, PromiseCapabilityRecord capability) {
+    public Object executeModule(JSRealm realm, @Nullable PromiseCapabilityRecord capability) {
         JSFunctionObject moduleFunction = JSFunction.create(realm, this.getFunctionData());
         JSAgent agent = realm.getAgent();
         AsyncContext previousContextMapping = agent.asyncContextSwap(AsyncContext.empty());
@@ -304,7 +313,7 @@ public class JSModuleRecord extends CyclicModuleRecord {
         return "SourceTextModule" + "@" + Integer.toHexString(System.identityHashCode(this)) + "[status=" + getStatus() + ", source=" + getSource() + "]";
     }
 
-    public MaterializedFrame getContinuationFrame() {
+    public @Nullable MaterializedFrame getContinuationFrame() {
         return continuationFrame;
     }
 

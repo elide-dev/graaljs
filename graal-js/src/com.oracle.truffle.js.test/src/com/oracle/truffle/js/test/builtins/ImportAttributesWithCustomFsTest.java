@@ -63,6 +63,7 @@ import org.graalvm.polyglot.Source;
 import org.graalvm.polyglot.Value;
 import org.graalvm.polyglot.io.FileSystem;
 import org.graalvm.polyglot.io.IOAccess;
+import org.jspecify.annotations.Nullable;
 import org.junit.Assert;
 import org.junit.Test;
 
@@ -80,6 +81,7 @@ public class ImportAttributesWithCustomFsTest {
         TestFileSystem fs = new TestFileSystem();
         fs.add(importName, source.fileContent);
         if (source.additionalModuleName != null) {
+            assert source.additionalModuleBody != null;
             fs.add(source.additionalModuleName, source.additionalModuleBody);
         }
         IOAccess ioAccess = IOAccess.newBuilder().fileSystem(fs).build();
@@ -264,8 +266,8 @@ public class ImportAttributesWithCustomFsTest {
         public final String statement;
         public String fileContent;
         public final String expectedValue;
-        public final String additionalModuleName;
-        public final String additionalModuleBody;
+        public final @Nullable String additionalModuleName;
+        public final @Nullable String additionalModuleBody;
         public final boolean isAsync;
 
         TestTuple(String statement, String fileContent, String expectedValue) {
@@ -276,7 +278,7 @@ public class ImportAttributesWithCustomFsTest {
             this(statement, fileContent, expectedValue, null, null, isAsync);
         }
 
-        TestTuple(String statement, String fileContent, String expectedValue, String additionalModuleName, String additionalModuleBody, boolean isAsync) {
+        TestTuple(String statement, String fileContent, String expectedValue, @Nullable String additionalModuleName, @Nullable String additionalModuleBody, boolean isAsync) {
             this.statement = statement;
             this.fileContent = fileContent;
             this.expectedValue = expectedValue;

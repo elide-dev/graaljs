@@ -42,6 +42,8 @@ package com.oracle.truffle.js.runtime;
 
 import java.util.Objects;
 
+import org.jspecify.annotations.Nullable;
+
 import com.oracle.truffle.api.CompilerAsserts;
 import com.oracle.truffle.api.CompilerDirectives.TruffleBoundary;
 import com.oracle.truffle.api.dsl.Cached.Shared;
@@ -72,7 +74,7 @@ import com.oracle.truffle.js.runtime.objects.Undefined;
 public final class JSException extends GraalJSException {
 
     private final JSErrorType type;
-    private JSObject exceptionObj;
+    private @Nullable JSObject exceptionObj;
     private final JSRealm realm;
     private final boolean isIncompleteSource;
     /**
@@ -81,7 +83,7 @@ public final class JSException extends GraalJSException {
      */
     private final boolean wasmUncatchableError;
 
-    private JSException(JSErrorType type, String message, Throwable cause, Node originatingNode, JSRealm realm, int stackTraceLimit, boolean wasmUncatchableError) {
+    private JSException(JSErrorType type, @Nullable String message, Throwable cause, @Nullable Node originatingNode, JSRealm realm, int stackTraceLimit, boolean wasmUncatchableError) {
         super(message, cause, originatingNode, stackTraceLimit);
         CompilerAsserts.neverPartOfCompilation("JSException constructor");
         this.type = type;
@@ -91,11 +93,11 @@ public final class JSException extends GraalJSException {
         this.wasmUncatchableError = wasmUncatchableError;
     }
 
-    private JSException(JSErrorType type, String message, Node originatingNode, JSObject exceptionObj, JSRealm realm, int stackTraceLimit, boolean wasmUncatchableError) {
+    private JSException(JSErrorType type, @Nullable String message, @Nullable Node originatingNode, @Nullable JSObject exceptionObj, JSRealm realm, int stackTraceLimit, boolean wasmUncatchableError) {
         this(type, message, null, originatingNode, exceptionObj, realm, stackTraceLimit, false, wasmUncatchableError);
     }
 
-    private JSException(JSErrorType type, String message, Throwable cause, Node originatingNode, JSObject exceptionObj, JSRealm realm, int stackTraceLimit,
+    private JSException(JSErrorType type, @Nullable String message, @Nullable Throwable cause, @Nullable Node originatingNode, @Nullable JSObject exceptionObj, JSRealm realm, int stackTraceLimit,
                     boolean isIncompleteSource, boolean wasmUncatchableError) {
         super(message, cause, originatingNode, stackTraceLimit);
         CompilerAsserts.neverPartOfCompilation("JSException constructor");
@@ -106,11 +108,11 @@ public final class JSException extends GraalJSException {
         this.wasmUncatchableError = wasmUncatchableError;
     }
 
-    private JSException(JSErrorType type, String message, SourceSection sourceLocation, JSRealm realm, int stackTraceLimit, boolean isIncompleteSource) {
+    private JSException(JSErrorType type, String message, @Nullable SourceSection sourceLocation, JSRealm realm, int stackTraceLimit, boolean isIncompleteSource) {
         this(type, message, null, sourceLocation, realm, stackTraceLimit, isIncompleteSource);
     }
 
-    private JSException(JSErrorType type, String message, Throwable cause, SourceSection sourceLocation, JSRealm realm, int stackTraceLimit, boolean isIncompleteSource) {
+    private JSException(JSErrorType type, @Nullable String message, @Nullable Throwable cause, @Nullable SourceSection sourceLocation, JSRealm realm, int stackTraceLimit, boolean isIncompleteSource) {
         super(message, cause, sourceLocation, stackTraceLimit);
         CompilerAsserts.neverPartOfCompilation("JSException constructor");
         this.type = type;
@@ -121,52 +123,52 @@ public final class JSException extends GraalJSException {
     }
 
     @TruffleBoundary
-    public static JSException createCapture(JSErrorType type, String message, JSObject exceptionObj, JSRealm realm, int stackTraceLimit, JSDynamicObject skipFramesUpTo, boolean customSkip) {
+    public static JSException createCapture(JSErrorType type, @Nullable String message, JSObject exceptionObj, JSRealm realm, int stackTraceLimit, JSDynamicObject skipFramesUpTo, boolean customSkip) {
         return fillInStackTrace(new JSException(type, message, null, exceptionObj, realm, stackTraceLimit, false), true, skipFramesUpTo, customSkip);
     }
 
     @TruffleBoundary
-    public static JSException createCapture(JSErrorType type, String message, JSObject exceptionObj, JSRealm realm) {
+    public static JSException createCapture(JSErrorType type, @Nullable String message, JSObject exceptionObj, JSRealm realm) {
         return createCapture(type, message, exceptionObj, realm, getStackTraceLimit(realm), Undefined.instance, false);
     }
 
-    public static JSException create(JSErrorType type, String message, JSObject exceptionObj, JSRealm realm) {
+    public static JSException create(JSErrorType type, @Nullable String message, JSObject exceptionObj, JSRealm realm) {
         return create(type, message, (Node) null, exceptionObj, realm);
     }
 
     @TruffleBoundary
-    public static JSException create(JSErrorType type, String message, Node originatingNode, JSObject exceptionObj, JSRealm realm) {
+    public static JSException create(JSErrorType type, @Nullable String message, @Nullable Node originatingNode, JSObject exceptionObj, JSRealm realm) {
         return fillInStackTrace(new JSException(type, message, originatingNode, exceptionObj, realm, getStackTraceLimit(realm), false), false);
     }
 
-    public static JSException create(JSErrorType type, String message) {
+    public static JSException create(JSErrorType type, @Nullable String message) {
         return create(type, message, (Node) null);
     }
 
     @TruffleBoundary
-    public static JSException create(JSErrorType type, String message, Node originatingNode) {
+    public static JSException create(JSErrorType type, @Nullable String message, @Nullable Node originatingNode) {
         JSRealm realm = JSRealm.get(originatingNode);
         return fillInStackTrace(new JSException(type, message, originatingNode, null, realm, getStackTraceLimit(realm), false), false);
     }
 
     @TruffleBoundary
-    public static JSException create(JSErrorType type, String message, Throwable cause, Node originatingNode) {
+    public static JSException create(JSErrorType type, @Nullable String message, Throwable cause, @Nullable Node originatingNode) {
         JSRealm realm = JSRealm.get(originatingNode);
         return fillInStackTrace(new JSException(type, message, cause, originatingNode, realm, getStackTraceLimit(realm), false), false);
     }
 
-    public static JSException create(JSErrorType type, String message, SourceSection sourceLocation, boolean isIncompleteSource) {
+    public static JSException create(JSErrorType type, String message, @Nullable SourceSection sourceLocation, boolean isIncompleteSource) {
         JSRealm realm = JavaScriptLanguage.getCurrentJSRealm();
         return fillInStackTrace(new JSException(type, message, sourceLocation, realm, getStackTraceLimit(realm), isIncompleteSource), false);
     }
 
-    public static JSException create(JSErrorType type, String message, Throwable cause, SourceSection sourceLocation, boolean isIncompleteSource) {
+    public static JSException create(JSErrorType type, @Nullable String message, @Nullable Throwable cause, @Nullable SourceSection sourceLocation, boolean isIncompleteSource) {
         JSRealm realm = JavaScriptLanguage.getCurrentJSRealm();
         return fillInStackTrace(new JSException(type, message, cause, sourceLocation, realm, getStackTraceLimit(realm), isIncompleteSource), false);
     }
 
     @TruffleBoundary
-    public static JSException createWasmUncatchableError(JSErrorType type, String message, Throwable cause, Node originatingNode, JSRealm realm) {
+    public static JSException createWasmUncatchableError(JSErrorType type, @Nullable String message, @Nullable Throwable cause, @Nullable Node originatingNode, JSRealm realm) {
         int stackTraceLimit = getStackTraceLimit(realm);
         return fillInStackTrace(cause == null
                         ? new JSException(type, message, originatingNode, null, realm, stackTraceLimit, true)
@@ -203,7 +205,7 @@ public final class JSException extends GraalJSException {
         return concatErrorNameAndMessage(name, message);
     }
 
-    public String getRawMessage() {
+    public @Nullable String getRawMessage() {
         return super.getMessage();
     }
 
@@ -212,7 +214,7 @@ public final class JSException extends GraalJSException {
     }
 
     @Override
-    public JSObject getErrorObjectLazy() {
+    public @Nullable JSObject getErrorObjectLazy() {
         return exceptionObj;
     }
 

@@ -48,6 +48,8 @@ import java.util.HashMap;
 import java.util.List;
 import java.util.Map;
 
+import org.jspecify.annotations.Nullable;
+
 import com.oracle.truffle.api.interop.InteropException;
 import com.oracle.truffle.api.interop.InteropLibrary;
 import com.oracle.truffle.api.strings.TruffleString;
@@ -114,7 +116,7 @@ public class Deserializer {
     /** Maps transfer ID to the transferred object. */
     private Map<Integer, JSDynamicObject> transferMap = new HashMap<>();
     /** Cache for the last VM-level communication channel. */
-    private JavaMessagePortData messagePortCache = null;
+    private @Nullable JavaMessagePortData messagePortCache;
 
     public Deserializer(long delegate, ByteBuffer buffer) {
         this.delegate = delegate;
@@ -218,24 +220,31 @@ public class Deserializer {
         }
     }
 
+    private static <T> T requireTag(@Nullable T tag) {
+        if (tag == null) {
+            throw Errors.createError("Unable to deserialize cloned data.");
+        }
+        return tag;
+    }
+
     private SerializationTag readTag() {
         SerializationTag tag;
         do {
             tag = SerializationTag.fromTag(buffer.get());
         } while (tag == SerializationTag.PADDING);
-        return tag;
+        return requireTag(tag);
     }
 
-    private SerializationTag peekTag() {
+    private @Nullable SerializationTag peekTag() {
         return buffer.hasRemaining() ? SerializationTag.fromTag(buffer.get(buffer.position())) : null;
     }
 
     private ArrayBufferViewTag readArrayBufferViewTag() {
-        return ArrayBufferViewTag.fromTag(buffer.get());
+        return requireTag(ArrayBufferViewTag.fromTag(buffer.get()));
     }
 
     private ErrorTag readErrorTag() {
-        return ErrorTag.fromTag(buffer.get());
+        return requireTag(ErrorTag.fromTag(buffer.get()));
     }
 
     private int readInt() {

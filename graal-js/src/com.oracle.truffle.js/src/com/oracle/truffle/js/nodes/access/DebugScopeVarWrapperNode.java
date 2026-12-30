@@ -43,6 +43,8 @@ package com.oracle.truffle.js.nodes.access;
 import java.util.Objects;
 import java.util.Set;
 
+import org.jspecify.annotations.Nullable;
+
 import com.oracle.truffle.api.frame.VirtualFrame;
 import com.oracle.truffle.api.instrumentation.Tag;
 import com.oracle.truffle.api.interop.InteropLibrary;
@@ -98,7 +100,7 @@ public final class DebugScopeVarWrapperNode extends VarWrapperNode implements Re
         Object dynamicScope = dynamicScopeNode.execute(frame);
         if (scopeInterop.isMemberReadable(dynamicScope, Strings.toJavaString(varName))) {
             if (isWrite()) {
-                Object value = getRhs().execute(frame);
+                Object value = getRequiredRhs().execute(frame);
                 ((WritePropertyNode) scopeAccessNode).executeWithValue(dynamicScope, value);
                 return value;
             } else {
@@ -115,7 +117,7 @@ public final class DebugScopeVarWrapperNode extends VarWrapperNode implements Re
     }
 
     @Override
-    public JavaScriptNode getRhs() {
+    public @Nullable JavaScriptNode getRhs() {
         return ((WriteNode) JSNodeUtil.getWrappedNode(defaultDelegate)).getRhs();
     }
 

@@ -40,6 +40,9 @@
  */
 package com.oracle.truffle.js.test.builtins;
 
+import static org.hamcrest.CoreMatchers.containsString;
+import static org.hamcrest.MatcherAssert.assertThat;
+
 import org.graalvm.polyglot.Context;
 import org.graalvm.polyglot.Source;
 import org.graalvm.polyglot.Value;
@@ -69,7 +72,7 @@ public class DisableWith {
             context.eval(Source.newBuilder(JavaScriptLanguage.ID, sourceText, "with-test").buildLiteral());
             Assert.fail("should have thrown");
         } catch (Exception ex) {
-            Assert.assertTrue(ex.getMessage().contains("with statement is disabled"));
+            assertThat(ex.getMessage(), containsString("with statement is disabled"));
         }
     }
 

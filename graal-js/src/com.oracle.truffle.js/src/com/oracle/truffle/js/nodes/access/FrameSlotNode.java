@@ -40,6 +40,8 @@
  */
 package com.oracle.truffle.js.nodes.access;
 
+import org.jspecify.annotations.Nullable;
+
 import com.oracle.truffle.api.CompilerAsserts;
 import com.oracle.truffle.api.CompilerDirectives;
 import com.oracle.truffle.api.CompilerDirectives.CompilationFinal;
@@ -80,7 +82,7 @@ public abstract class FrameSlotNode extends JavaScriptNode {
     }
 
     public abstract static class WithDescriptor extends FrameSlotNode {
-        @CompilationFinal private FrameDescriptor frameDescriptor;
+        @CompilationFinal private @Nullable FrameDescriptor frameDescriptor;
 
         protected WithDescriptor(int slot, Object identifier) {
             super(slot, identifier);

@@ -40,6 +40,8 @@
  */
 package com.oracle.truffle.js.parser;
 
+import org.jspecify.annotations.Nullable;
+
 import com.oracle.js.parser.ir.ClassNode;
 import com.oracle.js.parser.ir.Scope;
 import com.oracle.truffle.js.parser.env.Environment;
@@ -51,10 +53,10 @@ import com.oracle.truffle.js.runtime.objects.ScriptOrModule;
 public final class DirectEvalContext {
     final Scope scope;
     final Environment env;
-    final ClassNode enclosingClass;
+    final @Nullable ClassNode enclosingClass;
     final ScriptOrModule activeScriptOrModule;
 
-    DirectEvalContext(Scope scope, Environment env, ClassNode enclosingClass, ScriptOrModule activeScriptOrModule) {
+    DirectEvalContext(Scope scope, Environment env, @Nullable ClassNode enclosingClass, ScriptOrModule activeScriptOrModule) {
         this.scope = scope;
         this.env = env;
         this.enclosingClass = enclosingClass;

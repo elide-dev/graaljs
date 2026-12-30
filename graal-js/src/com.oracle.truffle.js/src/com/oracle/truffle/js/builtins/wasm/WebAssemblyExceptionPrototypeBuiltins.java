@@ -41,9 +41,11 @@
 package com.oracle.truffle.js.builtins.wasm;
 
 import com.oracle.truffle.api.CompilerDirectives.TruffleBoundary;
+import com.oracle.truffle.api.dsl.Bind;
 import com.oracle.truffle.api.dsl.Cached;
 import com.oracle.truffle.api.dsl.Fallback;
 import com.oracle.truffle.api.dsl.Specialization;
+import com.oracle.truffle.api.nodes.Node;
 import com.oracle.truffle.api.profiles.InlinedBranchProfile;
 import com.oracle.truffle.js.builtins.JSBuiltinsContainer;
 import com.oracle.truffle.js.nodes.cast.JSToIndexNode;
@@ -140,27 +142,28 @@ public class WebAssemblyExceptionPrototypeBuiltins extends JSBuiltinsContainer.S
         final Object doException(JSWebAssemblyExceptionObject exn, JSWebAssemblyTagObject tag, Object index,
                         @Cached JSToIndexNode toIndexNode,
                         @Cached ToJSValueNode toJSValueNode,
-                        @Cached InlinedBranchProfile errorBranch) {
+                        @Cached InlinedBranchProfile errorBranch,
+                        @Bind Node profileTarget) {
             if (tag != exn.type()) {
-                errorBranch.enter(this);
+                errorBranch.enter(profileTarget);
                 throw Errors.createTypeError("WebAssembly.Exception.getArg(): First argument does not match the exception tag", this);
             }
             if (index == Undefined.instance) {
-                errorBranch.enter(this);
+                errorBranch.enter(profileTarget);
                 throw Errors.createTypeError("WebAssembly.Exception.getArg(): Index must be convertible to a valid number", this);
             }
             long indexAsLong = toIndexNode.executeLong(index);
             if (Long.compareUnsigned(indexAsLong, exn.payload().length) >= 0) {
-                errorBranch.enter(this);
+                errorBranch.enter(profileTarget);
                 throw Errors.createRangeError("WebAssembly.Exception.getArg(): Index out of range", this);
             }
             int i = (int) indexAsLong;
             WebAssemblyType type = exn.type().parameterTypes()[i];
             if (type == WebAssemblyType.v128) {
-                errorBranch.enter(this);
+                errorBranch.enter(profileTarget);
                 throw Errors.createTypeError("WebAssembly.Exception.getArg(): Invalid type v128", this);
             } else if (type == WebAssemblyType.exnref) {
-                errorBranch.enter(this);
+                errorBranch.enter(profileTarget);
                 throw Errors.createTypeError("WebAssembly.Exception.getArg(): Invalid type exnref", this);
             }
             return toJSValueNode.execute(exn.payload()[i], type);

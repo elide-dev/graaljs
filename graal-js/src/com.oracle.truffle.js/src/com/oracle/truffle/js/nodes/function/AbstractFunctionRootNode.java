@@ -40,6 +40,8 @@
  */
 package com.oracle.truffle.js.nodes.function;
 
+import org.jspecify.annotations.Nullable;
+
 import com.oracle.truffle.api.CompilerDirectives;
 import com.oracle.truffle.api.frame.FrameDescriptor;
 import com.oracle.truffle.api.frame.VirtualFrame;
@@ -54,15 +56,15 @@ import com.oracle.truffle.js.runtime.objects.ScriptOrModule;
  */
 public abstract class AbstractFunctionRootNode extends JavaScriptRootNode {
 
-    protected final ScriptOrModule activeScriptOrModule;
+    protected final @Nullable ScriptOrModule activeScriptOrModule;
 
     protected AbstractFunctionRootNode(JavaScriptLanguage lang,
-                    SourceSection sourceSection, FrameDescriptor frameDescriptor, ScriptOrModule activeScriptOrModule) {
+                    @Nullable SourceSection sourceSection, @Nullable FrameDescriptor frameDescriptor, @Nullable ScriptOrModule activeScriptOrModule) {
         super(lang, sourceSection, frameDescriptor);
         this.activeScriptOrModule = activeScriptOrModule;
     }
 
-    protected AbstractFunctionRootNode(JavaScriptLanguage lang, SourceSection sourceSection) {
+    protected AbstractFunctionRootNode(JavaScriptLanguage lang, @Nullable SourceSection sourceSection) {
         this(lang, sourceSection, null, null);
     }
 
@@ -70,6 +72,8 @@ public abstract class AbstractFunctionRootNode extends JavaScriptRootNode {
         this(lang, null);
     }
 
+    // Translate VM stack overflow at the guest function boundary.
+    @SuppressWarnings("TruffleGenericCatch")
     @Override
     public final Object execute(VirtualFrame frame) {
         try {
@@ -82,7 +86,7 @@ public abstract class AbstractFunctionRootNode extends JavaScriptRootNode {
 
     protected abstract Object executeBody(VirtualFrame frame);
 
-    public final ScriptOrModule getActiveScriptOrModule() {
+    public final @Nullable ScriptOrModule getActiveScriptOrModule() {
         return activeScriptOrModule;
     }
 

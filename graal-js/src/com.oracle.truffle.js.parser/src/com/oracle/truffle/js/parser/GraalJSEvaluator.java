@@ -54,10 +54,13 @@ import java.util.Deque;
 import java.util.HashSet;
 import java.util.LinkedHashSet;
 import java.util.List;
+import java.util.Objects;
 import java.util.Set;
 import java.util.TreeSet;
 import java.util.function.BiFunction;
 import java.util.function.Supplier;
+
+import org.jspecify.annotations.Nullable;
 
 import com.oracle.js.parser.ir.Expression;
 import com.oracle.js.parser.ir.Module.ImportPhase;
@@ -150,7 +153,7 @@ public final class GraalJSEvaluator implements JSParser {
      * Evaluate indirect eval.
      */
     @Override
-    public ScriptNode parseEval(JSContext context, Node lastNode, Source source, ScriptOrModule activeScriptOrModule) {
+    public ScriptNode parseEval(JSContext context, @Nullable Node lastNode, Source source, @Nullable ScriptOrModule activeScriptOrModule) {
         return parseEval(context, lastNode, null, source, false, null, activeScriptOrModule);
     }
 
@@ -159,7 +162,7 @@ public final class GraalJSEvaluator implements JSParser {
      */
     @TruffleBoundary(transferToInterpreterOnException = false)
     @Override
-    public ScriptNode parseFunction(JSContext context, String parameterList, String body, boolean generatorFunction, boolean asyncFunction, String sourceName, ScriptOrModule activeScriptOrModule) {
+    public ScriptNode parseFunction(JSContext context, String parameterList, String body, boolean generatorFunction, boolean asyncFunction, String sourceName, @Nullable ScriptOrModule activeScriptOrModule) {
         String wrappedBody = "\n" + body + "\n";
         try {
             GraalJSParserHelper.checkFunctionSyntax(context, context.getParserOptions(), parameterList, wrappedBody, generatorFunction, asyncFunction, sourceName);
@@ -179,14 +182,14 @@ public final class GraalJSEvaluator implements JSParser {
      */
     @TruffleBoundary(transferToInterpreterOnException = false)
     @Override
-    public ScriptNode parseDirectEval(JSContext context, Node lastNode, SourceSection callerSourceSection, Source source, Object evalEnv) {
+    public ScriptNode parseDirectEval(JSContext context, @Nullable Node lastNode, @Nullable SourceSection callerSourceSection, Source source, Object evalEnv) {
         DirectEvalContext directEval = (DirectEvalContext) evalEnv;
         return parseEval(context, lastNode, callerSourceSection, source, directEval.env.isStrictMode(), directEval, directEval.activeScriptOrModule);
     }
 
     @TruffleBoundary(transferToInterpreterOnException = false)
-    private static ScriptNode parseEval(JSContext context, Node lastNode, SourceSection callerSourceSection, Source source, boolean isStrict, DirectEvalContext directEval,
-                    ScriptOrModule activeScriptOrModule) {
+    private static ScriptNode parseEval(JSContext context, @Nullable Node lastNode, @Nullable SourceSection callerSourceSection, Source source, boolean isStrict, @Nullable DirectEvalContext directEval,
+                    @Nullable ScriptOrModule activeScriptOrModule) {
         context.checkEvalAllowed();
         NodeFactory nodeFactory = NodeFactory.getInstance(context);
         try {
@@ -196,11 +199,11 @@ public final class GraalJSEvaluator implements JSParser {
         }
     }
 
-    private static JSException parserToJSError(Node lastNode, com.oracle.js.parser.ParserException e, JSContext context) {
+    private static JSException parserToJSError(@Nullable Node lastNode, com.oracle.js.parser.ParserException e, JSContext context) {
         return parserToJSError(lastNode, null, e, context);
     }
 
-    private static JSException parserToJSError(Node lastNode, SourceSection callerSourceSection, com.oracle.js.parser.ParserException e, JSContext context) {
+    private static JSException parserToJSError(@Nullable Node lastNode, @Nullable SourceSection callerSourceSection, com.oracle.js.parser.ParserException e, JSContext context) {
         CompilerAsserts.neverPartOfCompilation();
         String message;
         if (context.isOptionV8CompatibilityMode()) {
@@ -237,7 +240,7 @@ public final class GraalJSEvaluator implements JSParser {
 
     @TruffleBoundary
     @Override
-    public ScriptNode parseScript(JSContext context, Source source, String prolog, String epilog, boolean isStrict, List<String> argumentNames) {
+    public ScriptNode parseScript(JSContext context, Source source, String prolog, String epilog, boolean isStrict, @Nullable List<String> argumentNames) {
         if (isModuleSource(source)) {
             return fakeScriptForModule(context, source);
         }
@@ -374,7 +377,7 @@ public final class GraalJSEvaluator implements JSParser {
 
     @TruffleBoundary
     @Override
-    public Integer[] parseDate(JSRealm realm, String date, boolean extraLenient) {
+    public Integer @Nullable [] parseDate(JSRealm realm, String date, boolean extraLenient) {
         DateParser dateParser = new DateParser(realm, date, extraLenient);
         return dateParser.parse() ? dateParser.getDateFields() : null;
     }
@@ -467,12 +470,12 @@ public final class GraalJSEvaluator implements JSParser {
 
     private static SyntheticModuleRecord createDefaultExportSyntheticModule(JSContext ctx, Source source, Object defaultExport) {
         return new SyntheticModuleRecord(ctx, source, defaultExport, List.of(Strings.DEFAULT), (module) -> {
-            module.setSyntheticModuleExport(Strings.DEFAULT, module.getHostDefined());
+            module.setSyntheticModuleExport(Strings.DEFAULT, Objects.requireNonNull(module.getHostDefined()));
         });
     }
 
     @TruffleBoundary
-    private static AbstractModuleRecord hostResolveImportedModule(JSRealm realm, ScriptOrModule referrer, ModuleRequest moduleRequest) {
+    private static AbstractModuleRecord hostResolveImportedModule(JSRealm realm, @Nullable ScriptOrModule referrer, ModuleRequest moduleRequest) {
         JSModuleLoader moduleLoader = referrer instanceof JSModuleRecord ? ((JSModuleRecord) referrer).getModuleLoader() : realm.getModuleLoader();
         return moduleLoader.resolveImportedModule(referrer, DefaultESModuleLoader.filterSupportedImportAttributes(realm.getContext(), moduleRequest, moduleLoader));
     }
@@ -550,7 +553,7 @@ public final class GraalJSEvaluator implements JSParser {
      */
     @TruffleBoundary
     @Override
-    public void hostLoadImportedModule(JSRealm realm, ScriptOrModule referrer, ModuleRequest moduleRequest, Object hostDefined, Object payload) {
+    public void hostLoadImportedModule(JSRealm realm, @Nullable ScriptOrModule referrer, ModuleRequest moduleRequest, Object hostDefined, Object payload) {
         Completion moduleCompletion;
         try {
             AbstractModuleRecord module = hostResolveImportedModule(realm, referrer, moduleRequest);
@@ -561,7 +564,7 @@ public final class GraalJSEvaluator implements JSParser {
         finishLoadingImportedModule(realm, referrer, moduleRequest, payload, moduleCompletion);
     }
 
-    private void finishLoadingImportedModule(JSRealm realm, ScriptOrModule referrer, ModuleRequest moduleRequest, Object payload, Completion moduleCompletion) {
+    private void finishLoadingImportedModule(JSRealm realm, @Nullable ScriptOrModule referrer, ModuleRequest moduleRequest, Object payload, Completion moduleCompletion) {
         if (moduleCompletion.isNormal()) {
             AbstractModuleRecord moduleResult = (AbstractModuleRecord) moduleCompletion.getValue();
             AbstractModuleRecord existing = referrer != null
@@ -726,6 +729,7 @@ public final class GraalJSEvaluator implements JSParser {
         assert module.getStatus() == Status.Evaluated && module.getEvaluationError() == e;
 
         PromiseCapabilityRecord capability = module.getTopLevelCapability();
+        assert capability != null;
         JSFunction.callInFunctionRealm(JSArguments.create(Undefined.instance, capability.getReject(), getErrorObject(e)));
     }
 
@@ -793,7 +797,7 @@ public final class GraalJSEvaluator implements JSParser {
                     requiredModule = requiredModule.getCycleRoot();
                     assert requiredModule.getStatus() == Status.EvaluatingAsync || requiredModule.getStatus() == Status.Evaluated;
                     if (requiredModule.getEvaluationError() != null) {
-                        throw JSRuntime.rethrow(moduleRecord.getEvaluationError());
+                        throw JSRuntime.rethrow(requiredModule.getEvaluationError());
                     }
                 }
                 if (requiredModule.isAsyncEvaluation()) {

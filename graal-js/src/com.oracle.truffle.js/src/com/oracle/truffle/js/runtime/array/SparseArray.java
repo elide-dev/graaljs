@@ -52,6 +52,8 @@ import java.util.NoSuchElementException;
 import java.util.Set;
 import java.util.TreeMap;
 
+import org.jspecify.annotations.Nullable;
+
 import com.oracle.truffle.api.CompilerDirectives.TruffleBoundary;
 import com.oracle.truffle.api.nodes.Node;
 import com.oracle.truffle.js.runtime.Boundaries;
@@ -145,7 +147,7 @@ public final class SparseArray extends DynamicArray {
 
     @TruffleBoundary
     @Override
-    public SparseArray setLengthImpl(JSDynamicObject object, long len, Node node, SetLengthProfileAccess profile) {
+    public SparseArray setLengthImpl(JSDynamicObject object, long len, @Nullable Node node, SetLengthProfileAccess profile) {
         arraySetLength(object, len);
         arrayMap(object).tailMap(len).clear();
         return this;

@@ -45,6 +45,8 @@ import static com.oracle.truffle.js.runtime.builtins.JSAbstractArray.arraySetArr
 
 import java.util.List;
 
+import org.jspecify.annotations.Nullable;
+
 import com.oracle.truffle.api.nodes.Node;
 import com.oracle.truffle.js.runtime.JSConfig;
 import com.oracle.truffle.js.runtime.JSRuntime;
@@ -196,27 +198,27 @@ public final class ConstantObjectArray extends AbstractConstantArray {
     }
 
     @Override
-    public ScriptArray setLengthImpl(JSDynamicObject object, long length, Node node, SetLengthProfileAccess profile) {
+    public ScriptArray setLengthImpl(JSDynamicObject object, long length, @Nullable Node node, SetLengthProfileAccess profile) {
         return createWriteableObject(object, length - 1, null, node, profile).setLengthImpl(object, length, node, profile);
     }
 
     @Override
-    public AbstractObjectArray createWriteableInt(JSDynamicObject object, long index, int value, Node node, CreateWritableProfileAccess profile) {
+    public AbstractObjectArray createWriteableInt(JSDynamicObject object, long index, int value, @Nullable Node node, CreateWritableProfileAccess profile) {
         return createWriteableObject(object, index, value, node, profile);
     }
 
     @Override
-    public AbstractObjectArray createWriteableDouble(JSDynamicObject object, long index, double value, Node node, CreateWritableProfileAccess profile) {
+    public AbstractObjectArray createWriteableDouble(JSDynamicObject object, long index, double value, @Nullable Node node, CreateWritableProfileAccess profile) {
         return createWriteableObject(object, index, value, node, profile);
     }
 
     @Override
-    public AbstractObjectArray createWriteableJSObject(JSDynamicObject object, long index, JSDynamicObject value, Node node, CreateWritableProfileAccess profile) {
+    public AbstractObjectArray createWriteableJSObject(JSDynamicObject object, long index, JSDynamicObject value, @Nullable Node node, CreateWritableProfileAccess profile) {
         return createWriteableObject(object, index, value, node, profile);
     }
 
     @Override
-    public AbstractObjectArray createWriteableObject(JSDynamicObject object, long index, Object value, Node node, CreateWritableProfileAccess profile) {
+    public AbstractObjectArray createWriteableObject(JSDynamicObject object, long index, @Nullable Object value, @Nullable Node node, CreateWritableProfileAccess profile) {
         Object[] array = getArray(object);
         AbstractObjectArray newArray;
         if (holes) {

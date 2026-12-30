@@ -44,6 +44,9 @@ import java.util.ArrayList;
 import java.util.List;
 import java.util.Map;
 import java.util.NoSuchElementException;
+import java.util.Objects;
+
+import org.jspecify.annotations.Nullable;
 
 import com.oracle.js.parser.ir.Scope;
 import com.oracle.truffle.api.bytecode.BytecodeLabel;
@@ -73,15 +76,15 @@ public final class FunctionEnvironment extends Environment {
     private static final TruffleString YIELD_RESULT_SLOT_IDENTIFIER = Strings.constant("<yieldresult>");
     public static final TruffleString DYNAMIC_SCOPE_IDENTIFIER = ScopeFrameNode.EVAL_SCOPE_IDENTIFIER;
 
-    private final FunctionEnvironment parentFunction;
+    private final @Nullable FunctionEnvironment parentFunction;
     private final JSFrameDescriptor frameDescriptor;
     private final Scope scope;
 
-    private JSFrameSlot returnSlot;
-    private JSFrameSlot blockScopeSlot;
+    private @Nullable JSFrameSlot returnSlot;
+    private @Nullable JSFrameSlot blockScopeSlot;
 
     private TruffleString functionName = Strings.EMPTY_STRING;
-    private TruffleString internalFunctionName = Strings.EMPTY_STRING;
+    private @Nullable TruffleString internalFunctionName = Strings.EMPTY_STRING;
     private boolean isNamedExpression;
     private boolean needsParentFrame;
     private boolean frozen;
@@ -91,7 +94,7 @@ public final class FunctionEnvironment extends Environment {
     private boolean hasAwait;
 
     private boolean hasMappedParameters;
-    private List<JumpTargetCloseable<? extends BreakTarget>> jumpTargetStack;
+    private @Nullable List<JumpTargetCloseable<? extends BreakTarget>> jumpTargetStack;
     private boolean directArgumentsAccess;
 
     private final boolean isGlobal;
@@ -109,7 +112,7 @@ public final class FunctionEnvironment extends Environment {
     private boolean needsNewTarget;
     private final boolean inDirectEval;
 
-    public FunctionEnvironment(Environment parent, NodeFactory factory, JSContext context, Scope scope,
+    public FunctionEnvironment(@Nullable Environment parent, NodeFactory factory, JSContext context, Scope scope,
                     boolean isStrictMode, boolean isEval, boolean isDirectEval, boolean isArrowFunction, boolean isGeneratorFunction, boolean isDerivedConstructor, boolean isAsyncFunction,
                     boolean isGlobal, boolean hasSyntheticArguments) {
         super(parent, factory, context, isStrictMode);
@@ -121,11 +124,11 @@ public final class FunctionEnvironment extends Environment {
         this.isDerivedConstructor = isDerivedConstructor;
         this.isGlobal = isGlobal;
         this.hasSyntheticArguments = hasSyntheticArguments;
-        this.parentFunction = parent == null ? null : parent.function();
+        this.parentFunction = parent == null ? null : parent.functionOrNull();
 
         this.frameDescriptor = factory.createFunctionFrameDescriptor();
         this.scope = scope;
-        this.inDirectEval = isDirectEval || (parent != null && parent.function() != null && parent.function().inDirectEval());
+        this.inDirectEval = isDirectEval || (parent != null && parent.functionOrNull() != null && parent.function().inDirectEval());
     }
 
     @Override
@@ -176,12 +179,12 @@ public final class FunctionEnvironment extends Environment {
      * Note: Always use {@link #getCurrentBlockScopeSlot()} to get the block scope slot at the
      * current location, which may be null also after the slot has been allocated.
      */
-    JSFrameSlot getBlockScopeSlot() {
+    @Nullable JSFrameSlot getBlockScopeSlot() {
         return blockScopeSlot;
     }
 
     @Override
-    public JSFrameSlot getCurrentBlockScopeSlot() {
+    public @Nullable JSFrameSlot getCurrentBlockScopeSlot() {
         return null;
     }
 
@@ -203,7 +206,7 @@ public final class FunctionEnvironment extends Environment {
     }
 
     @Override
-    public JSFrameSlot findBlockFrameSlot(Object name) {
+    public @Nullable JSFrameSlot findBlockFrameSlot(Object name) {
         return null;
     }
 
@@ -226,25 +229,25 @@ public final class FunctionEnvironment extends Environment {
         jumpTargetStack.remove(jumpTargetStack.size() - 1);
     }
 
-    public JumpTargetCloseable<ContinueTarget> pushContinueTarget(String label) {
+    public JumpTargetCloseable<ContinueTarget> pushContinueTarget(@Nullable String label) {
         return pushJumpTarget(ContinueTarget.forLoop(label, -1));
     }
 
-    public JumpTargetCloseable<BreakTarget> pushBreakTarget(String label) {
+    public JumpTargetCloseable<BreakTarget> pushBreakTarget(@Nullable String label) {
         return pushJumpTarget(label == null ? BreakTarget.forSwitch() : BreakTarget.forLabel(label, -1));
     }
 
-    public BreakTarget findBreakTarget(Object label) {
+    public BreakTarget findBreakTarget(@Nullable Object label) {
         return findBreakTargetCloseable(label).getTarget();
     }
 
-    public JumpTargetCloseable<? extends BreakTarget> findBreakTargetCloseable(Object label) {
+    public JumpTargetCloseable<? extends BreakTarget> findBreakTargetCloseable(@Nullable Object label) {
         JumpTargetCloseable<? extends BreakTarget> target = findJumpTarget(label, BreakTarget.class, true);
         target.hasBreak = true;
         return target;
     }
 
-    public ContinueTarget findContinueTarget(Object label) {
+    public ContinueTarget findContinueTarget(@Nullable Object label) {
         JumpTargetCloseable<? extends ContinueTarget> target = findContinueTargetCloseable(label);
         if (label == null || target == findJumpTarget(null, ContinueTarget.class, false)) {
             return ContinueTarget.forUnlabeledLoop();
@@ -252,7 +255,7 @@ public final class FunctionEnvironment extends Environment {
         return target.getTarget();
     }
 
-    public JumpTargetCloseable<? extends ContinueTarget> findContinueTargetCloseable(Object label) {
+    public JumpTargetCloseable<? extends ContinueTarget> findContinueTargetCloseable(@Nullable Object label) {
         JumpTargetCloseable<? extends ContinueTarget> target = findJumpTarget(label, ContinueTarget.class, false);
         if (label == null || target == findJumpTarget(null, ContinueTarget.class, false)) {
             target.hasDirectContinue = true;
@@ -262,8 +265,9 @@ public final class FunctionEnvironment extends Environment {
         return target;
     }
 
-    private <T extends BreakTarget> JumpTargetCloseable<? extends T> findJumpTarget(Object label, Class<T> targetClass, boolean direct) {
+    private <T extends BreakTarget> JumpTargetCloseable<? extends T> findJumpTarget(@Nullable Object label, Class<T> targetClass, boolean direct) {
         JumpTargetCloseable<? extends T> applicableTarget = null;
+        assert jumpTargetStack != null;
         for (var iterator = jumpTargetStack.listIterator(jumpTargetStack.size()); iterator.hasPrevious();) {
             JumpTargetCloseable<? extends BreakTarget> jumpTarget = iterator.previous();
             BreakTarget target = jumpTarget.getTarget();
@@ -348,11 +352,11 @@ public final class FunctionEnvironment extends Environment {
         this.functionName = functionName;
     }
 
-    public TruffleString getInternalFunctionName() {
+    public @Nullable TruffleString getInternalFunctionName() {
         return internalFunctionName;
     }
 
-    public void setInternalFunctionName(TruffleString internalFunctionName) {
+    public void setInternalFunctionName(@Nullable TruffleString internalFunctionName) {
         this.internalFunctionName = internalFunctionName;
     }
 
@@ -410,13 +414,13 @@ public final class FunctionEnvironment extends Environment {
         return frameDescriptor;
     }
 
-    public FunctionEnvironment getParentFunction() {
+    public @Nullable FunctionEnvironment getParentFunction() {
         return parentFunction;
     }
 
     public FunctionEnvironment getNonArrowParentFunction() {
         if (isArrowFunction() || isDirectEval()) {
-            return getParentFunction().getNonArrowParentFunction();
+            return Objects.requireNonNull(getParentFunction()).getNonArrowParentFunction();
         }
         return this;
     }
@@ -458,7 +462,7 @@ public final class FunctionEnvironment extends Environment {
     @Override
     public Environment getVariableEnvironment() {
         if (isCallerContextEval()) {
-            return getParentFunction().getVariableEnvironment();
+            return Objects.requireNonNull(getParentFunction()).getVariableEnvironment();
         }
         return this;
     }
@@ -469,8 +473,8 @@ public final class FunctionEnvironment extends Environment {
         private boolean hasBreak;
         private boolean hasDirectContinue;
         private boolean hasLabelContinue;
-        private BytecodeLabel breakLabel;
-        private BytecodeLabel continueLabel;
+        private @Nullable BytecodeLabel breakLabel;
+        private @Nullable BytecodeLabel continueLabel;
 
         protected JumpTargetCloseable(T target) {
             this.target = target;
@@ -591,7 +595,7 @@ public final class FunctionEnvironment extends Environment {
      */
     public int getThisFunctionLevel() {
         int level = 0;
-        for (FunctionEnvironment currentFunction = this; currentFunction.isArrowFunction() || currentFunction.isDirectEval(); currentFunction = currentFunction.getParentFunction(), level++) {
+        for (FunctionEnvironment currentFunction = this; currentFunction.isArrowFunction() || currentFunction.isDirectEval(); currentFunction = Objects.requireNonNull(currentFunction.getParentFunction()), level++) {
             currentFunction.setNeedsParentFrame(true);
         }
         return level;

@@ -42,6 +42,8 @@ package com.oracle.truffle.js.nodes.intl;
 
 import java.util.List;
 
+import org.jspecify.annotations.Nullable;
+
 import com.oracle.truffle.api.CompilerDirectives.TruffleBoundary;
 import com.oracle.truffle.api.dsl.Cached;
 import com.oracle.truffle.api.dsl.NeverDefault;
@@ -78,7 +80,7 @@ public abstract class GetStringOptionNode extends JavaScriptBaseNode {
     public abstract String executeValue(Object options);
 
     @NeverDefault
-    public static GetStringOptionNode create(JSContext context, TruffleString property, List<String> values, String fallback) {
+    public static GetStringOptionNode create(JSContext context, TruffleString property, @Nullable List<String> values, @Nullable String fallback) {
         return GetStringOptionNodeGen.create(context, property, values, fallback);
     }
 

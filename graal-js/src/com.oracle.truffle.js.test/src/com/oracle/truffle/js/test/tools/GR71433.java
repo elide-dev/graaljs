@@ -42,6 +42,8 @@ package com.oracle.truffle.js.test.tools;
 
 import static org.junit.Assert.assertEquals;
 
+import java.util.Objects;
+
 import org.graalvm.polyglot.Context;
 import org.graalvm.polyglot.Value;
 import org.junit.Test;
@@ -73,6 +75,8 @@ public class GR71433 {
                 public ExecutionEventNode create(final EventContext eventContext) {
                     return new ExecutionEventNode() {
                         @Override
+                        // This debugger test inspects the live frame from a one-shot instrument.
+                        @SuppressWarnings("TruffleUncachedOnFastPath")
                         protected void onEnter(final VirtualFrame frame) {
                             try {
                                 Object scope = NodeLibrary.getUncached().getScope(eventContext.getInstrumentedNode(), frame, false);
@@ -104,7 +108,7 @@ public class GR71433 {
     @Test
     public void testShortInScopeWrite() {
         try (Context context = JSTest.newContextBuilder().build()) {
-            context.getEngine().getInstruments().get(INJECT_SHORT_INSTRUMENT_NAME).lookup(InjectShortInstrument.class);
+            Objects.requireNonNull(context.getEngine().getInstruments().get(INJECT_SHORT_INSTRUMENT_NAME)).lookup(InjectShortInstrument.class);
             Value result = context.eval("js", "(() => { var scopeWrite; return scopeWrite; })()");
             assertEquals(42, result.asInt());
         }
@@ -113,7 +117,7 @@ public class GR71433 {
     @Test
     public void testShortInUnwind() {
         try (Context context = JSTest.newContextBuilder().build()) {
-            context.getEngine().getInstruments().get(INJECT_SHORT_INSTRUMENT_NAME).lookup(InjectShortInstrument.class);
+            Objects.requireNonNull(context.getEngine().getInstruments().get(INJECT_SHORT_INSTRUMENT_NAME)).lookup(InjectShortInstrument.class);
             Value result = context.eval("js", "(() => { var unwind; return unwind; })()");
             assertEquals(211, result.asInt());
         }

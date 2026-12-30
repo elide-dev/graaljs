@@ -199,6 +199,7 @@ public final class CryptoBuiltins extends JSBuiltinsContainer.SwitchEnum<CryptoB
             } else if (arrayBuffer instanceof JSArrayBufferObject.DirectBase directBuffer) {
                 ByteBuffer byteBuffer = directBuffer.getByteBuffer();
                 try {
+                    assert byteBuffer != null;
                     byteBuffer.put(byteOffset, randomBytes);
                 } catch (IndexOutOfBoundsException | ReadOnlyBufferException e) {
                     throw Errors.createError("Could not fill ByteBuffer with random values", e);

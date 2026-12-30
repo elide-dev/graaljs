@@ -68,6 +68,7 @@ public abstract class ValueLibrary extends Library {
     /**
      * Returns the uncached automatically dispatched version of the value library.
      */
+    @SuppressWarnings("TruffleUncachedOnFastPath") // Explicit uncached accessor for library clients.
     public static ValueLibrary getUncached() {
         return FACTORY.getUncached();
     }

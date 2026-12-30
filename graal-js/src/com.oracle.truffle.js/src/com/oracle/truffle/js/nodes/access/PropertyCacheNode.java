@@ -44,6 +44,8 @@ import java.util.Arrays;
 import java.util.Locale;
 import java.util.concurrent.locks.Lock;
 
+import org.jspecify.annotations.Nullable;
+
 import com.oracle.truffle.api.Assumption;
 import com.oracle.truffle.api.CompilerAsserts;
 import com.oracle.truffle.api.CompilerDirectives;
@@ -98,9 +100,9 @@ public abstract class PropertyCacheNode<T extends PropertyCacheNode.CacheNode<T>
      */
     protected abstract static class ReceiverCheckNode extends JavaScriptBaseNode {
 
-        protected final Shape shape;
+        protected final @Nullable Shape shape;
 
-        protected ReceiverCheckNode(Shape shape) {
+        protected ReceiverCheckNode(@Nullable Shape shape) {
             this.shape = shape;
         }
 
@@ -116,7 +118,12 @@ public abstract class PropertyCacheNode<T extends PropertyCacheNode.CacheNode<T>
          */
         public abstract JSDynamicObject getStore(Object thisObj);
 
-        public final Shape getShape() {
+        public final @Nullable Shape getShape() {
+            return shape;
+        }
+
+        public final Shape getRequiredShape() {
+            assert shape != null;
             return shape;
         }
 
@@ -210,8 +217,8 @@ public abstract class PropertyCacheNode<T extends PropertyCacheNode.CacheNode<T>
 
         @Override
         public boolean accept(Object thisObj) {
-            if (isDynamicObject(thisObj, shape)) {
-                return castDynamicObject(thisObj, shape).getShape() == shape;
+            if (isDynamicObject(thisObj, getRequiredShape())) {
+                return castDynamicObject(thisObj, getRequiredShape()).getShape() == getRequiredShape();
             } else {
                 return false;
             }
@@ -272,12 +279,12 @@ public abstract class PropertyCacheNode<T extends PropertyCacheNode.CacheNode<T>
 
         @Override
         public JSDynamicObject getStore(Object thisObj) {
-            return castDynamicObject(thisObj, shape);
+            return castDynamicObject(thisObj, getRequiredShape());
         }
 
         @Override
         public boolean isValid() {
-            return shape.getValidAssumption().isValid();
+            return getRequiredShape().getValidAssumption().isValid();
         }
     }
 
@@ -433,7 +440,7 @@ public abstract class PropertyCacheNode<T extends PropertyCacheNode.CacheNode<T>
 
         @Override
         protected boolean isUnstable() {
-            return shape.isValid() && !stableProperty.isValid();
+            return getRequiredShape().isValid() && !stableProperty.isValid();
         }
     }
 
@@ -494,7 +501,9 @@ public abstract class PropertyCacheNode<T extends PropertyCacheNode.CacheNode<T>
          */
         @Override
         public JSDynamicObject getStore(Object thisObj) {
-            return prototype.get();
+            JSDynamicObject store = prototype.get();
+            assert store != null;
+            return store;
         }
 
         @Override
@@ -504,7 +513,7 @@ public abstract class PropertyCacheNode<T extends PropertyCacheNode.CacheNode<T>
 
         @Override
         protected boolean isUnstable() {
-            return shape.isValid() && !assumptions[STABLE_PROPERTY_ASSUMPTION_INDEX].isValid();
+            return getRequiredShape().isValid() && !assumptions[STABLE_PROPERTY_ASSUMPTION_INDEX].isValid();
         }
     }
 
@@ -540,10 +549,10 @@ public abstract class PropertyCacheNode<T extends PropertyCacheNode.CacheNode<T>
         @ExplodeLoop
         @Override
         public boolean accept(Object thisObj) {
-            if (!isDynamicObject(thisObj, shape)) {
+            if (!isDynamicObject(thisObj, getRequiredShape())) {
                 return false;
             }
-            JSDynamicObject current = castDynamicObject(thisObj, shape);
+            JSDynamicObject current = castDynamicObject(thisObj, getRequiredShape());
             boolean result = current.getShape() == getShape();
             if (!result) {
                 return false;
@@ -577,7 +586,7 @@ public abstract class PropertyCacheNode<T extends PropertyCacheNode.CacheNode<T>
         @ExplodeLoop
         @Override
         public boolean isValid() {
-            if (!shape.getValidAssumption().isValid()) {
+            if (!getRequiredShape().getValidAssumption().isValid()) {
                 return false;
             }
             for (Shape protoShape : protoShapes) {
@@ -611,8 +620,8 @@ public abstract class PropertyCacheNode<T extends PropertyCacheNode.CacheNode<T>
 
         @Override
         public boolean accept(Object thisObj) {
-            if (isDynamicObject(thisObj, shape)) {
-                JSDynamicObject jsobj = castDynamicObject(thisObj, shape);
+            if (isDynamicObject(thisObj, getRequiredShape())) {
+                JSDynamicObject jsobj = castDynamicObject(thisObj, getRequiredShape());
                 if (jsobj.getShape() == shape) {
                     // Return the shape check of the prototype we're going to access.
                     return getPrototypeNode.execute(jsobj).getShape() == protoShape;
@@ -633,7 +642,7 @@ public abstract class PropertyCacheNode<T extends PropertyCacheNode.CacheNode<T>
 
         @Override
         public boolean isValid() {
-            if (!shape.getValidAssumption().isValid()) {
+            if (!getRequiredShape().getValidAssumption().isValid()) {
                 return false;
             } else if (!protoShape.getValidAssumption().isValid()) {
                 return false;
@@ -799,28 +808,33 @@ public abstract class PropertyCacheNode<T extends PropertyCacheNode.CacheNode<T>
         protected static final int IS_SIMPLE_SHAPE_CHECK = 1 << 3;
 
         private final int specializationFlags;
-        @Child protected ReceiverCheckNode receiverCheck;
+        @Child protected @Nullable ReceiverCheckNode receiverCheck;
 
-        protected CacheNode(ReceiverCheckNode receiverCheck) {
+        protected CacheNode(@Nullable ReceiverCheckNode receiverCheck) {
             this(receiverCheck, 0);
         }
 
-        protected CacheNode(ReceiverCheckNode receiverCheck, int specializationFlags) {
+        protected CacheNode(@Nullable ReceiverCheckNode receiverCheck, int specializationFlags) {
             this.receiverCheck = receiverCheck;
             this.specializationFlags = specializationFlags |
                             (receiverCheck instanceof AbstractSingleRealmShapeCheckNode ? IS_SINGLE_REALM : 0) |
                             (receiverCheck instanceof ShapeCheckNode ? IS_SIMPLE_SHAPE_CHECK : 0);
         }
 
-        protected abstract T getNext();
+        protected abstract @Nullable T getNext();
 
-        protected abstract void setNext(T next);
+        protected abstract void setNext(@Nullable T next);
 
         @SuppressWarnings("unchecked")
-        protected T withNext(T newNext) {
+        protected T withNext(@Nullable T newNext) {
             T copy = (T) copy();
             copy.setNext(newNext);
             return copy;
+        }
+
+        protected final ReceiverCheckNode getReceiverCheck() {
+            assert receiverCheck != null;
+            return receiverCheck;
         }
 
         protected final boolean isGeneric() {
@@ -839,7 +853,7 @@ public abstract class PropertyCacheNode<T extends PropertyCacheNode.CacheNode<T>
             return (specializationFlags & IS_SINGLE_REALM) != 0;
         }
 
-        protected boolean acceptsValue(Object value) {
+        protected boolean acceptsValue(@Nullable Object value) {
             assert value == null;
             return true;
         }
@@ -864,14 +878,14 @@ public abstract class PropertyCacheNode<T extends PropertyCacheNode.CacheNode<T>
             return true;
         }
 
-        protected JSDynamicObject getExpectedObject() {
+        protected @Nullable JSDynamicObject getExpectedObject() {
             return null;
         }
 
         protected void clearExpectedObject() {
         }
 
-        protected String debugString() {
+        protected @Nullable String debugString() {
             CompilerAsserts.neverPartOfCompilation();
             if (receiverCheck != null) {
                 return getClass().getSimpleName() + "<check=" + receiverCheck + ", shape=" + receiverCheck.getShape() + ">\n" + ((getNext() == null) ? "" : getNext().debugString());
@@ -883,7 +897,7 @@ public abstract class PropertyCacheNode<T extends PropertyCacheNode.CacheNode<T>
 
     protected final Object key;
     protected final JSContext context;
-    @CompilationFinal private Assumption invalidationAssumption;
+    @CompilationFinal private @Nullable Assumption invalidationAssumption;
 
     public PropertyCacheNode(Object key, JSContext context) {
         this.key = key;
@@ -895,7 +909,7 @@ public abstract class PropertyCacheNode<T extends PropertyCacheNode.CacheNode<T>
         return key;
     }
 
-    protected abstract T getCacheNode();
+    protected abstract @Nullable T getCacheNode();
 
     // Combined shapes and prototype assumptions can guard a shared location without
     // guarding a single exact shape. PropertyGetter requires one exact shape.
@@ -915,21 +929,21 @@ public abstract class PropertyCacheNode<T extends PropertyCacheNode.CacheNode<T>
         return property.getLocation() instanceof com.oracle.truffle.api.object.DoubleLocation;
     }
 
-    protected abstract void setCacheNode(T cache);
+    protected abstract void setCacheNode(@Nullable T cache);
 
     protected abstract T createGenericPropertyNode();
 
-    protected abstract T createCachedPropertyNode(Property entry, Object thisObj, JSDynamicObject proto, int depth, Object value, T currentHead);
+    protected abstract @Nullable T createCachedPropertyNode(Property entry, Object thisObj, JSDynamicObject proto, int depth, @Nullable Object value, @Nullable T currentHead);
 
-    protected abstract T createUndefinedPropertyNode(Object thisObj, Object store, JSDynamicObject proto, int depth, Object value);
+    protected abstract T createUndefinedPropertyNode(Object thisObj, Object store, JSDynamicObject proto, int depth, @Nullable Object value);
 
-    protected abstract T createJavaPropertyNodeMaybe(Object thisObj, JSDynamicObject proto, int depth);
+    protected abstract @Nullable T createJavaPropertyNodeMaybe(Object thisObj, JSDynamicObject proto, int depth);
 
     protected abstract T createTruffleObjectPropertyNode();
 
-    protected abstract boolean canCombineShapeCheck(Shape parentShape, Shape cacheShape, Object thisObj, int depth, Object value, Property property);
+    protected abstract boolean canCombineShapeCheck(Shape parentShape, Shape cacheShape, Object thisObj, int depth, @Nullable Object value, Property property);
 
-    protected abstract T createCombinedIcPropertyNode(Shape parentShape, Shape cacheShape, Object thisObj, int depth, Object value, Property property);
+    protected abstract T createCombinedIcPropertyNode(Shape parentShape, Shape cacheShape, Object thisObj, int depth, @Nullable Object value, Property property);
 
     @TruffleBoundary
     protected T specialize(Object thisObj) {
@@ -937,7 +951,7 @@ public abstract class PropertyCacheNode<T extends PropertyCacheNode.CacheNode<T>
     }
 
     @TruffleBoundary
-    protected T specialize(Object thisObj, Object value) {
+    protected T specialize(Object thisObj, @Nullable Object value) {
         T res;
         Lock lock = getLock();
         lock.lock();
@@ -977,6 +991,7 @@ public abstract class PropertyCacheNode<T extends PropertyCacheNode.CacheNode<T>
                     }
                 }
                 if (invalid) {
+                    assert currentHead != null;
                     checkForUnstableAssumption(currentHead, thisObj);
                     currentHead = rewriteCached(currentHead, filterValid(currentHead));
                     traceAssumptionInvalidated();
@@ -1004,7 +1019,7 @@ public abstract class PropertyCacheNode<T extends PropertyCacheNode.CacheNode<T>
     }
 
     @TruffleBoundary
-    protected T createSpecialization(Object thisObj, T currentHead, int cachedCount, Object value) {
+    protected @Nullable T createSpecialization(Object thisObj, @Nullable T currentHead, int cachedCount, @Nullable Object value) {
         int depth = 0;
         T specialized = null;
 
@@ -1044,8 +1059,9 @@ public abstract class PropertyCacheNode<T extends PropertyCacheNode.CacheNode<T>
             Property property = cacheShape.getProperty(key);
 
             if (JSConfig.MergeCompatibleLocations && cachedCount == 1 && depth == 0) {
+                assert currentHead != null;
                 if (!(currentHead.receiverCheck instanceof CombinedShapeCheckNode)) {
-                    Shape existingShape = currentHead.receiverCheck.getShape();
+                    Shape existingShape = currentHead.getReceiverCheck().getShape();
                     if (existingShape != null && property != null && shapesHaveCommonLayoutForKey(existingShape, cacheShape) &&
                                     canCombineShapeCheck(existingShape, cacheShape, thisObj, depth, value, property)) {
                         return rewriteToCombinedIC(existingShape, cacheShape, thisObj, depth, value, property);
@@ -1090,7 +1106,7 @@ public abstract class PropertyCacheNode<T extends PropertyCacheNode.CacheNode<T>
         return insertCached(specialized, currentHead, cachedCount);
     }
 
-    private T rewriteToCombinedIC(Shape parentShape, Shape cacheShape, Object thisObj, int depth, Object value, Property property) {
+    private T rewriteToCombinedIC(Shape parentShape, Shape cacheShape, Object thisObj, int depth, @Nullable Object value, Property property) {
         // replace the entire cache with a combined IC case
         assert shapesHaveCommonLayoutForKey(parentShape, cacheShape);
         T newNode = createCombinedIcPropertyNode(parentShape, cacheShape, thisObj, depth, value, property);
@@ -1139,7 +1155,7 @@ public abstract class PropertyCacheNode<T extends PropertyCacheNode.CacheNode<T>
 
     // Initialized once during a locked interpreter retry, before the assumption is used.
     @SuppressWarnings("TruffleCompilationFinalWrite")
-    protected T retryCache() {
+    protected @Nullable T retryCache() {
         if (invalidationAssumption == null) {
             invalidationAssumption = Truffle.getRuntime().createAssumption("PropertyCacheNode");
             cacheAssumptionInitializedCount.inc();
@@ -1158,7 +1174,7 @@ public abstract class PropertyCacheNode<T extends PropertyCacheNode.CacheNode<T>
     }
 
     @TruffleBoundary
-    protected T insertCached(T specialized, T currentHead, int cachedCount) {
+    protected T insertCached(T specialized, @Nullable T currentHead, int cachedCount) {
         assert currentHead == this.getCacheNode();
         // insert specialization at the front
         invalidateCache();
@@ -1176,7 +1192,7 @@ public abstract class PropertyCacheNode<T extends PropertyCacheNode.CacheNode<T>
     }
 
     @TruffleBoundary
-    protected T rewriteToGeneric(T currentHead, int cachedCount, String reason) {
+    protected T rewriteToGeneric(@Nullable T currentHead, int cachedCount, String reason) {
         assert currentHead == this.getCacheNode();
         // replace the entire cache with the generic case
         T newNode = createGenericPropertyNode();
@@ -1195,7 +1211,7 @@ public abstract class PropertyCacheNode<T extends PropertyCacheNode.CacheNode<T>
         return newNode;
     }
 
-    protected T rewriteCached(T currentHead, T newHead) {
+    protected @Nullable T rewriteCached(@Nullable T currentHead, @Nullable T newHead) {
         assert currentHead == this.getCacheNode();
         invalidateCache();
         // Pruning can promote a tail or shallow-copy entries whose children need reparenting.
@@ -1211,7 +1227,7 @@ public abstract class PropertyCacheNode<T extends PropertyCacheNode.CacheNode<T>
      * @param objShape the new shape that would be inserted into the cache
      * @return true if a shape was obsoleted
      */
-    protected static <T extends CacheNode<T>> boolean tryMergeShapes(Shape objShape, T head) {
+    protected static <T extends CacheNode<T>> boolean tryMergeShapes(Shape objShape, @Nullable T head) {
         if (!objShape.isValid()) {
             return false;
         }
@@ -1259,7 +1275,7 @@ public abstract class PropertyCacheNode<T extends PropertyCacheNode.CacheNode<T>
     }
 
     @TruffleBoundary
-    protected T filterValid(T cache) {
+    protected @Nullable T filterValid(@Nullable T cache) {
         if (cache == null) {
             return null;
         }
@@ -1277,7 +1293,7 @@ public abstract class PropertyCacheNode<T extends PropertyCacheNode.CacheNode<T>
         }
     }
 
-    protected static final JSDynamicObject wrapPrimitive(Object thisObject) {
+    protected static final @Nullable JSDynamicObject wrapPrimitive(Object thisObject) {
         // wrap primitives for lookup
         Object wrapper = JSRuntime.toObject(thisObject);
         return JSObject.isJSObject(wrapper) ? ((JSObject) wrapper) : null;
@@ -1399,6 +1415,7 @@ public abstract class PropertyCacheNode<T extends PropertyCacheNode.CacheNode<T>
         } else {
             assert JSRuntime.isJSPrimitive(thisObj) || thisObj instanceof Long;
             JSDynamicObject wrapped = wrapPrimitive(thisObj);
+            assert wrapped != null;
             assert protoAtDepth == getPrototypeAtDepth(wrapped, depth);
             boolean allPrototypesInShape = prototypesInShape(wrapped, 0, depth);
             if (JSConfig.SkipPrototypeShapeCheck && allPrototypesInShape && propertyAssumptionsValid(wrapped, depth, false)) {
@@ -1490,12 +1507,12 @@ public abstract class PropertyCacheNode<T extends PropertyCacheNode.CacheNode<T>
         }
     }
 
-    protected TruffleString getAccessorKey(TruffleString getset) {
+    protected @Nullable TruffleString getAccessorKey(TruffleString getset) {
         return getAccessorKey(getset, (TruffleString) getKey());
     }
 
     @TruffleBoundary
-    protected static TruffleString getAccessorKey(TruffleString getset, TruffleString key) {
+    protected static @Nullable TruffleString getAccessorKey(TruffleString getset, TruffleString key) {
         if (Strings.length(key) > 0 && Character.isLetter(Strings.charAt(key, 0))) {
             return Strings.concatAll(getset, Strings.toUpperCase(Strings.lazySubstring(key, 0, 1), Locale.US), Strings.lazySubstring(key, 1));
         }

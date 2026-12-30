@@ -53,6 +53,7 @@ import org.graalvm.polyglot.HostAccess;
 import org.graalvm.polyglot.Value;
 import org.graalvm.polyglot.proxy.ProxyExecutable;
 import org.graalvm.polyglot.proxy.ProxyObject;
+import org.jspecify.annotations.Nullable;
 import org.junit.Test;
 
 import com.oracle.truffle.api.CompilerDirectives.TruffleBoundary;
@@ -86,7 +87,7 @@ public class JSONStringifyInteropTest {
         }
     }
 
-    private static void checkStringification(Object objectToStringify, String expectedResult) {
+    private static void checkStringification(@Nullable Object objectToStringify, String expectedResult) {
         try (Context context = JSTest.newContextBuilder().allowHostAccess(HostAccess.ALL).build()) {
             context.getBindings(ID).putMember("objectToStringify", objectToStringify);
             Value result = context.eval(ID, "JSON.stringify(objectToStringify)");

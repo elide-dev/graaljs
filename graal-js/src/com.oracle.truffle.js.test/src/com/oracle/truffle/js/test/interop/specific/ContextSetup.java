@@ -47,6 +47,7 @@ import java.util.Objects;
 
 import org.graalvm.polyglot.Context;
 import org.graalvm.polyglot.HostAccess;
+import org.jspecify.annotations.Nullable;
 
 import com.oracle.truffle.js.runtime.SuppressFBWarnings;
 import com.oracle.truffle.js.test.JSTest;
@@ -115,7 +116,7 @@ public class ContextSetup {
     }
 
     @SuppressFBWarnings(value = "NP_BOOLEAN_RETURN_NULL", justification = "Intentional non-risky usage, consistent with other parseSomethingOrNull methods")
-    private static Boolean parseBooleanOrNull(String s) {
+    private static @Nullable Boolean parseBooleanOrNull(String s) {
         if ("true".equals(s)) {
             return Boolean.TRUE;
         } else if ("false".equals(s)) {
@@ -125,7 +126,7 @@ public class ContextSetup {
         }
     }
 
-    private static Byte parseByteOrNull(String s) {
+    private static @Nullable Byte parseByteOrNull(String s) {
         try {
             return Byte.parseByte(s);
         } catch (NumberFormatException ex) {
@@ -133,7 +134,7 @@ public class ContextSetup {
         }
     }
 
-    private static Short parseShortOrNull(String s) {
+    private static @Nullable Short parseShortOrNull(String s) {
         try {
             return Short.parseShort(s);
         } catch (NumberFormatException ex) {
@@ -141,7 +142,7 @@ public class ContextSetup {
         }
     }
 
-    private static Integer parseIntOrNull(String s) {
+    private static @Nullable Integer parseIntOrNull(String s) {
         try {
             return Integer.parseInt(s);
         } catch (NumberFormatException ex) {
@@ -149,7 +150,7 @@ public class ContextSetup {
         }
     }
 
-    private static Long parseLongOrNull(String s) {
+    private static @Nullable Long parseLongOrNull(String s) {
         try {
             return Long.parseLong(s);
         } catch (NumberFormatException ex) {
@@ -157,7 +158,7 @@ public class ContextSetup {
         }
     }
 
-    private static Double parseDoubleOrNull(String s) {
+    private static @Nullable Double parseDoubleOrNull(String s) {
         try {
             if (isValidFloatString(s)) {
                 return Double.parseDouble(s);
@@ -168,7 +169,7 @@ public class ContextSetup {
         return null;
     }
 
-    private static Float parseFloatOrNull(String s) {
+    private static @Nullable Float parseFloatOrNull(String s) {
         try {
             if (isValidFloatString(s)) {
                 double doubleValue = Double.parseDouble(s);

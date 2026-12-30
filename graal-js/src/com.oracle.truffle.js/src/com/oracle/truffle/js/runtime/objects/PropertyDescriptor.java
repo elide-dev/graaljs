@@ -42,6 +42,8 @@ package com.oracle.truffle.js.runtime.objects;
 
 import java.util.StringJoiner;
 
+import org.jspecify.annotations.Nullable;
+
 import com.oracle.truffle.api.CompilerDirectives.TruffleBoundary;
 
 /**
@@ -50,7 +52,7 @@ import com.oracle.truffle.api.CompilerDirectives.TruffleBoundary;
  *
  */
 public final class PropertyDescriptor {
-    private Object data; // either a value (data descriptor) or an instance of Pair (Accessor)
+    private @Nullable Object data; // either a value (data descriptor) or an instance of Pair (Accessor)
     private int flags;
 
     private static final int ENUMERABLE = 1 << 0;
@@ -100,7 +102,7 @@ public final class PropertyDescriptor {
         return desc;
     }
 
-    public static PropertyDescriptor createAccessor(Object getter, Object setter) {
+    public static PropertyDescriptor createAccessor(@Nullable Object getter, @Nullable Object setter) {
         PropertyDescriptor desc = new PropertyDescriptor();
         if (setter != null) {
             desc.setSet(setter);
@@ -111,22 +113,28 @@ public final class PropertyDescriptor {
         return desc;
     }
 
-    public static PropertyDescriptor createAccessor(Object getter, Object setter, int attributes) {
+    public static PropertyDescriptor createAccessor(@Nullable Object getter, @Nullable Object setter, int attributes) {
         return createAccessor(getter, setter, JSAttributes.isEnumerable(attributes), JSAttributes.isConfigurable(attributes));
     }
 
-    public static PropertyDescriptor createAccessor(Object getter, Object setter, boolean isEnumerable, boolean isConfigurable) {
+    public static PropertyDescriptor createAccessor(@Nullable Object getter, @Nullable Object setter, boolean isEnumerable, boolean isConfigurable) {
         PropertyDescriptor desc = createAccessor(getter, setter);
         desc.setEnumerable(isEnumerable);
         desc.setConfigurable(isConfigurable);
         return desc;
     }
 
-    public Object getValue() {
+    public @Nullable Object getValue() {
         if (data instanceof Accessor) {
             return null;
         }
         return data;
+    }
+
+    public Object getValueRequired() {
+        Object result = getValue();
+        assert result != null;
+        return result;
     }
 
     public void setValue(Object value) {
@@ -136,14 +144,20 @@ public final class PropertyDescriptor {
         this.flags |= HAS_VALUE;
     }
 
-    public Object getGet() {
+    public @Nullable Object getGet() {
         if (!(data instanceof Accessor)) {
             return null;
         }
         return ((Accessor) data).getGetter();
     }
 
-    public void setGet(Object get) {
+    public Object getGetterRequired() {
+        Object result = getGet();
+        assert result != null;
+        return result;
+    }
+
+    public void setGet(@Nullable Object get) {
         if (data instanceof Accessor) {
             data = new Accessor(get, ((Accessor) data).getSetter());
         } else {
@@ -152,14 +166,20 @@ public final class PropertyDescriptor {
         this.flags |= HAS_GET;
     }
 
-    public Object getSet() {
+    public @Nullable Object getSet() {
         if (!(data instanceof Accessor)) {
             return null;
         }
         return ((Accessor) data).getSetter();
     }
 
-    public void setSet(Object set) {
+    public Object getSetterRequired() {
+        Object result = getSet();
+        assert result != null;
+        return result;
+    }
+
+    public void setSet(@Nullable Object set) {
         if (data instanceof Accessor) {
             data = new Accessor(((Accessor) data).getGetter(), set);
         } else {

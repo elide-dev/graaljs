@@ -40,6 +40,9 @@
  */
 package com.oracle.truffle.js.builtins;
 
+import org.jspecify.annotations.Nullable;
+
+import com.oracle.truffle.api.dsl.Bind;
 import com.oracle.truffle.api.dsl.Cached;
 import com.oracle.truffle.api.dsl.ImportStatic;
 import com.oracle.truffle.api.dsl.Specialization;
@@ -47,6 +50,7 @@ import com.oracle.truffle.api.interop.InteropLibrary;
 import com.oracle.truffle.api.interop.StopIterationException;
 import com.oracle.truffle.api.interop.UnsupportedMessageException;
 import com.oracle.truffle.api.library.CachedLibrary;
+import com.oracle.truffle.api.nodes.Node;
 import com.oracle.truffle.api.profiles.InlinedBranchProfile;
 import com.oracle.truffle.js.builtins.EnumerateIteratorPrototypeBuiltinsFactory.EnumerateNextNodeGen;
 import com.oracle.truffle.js.nodes.access.CreateIterResultObjectNode;
@@ -89,7 +93,7 @@ public final class EnumerateIteratorPrototypeBuiltins extends JSBuiltinsContaine
     }
 
     @Override
-    protected Object createNode(JSContext context, JSBuiltin builtin, boolean construct, boolean newTarget, EnumerateIteratorPrototype builtinEnum) {
+    protected @Nullable Object createNode(JSContext context, JSBuiltin builtin, boolean construct, boolean newTarget, EnumerateIteratorPrototype builtinEnum) {
         switch (builtinEnum) {
             case next:
                 return EnumerateNextNodeGen.create(context, builtin, args().withThis().createArgumentNodes(context));
@@ -111,10 +115,11 @@ public final class EnumerateIteratorPrototypeBuiltins extends JSBuiltinsContaine
                         @CachedLibrary(limit = "InteropLibraryLimit") InteropLibrary interop,
                         @Cached("create(getContext())") CreateIterResultObjectNode createIterResultObjectNode,
                         @Cached ImportValueNode importValueNode,
-                        @Cached InlinedBranchProfile errorBranch) {
+                        @Cached InlinedBranchProfile errorBranch,
+                        @Bind Node profileTarget) {
             Object iterator = getIteratorNode.getValue(target);
             if (iterator == Undefined.instance) {
-                errorBranch.enter(this);
+                errorBranch.enter(profileTarget);
                 throw Errors.createTypeError("Enumerate iterator required");
             }
             try {
@@ -129,7 +134,7 @@ public final class EnumerateIteratorPrototypeBuiltins extends JSBuiltinsContaine
                 }
                 return createIterResultObjectNode.execute(Undefined.instance, true);
             } catch (UnsupportedMessageException e) {
-                errorBranch.enter(this);
+                errorBranch.enter(profileTarget);
                 throw Errors.createTypeErrorInteropException(iterator, e, "next", null);
             }
         }

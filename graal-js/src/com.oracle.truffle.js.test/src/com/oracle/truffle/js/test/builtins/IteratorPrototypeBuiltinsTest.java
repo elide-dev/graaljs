@@ -40,6 +40,11 @@
  */
 package com.oracle.truffle.js.test.builtins;
 
+import static org.hamcrest.CoreMatchers.startsWith;
+import static org.hamcrest.MatcherAssert.assertThat;
+
+import java.util.Objects;
+
 import org.graalvm.polyglot.Context;
 import org.graalvm.polyglot.PolyglotException;
 import org.graalvm.polyglot.Value;
@@ -104,7 +109,7 @@ public class IteratorPrototypeBuiltinsTest {
                 context.eval(JavaScriptLanguage.ID, "[].values().map(1)");
                 Assert.fail("No exception thrown");
             } catch (PolyglotException e) {
-                Assert.assertTrue(e.getMessage().startsWith("TypeError: "));
+                assertThat(e.getMessage(), startsWith("TypeError: "));
             }
 
             result = context.eval(JavaScriptLanguage.ID, "Iterator.prototype.map.call({next: () => ({value: 1, done: true})}, x => x).next()");
@@ -140,7 +145,7 @@ public class IteratorPrototypeBuiltinsTest {
                 context.eval(JavaScriptLanguage.ID, "[].values().filter(1)");
                 Assert.fail("No exception thrown");
             } catch (PolyglotException e) {
-                Assert.assertTrue(e.getMessage().startsWith("TypeError: "));
+                assertThat(e.getMessage(), startsWith("TypeError: "));
             }
 
             result = context.eval(JavaScriptLanguage.ID, "Iterator.prototype.filter.call({next: () => ({value: 1, done: true})}, () => true).next()");
@@ -176,20 +181,20 @@ public class IteratorPrototypeBuiltinsTest {
                 context.eval(JavaScriptLanguage.ID, "[].values().take(NaN)");
                 Assert.fail("No exception thrown");
             } catch (PolyglotException e) {
-                Assert.assertEquals("RangeError: ", e.getMessage().substring(0, "RangeError: ".length()));
+                Assert.assertEquals("RangeError: ", Objects.requireNonNull(e.getMessage()).substring(0, "RangeError: ".length()));
             }
             try {
                 context.eval(JavaScriptLanguage.ID, "[].values().take(-1)");
                 Assert.fail("No exception thrown");
             } catch (PolyglotException e) {
-                Assert.assertEquals("RangeError: ", e.getMessage().substring(0, "RangeError: ".length()));
+                Assert.assertEquals("RangeError: ", Objects.requireNonNull(e.getMessage()).substring(0, "RangeError: ".length()));
             }
 
             try {
                 context.eval(JavaScriptLanguage.ID, "[].values().take(() => 0)");
                 Assert.fail("No exception thrown");
             } catch (PolyglotException e) {
-                Assert.assertEquals("RangeError: ", e.getMessage().substring(0, "RangeError: ".length()));
+                Assert.assertEquals("RangeError: ", Objects.requireNonNull(e.getMessage()).substring(0, "RangeError: ".length()));
             }
 
             result = context.eval(JavaScriptLanguage.ID, "Iterator.prototype.take.call({next: () => ({value: 1, done: true})}, 1).next()");
@@ -222,20 +227,20 @@ public class IteratorPrototypeBuiltinsTest {
                 context.eval(JavaScriptLanguage.ID, "[].values().drop(NaN)");
                 Assert.fail("No exception thrown");
             } catch (PolyglotException e) {
-                Assert.assertEquals("RangeError: ", e.getMessage().substring(0, "RangeError: ".length()));
+                Assert.assertEquals("RangeError: ", Objects.requireNonNull(e.getMessage()).substring(0, "RangeError: ".length()));
             }
             try {
                 context.eval(JavaScriptLanguage.ID, "[].values().drop(-1)");
                 Assert.fail("No exception thrown");
             } catch (PolyglotException e) {
-                Assert.assertEquals("RangeError: ", e.getMessage().substring(0, "RangeError: ".length()));
+                Assert.assertEquals("RangeError: ", Objects.requireNonNull(e.getMessage()).substring(0, "RangeError: ".length()));
             }
 
             try {
                 context.eval(JavaScriptLanguage.ID, "[].values().drop(() => 0)");
                 Assert.fail("No exception thrown");
             } catch (PolyglotException e) {
-                Assert.assertEquals("RangeError: ", e.getMessage().substring(0, "RangeError: ".length()));
+                Assert.assertEquals("RangeError: ", Objects.requireNonNull(e.getMessage()).substring(0, "RangeError: ".length()));
             }
 
             result = context.eval(JavaScriptLanguage.ID, "Iterator.prototype.drop.call({next: () => ({value: 1, done: true})}, 1).next()");
@@ -270,7 +275,7 @@ public class IteratorPrototypeBuiltinsTest {
                 context.eval(JavaScriptLanguage.ID, "[].values().flatMap(1)");
                 Assert.fail("No exception thrown");
             } catch (PolyglotException e) {
-                Assert.assertTrue(e.getMessage().startsWith("TypeError: "));
+                assertThat(e.getMessage(), startsWith("TypeError: "));
             }
 
             result = context.eval(JavaScriptLanguage.ID, "Iterator.prototype.flatMap.call({next: () => ({value: 1, done: true})}, x => x).next()");
@@ -302,19 +307,19 @@ public class IteratorPrototypeBuiltinsTest {
                 context.eval(JavaScriptLanguage.ID, "Iterator.prototype.reduce.call({}, x => x, 0)");
                 Assert.fail("No exception thrown");
             } catch (PolyglotException e) {
-                Assert.assertTrue(e.getMessage().startsWith("TypeError: "));
+                assertThat(e.getMessage(), startsWith("TypeError: "));
             }
             try {
                 context.eval(JavaScriptLanguage.ID, "[1].values().reduce(1, 0)");
                 Assert.fail("No exception thrown");
             } catch (PolyglotException e) {
-                Assert.assertTrue(e.getMessage().startsWith("TypeError: "));
+                assertThat(e.getMessage(), startsWith("TypeError: "));
             }
             try {
                 context.eval(JavaScriptLanguage.ID, "[].values().reduce(x => x)");
                 Assert.fail("No exception thrown");
             } catch (PolyglotException e) {
-                Assert.assertTrue(e.getMessage().startsWith("TypeError: "));
+                assertThat(e.getMessage(), startsWith("TypeError: "));
             }
 
             result = context.eval(JavaScriptLanguage.ID, "Iterator.prototype.reduce.call({next: () => ({value: 1, done: true})}, x => x, 0)");
@@ -346,7 +351,7 @@ public class IteratorPrototypeBuiltinsTest {
                 context.eval(JavaScriptLanguage.ID, "Iterator.prototype.toArray.call({})");
                 Assert.fail("No exception thrown");
             } catch (PolyglotException e) {
-                Assert.assertTrue(e.getMessage().startsWith("TypeError: "));
+                assertThat(e.getMessage(), startsWith("TypeError: "));
             }
 
             result = context.eval(JavaScriptLanguage.ID, "Iterator.prototype.toArray.call({next: () => ({value: 1, done: true})})");
@@ -376,13 +381,13 @@ public class IteratorPrototypeBuiltinsTest {
                 context.eval(JavaScriptLanguage.ID, "Iterator.prototype.forEach.call({}, x => x)");
                 Assert.fail("No exception thrown");
             } catch (PolyglotException e) {
-                Assert.assertTrue(e.getMessage().startsWith("TypeError: "));
+                assertThat(e.getMessage(), startsWith("TypeError: "));
             }
             try {
                 context.eval(JavaScriptLanguage.ID, "[1].values().forEach(1)");
                 Assert.fail("No exception thrown");
             } catch (PolyglotException e) {
-                Assert.assertTrue(e.getMessage().startsWith("TypeError: "));
+                assertThat(e.getMessage(), startsWith("TypeError: "));
             }
 
             result = context.eval(JavaScriptLanguage.ID, "Iterator.prototype.forEach.call({next: () => ({value: 1, done: true})}, x => {throw new Error('test')})");
@@ -415,13 +420,13 @@ public class IteratorPrototypeBuiltinsTest {
                 context.eval(JavaScriptLanguage.ID, "Iterator.prototype.some.call({}, x => x)");
                 Assert.fail("No exception thrown");
             } catch (PolyglotException e) {
-                Assert.assertTrue(e.getMessage().startsWith("TypeError: "));
+                assertThat(e.getMessage(), startsWith("TypeError: "));
             }
             try {
                 context.eval(JavaScriptLanguage.ID, "[1].values().some(1)");
                 Assert.fail("No exception thrown");
             } catch (PolyglotException e) {
-                Assert.assertTrue(e.getMessage().startsWith("TypeError: "));
+                assertThat(e.getMessage(), startsWith("TypeError: "));
             }
 
             result = context.eval(JavaScriptLanguage.ID, "Iterator.prototype.some.call({next: () => ({value: 1, done: true})}, x => {throw new Error('test')})");
@@ -455,13 +460,13 @@ public class IteratorPrototypeBuiltinsTest {
                 context.eval(JavaScriptLanguage.ID, "Iterator.prototype.every.call({}, x => x)");
                 Assert.fail("No exception thrown");
             } catch (PolyglotException e) {
-                Assert.assertTrue(e.getMessage().startsWith("TypeError: "));
+                assertThat(e.getMessage(), startsWith("TypeError: "));
             }
             try {
                 context.eval(JavaScriptLanguage.ID, "[1].values().every(1)");
                 Assert.fail("No exception thrown");
             } catch (PolyglotException e) {
-                Assert.assertTrue(e.getMessage().startsWith("TypeError: "));
+                assertThat(e.getMessage(), startsWith("TypeError: "));
             }
 
             result = context.eval(JavaScriptLanguage.ID, "Iterator.prototype.every.call({next: () => ({value: 1, done: true})}, x => {throw new Error('test')})");
@@ -494,13 +499,13 @@ public class IteratorPrototypeBuiltinsTest {
                 context.eval(JavaScriptLanguage.ID, "Iterator.prototype.find.call({}, x => x)");
                 Assert.fail("No exception thrown");
             } catch (PolyglotException e) {
-                Assert.assertTrue(e.getMessage().startsWith("TypeError: "));
+                assertThat(e.getMessage(), startsWith("TypeError: "));
             }
             try {
                 context.eval(JavaScriptLanguage.ID, "[1].values().find(1)");
                 Assert.fail("No exception thrown");
             } catch (PolyglotException e) {
-                Assert.assertTrue(e.getMessage().startsWith("TypeError: "));
+                assertThat(e.getMessage(), startsWith("TypeError: "));
             }
 
             result = context.eval(JavaScriptLanguage.ID, "Iterator.prototype.find.call({next: () => ({value: 1, done: true})}, x => {throw new Error('test')})");

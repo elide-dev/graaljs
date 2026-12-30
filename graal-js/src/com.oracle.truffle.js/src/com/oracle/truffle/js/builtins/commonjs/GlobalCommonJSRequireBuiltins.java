@@ -1,5 +1,5 @@
 /*
- * Copyright (c) 2019, 2024, Oracle and/or its affiliates. All rights reserved.
+ * Copyright (c) 2019, 2026, Oracle and/or its affiliates. All rights reserved.
  * DO NOT ALTER OR REMOVE COPYRIGHT NOTICES OR THIS FILE HEADER.
  *
  * The Universal Permissive License (UPL), Version 1.0
@@ -78,14 +78,11 @@ public class GlobalCommonJSRequireBuiltins extends JSBuiltinsContainer.SwitchEnu
 
     @Override
     protected Object createNode(JSContext context, JSBuiltin builtin, boolean construct, boolean newTarget, GlobalRequire builtinEnum) {
-        switch (builtinEnum) {
-            case require:
-                return CommonJSRequireBuiltinNodeGen.create(context, builtin, args().function().fixedArgs(1).createArgumentNodes(context));
-            case resolve:
-                return CommonJSResolveBuiltinNodeGen.create(context, builtin, args().function().fixedArgs(1).createArgumentNodes(context));
-            case dirnameGetter, filenameGetter, globalExportsGetter, globalModuleGetter:
-                return CommonJSModuleGetterBuiltinNodeGen.create(context, builtin, builtinEnum, args().fixedArgs(0).createArgumentNodes(context));
-        }
-        return null;
+        return switch (builtinEnum) {
+            case require -> CommonJSRequireBuiltinNodeGen.create(context, builtin, args().function().fixedArgs(1).createArgumentNodes(context));
+            case resolve -> CommonJSResolveBuiltinNodeGen.create(context, builtin, args().function().fixedArgs(1).createArgumentNodes(context));
+            case dirnameGetter, filenameGetter, globalExportsGetter, globalModuleGetter ->
+                CommonJSModuleGetterBuiltinNodeGen.create(context, builtin, builtinEnum, args().fixedArgs(0).createArgumentNodes(context));
+        };
     }
 }

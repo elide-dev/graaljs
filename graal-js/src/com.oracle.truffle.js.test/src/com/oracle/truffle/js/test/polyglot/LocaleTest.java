@@ -44,9 +44,11 @@ import static org.junit.Assert.assertThrows;
 
 import java.util.List;
 import java.util.Locale;
+import java.util.Objects;
 
 import org.graalvm.polyglot.Context;
 import org.graalvm.polyglot.Value;
+import org.jspecify.annotations.Nullable;
 import org.junit.Assert;
 import org.junit.Test;
 import org.junit.runner.RunWith;
@@ -88,11 +90,11 @@ public class LocaleTest {
         );
     }
 
-    @Parameter(value = 0) public String localeId;
+    @Parameter(value = 0) public @Nullable String localeId;
 
     @Test
     public void testInput() {
-        boolean wellFormed = localeId.isEmpty() || UTS35Validator.isWellFormedUnicodeBCP47LocaleIdentifier(localeId);
+        boolean wellFormed = Objects.requireNonNull(localeId).isEmpty() || UTS35Validator.isWellFormedUnicodeBCP47LocaleIdentifier(localeId);
         if (wellFormed) {
             // Should accept a superset of well-formed Unicode BCP 47 Locale Identifiers.
             Locale locale = !localeId.isEmpty() ? new Locale.Builder().setLanguageTag(localeId).build() : Locale.getDefault();

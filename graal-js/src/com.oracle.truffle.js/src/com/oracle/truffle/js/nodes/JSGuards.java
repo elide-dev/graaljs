@@ -40,6 +40,8 @@
  */
 package com.oracle.truffle.js.nodes;
 
+import org.jspecify.annotations.Nullable;
+
 import com.oracle.truffle.api.dsl.Idempotent;
 import com.oracle.truffle.api.interop.TruffleObject;
 import com.oracle.truffle.api.object.Shape;
@@ -111,8 +113,8 @@ public final class JSGuards {
      * (values from other languages).
      */
     @Idempotent
-    public static boolean isJSObject(Object value) {
-        return JSRuntime.isObject(value);
+    public static boolean isJSObject(@Nullable Object value) {
+        return value != null && JSRuntime.isObject(value);
     }
 
     /**
@@ -462,7 +464,7 @@ public final class JSGuards {
         return JSAbstractArgumentsArray.hasDisconnectedIndices(argumentsArray);
     }
 
-    public static Class<?> getClassIfJSObject(Object object) {
+    public static @Nullable Class<?> getClassIfJSObject(Object object) {
         if (isJSObject(object)) {
             return object.getClass();
         } else {
@@ -470,7 +472,7 @@ public final class JSGuards {
         }
     }
 
-    public static Class<?> getClassIfJSDynamicObject(Object object) {
+    public static @Nullable Class<?> getClassIfJSDynamicObject(Object object) {
         if (isJSDynamicObject(object)) {
             return object.getClass();
         } else {

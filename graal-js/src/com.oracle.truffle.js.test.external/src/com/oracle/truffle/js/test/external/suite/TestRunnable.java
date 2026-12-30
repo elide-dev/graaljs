@@ -59,6 +59,7 @@ import java.util.stream.Collectors;
 import java.util.stream.Stream;
 
 import org.graalvm.polyglot.Source;
+import org.jspecify.annotations.Nullable;
 
 public abstract class TestRunnable implements Runnable {
     private static final int LONG_RUNNING_TEST_SECONDS = 55;
@@ -153,7 +154,7 @@ public abstract class TestRunnable implements Runnable {
         return " (ES" + ecmaVersion + ")";
     }
 
-    protected static String extLauncherFindErrorMessage(String output) {
+    protected static @Nullable String extLauncherFindErrorMessage(String output) {
         Matcher matcher = EXTERNAL_LAUNCHER_ERROR_PATTERN.matcher(output);
         if (matcher.find()) {
             return matcher.group(1);
@@ -173,7 +174,7 @@ public abstract class TestRunnable implements Runnable {
         return output;
     }
 
-    private static String extLauncherFindLine(Pattern pattern, String output) {
+    private static @Nullable String extLauncherFindLine(Pattern pattern, String output) {
         Matcher matcher = pattern.matcher(output);
         if (matcher.find()) {
             return output.substring(matcher.start(), output.indexOf('\n', matcher.start()));

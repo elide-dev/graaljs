@@ -53,6 +53,7 @@ import java.util.concurrent.atomic.AtomicLong;
 import org.graalvm.polyglot.Context;
 import org.graalvm.polyglot.HostAccess;
 import org.graalvm.polyglot.PolyglotException;
+import org.jspecify.annotations.Nullable;
 import org.junit.AfterClass;
 import org.junit.BeforeClass;
 import org.junit.Test;
@@ -86,7 +87,7 @@ public class BuiltinCancellationTest {
     /**
      * The setup runs before the timer starts, so that the cancellation hits the built-in under test.
      */
-    private static void assertCancelledQuickly(Object foreign, String setup, String code) {
+    private static void assertCancelledQuickly(@Nullable Object foreign, String setup, String code) {
         AtomicLong closedAt = new AtomicLong();
         // The timer closes the context; closing it again here would throw while it is being cancelled.
         Context context = JSTest.newContextBuilder().allowHostAccess(HostAccess.ALL).build();

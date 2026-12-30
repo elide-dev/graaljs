@@ -43,6 +43,8 @@ package com.oracle.truffle.js.runtime.array.dyn;
 import static com.oracle.truffle.js.runtime.builtins.JSAbstractArray.arrayGetArray;
 import static com.oracle.truffle.js.runtime.builtins.JSAbstractArray.arraySetArray;
 
+import org.jspecify.annotations.Nullable;
+
 import com.oracle.truffle.api.nodes.Node;
 import com.oracle.truffle.js.runtime.JSConfig;
 import com.oracle.truffle.js.runtime.array.DynamicArray;
@@ -99,12 +101,12 @@ public final class ConstantByteArray extends AbstractConstantArray {
     }
 
     @Override
-    public ScriptArray setLengthImpl(JSDynamicObject object, long length, Node node, SetLengthProfileAccess profile) {
+    public ScriptArray setLengthImpl(JSDynamicObject object, long length, @Nullable Node node, SetLengthProfileAccess profile) {
         return createWriteableInt(object, length - 1, HolesIntArray.HOLE_VALUE, node, profile).setLengthImpl(object, length, node, profile);
     }
 
     @Override
-    public ZeroBasedIntArray createWriteableInt(JSDynamicObject object, long index, int value, Node node, CreateWritableProfileAccess profile) {
+    public ZeroBasedIntArray createWriteableInt(JSDynamicObject object, long index, int value, @Nullable Node node, CreateWritableProfileAccess profile) {
         int[] intCopy = ArrayCopy.byteToInt(getArray(object));
         ZeroBasedIntArray newArray = ZeroBasedIntArray.makeZeroBasedIntArray(object, intCopy.length, intCopy.length, intCopy, integrityLevel);
         if (JSConfig.TraceArrayTransitions) {
@@ -114,7 +116,7 @@ public final class ConstantByteArray extends AbstractConstantArray {
     }
 
     @Override
-    public ZeroBasedDoubleArray createWriteableDouble(JSDynamicObject object, long index, double value, Node node, CreateWritableProfileAccess profile) {
+    public ZeroBasedDoubleArray createWriteableDouble(JSDynamicObject object, long index, double value, @Nullable Node node, CreateWritableProfileAccess profile) {
         double[] doubleCopy = ArrayCopy.byteToDouble(getArray(object));
         ZeroBasedDoubleArray newArray = ZeroBasedDoubleArray.makeZeroBasedDoubleArray(object, doubleCopy.length, doubleCopy.length, doubleCopy, integrityLevel);
         if (JSConfig.TraceArrayTransitions) {
@@ -124,12 +126,12 @@ public final class ConstantByteArray extends AbstractConstantArray {
     }
 
     @Override
-    public AbstractWritableArray createWriteableJSObject(JSDynamicObject object, long index, JSDynamicObject value, Node node, CreateWritableProfileAccess profile) {
+    public AbstractWritableArray createWriteableJSObject(JSDynamicObject object, long index, JSDynamicObject value, @Nullable Node node, CreateWritableProfileAccess profile) {
         return createWriteableObject(object, index, value, node, profile);
     }
 
     @Override
-    public ZeroBasedObjectArray createWriteableObject(JSDynamicObject object, long index, Object value, Node node, CreateWritableProfileAccess profile) {
+    public ZeroBasedObjectArray createWriteableObject(JSDynamicObject object, long index, @Nullable Object value, @Nullable Node node, CreateWritableProfileAccess profile) {
         Object[] doubleCopy = ArrayCopy.byteToObject(getArray(object));
         ZeroBasedObjectArray newArray = ZeroBasedObjectArray.makeZeroBasedObjectArray(object, doubleCopy.length, doubleCopy.length, doubleCopy, integrityLevel);
         if (JSConfig.TraceArrayTransitions) {

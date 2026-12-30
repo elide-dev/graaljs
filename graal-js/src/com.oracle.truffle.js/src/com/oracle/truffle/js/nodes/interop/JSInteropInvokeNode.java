@@ -40,6 +40,8 @@
  */
 package com.oracle.truffle.js.nodes.interop;
 
+import org.jspecify.annotations.Nullable;
+
 import com.oracle.truffle.api.dsl.Cached;
 import com.oracle.truffle.api.dsl.Cached.Shared;
 import com.oracle.truffle.api.dsl.GenerateUncached;
@@ -110,7 +112,7 @@ public abstract class JSInteropInvokeNode extends JSInteropCallNode {
         return PropertyGetNode.create(name, false, getLanguage().getJSContext());
     }
 
-    static ReadElementNode getUncachedRead() {
+    static @Nullable ReadElementNode getUncachedRead() {
         return null;
     }
 }

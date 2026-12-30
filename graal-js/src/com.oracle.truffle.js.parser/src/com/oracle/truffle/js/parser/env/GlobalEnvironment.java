@@ -45,6 +45,7 @@ import java.util.StringJoiner;
 
 import org.graalvm.collections.EconomicMap;
 import org.graalvm.collections.UnmodifiableEconomicMap;
+import org.jspecify.annotations.Nullable;
 
 import com.oracle.truffle.api.strings.TruffleString;
 import com.oracle.truffle.js.nodes.JSFrameSlot;
@@ -109,7 +110,7 @@ public final class GlobalEnvironment extends DerivedEnvironment {
     }
 
     @Override
-    public JSFrameSlot findBlockFrameSlot(Object name) {
+    public @Nullable JSFrameSlot findBlockFrameSlot(Object name) {
         return null;
     }
 

@@ -42,6 +42,8 @@ package com.oracle.truffle.js.nodes.arguments;
 
 import java.util.Set;
 
+import org.jspecify.annotations.Nullable;
+
 import com.oracle.truffle.api.dsl.Idempotent;
 import com.oracle.truffle.api.dsl.NeverDefault;
 import com.oracle.truffle.api.dsl.Specialization;
@@ -76,7 +78,7 @@ public abstract class ArgumentsObjectNode extends JavaScriptNode {
     @Child private DynamicObject.PutNode putLengthNode;
     @Child private DynamicObject.PutNode putSymbolIteratorNode;
     @Child private DynamicObject.PutNode putCalleeNode;
-    @Child private DynamicObject.PutNode putCallerNode;
+    @Child private DynamicObject.@Nullable PutNode putCallerNode;
 
     private static final int THROWER_ACCESSOR_PROPERTY_FLAGS = JSAttributes.notConfigurableNotEnumerable() | JSProperty.ACCESSOR;
 
@@ -125,6 +127,7 @@ public abstract class ArgumentsObjectNode extends JavaScriptNode {
 
         Properties.putWithFlags(putCalleeNode, argumentsObject, JSArgumentsArray.CALLEE, realm.getThrowerAccessor(), THROWER_ACCESSOR_PROPERTY_FLAGS);
         if (context.getEcmaScriptVersion() < JSConfig.ECMAScript2017) {
+            assert putCallerNode != null;
             Properties.putWithFlags(putCallerNode, argumentsObject, JSArgumentsArray.CALLER, realm.getThrowerAccessor(), THROWER_ACCESSOR_PROPERTY_FLAGS);
         }
         return context.trackAllocation(argumentsObject);

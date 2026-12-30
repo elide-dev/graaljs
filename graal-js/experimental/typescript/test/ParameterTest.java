@@ -1,6 +1,7 @@
 package com.oracle.truffle.js.typescript;
 
 import java.util.List;
+import java.util.Objects;
 
 import org.graalvm.polyglot.Context;
 import org.graalvm.polyglot.PolyglotException;
@@ -155,14 +156,14 @@ final class ParameterTest {
             check(stripped.contains("/* , ) */") && stripped.contains("/* ? */") && stripped.indexOf("π") == text.indexOf("π"), stripped);
             var declaration = (VarNode) ir.root().getBody().getStatements().getFirst();
             var function = (FunctionNode) declaration.getInit();
-            check(function.getNumOfParams() == 1 && function.getLength() == 1, function);
+            check(Objects.requireNonNull(function).getNumOfParams() == 1 && function.getLength() == 1, function);
             var parameter = function.getParameters().getFirst();
             check(parameter.getStart() == text.indexOf("π") && parameter.getFinish() == text.indexOf("π") + 1, parameter);
         }
         if (text.equals(COMPLEX)) {
             var declaration = (VarNode) ir.root().getBody().getStatements().getFirst();
             var function = (FunctionNode) declaration.getInit();
-            check(function.getNumOfParams() == 3 && function.getLength() == 1 && function.getParameters().isEmpty(), function);
+            check(Objects.requireNonNull(function).getNumOfParams() == 3 && function.getLength() == 1 && function.getParameters().isEmpty(), function);
             var block = function.getBody();
             check(block.isParameterBlock() && block.getScope().isFunctionParameterScope(), block);
             for (int i = 0; i < 3; i++) {
@@ -197,7 +198,7 @@ final class ParameterTest {
                     ts.eval(oxc(tdz));
                     throw new AssertionError("Expected a temporal dead zone for " + tdz);
                 } catch (PolyglotException e) {
-                    check(e.isGuestException() && !e.isSyntaxError() && e.getMessage().contains("ReferenceError"), e);
+                    check(e.isGuestException() && !e.isSyntaxError() && Objects.requireNonNull(e.getMessage()).contains("ReferenceError"), e);
                 }
             }
             for (String invalid : List.of("(this: void) => 1", "function f(x, this: object) {}", "function f(x?, y) {}",

@@ -44,6 +44,8 @@ import java.util.ArrayList;
 import java.util.List;
 import java.util.Set;
 
+import org.jspecify.annotations.Nullable;
+
 import com.oracle.truffle.api.CompilerDirectives;
 import com.oracle.truffle.api.CompilerDirectives.TruffleBoundary;
 import com.oracle.truffle.api.frame.VirtualFrame;
@@ -102,7 +104,7 @@ public class ObjectTemplateNode extends JavaScriptBaseNode {
         List<Accessor> accessors = template.getAccessors();
         for (int accessorIndex = 0; accessorIndex < accessors.size(); accessorIndex++) {
             Accessor accessor = accessors.get(accessorIndex);
-            Pair<JSFunctionData, JSFunctionData> pair = accessor.getFunctions(context);
+            Pair<@Nullable JSFunctionData, @Nullable JSFunctionData> pair = accessor.getFunctions(context);
             JavaScriptNode getterNode = null;
             JavaScriptNode setterNode = null;
             if (pair.getFirst() != null) {
@@ -184,7 +186,7 @@ public class ObjectTemplateNode extends JavaScriptBaseNode {
 
     private static final class SetInternalFieldCountNode extends ObjectLiteralNode.ObjectLiteralMemberNode {
         private final int value;
-        @Child PropertySetNode setNode;
+        @Child @Nullable PropertySetNode setNode;
 
         private SetInternalFieldCountNode(int value) {
             super(false, JSAttributes.NOT_ENUMERABLE);

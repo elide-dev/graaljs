@@ -45,6 +45,8 @@ import java.nio.ByteBuffer;
 import java.util.ArrayList;
 import java.util.Arrays;
 
+import org.jspecify.annotations.Nullable;
+
 import com.oracle.truffle.api.frame.FrameDescriptor;
 import com.oracle.truffle.api.frame.FrameSlotKind;
 import com.oracle.truffle.api.nodes.RootNode;
@@ -53,6 +55,7 @@ import com.oracle.truffle.api.source.SourceSection;
 import com.oracle.truffle.api.strings.TruffleString;
 import com.oracle.truffle.js.codec.BinaryDecoder;
 import com.oracle.truffle.js.codec.NodeDecoder;
+import com.oracle.truffle.js.lang.JavaScriptLanguage;
 import com.oracle.truffle.js.nodes.control.BreakTarget;
 import com.oracle.truffle.js.nodes.control.ContinueTarget;
 import com.oracle.truffle.js.runtime.BigInt;
@@ -136,9 +139,9 @@ public class JSNodeDecoder {
     private static final boolean VERBOSE = false;
     private static final NodeDecoder<NodeFactory> GEN = NodeFactoryDecoderGen.create();
 
-    private static final Object[] SINGLETONS = new Object[]{null, Undefined.instance, Null.instance, Dead.instance()};
+    private static final @Nullable Object[] SINGLETONS = new @Nullable Object[]{null, Undefined.instance, Null.instance, Dead.instance()};
 
-    public static int getSingletonIndex(Object singleton) {
+    public static int getSingletonIndex(@Nullable Object singleton) {
         return Arrays.asList(SINGLETONS).indexOf(singleton);
     }
 
@@ -146,7 +149,7 @@ public class JSNodeDecoder {
         return GEN.getChecksum();
     }
 
-    public Object decodeNode(NodeDecoder.DecoderState state, NodeFactory nodeFactory, JSContext context, Source source) {
+    public @Nullable Object decodeNode(NodeDecoder.DecoderState state, NodeFactory nodeFactory, JSContext context, Source source) {
         while (state.hasRemaining()) {
             Bytecode bc = Bytecode.bcValues[state.getBytecode()];
             switch (bc) {
@@ -210,7 +213,7 @@ public class JSNodeDecoder {
                     int length = state.getInt();
                     Object array = Array.newInstance(GEN.getClasses()[componentTypeIndex], length);
                     if (array instanceof Object[]) {
-                        Object[] objArray = (Object[]) array;
+                        @Nullable Object[] objArray = (@Nullable Object[]) array;
                         for (int i = 0; i < length; i++) {
                             Object value = state.getObject();
                             objArray[i] = value;
@@ -226,7 +229,7 @@ public class JSNodeDecoder {
                 }
                 case ID_COLLECT_LIST: {
                     int length = state.getInt();
-                    ArrayList<Object> array = new ArrayList<>(length);
+                    ArrayList<@Nullable Object> array = new ArrayList<>(length);
                     for (int i = 0; i < length; i++) {
                         array.add(state.getObject());
                     }
@@ -235,12 +238,12 @@ public class JSNodeDecoder {
                 }
 
                 case ID_CALL_TARGET:
-                    storeResult(state, ((RootNode) state.getObject()).getCallTarget());
+                    storeResult(state, ((RootNode) state.getRequiredObject()).getCallTarget());
                     break;
                 case ID_FRAME_DESCRIPTOR: {
                     int numberOfIndexedSlots = state.getInt();
                     FrameDescriptor.Builder b = FrameDescriptor.newBuilder(numberOfIndexedSlots).defaultValue(Undefined.instance);
-                    Object[] names = new Object[numberOfIndexedSlots];
+                    @Nullable Object[] names = new @Nullable Object[numberOfIndexedSlots];
                     int[] flags = new int[numberOfIndexedSlots];
                     byte[] tags = new byte[numberOfIndexedSlots];
                     for (int i = 0; i < numberOfIndexedSlots; i++) {
@@ -260,7 +263,7 @@ public class JSNodeDecoder {
                     break;
                 }
                 case ID_JSFRAME_SLOT: {
-                    Object identifier = state.getObject();
+                    Object identifier = state.getRequiredObject();
                     int index = state.getInt();
                     int flags = state.getInt();
                     int tag = state.getInt();
@@ -270,7 +273,7 @@ public class JSNodeDecoder {
                     break;
                 }
                 case ID_SOURCE_SECTION: {
-                    Source src = (Source) state.getObject();
+                    Source src = (Source) state.getRequiredObject();
                     int charIndex = state.getInt();
                     int charLength = state.getInt();
                     SourceSection sourceSection;
@@ -283,7 +286,7 @@ public class JSNodeDecoder {
                     break;
                 }
                 case ID_FUNCTION_DATA: {
-                    JSContext ctx = (JSContext) state.getObject();
+                    JSContext ctx = (JSContext) state.getRequiredObject();
                     int length = state.getInt();
                     TruffleString functionName = state.getString();
                     int flags = state.getInt32();
@@ -292,7 +295,7 @@ public class JSNodeDecoder {
                     break;
                 }
                 case ID_FUNCTION_DATA_NAME_FIXUP: {
-                    JSFunctionData functionData = (JSFunctionData) state.getObject();
+                    JSFunctionData functionData = (JSFunctionData) state.getRequiredObject();
                     TruffleString name = state.getString();
                     functionData.setName(name);
                     break;
@@ -303,9 +306,9 @@ public class JSNodeDecoder {
                 case ID_CALL_EXTRACTED: {
                     final int position = state.getInt32();
                     if (VERBOSE) {
-                        System.err.println("callex pos:" + position);
+                        JavaScriptLanguage.getCurrentJSRealm().getErrorWriter().println("callex pos:" + position);
                     }
-                    final Object[] arguments = getObjectArray(state);
+                    final @Nullable Object[] arguments = getObjectArray(state);
                     final ByteBuffer buffer = state.getBuffer();
                     NodeDecoder.DecoderState extracted = new NodeDecoder.DecoderState(new BinaryDecoder(buffer, position), arguments);
                     storeResult(state, decodeNode(extracted, nodeFactory, context, source));
@@ -315,10 +318,10 @@ public class JSNodeDecoder {
                     int bcPos = state.getBuffer().position() - 1;
                     final int position = state.getInt32();
                     if (VERBOSE) {
-                        System.err.println("callex-lazy pos:" + position + " @" + bcPos);
+                        JavaScriptLanguage.getCurrentJSRealm().getErrorWriter().println("callex-lazy pos:" + position + " @" + bcPos);
                     }
-                    JSFunctionData functionData = (JSFunctionData) state.getObject();
-                    final Object[] arguments = getObjectArray(state);
+                    JSFunctionData functionData = (JSFunctionData) state.getRequiredObject();
+                    final @Nullable Object[] arguments = getObjectArray(state);
                     final ByteBuffer buffer = state.getBuffer();
                     functionData.setLazyInit(new JSFunctionData.Initializer() {
                         @Override
@@ -326,7 +329,7 @@ public class JSNodeDecoder {
                             synchronized (this) {
                                 if (fd.getRootNode() == null) {
                                     if (VERBOSE) {
-                                        System.out.println("Decoding: " + fd.getName());
+                                        JavaScriptLanguage.getCurrentJSRealm().getOutputWriter().println("Decoding: " + fd.getName());
                                     }
                                     NodeDecoder.DecoderState extracted = new NodeDecoder.DecoderState(new BinaryDecoder(buffer, position), arguments);
                                     decodeNode(extracted, nodeFactory, context, source);
@@ -338,7 +341,7 @@ public class JSNodeDecoder {
                     break;
                 }
                 case ID_NODE_SOURCE_SECTION_FIXUP: {
-                    JavaScriptNode jsnode = (JavaScriptNode) state.getObject();
+                    JavaScriptNode jsnode = (JavaScriptNode) state.getRequiredObject();
                     int charIndex = state.getInt();
                     int charLength = state.getInt();
                     if ((charIndex < 0 || charLength < 0) || (source.getCharacters().length() == 0 && charIndex + charLength > 0)) {
@@ -349,7 +352,7 @@ public class JSNodeDecoder {
                     break;
                 }
                 case ID_NODE_TAGS_FIXUP: {
-                    JavaScriptNode jsnode = (JavaScriptNode) state.getObject();
+                    JavaScriptNode jsnode = (JavaScriptNode) state.getRequiredObject();
                     boolean hasStatementTag = state.getBoolean();
                     boolean hasCallTag = state.getBoolean();
                     boolean hasExpressionTag = state.getBoolean();
@@ -375,7 +378,7 @@ public class JSNodeDecoder {
         throw new IllegalStateException("reached end of buffer without return");
     }
 
-    private static void storeResult(NodeDecoder.DecoderState state, Object value) {
+    private static void storeResult(NodeDecoder.DecoderState state, @Nullable Object value) {
         state.setObjReg(state.getReg(), value);
     }
 
@@ -393,9 +396,9 @@ public class JSNodeDecoder {
         throw new IllegalStateException("invalid jump target");
     }
 
-    private static Object[] getObjectArray(NodeDecoder.DecoderState state) {
+    private static @Nullable Object[] getObjectArray(NodeDecoder.DecoderState state) {
         int length = state.getInt();
-        Object[] array = new Object[length];
+        @Nullable Object[] array = new @Nullable Object[length];
         for (int i = 0; i < length; i++) {
             array[i] = state.getObject();
         }

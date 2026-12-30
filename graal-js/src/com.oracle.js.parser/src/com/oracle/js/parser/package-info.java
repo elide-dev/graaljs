@@ -45,4 +45,7 @@
  *
  * @author Graal-JavaScript (Graal.js), Project Nashorn
  */
+@NullMarked
 package com.oracle.js.parser;
+
+import org.jspecify.annotations.NullMarked;

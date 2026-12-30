@@ -49,6 +49,7 @@ import static org.junit.Assert.assertTrue;
 import static org.junit.Assert.fail;
 
 import java.util.Collections;
+import java.util.Objects;
 
 import org.graalvm.polyglot.Context;
 import org.graalvm.polyglot.PolyglotException;
@@ -328,7 +329,7 @@ public class ObjectIdentityTest extends ParameterizedInteropLibraryTest {
                 err = ex;
             }
             // We want to explicitly test the lazy error object case.
-            assertNull(err.getErrorObjectLazy());
+            assertNull(Objects.requireNonNull(err).getErrorObjectLazy());
 
             Object wrapper = new IdentityPreservingWrapper(err);
 

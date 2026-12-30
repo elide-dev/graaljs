@@ -44,6 +44,7 @@ import java.util.Locale;
 
 import org.graalvm.shadowed.com.ibm.icu.util.Region;
 import org.graalvm.shadowed.com.ibm.icu.util.ULocale;
+import org.jspecify.annotations.Nullable;
 
 import com.oracle.truffle.api.CompilerDirectives.TruffleBoundary;
 import com.oracle.truffle.api.object.Shape;
@@ -95,7 +96,7 @@ public final class JSLocale extends JSNonProxy implements JSConstructorFactory.D
     }
 
     @Override
-    public Shape makeInitialShape(JSContext ctx, JSDynamicObject prototype) {
+    public Shape makeInitialShape(JSContext ctx, @Nullable JSDynamicObject prototype) {
         return JSObjectUtil.getProtoChildShape(prototype, INSTANCE, ctx);
     }
 
@@ -112,14 +113,14 @@ public final class JSLocale extends JSNonProxy implements JSConstructorFactory.D
     }
 
     public static class InternalState {
-        private Locale locale;
-        String calendar;
-        String caseFirst;
-        String collation;
-        String firstDayOfWeek;
-        String hourCycle;
+        private @Nullable Locale locale;
+        @Nullable String calendar;
+        @Nullable String caseFirst;
+        @Nullable String collation;
+        @Nullable String firstDayOfWeek;
+        @Nullable String hourCycle;
         boolean numeric;
-        String numberingSystem;
+        @Nullable String numberingSystem;
 
         @TruffleBoundary
         public ULocale getULocale() {
@@ -130,6 +131,7 @@ public final class JSLocale extends JSNonProxy implements JSConstructorFactory.D
         public ULocale getULocaleForRegionPreference() {
             ULocale uLocale = getULocale();
             ULocale.Builder builder = new ULocale.Builder().setLocale(uLocale);
+            assert locale != null;
             String region = locale.getCountry();
             if (region.isEmpty()) {
                 region = canonicalUnicodeSubdivisionRegion(locale, "sd");
@@ -153,7 +155,7 @@ public final class JSLocale extends JSNonProxy implements JSConstructorFactory.D
         }
 
         @TruffleBoundary
-        private static String canonicalUnicodeSubdivisionRegion(Locale locale, String key) {
+        private static @Nullable String canonicalUnicodeSubdivisionRegion(Locale locale, String key) {
             String subdivision = locale.getUnicodeLocaleType(key);
             if (subdivision == null) {
                 return null;
@@ -164,31 +166,33 @@ public final class JSLocale extends JSNonProxy implements JSConstructorFactory.D
 
         @TruffleBoundary
         public String getLocale() {
+            assert locale != null;
             return IntlUtil.maybeAppendMissingLanguageSubTag(locale.toLanguageTag());
         }
 
         @TruffleBoundary
         public String getBaseName() {
+            assert locale != null;
             return locale.stripExtensions().toLanguageTag();
         }
 
-        public String getCalendar() {
+        public @Nullable String getCalendar() {
             return calendar;
         }
 
-        public String getCaseFirst() {
+        public @Nullable String getCaseFirst() {
             return caseFirst;
         }
 
-        public String getCollation() {
+        public @Nullable String getCollation() {
             return collation;
         }
 
-        public String getFirstDayOfWeek() {
+        public @Nullable String getFirstDayOfWeek() {
             return firstDayOfWeek;
         }
 
-        public String getHourCycle() {
+        public @Nullable String getHourCycle() {
             return hourCycle;
         }
 
@@ -196,27 +200,31 @@ public final class JSLocale extends JSNonProxy implements JSConstructorFactory.D
             return numeric;
         }
 
-        public String getNumberingSystem() {
+        public @Nullable String getNumberingSystem() {
             return numberingSystem;
         }
 
         @TruffleBoundary
         public String getLanguage() {
+            assert locale != null;
             return locale.getLanguage();
         }
 
         @TruffleBoundary
         public String getScript() {
+            assert locale != null;
             return locale.getScript();
         }
 
         @TruffleBoundary
         public String getRegion() {
+            assert locale != null;
             return locale.getCountry();
         }
 
         @TruffleBoundary
         public String getVariants() {
+            assert locale != null;
             return locale.getVariant().replace('_', '-');
         }
 

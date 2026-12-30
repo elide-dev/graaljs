@@ -45,8 +45,11 @@ import static com.oracle.truffle.js.nodes.JSGuards.isString;
 import java.util.Objects;
 import java.util.Set;
 
+import org.jspecify.annotations.Nullable;
+
 import com.oracle.truffle.api.CompilerAsserts;
 import com.oracle.truffle.api.CompilerDirectives.CompilationFinal;
+import com.oracle.truffle.api.CompilerDirectives.TruffleBoundary;
 import com.oracle.truffle.api.HostCompilerDirectives.InliningCutoff;
 import com.oracle.truffle.api.dsl.Bind;
 import com.oracle.truffle.api.dsl.Cached;
@@ -107,11 +110,12 @@ public abstract class JSAddConstantRightNumberNode extends JSUnaryNode implement
         return JSTags.createNodeObjectDescriptor("operator", getClass().getAnnotation(NodeInfo.class).shortName());
     }
 
+    @TruffleBoundary
     @Override
     public InstrumentableNode materializeInstrumentableNodes(Set<Class<? extends Tag>> materializedTags) {
         if (materializedTags.contains(BinaryOperationTag.class)) {
             JSConstantNode constantNode = isInt ? JSConstantNode.createInt(rightInt) : JSConstantNode.createDouble(rightDouble);
-            JavaScriptNode node = JSAddNode.createUnoptimized(cloneUninitialized(getOperand(), materializedTags), constantNode, truncate);
+            JavaScriptNode node = JSAddNode.createUnoptimized(cloneUninitialized(getRequiredOperand(), materializedTags), constantNode, truncate);
             transferSourceSectionAddExpressionTag(this, constantNode);
             transferSourceSectionAndTags(this, node);
             return node;
@@ -198,7 +202,7 @@ public abstract class JSAddConstantRightNumberNode extends JSUnaryNode implement
         if (!truncate) {
             truncate = true;
             if (isInt) {
-                return JSAddConstantRightNumberNodeGen.create(Truncatable.truncate(getOperand()), getRightValue(), truncate);
+                return JSAddConstantRightNumberNodeGen.create(Truncatable.truncate(getRequiredOperand()), getRightValue(), truncate);
             }
         }
         return this;
@@ -206,11 +210,12 @@ public abstract class JSAddConstantRightNumberNode extends JSUnaryNode implement
 
     @Override
     protected JavaScriptNode copyUninitialized(Set<Class<? extends Tag>> materializedTags) {
-        return JSAddConstantRightNumberNodeGen.create(cloneUninitialized(getOperand(), materializedTags), getRightValue(), truncate);
+        return JSAddConstantRightNumberNodeGen.create(cloneUninitializedOptional(getOperand(), materializedTags), getRightValue(), truncate);
     }
 
+    @TruffleBoundary
     @Override
-    public String expressionToString() {
+    public @Nullable String expressionToString() {
         if (getOperand() != null) {
             return "(" + Objects.toString(getOperand().expressionToString(), INTERMEDIATE_VALUE) + " + " + JSRuntime.numberToString(getRightValue()) + ")";
         }

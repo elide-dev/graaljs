@@ -40,6 +40,8 @@
  */
 package com.oracle.truffle.js.nodes.control;
 
+import org.jspecify.annotations.Nullable;
+
 import com.oracle.truffle.api.dsl.NeverDefault;
 import com.oracle.truffle.js.runtime.util.DisposeCapability;
 import com.oracle.truffle.js.runtime.util.DisposeCapability.DisposableResource;
@@ -58,7 +60,9 @@ public final class DisposeResourcesNode extends AbstractDisposeResourcesNode {
         execute(capability, null);
     }
 
-    public void execute(DisposeCapability capability, Object currentError) {
+    // captureDisposeError translates guest failures and rethrows all other throwables.
+    @SuppressWarnings("TruffleGenericCatch")
+    public void execute(DisposeCapability capability, @Nullable Object currentError) {
         Object errorObject = currentError;
         DisposableResource resource;
         while ((resource = capability.popResource()) != null) {

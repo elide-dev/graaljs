@@ -40,6 +40,8 @@
  */
 package com.oracle.truffle.js.nodes.array;
 
+import org.jspecify.annotations.Nullable;
+
 import com.oracle.truffle.api.CompilerDirectives;
 import com.oracle.truffle.api.dsl.NonIdempotent;
 import com.oracle.truffle.js.nodes.JavaScriptBaseNode;
@@ -58,7 +60,7 @@ import com.oracle.truffle.js.runtime.objects.Null;
 public abstract class JSArrayElementIndexNode extends JavaScriptBaseNode {
     protected static final int MAX_CACHED_ARRAY_TYPES = 4;
     protected final JSContext context;
-    @Child private IsArrayNode isArrayNode;
+    @Child private @Nullable IsArrayNode isArrayNode;
 
     protected JSArrayElementIndexNode(JSContext context) {
         this.context = context;
@@ -75,7 +77,7 @@ public abstract class JSArrayElementIndexNode extends JavaScriptBaseNode {
     /**
      * Workaround for GR-830: Cached values are initialized before guards are evaluated.
      */
-    protected static ScriptArray getArrayTypeIfArray(JSDynamicObject object, boolean isArray) {
+    protected static @Nullable ScriptArray getArrayTypeIfArray(JSDynamicObject object, boolean isArray) {
         if (!isArray) {
             return null;
         }

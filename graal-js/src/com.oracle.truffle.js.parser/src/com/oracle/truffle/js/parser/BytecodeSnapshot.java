@@ -54,7 +54,10 @@ import java.util.IdentityHashMap;
 import java.util.LinkedHashMap;
 import java.util.List;
 import java.util.Map;
+import java.util.Objects;
 import java.util.function.Supplier;
+
+import org.jspecify.annotations.Nullable;
 
 import com.oracle.js.parser.ir.Module.ImportPhase;
 import com.oracle.truffle.api.bytecode.BytecodeRootNodes;
@@ -230,7 +233,7 @@ public final class BytecodeSnapshot {
         Supplier<DataInput> input = () -> SerializationUtils.createByteBufferDataInput(payload.duplicate().order(ByteOrder.BIG_ENDIAN));
         BytecodeRootNodes<JSBytecodeRootNode> roots;
         try {
-            roots = JSBytecodeRootNodeGen.deserializeBuilderBytecode(context.getLanguage(), context.getLanguageOptions().bytecodeConfig(), input, deserializer);
+            roots = JSBytecodeRootNodeGen.deserializeBuilderBytecode(context.getLanguage(), Objects.requireNonNull(context.getLanguageOptions().bytecodeConfig()), input, deserializer);
         } catch (IllegalArgumentException | AssertionError | IndexOutOfBoundsException | NegativeArraySizeException | ClassCastException e) {
             throw new IOException("Malformed bytecode snapshot", e);
         }
@@ -511,7 +514,7 @@ public final class BytecodeSnapshot {
         }
 
         @Override
-        public Object deserialize(DeserializerContext deserializerContext, DataInput input) throws IOException {
+        public @Nullable Object deserialize(DeserializerContext deserializerContext, DataInput input) throws IOException {
             byte type = input.readByte();
             return switch (type) {
                 case TYPE_NULL -> null;
@@ -695,8 +698,8 @@ public final class BytecodeSnapshot {
             return declarations;
         }
 
-        private Object[] readObjectArray(DeserializerContext deserializerContext, DataInput input) throws IOException {
-            Object[] array = new Object[readLength(input, maximumLength, "object array length")];
+        private @Nullable Object[] readObjectArray(DeserializerContext deserializerContext, DataInput input) throws IOException {
+            @Nullable Object[] array = new Object[readLength(input, maximumLength, "object array length")];
             for (int i = 0; i < array.length; i++) {
                 array[i] = deserialize(deserializerContext, input);
             }

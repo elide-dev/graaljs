@@ -42,6 +42,8 @@ package com.oracle.truffle.js.builtins.web;
 
 import java.util.Arrays;
 
+import org.jspecify.annotations.Nullable;
+
 import com.oracle.truffle.api.object.Shape;
 import com.oracle.truffle.api.strings.TruffleString;
 import com.oracle.truffle.js.runtime.objects.JSDynamicObject;
@@ -56,7 +58,7 @@ public final class JSTextDecoderObject extends JSNonProxyObject {
 
     // mutable decoder state
     private boolean bomSeen;
-    private byte[] pendingBytes;
+    private byte @Nullable [] pendingBytes;
 
     protected JSTextDecoderObject(Shape shape, JSDynamicObject proto, TruffleString encoding, TruffleString.Encoding truffleStringEncoding, boolean fatal, boolean ignoreBOM) {
         super(shape, proto);
@@ -90,7 +92,7 @@ public final class JSTextDecoderObject extends JSNonProxyObject {
         return bomSeen;
     }
 
-    public byte[] getPendingBytes() {
+    public byte @Nullable [] getPendingBytes() {
         return pendingBytes;
     }
 

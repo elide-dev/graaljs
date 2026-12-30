@@ -42,6 +42,8 @@ package com.oracle.truffle.js.runtime.builtins;
 
 import java.util.List;
 
+import org.jspecify.annotations.Nullable;
+
 import com.oracle.truffle.api.CompilerDirectives.TruffleBoundary;
 import com.oracle.truffle.api.nodes.Node;
 import com.oracle.truffle.api.object.Shape;
@@ -82,7 +84,7 @@ public final class JSAdapter extends AbstractJSClass implements JSConstructorFac
         return CLASS_NAME;
     }
 
-    public static JSObject create(JSContext context, JSRealm realm, JSDynamicObject adaptee, JSDynamicObject overrides, JSDynamicObject protoOpt) {
+    public static JSObject create(JSContext context, JSRealm realm, JSDynamicObject adaptee, @Nullable JSDynamicObject overrides, @Nullable JSDynamicObject protoOpt) {
         JSObjectFactory factory = context.getJSAdapterFactory();
         JSDynamicObject prototype = protoOpt != null ? protoOpt : factory.getPrototype(realm);
         var shape = factory.getShape(realm, prototype);
@@ -96,7 +98,7 @@ public final class JSAdapter extends AbstractJSClass implements JSConstructorFac
         return ((JSAdapterObject) obj).getAdaptee();
     }
 
-    public static JSDynamicObject getOverrides(JSDynamicObject obj) {
+    public static @Nullable JSDynamicObject getOverrides(JSDynamicObject obj) {
         return ((JSAdapterObject) obj).getOverrides();
     }
 
@@ -106,7 +108,7 @@ public final class JSAdapter extends AbstractJSClass implements JSConstructorFac
 
     @TruffleBoundary
     @Override
-    public Object getOwnHelper(JSDynamicObject store, Object thisObj, Object key, Node encapsulatingNode) {
+    public @Nullable Object getOwnHelper(JSDynamicObject store, Object thisObj, Object key, @Nullable Node encapsulatingNode) {
         assert JSRuntime.isPropertyKey(key);
         JSDynamicObject overrides = getOverrides(store);
         if (overrides != null && JSObject.hasOwnProperty(overrides, key)) {
@@ -118,7 +120,7 @@ public final class JSAdapter extends AbstractJSClass implements JSConstructorFac
 
     @TruffleBoundary
     @Override
-    public Object getOwnHelper(JSDynamicObject store, Object thisObj, long index, Node encapsulatingNode) {
+    public @Nullable Object getOwnHelper(JSDynamicObject store, Object thisObj, long index, @Nullable Node encapsulatingNode) {
         JSDynamicObject overrides = getOverrides(store);
         if (overrides != null && JSObject.hasOwnProperty(overrides, index)) {
             return JSObject.get(overrides, index);
@@ -128,7 +130,7 @@ public final class JSAdapter extends AbstractJSClass implements JSConstructorFac
         return getIntl(store, (int) index);
     }
 
-    private static Object getIntl(JSDynamicObject thisObj, Object key) {
+    private static @Nullable Object getIntl(JSDynamicObject thisObj, Object key) {
         if (key instanceof Symbol) {
             return null;
         }
@@ -172,7 +174,7 @@ public final class JSAdapter extends AbstractJSClass implements JSConstructorFac
 
     @TruffleBoundary
     @Override
-    public boolean set(JSDynamicObject thisObj, long index, Object value, Object receiver, boolean isStrict, Node encapsulatingNode) {
+    public boolean set(JSDynamicObject thisObj, long index, Object value, Object receiver, boolean isStrict, @Nullable Node encapsulatingNode) {
         JSDynamicObject overrides = getOverrides(thisObj);
         if (overrides != null && JSObject.hasOwnProperty(overrides, index)) {
             JSObject.set(overrides, index, value, isStrict, encapsulatingNode);
@@ -190,7 +192,7 @@ public final class JSAdapter extends AbstractJSClass implements JSConstructorFac
 
     @TruffleBoundary
     @Override
-    public boolean set(JSDynamicObject thisObj, Object key, Object value, Object receiver, boolean isStrict, Node encapsulatingNode) {
+    public boolean set(JSDynamicObject thisObj, Object key, Object value, Object receiver, boolean isStrict, @Nullable Node encapsulatingNode) {
         assert JSRuntime.isPropertyKey(key);
         JSDynamicObject overrides = getOverrides(thisObj);
         if (overrides != null && JSObject.hasOwnProperty(overrides, key)) {
@@ -239,7 +241,7 @@ public final class JSAdapter extends AbstractJSClass implements JSConstructorFac
 
     @Override
     public boolean defineOwnProperty(JSDynamicObject thisObj, Object key, PropertyDescriptor desc, boolean doThrow) {
-        return set(thisObj, key, desc.getValue(), thisObj, doThrow, null);
+        return set(thisObj, key, JSRuntime.nullToUndefined(desc.getValue()), thisObj, doThrow, null);
     }
 
     @Override
@@ -275,7 +277,7 @@ public final class JSAdapter extends AbstractJSClass implements JSConstructorFac
     }
 
     @Override
-    public Shape makeInitialShape(JSContext context, JSDynamicObject prototype) {
+    public Shape makeInitialShape(JSContext context, @Nullable JSDynamicObject prototype) {
         return JSObjectUtil.getProtoChildShape(prototype, INSTANCE, context);
     }
 
@@ -285,7 +287,7 @@ public final class JSAdapter extends AbstractJSClass implements JSConstructorFac
 
     @TruffleBoundary
     @Override
-    public Object getMethodHelper(JSDynamicObject store, Object thisObj, Object key, Node encapsulatingNode) {
+    public @Nullable Object getMethodHelper(JSDynamicObject store, Object thisObj, Object key, @Nullable Node encapsulatingNode) {
         if (key instanceof Symbol) {
             return null;
         }
@@ -315,7 +317,7 @@ public final class JSAdapter extends AbstractJSClass implements JSConstructorFac
     }
 
     @Override
-    public PropertyDescriptor getOwnProperty(JSDynamicObject thisObj, Object key) {
+    public @Nullable PropertyDescriptor getOwnProperty(JSDynamicObject thisObj, Object key) {
         return null;
     }
 

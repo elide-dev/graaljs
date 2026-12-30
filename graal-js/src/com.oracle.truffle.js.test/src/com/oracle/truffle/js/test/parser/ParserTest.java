@@ -42,6 +42,7 @@ package com.oracle.truffle.js.test.parser;
 
 import org.graalvm.polyglot.Context;
 import org.graalvm.polyglot.PolyglotException;
+import org.jspecify.annotations.Nullable;
 import org.junit.Assert;
 import org.junit.Test;
 
@@ -50,18 +51,33 @@ import com.oracle.js.parser.Parser;
 import com.oracle.js.parser.ParserException;
 import com.oracle.js.parser.ScriptEnvironment;
 import com.oracle.js.parser.Source;
+import com.oracle.js.parser.ir.BlockStatement;
 import com.oracle.js.parser.ir.CallNode;
 import com.oracle.js.parser.ir.ExpressionStatement;
 import com.oracle.js.parser.ir.FunctionNode;
 import com.oracle.js.parser.ir.IdentNode;
+import com.oracle.js.parser.ir.TryNode;
 import com.oracle.js.parser.ir.VarNode;
 import com.oracle.truffle.js.test.JSTest;
 
 public class ParserTest {
 
+    static <T> T assertPresent(@Nullable T value) {
+        Assert.assertNotNull(value);
+        return value;
+    }
+
     private static FunctionNode testHelper(String code) {
         ScriptEnvironment env = ScriptEnvironment.builder().build();
-        return new Parser(env, Source.sourceFor("", code), new ErrorManager.ThrowErrorManager()).parse();
+        return assertPresent(new Parser(env, Source.sourceFor("", code), new ErrorManager.ThrowErrorManager()).parse());
+    }
+
+    @Test
+    public void testOptionalCatchBindingToString() {
+        FunctionNode program = testHelper("try {} catch {}");
+        BlockStatement outer = (BlockStatement) program.getBody().getStatements().get(0);
+        TryNode tryNode = (TryNode) outer.getBlock().getStatements().get(0);
+        Assert.assertEquals("catch", tryNode.getCatches().get(0).toString().trim());
     }
 
     @Test
@@ -70,7 +86,7 @@ public class ParserTest {
         var body = program.getBody();
         var statements = body.getStatements();
         IdentNode declaration = ((VarNode) statements.get(0)).getName();
-        Assert.assertSame(declaration.getName(), body.getScope().getExistingSymbol("itemName").getName());
+        Assert.assertSame(declaration.getName(), body.getScope().requireExistingSymbol("itemName").getName());
         for (int i = 1; i < 3; i++) {
             IdentNode use = (IdentNode) ((ExpressionStatement) statements.get(i)).getExpression();
             Assert.assertNotSame(declaration, use);

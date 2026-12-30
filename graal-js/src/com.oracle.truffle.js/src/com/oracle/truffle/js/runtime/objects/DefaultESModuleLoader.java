@@ -57,6 +57,7 @@ import java.util.HashMap;
 import java.util.Map;
 
 import org.graalvm.polyglot.io.ByteSequence;
+import org.jspecify.annotations.Nullable;
 
 import com.oracle.js.parser.ir.Module.ModuleRequest;
 import com.oracle.truffle.api.TruffleFile;
@@ -83,7 +84,7 @@ public class DefaultESModuleLoader implements JSModuleLoader {
             return file;
         }
 
-        JSModuleRecord createImportedModule(JSRealm realm, JSModuleLoader loader, Source source, String moduleURL);
+        JSModuleRecord createImportedModule(JSRealm realm, JSModuleLoader loader, Source source, @Nullable String moduleURL);
     }
 
     public static final String DOT = ".";
@@ -105,7 +106,7 @@ public class DefaultESModuleLoader implements JSModuleLoader {
         this.realm = realm;
     }
 
-    protected URI asURI(String specifier) {
+    protected @Nullable URI asURI(String specifier) {
         assert specifier != null;
         if (specifier.indexOf(':') == -1) {
             return null;
@@ -125,12 +126,12 @@ public class DefaultESModuleLoader implements JSModuleLoader {
      * whether the complete graph can be required synchronously.
      */
     @SuppressWarnings("unused")
-    protected AbstractModuleRecord resolveCustomModule(ScriptOrModule referrer, ModuleRequest moduleRequest) {
+    protected @Nullable AbstractModuleRecord resolveCustomModule(@Nullable ScriptOrModule referrer, ModuleRequest moduleRequest) {
         return null;
     }
 
     @Override
-    public AbstractModuleRecord resolveImportedModule(ScriptOrModule referrer, ModuleRequest moduleRequest) {
+    public AbstractModuleRecord resolveImportedModule(@Nullable ScriptOrModule referrer, ModuleRequest moduleRequest) {
         AbstractModuleRecord customModule = resolveCustomModule(referrer, moduleRequest);
         if (customModule != null) {
             return customModule;
@@ -167,6 +168,7 @@ public class DefaultESModuleLoader implements JSModuleLoader {
                     if (maybeUri != null) {
                         moduleURI = maybeUri;
                     } else {
+                        assert refURI != null;
                         moduleURI = resolveSibling(refURI, specifier);
                     }
                     return loadModuleFromURL(referrer, moduleRequest, moduleURI);
@@ -199,7 +201,7 @@ public class DefaultESModuleLoader implements JSModuleLoader {
         }
     }
 
-    private JSException createErrorFromFileSystemException(FileSystemException fsex, String refPath) {
+    private JSException createErrorFromFileSystemException(FileSystemException fsex, @Nullable String refPath) {
         String fileName = fsex.getFile();
         if (realm.getContext().getLanguageOptions().testV8Mode()) {
             String message = "d8: Error reading module from " + fileName;
@@ -222,7 +224,7 @@ public class DefaultESModuleLoader implements JSModuleLoader {
         return Errors.createError(message, fsex);
     }
 
-    private static String buildErrorMessage(String causeMessage, String fileName, String refPath, String reason) {
+    private static String buildErrorMessage(@Nullable String causeMessage, String fileName, @Nullable String refPath, String reason) {
         String message = causeMessage;
         if (message == null) {
             message = "Error reading module";
@@ -237,7 +239,7 @@ public class DefaultESModuleLoader implements JSModuleLoader {
         return message;
     }
 
-    private static JSException createErrorUnsupportedPhase(ScriptOrModule referrer, ModuleRequest moduleRequest) {
+    private static JSException createErrorUnsupportedPhase(@Nullable ScriptOrModule referrer, ModuleRequest moduleRequest) {
         String refPath = referrer != null ? referrer.getSource().getName() : null;
         return Errors.createError(buildErrorMessage(null, moduleRequest.specifier().toJavaStringUncached(), refPath,
                         moduleRequest.phase() + " phase imports not supported for this type of module"));
@@ -260,7 +262,7 @@ public class DefaultESModuleLoader implements JSModuleLoader {
         return !FILE_SCHEME.equals(uri.getScheme()) && !TRUFFLE_SCHEME.equals(uri.getScheme());
     }
 
-    protected AbstractModuleRecord loadModuleFromURL(ScriptOrModule referrer, ModuleRequest moduleRequest, URI moduleURI) throws IOException {
+    protected AbstractModuleRecord loadModuleFromURL(@Nullable ScriptOrModule referrer, ModuleRequest moduleRequest, URI moduleURI) throws IOException {
         assert !isFileURI(moduleURI) : moduleURI;
         String canonicalPath = moduleURI.toString();
         AbstractModuleRecord existingModule = lookupLoadedModule(new CanonicalModuleKey(canonicalPath, moduleRequest.attributes()));
@@ -295,7 +297,7 @@ public class DefaultESModuleLoader implements JSModuleLoader {
         return moduleURI.toURL();
     }
 
-    protected AbstractModuleRecord loadModuleFromFile(ScriptOrModule referrer, ModuleRequest moduleRequest, TruffleFile moduleFile, String maybeCanonicalPath) throws IOException {
+    protected AbstractModuleRecord loadModuleFromFile(@Nullable ScriptOrModule referrer, ModuleRequest moduleRequest, TruffleFile moduleFile, @Nullable String maybeCanonicalPath) throws IOException {
         TruffleFile canonicalFile;
         String canonicalPath;
         TruffleLanguage.Env env = realm.getEnv();
@@ -328,11 +330,11 @@ public class DefaultESModuleLoader implements JSModuleLoader {
         return loadModuleFromSource(referrer, moduleRequest, source, mimeType, canonicalPath);
     }
 
-    private AbstractModuleRecord loadModuleFromSource(ScriptOrModule referrer, ModuleRequest moduleRequest, Source source, String mimeType, String canonicalPath) {
+    private AbstractModuleRecord loadModuleFromSource(@Nullable ScriptOrModule referrer, ModuleRequest moduleRequest, Source source, @Nullable String mimeType, String canonicalPath) {
         return loadModuleFromSource(referrer, moduleRequest, source, mimeType, canonicalPath, null);
     }
 
-    private AbstractModuleRecord loadModuleFromSource(ScriptOrModule referrer, ModuleRequest moduleRequest, Source source, String mimeType, String canonicalPath, String moduleURL) {
+    private AbstractModuleRecord loadModuleFromSource(@Nullable ScriptOrModule referrer, ModuleRequest moduleRequest, Source source, @Nullable String mimeType, String canonicalPath, @Nullable String moduleURL) {
         Map<TruffleString, TruffleString> attributes = moduleRequest.attributes();
         TruffleString typeAttribute = attributes.get(Strings.TYPE);
         if (!doesModuleTypeMatchAttributeType(typeAttribute, mimeType)) {
@@ -344,6 +346,7 @@ public class DefaultESModuleLoader implements JSModuleLoader {
         } else if (isBytesModuleType(typeAttribute)) {
             newModule = realm.getContext().getEvaluator().parseBytesModule(realm, source);
         } else {
+            assert mimeType != null;
             newModule = switch (mimeType) {
                 case JavaScriptLanguage.JSON_MIME_TYPE -> realm.getContext().getEvaluator().parseJSONModule(realm, source);
                 case JavaScriptLanguage.WASM_MIME_TYPE -> {
@@ -368,7 +371,7 @@ public class DefaultESModuleLoader implements JSModuleLoader {
         return newModule;
     }
 
-    private AbstractModuleRecord loadModuleFromDataURL(ScriptOrModule referrer, ModuleRequest moduleRequest, String specifier) {
+    private AbstractModuleRecord loadModuleFromDataURL(@Nullable ScriptOrModule referrer, ModuleRequest moduleRequest, String specifier) {
         // "data:[<mime-type>][;charset=<charset>][;base64],<data>"
         // RFC 2397: dataurl := data:[<mediatype>][;base64],<data>
         // where mediatype := [<type/subtype>][;parameter=value]*
@@ -482,7 +485,7 @@ public class DefaultESModuleLoader implements JSModuleLoader {
         }
     }
 
-    private static String makeDataURISourceName(TruffleString typeAttribute, String mimeType) {
+    private static String makeDataURISourceName(@Nullable TruffleString typeAttribute, @Nullable String mimeType) {
         if (typeAttribute != null) {
             if (Strings.equals(Strings.JSON, typeAttribute)) {
                 return DATA_URI_SOURCE_NAME_PREFIX + JavaScriptLanguage.JSON_SOURCE_NAME_SUFFIX;
@@ -525,7 +528,7 @@ public class DefaultESModuleLoader implements JSModuleLoader {
         return fallback;
     }
 
-    private static String findMimeTypeParameter(String input, int inputStart, int inputEnd, String paramName) {
+    private static @Nullable String findMimeTypeParameter(String input, int inputStart, int inputEnd, String paramName) {
         int paramStart = inputStart;
         while (paramStart < inputEnd) {
             int nextParamStart;
@@ -556,7 +559,7 @@ public class DefaultESModuleLoader implements JSModuleLoader {
      * Try to detect the mime type of the imported module, considering only supported mime types,
      * and assuming ES module by default.
      */
-    private String findMimeType(TruffleFile moduleFile, TruffleString typeAttribute) {
+    private @Nullable String findMimeType(TruffleFile moduleFile, @Nullable TruffleString typeAttribute) {
         if (isTextModuleType(typeAttribute)) {
             return null;
         } else if (isBytesModuleType(typeAttribute)) {
@@ -579,7 +582,7 @@ public class DefaultESModuleLoader implements JSModuleLoader {
         return filterSupportedMimeType(foundMimeType, defaultMimeType);
     }
 
-    private String findMimeType(URL moduleUrl, TruffleString typeAttribute) {
+    private @Nullable String findMimeType(URL moduleUrl, @Nullable TruffleString typeAttribute) {
         if (isTextModuleType(typeAttribute)) {
             return null;
         } else if (isBytesModuleType(typeAttribute)) {
@@ -602,7 +605,7 @@ public class DefaultESModuleLoader implements JSModuleLoader {
         return filterSupportedMimeType(foundMimeType, defaultMimeType);
     }
 
-    private String findMimeType(String mimeType, TruffleString typeAttribute) {
+    private @Nullable String findMimeType(String mimeType, @Nullable TruffleString typeAttribute) {
         if (isTextModuleType(typeAttribute)) {
             return null;
         } else if (isBytesModuleType(typeAttribute)) {
@@ -611,7 +614,7 @@ public class DefaultESModuleLoader implements JSModuleLoader {
         return filterSupportedMimeType(mimeType, JavaScriptLanguage.MODULE_MIME_TYPE);
     }
 
-    private String filterSupportedMimeType(String foundMimeType, String defaultMimeType) {
+    private String filterSupportedMimeType(@Nullable String foundMimeType, String defaultMimeType) {
         String mimeType = defaultMimeType;
         if (JavaScriptLanguage.JSON_MIME_TYPE.equals(foundMimeType)) {
             if (realm.getContextOptions().isJsonModules()) {
@@ -623,7 +626,7 @@ public class DefaultESModuleLoader implements JSModuleLoader {
         return mimeType;
     }
 
-    private static String findMimeTypeFromExtension(String moduleName) {
+    private static @Nullable String findMimeTypeFromExtension(String moduleName) {
         if (moduleName == null) {
             return null;
         }
@@ -639,7 +642,7 @@ public class DefaultESModuleLoader implements JSModuleLoader {
     /**
      * Like {@link Source#findLanguage(String)}, but considering only supported mime types.
      */
-    private static String findLanguage(String mimeType) {
+    private static String findLanguage(@Nullable String mimeType) {
         String language = JavaScriptLanguage.ID;
         if (JavaScriptLanguage.WASM_MIME_TYPE.equals(mimeType)) {
             language = JavaScriptLanguage.WASM_LANGUAGE_ID;
@@ -647,12 +650,12 @@ public class DefaultESModuleLoader implements JSModuleLoader {
         return language;
     }
 
-    private boolean doesModuleTypeMatchAttributeType(TruffleString typeAttribute, String mimeType) {
+    private boolean doesModuleTypeMatchAttributeType(@Nullable TruffleString typeAttribute, @Nullable String mimeType) {
         if (typeAttribute == null) {
-            return !mimeType.equals(JavaScriptLanguage.JSON_MIME_TYPE);
+            return !JavaScriptLanguage.JSON_MIME_TYPE.equals(mimeType);
         }
         if (isJsonModuleType(typeAttribute)) {
-            return mimeType.equals(JavaScriptLanguage.JSON_MIME_TYPE);
+            return JavaScriptLanguage.JSON_MIME_TYPE.equals(mimeType);
         }
         if (isTextModuleType(typeAttribute) || isBytesModuleType(typeAttribute)) {
             return true;
@@ -664,11 +667,11 @@ public class DefaultESModuleLoader implements JSModuleLoader {
         return realm.getContextOptions().isJsonModules() && typeAttribute != null && Strings.equals(Strings.JSON, typeAttribute);
     }
 
-    private boolean isTextModuleType(TruffleString typeAttribute) {
+    private boolean isTextModuleType(@Nullable TruffleString typeAttribute) {
         return realm.getContextOptions().isImportText() && typeAttribute != null && Strings.equals(Strings.TEXT, typeAttribute);
     }
 
-    private boolean isBytesModuleType(TruffleString typeAttribute) {
+    private boolean isBytesModuleType(@Nullable TruffleString typeAttribute) {
         return realm.getContextOptions().isImportBytes() && typeAttribute != null && Strings.equals(Strings.BYTES, typeAttribute);
     }
 
@@ -749,7 +752,7 @@ public class DefaultESModuleLoader implements JSModuleLoader {
         return filterSupportedImportAttributes(context, moduleRequest, null);
     }
 
-    public static ModuleRequest filterSupportedImportAttributes(JSContext context, ModuleRequest moduleRequest, JSModuleLoader loader) {
+    public static ModuleRequest filterSupportedImportAttributes(JSContext context, ModuleRequest moduleRequest, @Nullable JSModuleLoader loader) {
         if (moduleRequest.attributes().isEmpty()) {
             return moduleRequest;
         }
@@ -768,11 +771,11 @@ public class DefaultESModuleLoader implements JSModuleLoader {
         return filtered == null ? moduleRequest : moduleRequest.withAttributes(Map.copyOf(filtered));
     }
 
-    protected final AbstractModuleRecord lookupLoadedModule(CanonicalModuleKey moduleKey) {
+    protected final @Nullable AbstractModuleRecord lookupLoadedModule(CanonicalModuleKey moduleKey) {
         return moduleMap.get(moduleKey);
     }
 
-    protected final void insertLoadedModule(ScriptOrModule referrer, ModuleRequest moduleRequest, Source source, CanonicalModuleKey moduleKey, AbstractModuleRecord newModule) {
+    protected final void insertLoadedModule(@Nullable ScriptOrModule referrer, ModuleRequest moduleRequest, Source source, CanonicalModuleKey moduleKey, AbstractModuleRecord newModule) {
         moduleMap.put(moduleKey, newModule);
 
         if (referrer != null) {

@@ -40,9 +40,11 @@
  */
 package com.oracle.truffle.js.nodes.access;
 
+import com.oracle.truffle.api.dsl.Bind;
 import com.oracle.truffle.api.dsl.Cached;
 import com.oracle.truffle.api.dsl.NeverDefault;
 import com.oracle.truffle.api.dsl.Specialization;
+import com.oracle.truffle.api.nodes.Node;
 import com.oracle.truffle.api.profiles.InlinedBranchProfile;
 import com.oracle.truffle.api.profiles.InlinedConditionProfile;
 import com.oracle.truffle.js.nodes.JavaScriptBaseNode;
@@ -71,14 +73,15 @@ public abstract class SetterThatIgnoresPrototypePropertiesNode extends JavaScrip
                     @Cached("create(getJSContext(), propertyKey)") CreateDataPropertyNode createPropertyNode,
                     @Cached("create(propertyKey, false, getJSContext(), true)") PropertySetNode setPropertyNode,
                     @Cached InlinedBranchProfile errorProfile,
-                    @Cached InlinedConditionProfile hasOwnPropertyProfile) {
+                    @Cached InlinedConditionProfile hasOwnPropertyProfile,
+                    @Bind Node profileTarget) {
         if (!isObjectNode.executeBoolean(thisObj)) {
-            errorProfile.enter(this);
+            errorProfile.enter(profileTarget);
             throw Errors.createTypeErrorNotAnObject(thisObj, this);
         } else if (thisObj == home) {
-            errorProfile.enter(this);
+            errorProfile.enter(profileTarget);
             throw Errors.createTypeErrorCannotSetProperty(propertyKey, thisObj, this);
-        } else if (hasOwnPropertyProfile.profile(this, hasOwnPropertyNode.hasProperty(thisObj))) {
+        } else if (hasOwnPropertyProfile.profile(profileTarget, hasOwnPropertyNode.hasProperty(thisObj))) {
             setPropertyNode.setValue(thisObj, value);
         } else {
             createPropertyNode.executeVoid(thisObj, value);

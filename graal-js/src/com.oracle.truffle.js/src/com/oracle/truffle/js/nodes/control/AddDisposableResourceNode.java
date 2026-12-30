@@ -40,7 +40,10 @@
  */
 package com.oracle.truffle.js.nodes.control;
 
+import org.jspecify.annotations.Nullable;
+
 import com.oracle.truffle.api.CompilerDirectives;
+import com.oracle.truffle.api.dsl.Bind;
 import com.oracle.truffle.api.dsl.Cached;
 import com.oracle.truffle.api.dsl.NeverDefault;
 import com.oracle.truffle.api.dsl.Specialization;
@@ -48,7 +51,6 @@ import com.oracle.truffle.api.exception.AbstractTruffleException;
 import com.oracle.truffle.api.frame.VirtualFrame;
 import com.oracle.truffle.api.nodes.Node;
 import com.oracle.truffle.api.object.HiddenKey;
-import com.oracle.truffle.api.profiles.BranchProfile;
 import com.oracle.truffle.api.profiles.InlinedBranchProfile;
 import com.oracle.truffle.js.nodes.JavaScriptBaseNode;
 import com.oracle.truffle.js.nodes.access.GetMethodNode;
@@ -78,9 +80,8 @@ public abstract class AddDisposableResourceNode extends JavaScriptBaseNode {
 
     @Child private IsObjectNode isObjectNode;
     @Child private GetMethodNode getDisposeMethodNode;
-    @Child private GetMethodNode getAsyncDisposeMethodNode;
-    @Child private PropertySetNode setSyncDisposeMethodNode;
-    private final BranchProfile errorProfile;
+    @Child private @Nullable GetMethodNode getAsyncDisposeMethodNode;
+    @Child private @Nullable PropertySetNode setSyncDisposeMethodNode;
     private final JSContext context;
     private final boolean asyncDispose;
 
@@ -91,7 +92,6 @@ public abstract class AddDisposableResourceNode extends JavaScriptBaseNode {
         this.getDisposeMethodNode = GetMethodNode.create(context, Symbol.SYMBOL_DISPOSE);
         this.getAsyncDisposeMethodNode = asyncDispose ? GetMethodNode.create(context, Symbol.SYMBOL_ASYNC_DISPOSE) : null;
         this.setSyncDisposeMethodNode = asyncDispose ? PropertySetNode.createSetHidden(SYNC_DISPOSE_METHOD_ID, context) : null;
-        this.errorProfile = BranchProfile.create();
     }
 
     @NeverDefault
@@ -108,35 +108,38 @@ public abstract class AddDisposableResourceNode extends JavaScriptBaseNode {
 
     @Specialization
     protected void doResource(DisposeCapability capability, Object value,
+                    @Bind Node profileTarget,
+                    @Cached InlinedBranchProfile errorProfile,
                     @Cached InlinedBranchProfile growProfile) {
         if (JSRuntime.isNullish(value)) {
             if (asyncDispose) {
-                capability.pushResource(DisposeCapability.forResource(Undefined.instance, true, Undefined.instance), this, growProfile);
+                capability.pushResource(DisposeCapability.forResource(Undefined.instance, true, Undefined.instance), profileTarget, growProfile);
             }
             return;
         }
 
-        Object disposeMethod = getDisposeMethod(value);
+        Object disposeMethod = getDisposeMethod(value, profileTarget, errorProfile);
         if (disposeMethod == Undefined.instance) {
-            errorProfile.enter();
+            errorProfile.enter(profileTarget);
             throw Errors.createTypeError("Object is not disposable", this);
         }
-        capability.pushResource(DisposeCapability.forResource(value, asyncDispose, disposeMethod), this, growProfile);
+        capability.pushResource(DisposeCapability.forResource(value, asyncDispose, disposeMethod), profileTarget, growProfile);
     }
 
     // AddDisposableResource with method
-    public static void addCallback(DisposeCapability capability, Object disposeMethod, Object argument, boolean asyncDispose, Node node, InlinedBranchProfile growProfile) {
+    public static void addCallback(DisposeCapability capability, Object disposeMethod, @Nullable Object argument, boolean asyncDispose, Node node, InlinedBranchProfile growProfile) {
         capability.pushResource(DisposeCapability.forCallback(disposeMethod, argument, asyncDispose), node, growProfile);
     }
 
-    private Object getDisposeMethod(Object value) {
+    private Object getDisposeMethod(Object value, Node profileTarget, InlinedBranchProfile errorProfile) {
         if (!isObjectNode.executeBoolean(value)) {
-            errorProfile.enter();
+            errorProfile.enter(profileTarget);
             throw Errors.createTypeErrorNotAnObject(value, this);
         }
         if (!asyncDispose) {
             return getDisposeMethodNode.executeWithTarget(value);
         }
+        assert getAsyncDisposeMethodNode != null;
         Object asyncDisposeMethod = getAsyncDisposeMethodNode.executeWithTarget(value);
         if (asyncDisposeMethod != Undefined.instance) {
             return asyncDisposeMethod;
@@ -152,6 +155,7 @@ public abstract class AddDisposableResourceNode extends JavaScriptBaseNode {
         JSFunctionData functionData = context.getOrCreateBuiltinFunctionData(BuiltinFunctionKey.AsyncDisposeFromSyncDisposeMethod,
                         AddDisposableResourceNode::createAsyncDisposeFromSyncDisposeMethodData);
         JSFunctionObject function = JSFunction.create(getRealm(), functionData);
+        assert setSyncDisposeMethodNode != null;
         setSyncDisposeMethodNode.setValue(function, syncDisposeMethod);
         return function;
     }
@@ -164,7 +168,7 @@ public abstract class AddDisposableResourceNode extends JavaScriptBaseNode {
         @Child private PropertyGetNode getSyncDisposeMethodNode;
         @Child private NewPromiseCapabilityNode newPromiseCapabilityNode;
         @Child private JSFunctionCallNode callNode;
-        @Child private TryCatchNode.GetErrorObjectNode getErrorObjectNode;
+        @Child private TryCatchNode.@Nullable GetErrorObjectNode getErrorObjectNode;
 
         private AsyncDisposeFromSyncDisposeMethodRootNode(JSContext context) {
             this.getSyncDisposeMethodNode = PropertyGetNode.createGetHidden(SYNC_DISPOSE_METHOD_ID, context);
@@ -172,6 +176,8 @@ public abstract class AddDisposableResourceNode extends JavaScriptBaseNode {
             this.callNode = JSFunctionCallNode.createCall();
         }
 
+        // captureDisposeError translates guest failures and rethrows all other throwables.
+        @SuppressWarnings("TruffleGenericCatch")
         @Override
         public Object execute(VirtualFrame frame) {
             JSFunctionObject functionObject = JSFrameUtil.getFunctionObject(frame);

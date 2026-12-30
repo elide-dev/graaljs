@@ -43,6 +43,8 @@ package com.oracle.truffle.js.runtime.objects;
 import java.util.ArrayList;
 import java.util.List;
 
+import org.jspecify.annotations.Nullable;
+
 import com.oracle.truffle.api.CompilerDirectives.TruffleBoundary;
 import com.oracle.truffle.api.dsl.Cached;
 import com.oracle.truffle.api.dsl.Cached.Exclusive;
@@ -318,11 +320,11 @@ public abstract non-sealed class JSObject extends JSDynamicObject {
         return JSRuntime.toDisplayString(this, allowSideEffects);
     }
 
-    public static ReadElementNode getUncachedRead() {
+    public static @Nullable ReadElementNode getUncachedRead() {
         return null;
     }
 
-    public static WriteElementNode getUncachedWrite() {
+    public static @Nullable WriteElementNode getUncachedWrite() {
         return null;
     }
 
@@ -383,12 +385,12 @@ public abstract non-sealed class JSObject extends JSDynamicObject {
     }
 
     @TruffleBoundary
-    public static boolean set(JSDynamicObject obj, long index, Object value, boolean isStrict, Node encapsulatingNode) {
+    public static boolean set(JSDynamicObject obj, long index, Object value, boolean isStrict, @Nullable Node encapsulatingNode) {
         return JSObject.getJSClass(obj).set(obj, index, value, obj, isStrict, encapsulatingNode);
     }
 
     @TruffleBoundary
-    public static boolean set(JSDynamicObject obj, Object key, Object value, boolean isStrict, Node encapsulatingNode) {
+    public static boolean set(JSDynamicObject obj, Object key, Object value, boolean isStrict, @Nullable Node encapsulatingNode) {
         assert JSRuntime.isPropertyKey(key);
         assert !(value instanceof String);
         return JSObject.getJSClass(obj).set(obj, key, value, obj, isStrict, encapsulatingNode);
@@ -397,13 +399,13 @@ public abstract non-sealed class JSObject extends JSDynamicObject {
     /**
      * [[Set]] with a receiver different than the default.
      */
-    public static boolean setWithReceiver(JSDynamicObject obj, Object key, Object value, Object receiver, boolean isStrict, JSClassProfile classProfile, Node encapsulatingNode) {
+    public static boolean setWithReceiver(JSDynamicObject obj, Object key, Object value, Object receiver, boolean isStrict, JSClassProfile classProfile, @Nullable Node encapsulatingNode) {
         assert JSRuntime.isPropertyKey(key);
         assert !(value instanceof String);
         return classProfile.getJSClass(obj).set(obj, key, value, receiver, isStrict, encapsulatingNode);
     }
 
-    public static boolean setWithReceiver(JSDynamicObject obj, long index, Object value, Object receiver, boolean isStrict, JSClassProfile classProfile, Node encapsulatingNode) {
+    public static boolean setWithReceiver(JSDynamicObject obj, long index, Object value, Object receiver, boolean isStrict, JSClassProfile classProfile, @Nullable Node encapsulatingNode) {
         return classProfile.getJSClass(obj).set(obj, index, value, receiver, isStrict, encapsulatingNode);
     }
 
@@ -488,12 +490,12 @@ public abstract non-sealed class JSObject extends JSDynamicObject {
         return classProfile.getJSClass(obj).hasProperty(obj, key);
     }
 
-    public static PropertyDescriptor getOwnProperty(JSDynamicObject obj, Object key) {
+    public static @Nullable PropertyDescriptor getOwnProperty(JSDynamicObject obj, Object key) {
         assert JSRuntime.isPropertyKey(key);
         return JSObject.getJSClass(obj).getOwnProperty(obj, key);
     }
 
-    public static PropertyDescriptor getOwnProperty(JSDynamicObject obj, Object key, JSClassProfile classProfile) {
+    public static @Nullable PropertyDescriptor getOwnProperty(JSDynamicObject obj, Object key, JSClassProfile classProfile) {
         assert JSRuntime.isPropertyKey(key);
         return classProfile.getJSClass(obj).getOwnProperty(obj, key);
     }
@@ -552,19 +554,21 @@ public abstract non-sealed class JSObject extends JSDynamicObject {
         return jsclassProfile.getJSClass(obj).get(obj, index);
     }
 
-    public static Object getOrDefault(JSDynamicObject obj, Object key, Object receiver, Object defaultValue, JSClassProfile jsclassProfile, Node encapsulatingNode) {
+    public static Object getOrDefault(JSDynamicObject obj, Object key, Object receiver, Object defaultValue, JSClassProfile jsclassProfile, @Nullable Node encapsulatingNode) {
         assert JSRuntime.isPropertyKey(key);
         Object result = jsclassProfile.getJSClass(obj).getHelper(obj, receiver, key, encapsulatingNode);
         return result == null ? defaultValue : result;
     }
 
-    public static Object getOrDefault(JSDynamicObject obj, long index, Object receiver, Object defaultValue, JSClassProfile jsclassProfile, Node encapsulatingNode) {
+    public static Object getOrDefault(JSDynamicObject obj, long index, Object receiver, Object defaultValue, JSClassProfile jsclassProfile, @Nullable Node encapsulatingNode) {
         Object result = jsclassProfile.getJSClass(obj).getHelper(obj, receiver, index, encapsulatingNode);
         return result == null ? defaultValue : result;
     }
 
-    public static Object getOrDefault(JSDynamicObject obj, Object key, Object receiver, Object defaultValue) {
-        return getOrDefault(obj, key, receiver, defaultValue, JSClassProfile.getUncached(), null);
+    public static @Nullable Object getOrDefault(JSDynamicObject obj, Object key, Object receiver, @Nullable Object defaultValue) {
+        assert JSRuntime.isPropertyKey(key);
+        Object result = getJSClass(obj).getHelper(obj, receiver, key, null);
+        return result == null ? defaultValue : result;
     }
 
     public static Object getOrDefault(JSDynamicObject obj, long index, Object receiver, Object defaultValue) {
@@ -572,7 +576,7 @@ public abstract non-sealed class JSObject extends JSDynamicObject {
     }
 
     @TruffleBoundary
-    public static Object getWithReceiver(JSDynamicObject obj, Object key, Object receiver, Node encapsulatingNode) {
+    public static Object getWithReceiver(JSDynamicObject obj, Object key, Object receiver, @Nullable Node encapsulatingNode) {
         assert JSRuntime.isPropertyKey(key);
         Object result = getJSClass(obj).getHelper(obj, receiver, key, encapsulatingNode);
         return result == null ? Undefined.instance : result;

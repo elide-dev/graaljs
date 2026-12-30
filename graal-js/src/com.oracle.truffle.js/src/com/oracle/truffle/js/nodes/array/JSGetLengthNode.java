@@ -40,6 +40,8 @@
  */
 package com.oracle.truffle.js.nodes.array;
 
+import org.jspecify.annotations.Nullable;
+
 import com.oracle.truffle.api.CompilerDirectives;
 import com.oracle.truffle.api.HostCompilerDirectives.InliningCutoff;
 import com.oracle.truffle.api.dsl.Cached;
@@ -69,8 +71,8 @@ public abstract class JSGetLengthNode extends JavaScriptBaseNode {
     private final JSContext context;
     /** Apply ES6 ToLength. */
     private final boolean toLength;
-    @Child private JSToUInt32Node toUInt32Node;
-    @Child private JSToLengthNode toLengthNode;
+    @Child private @Nullable JSToUInt32Node toUInt32Node;
+    @Child private @Nullable JSToLengthNode toLengthNode;
 
     protected JSGetLengthNode(JSContext context) {
         this.context = context;
@@ -115,7 +117,9 @@ public abstract class JSGetLengthNode extends JavaScriptBaseNode {
         if (interop.hasArrayElements(target)) {
             return JSInteropUtil.getArraySize(target, interop, this);
         } else {
-            return toLengthDouble(JSInteropUtil.readMemberOrDefault(target, JSAbstractArray.LENGTH, 0, interop, importValueNode, toJavaStringNode));
+            Object length = JSInteropUtil.readMemberOrDefault(target, JSAbstractArray.LENGTH, 0, interop, importValueNode, toJavaStringNode);
+            assert length != null;
+            return toLengthDouble(length);
         }
     }
 

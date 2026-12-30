@@ -122,9 +122,11 @@ import java.util.Iterator;
 import java.util.LinkedHashMap;
 import java.util.List;
 import java.util.Map;
+import java.util.Objects;
 import java.util.function.Consumer;
 
 import org.graalvm.collections.Pair;
+import org.jspecify.annotations.Nullable;
 
 import com.oracle.js.parser.ir.AccessNode;
 import com.oracle.js.parser.ir.BaseNode;
@@ -367,15 +369,15 @@ public class Parser extends AbstractParser {
     /** Is BigInt supported */
     private final boolean allowBigInt;
 
-    private List<Statement> functionDeclarations;
+    private @Nullable List<Statement> functionDeclarations;
 
     private final ParserContext lc;
     private final List<Object> defaultNames;
 
     /** to receive line information from Lexer when scanning multiline literals. */
-    protected final Lexer.LineInfoReceiver lineInfoReceiver;
+    protected final Lexer.@Nullable LineInfoReceiver lineInfoReceiver;
 
-    private RecompilableScriptFunctionData reparsedFunction;
+    private @Nullable RecompilableScriptFunctionData reparsedFunction;
 
     private boolean isModule;
 
@@ -385,7 +387,7 @@ public class Parser extends AbstractParser {
      * Must be immediately consumed, i.e. before parsing the next expression, in order to avoid any
      * nesting issues.
      */
-    private ParserContextFunctionNode coverArrowFunction;
+    private @Nullable ParserContextFunctionNode coverArrowFunction;
 
     private static final boolean PROFILE_PARSING = Options.getBooleanProperty("parser.profiling", false);
 
@@ -452,7 +454,7 @@ public class Parser extends AbstractParser {
      *
      * @return function node resulting from successful parse
      */
-    public FunctionNode parse() {
+    public @Nullable FunctionNode parse() {
         return parse(PROGRAM_NAME, 0, source.getLength(), 0, null, null);
     }
 
@@ -534,7 +536,7 @@ public class Parser extends AbstractParser {
      *
      * @return function node resulting from successful parse
      */
-    public FunctionNode parse(final TruffleString scriptName, final int startPos, final int len, final int reparseFlags, Scope parentScope, List<String> argumentNames) {
+    public @Nullable FunctionNode parse(final TruffleString scriptName, final int startPos, final int len, final int reparseFlags, @Nullable Scope parentScope, @Nullable List<String> argumentNames) {
         long startTime = PROFILE_PARSING ? System.nanoTime() : 0L;
         FunctionNode program;
         try {
@@ -549,10 +551,14 @@ public class Parser extends AbstractParser {
             program = null;
         }
         if (PROFILE_PARSING) {
-            long duration = (System.nanoTime() - startTime);
-            System.out.println("Parsing: " + duration / 1_000_000);
+            reportParseTime(System.nanoTime() - startTime);
         }
         return program;
+    }
+
+    @SuppressWarnings("TruffleRestrictedApi") // VM-wide parser profiling also runs without an entered language context.
+    private static void reportParseTime(long duration) {
+        System.out.println("Parsing: " + duration / 1_000_000);
     }
 
     /**
@@ -565,7 +571,7 @@ public class Parser extends AbstractParser {
      *
      * @return function node resulting from successful parse
      */
-    public FunctionNode parseModule(final String moduleName, final int startPos, final int len) {
+    public @Nullable FunctionNode parseModule(final String moduleName, final int startPos, final int len) {
         boolean oldModule = isModule;
         boolean oldStrictMode = isStrictMode;
         try {
@@ -586,7 +592,7 @@ public class Parser extends AbstractParser {
         }
     }
 
-    public FunctionNode parseModule(final String moduleName) {
+    public @Nullable FunctionNode parseModule(final String moduleName) {
         return parseModule(moduleName, 0, source.getLength());
     }
 
@@ -595,7 +601,7 @@ public class Parser extends AbstractParser {
      *
      * @param parentScope optional caller context scope (direct eval)
      */
-    public FunctionNode parseEval(boolean functionContext, Scope parentScope) {
+    public @Nullable FunctionNode parseEval(boolean functionContext, @Nullable Scope parentScope) {
         return parse(PROGRAM_NAME, 0, source.getLength(), PARSE_EVAL | (functionContext ? PARSE_FUNCTION_CONTEXT_EVAL : 0), parentScope, null);
     }
 
@@ -604,7 +610,7 @@ public class Parser extends AbstractParser {
      *
      * @param argumentNames names of arguments assumed by the parsed function node.
      */
-    public FunctionNode parseWithArguments(List<String> argumentNames) {
+    public @Nullable FunctionNode parseWithArguments(List<String> argumentNames) {
         return parse(PROGRAM_NAME, 0, source.getLength(), 0, null, argumentNames);
     }
 
@@ -623,7 +629,7 @@ public class Parser extends AbstractParser {
 
             scanFirstToken();
 
-            assert lc.getCurrentScope() == null;
+            assert lc.getCurrentScopeOrNull() == null;
 
             // Set up a fake function.
             final int functionLine = line;
@@ -657,7 +663,7 @@ public class Parser extends AbstractParser {
      * @return function node resulting from successful parse
      * @see #parseFormalParameterList
      */
-    public FunctionNode parseFunctionBody(boolean generator, boolean async) {
+    public @Nullable FunctionNode parseFunctionBody(boolean generator, boolean async) {
         try {
             stream = new TokenStream();
             lexer = new Lexer(source, stream, scripting, env.ecmaScriptVersion, shebang, isModule, allowBigInt, env.annexB);
@@ -674,7 +680,7 @@ public class Parser extends AbstractParser {
             final ParserContextFunctionNode function = createParserContextFunctionNode(ident, functionToken, functionFlags, functionLine, List.of(), 0);
             function.clearFlag(FunctionNode.IS_PROGRAM);
 
-            assert lc.getCurrentScope() == null;
+            assert lc.getCurrentScopeOrNull() == null;
             lc.push(function);
             final ParserContextBlockNode body = newBlock(function.createBodyScope());
             functionDeclarations = new ArrayList<>();
@@ -753,18 +759,18 @@ public class Parser extends AbstractParser {
         return lc.push(new ParserContextBlockNode(token, scope));
     }
 
-    private ParserContextFunctionNode createParserContextFunctionNode(final IdentNode ident, final long functionToken, final int functionFlags, final int functionLine) {
+    private ParserContextFunctionNode createParserContextFunctionNode(final @Nullable IdentNode ident, final long functionToken, final int functionFlags, final int functionLine) {
         return createParserContextFunctionNode(ident, functionToken, functionFlags, functionLine, null, 0);
     }
 
-    private ParserContextFunctionNode createParserContextFunctionNode(final IdentNode ident, final long functionToken, final int functionFlags, final int functionLine,
-                    final List<IdentNode> parameters, int functionLength) {
+    private ParserContextFunctionNode createParserContextFunctionNode(final @Nullable IdentNode ident, final long functionToken, final int functionFlags, final int functionLine,
+                    final @Nullable List<IdentNode> parameters, int functionLength) {
         return createParserContextFunctionNode(ident, functionToken, functionFlags, functionLine, parameters, functionLength, null);
     }
 
-    private ParserContextFunctionNode createParserContextFunctionNode(final IdentNode ident, final long functionToken, final int functionFlags, final int functionLine,
-                    final List<IdentNode> parameters, int functionLength, Scope functionTopScope) {
-        final ParserContextFunctionNode parentFunction = lc.getCurrentFunction();
+    private ParserContextFunctionNode createParserContextFunctionNode(final @Nullable IdentNode ident, final long functionToken, final int functionFlags, final int functionLine,
+                    final @Nullable List<IdentNode> parameters, int functionLength, @Nullable Scope functionTopScope) {
+        final ParserContextFunctionNode parentFunction = lc.getCurrentFunctionOrNull();
 
         final TruffleString name = ident == null ? TruffleString.Encoding.UTF_16.getEmpty() : ident.getNameTS();
 
@@ -777,13 +783,13 @@ public class Parser extends AbstractParser {
             flags |= FunctionNode.IS_ANONYMOUS;
         }
 
-        final Scope parentScope = lc.getCurrentScope();
+        final Scope parentScope = lc.getCurrentScopeOrNull();
         return new ParserContextFunctionNode(functionToken, ident, name, functionLine, flags, parameters, functionLength, parentScope, functionTopScope);
     }
 
-    private FunctionNode createFunctionNode(final ParserContextFunctionNode function, final long startToken, final IdentNode ident,
+    private FunctionNode createFunctionNode(final ParserContextFunctionNode function, final long startToken, final @Nullable IdentNode ident,
                     final int functionLine, final Block body) {
-        assert body.isFunctionBody() || (body.isParameterBlock() && ((BlockStatement) body.getLastStatement()).getBlock().isFunctionBody());
+        assert body.isFunctionBody() || (body.isParameterBlock() && ((BlockStatement) Objects.requireNonNull(body.getLastStatement())).getBlock().isFunctionBody());
 
         VarNode varNode = function.verifyHoistedVarDeclarations();
         if (varNode != null) {
@@ -1071,7 +1077,7 @@ public class Parser extends AbstractParser {
         return lhs instanceof CallNode callNode && callNode.isWebCompatAssignmentTargetType();
     }
 
-    private boolean isDestructuringLhs(Expression lhs) {
+    private boolean isDestructuringLhs(@Nullable Expression lhs) {
         if (lhs instanceof ObjectNode || lhs instanceof ArrayLiteralNode) {
             return ES6_DESTRUCTURING && isES6();
         }
@@ -1182,7 +1188,7 @@ public class Parser extends AbstractParser {
      *      SourceElements?
      * </pre>
      */
-    private FunctionNode program(final TruffleString scriptName, final int parseFlags, final Scope parentScope, final List<String> argumentNames) {
+    private FunctionNode program(final TruffleString scriptName, final int parseFlags, final @Nullable Scope parentScope, final @Nullable List<String> argumentNames) {
         // Make a pseudo-token for the script holding its start and length.
         int functionStart = Math.min(Token.descPosition(Token.withDelimiter(token)), finish);
         final long functionToken = Token.toDesc(FUNCTION, functionStart, source.getLength() - functionStart);
@@ -1231,7 +1237,7 @@ public class Parser extends AbstractParser {
         return createFunctionNode(script, functionToken, ident, functionLine, programBody);
     }
 
-    private Scope applyArgumentsToScope(Scope scope, List<String> argumentNames) {
+    private Scope applyArgumentsToScope(Scope scope, @Nullable List<String> argumentNames) {
         if (argumentNames == null) {
             return scope;
         }
@@ -1246,7 +1252,7 @@ public class Parser extends AbstractParser {
         return body;
     }
 
-    private List<IdentNode> createFunctionNodeParameters(List<String> argumentNames) {
+    private List<IdentNode> createFunctionNodeParameters(@Nullable List<String> argumentNames) {
         if (argumentNames == null) {
             return List.of();
         }
@@ -1258,7 +1264,7 @@ public class Parser extends AbstractParser {
         return list;
     }
 
-    private Scope createEvalScope(final int parseFlags, Scope parentScope) {
+    private Scope createEvalScope(final int parseFlags, @Nullable Scope parentScope) {
         // 1. strict eval code always has its own scope
         // 2. non-strict indirect eval is in global scope
         // 3. non-strict direct eval is in global scope if the caller is
@@ -1277,7 +1283,7 @@ public class Parser extends AbstractParser {
      *
      * @param stmt Statement to be checked
      */
-    private static boolean isDirective(final Node stmt) {
+    private static boolean isDirective(final @Nullable Node stmt) {
         if (stmt instanceof ExpressionStatement) {
             final Node expr = ((ExpressionStatement) stmt).getExpression();
             if (expr instanceof LiteralNode) {
@@ -1333,7 +1339,7 @@ public class Parser extends AbstractParser {
                         // no more directive statements!
                         checkDirective = isDirective(lastStatement);
 
-                        if (checkDirective) {
+                        if (lastStatement != null && checkDirective) {
                             // handle use strict directive
                             if (elementType == STRING && isUseStrictDirective(lastStatement)) {
                                 final ParserContextFunctionNode function = lc.getCurrentFunction();
@@ -1639,7 +1645,7 @@ public class Parser extends AbstractParser {
                 return true;
             }
         } else if (isES6Method) {
-            final TruffleString ident = (TruffleString) getValue();
+            final TruffleString ident = getStringValue(token);
             IdentNode identNode = createIdentNode(token, finish, ident).setIsPropertyName();
             final long propertyToken = token;
             final int propertyLine = line;
@@ -1653,6 +1659,7 @@ public class Parser extends AbstractParser {
 
     private void addPropertyFunctionStatement(final PropertyFunction propertyFunction) {
         final FunctionNode fn = propertyFunction.functionNode;
+        assert functionDeclarations != null;
         functionDeclarations.add(new ExpressionStatement(fn.getLineNumber(), fn.getToken(), finish, fn));
     }
 
@@ -1671,7 +1678,7 @@ public class Parser extends AbstractParser {
         return classDeclaration(yield, await, defaultExport, null);
     }
 
-    private ClassNode classDeclaration(boolean yield, boolean await, boolean defaultExport, List<Expression> precedingClassDecorators) {
+    private ClassNode classDeclaration(boolean yield, boolean await, boolean defaultExport, @Nullable List<Expression> precedingClassDecorators) {
         List<Expression> classDecorators = precedingClassDecorators;
         if (classDecorators == null && type == AT) {
             assert isClassDecorators();
@@ -1692,6 +1699,7 @@ public class Parser extends AbstractParser {
             ClassNode classExpression = classTail(classLineNumber, classToken, className, yield, await, classDecorators);
 
             if (!defaultExport) {
+                assert className != null;
                 VarNode classVar = new VarNode(classLineNumber, Token.recast(classExpression.getToken(), LET), classExpression.getFinish(), className, classExpression, VarNode.IS_LET);
                 appendStatement(classVar);
                 declareVar(lc.getCurrentScope(), classVar);
@@ -1757,7 +1765,7 @@ public class Parser extends AbstractParser {
      *      ;
      * </pre>
      */
-    private ClassNode classTail(int classLineNumber, long classToken, IdentNode className, boolean yield, boolean await, List<Expression> classDecorators) {
+    private ClassNode classTail(int classLineNumber, long classToken, @Nullable IdentNode className, boolean yield, boolean await, @Nullable List<Expression> classDecorators) {
         assert isStrictMode;
         Scope classHeadScope = Scope.createClassHead(lc.getCurrentScope());
         if (className != null) {
@@ -1913,7 +1921,7 @@ public class Parser extends AbstractParser {
                             ClassElement lastElement = classElements.get(classElements.size() - 1);
                             if ((classElement.getDecorators() == null && lastElement.getDecorators() == null) && !lastElement.isComputed() && lastElement.isAccessor() &&
                                             isStatic == lastElement.isStatic() &&
-                                            !lastElement.isPrivate() && classElement.getKeyName().equals(lastElement.getKeyName())) {
+                                            !lastElement.isPrivate() && Objects.equals(classElement.getKeyName(), lastElement.getKeyName())) {
                                 ClassElement merged = classElement.getGetter() != null ? lastElement.setGetter(classElement.getGetter()) : lastElement.setSetter(classElement.getSetter());
                                 classElements.set(classElements.size() - 1, merged);
                                 continue;
@@ -1932,7 +1940,7 @@ public class Parser extends AbstractParser {
                     }
                 }
 
-                if (!classElement.isStatic() && !classElement.isComputed() && classElement.getKeyNameTS().equals(CONSTRUCTOR_NAME_TS)) {
+                if (!classElement.isStatic() && !classElement.isComputed() && CONSTRUCTOR_NAME_TS.equals(classElement.getKeyNameTS())) {
                     assert !classElement.isClassField();
                     if (constructor == null) {
                         if (classElement.getDecorators() != null && classElement.getDecorators().size() > 0) {
@@ -1959,7 +1967,7 @@ public class Parser extends AbstractParser {
                 constructor = createDefaultClassConstructor(classLineNumber, classToken, lastToken, className, classHeritage != null);
             } else {
                 // constructor takes on source section of class declaration/expression
-                FunctionNode ctor = (FunctionNode) constructor.getValue();
+                FunctionNode ctor = (FunctionNode) Objects.requireNonNull(constructor.getValue());
                 int flags = ctor.getFlags();
                 if (className == null) {
                     flags |= FunctionNode.IS_ANONYMOUS;
@@ -2002,7 +2010,7 @@ public class Parser extends AbstractParser {
         }
 
         final long identToken = token;
-        final TruffleString name = (TruffleString) getValue(identToken);
+        final TruffleString name = getStringValue(identToken);
         next();
 
         return createIdentNode(identToken, finish, name).setIsPrivate();
@@ -2030,7 +2038,7 @@ public class Parser extends AbstractParser {
                         ((classElement.isAccessor() || classElement.isAutoAccessor()) ? Symbol.IS_PRIVATE_NAME_ACCESSOR : 0);
 
         if (!classScope.addPrivateName(classElement.getPrivateNameTS(), privateFlags)) {
-            throw error(ECMAErrors.getMessage(MSG_SYNTAX_ERROR_REDECLARE_VARIABLE, classElement.getPrivateName()), classElement.getKey().getToken());
+            throw error(ECMAErrors.getMessage(MSG_SYNTAX_ERROR_REDECLARE_VARIABLE, classElement.getPrivateName()), classElement.requireKey().getToken());
         }
     }
 
@@ -2087,13 +2095,13 @@ public class Parser extends AbstractParser {
         }
     }
 
-    private ClassElement createDefaultClassConstructor(int classLineNumber, long classToken, long lastToken, IdentNode className, boolean derived) {
+    private ClassElement createDefaultClassConstructor(int classLineNumber, long classToken, long lastToken, @Nullable IdentNode className, boolean derived) {
         final int ctorFinish = finish;
         final List<Statement> statements;
         final List<IdentNode> parameters;
         final long identToken = Token.recast(classToken, TokenType.IDENT);
         if (derived) {
-            IdentNode superIdent = new IdentNode(identToken, ctorFinish, lexer.stringIntern(SUPER.getNameTS())).setIsDirectSuper();
+            IdentNode superIdent = new IdentNode(identToken, ctorFinish, lexer.stringIntern(SUPER.requireNameTS())).setIsDirectSuper();
             IdentNode argsIdent = new IdentNode(identToken, ctorFinish, lexer.stringIntern(ARGS)).setIsRestParameter();
             Expression spreadArgs = new UnaryNode(Token.recast(classToken, TokenType.SPREAD_ARGUMENT), argsIdent);
             Expression superCall = CallNode.forCall(classLineNumber, classToken, Token.descPosition(classToken), ctorFinish, superIdent, List.of(spreadArgs), false, false, false, false, true, false);
@@ -2128,7 +2136,7 @@ public class Parser extends AbstractParser {
     }
 
     private ClassElement methodDefinition(Expression propertyName, boolean isStatic, boolean derived, boolean generator, boolean async, long startToken, int methodLine, boolean yield,
-                    boolean await, TokenType nameTokenType, boolean computed, List<Expression> classElementDecorators) {
+                    boolean await, TokenType nameTokenType, boolean computed, @Nullable List<Expression> classElementDecorators) {
         int flags = FunctionNode.IS_METHOD;
         boolean isPrivate = false;
         if (!computed) {
@@ -2178,7 +2186,7 @@ public class Parser extends AbstractParser {
         }
     }
 
-    private ClassElement fieldDefinition(Expression propertyName, boolean isStatic, boolean isAutoAccessor, long startToken, boolean computed, List<Expression> classElementDecorators) {
+    private ClassElement fieldDefinition(Expression propertyName, boolean isStatic, boolean isAutoAccessor, long startToken, boolean computed, @Nullable List<Expression> classElementDecorators) {
         // A non-computed public field cannot be named "constructor".
         if (!computed && propertyName instanceof PropertyKey) {
             String name = ((PropertyKey) propertyName).getPropertyName();
@@ -2366,10 +2374,10 @@ public class Parser extends AbstractParser {
         if (yield) {
             if (ident.isTokenType(YIELD)) {
                 throw error(expectMessage(IDENT, ident.getToken()), ident.getToken());
-            } else if (isEscapedIdent(ident) && YIELD.getName().equals(ident.getName())) {
+            } else if (isEscapedIdent(ident) && YIELD.getNameOrType().equals(ident.getName())) {
                 throw error(AbstractParser.message(MSG_ESCAPED_KEYWORD, ident), ident.getToken());
             } else {
-                assert !YIELD.getName().equals(ident.getName());
+                assert !YIELD.getNameOrType().equals(ident.getName());
             }
         }
         // It is a Syntax Error if this production has an [Await] parameter or if the goal symbol
@@ -2383,14 +2391,14 @@ public class Parser extends AbstractParser {
             } else {
                 recordYieldOrAwait(ident);
             }
-        } else if (isEscapedIdent(ident) && AWAIT.getName().equals(ident.getName())) {
+        } else if (isEscapedIdent(ident) && AWAIT.getNameOrType().equals(ident.getName())) {
             if (awaitOrModule) {
                 throw error(AbstractParser.message(MSG_ESCAPED_KEYWORD, ident), ident.getToken());
             } else {
                 recordYieldOrAwait(ident);
             }
         } else {
-            assert !AWAIT.getName().equals(ident.getName());
+            assert !AWAIT.getNameOrType().equals(ident.getName());
         }
     }
 
@@ -2473,13 +2481,13 @@ public class Parser extends AbstractParser {
 
     private static final class ForVariableDeclarationListResult {
         /** First missing const or binding pattern initializer. */
-        Expression missingAssignment;
+        @Nullable Expression missingAssignment;
         /** First declaration with an initializer. */
         long declarationWithInitializerToken;
         /** First binding identifier or pattern. */
-        Expression firstBinding;
+        @Nullable Expression firstBinding;
         /** Second binding identifier or pattern for error reporting when only one is allowed. */
-        Expression secondBinding;
+        @Nullable Expression secondBinding;
         /** Whether this declaration list corresponds to using or await using. */
         boolean usingDeclaration;
 
@@ -2511,7 +2519,7 @@ public class Parser extends AbstractParser {
      * @param isStatement Same as In flag; {@code true} if a VariableStatement, {@code false} if a
      *            {@code for} loop VariableDeclarationList
      */
-    private ForVariableDeclarationListResult variableDeclarationList(TokenType varType, boolean isStatement, boolean yield, boolean await, int sourceOrder) {
+    private @Nullable ForVariableDeclarationListResult variableDeclarationList(TokenType varType, boolean isStatement, boolean yield, boolean await, int sourceOrder) {
         // VAR tested in caller.
         int varStart = Token.descPosition(token);
         assert varType == VAR || varType == LET || varType == CONST;
@@ -2540,7 +2548,7 @@ public class Parser extends AbstractParser {
                     @Override
                     public void accept(IdentNode identNode) {
                         verifyStrictIdent(identNode, CONTEXT_VARIABLE_NAME);
-                        if (varType != VAR && identNode.getName().equals(LET.getName())) {
+                        if (varType != VAR && identNode.getName().equals(LET.getNameOrType())) {
                             // ES8 13.3.1.1
                             throw error(AbstractParser.message(MSG_LET_LEXICAL_BINDING));
                         }
@@ -2556,7 +2564,7 @@ public class Parser extends AbstractParser {
 
             // Look for initializer assignment.
             if (type == ASSIGN) {
-                if (!isStatement) {
+                if (forResult != null) {
                     forResult.recordDeclarationWithInitializer(varToken);
                 }
                 next();
@@ -2584,16 +2592,16 @@ public class Parser extends AbstractParser {
             if (!isDestructuring) {
                 assert init != null || varType != CONST || !isStatement;
                 final IdentNode ident = (IdentNode) binding;
-                if (varType != VAR && ident.getName().equals(LET.getName())) {
+                if (varType != VAR && ident.getName().equals(LET.getNameOrType())) {
                     throw error(AbstractParser.message(MSG_LET_LEXICAL_BINDING)); // ES8 13.3.1.1
                 }
-                if (!isStatement) {
+                if (forResult != null) {
                     if (init == null && varType == CONST) {
                         forResult.recordMissingAssignment(binding);
                     }
                     forResult.addBinding(binding);
                 }
-                if (isAnonymousFunctionDefinition(init)) {
+                if (init != null && isAnonymousFunctionDefinition(init)) {
                     init = setAnonymousFunctionName(init, ident.getNameTS());
                 }
                 final VarNode var = new VarNode(varLine, varToken, sourceOrder, varStart, finish, ident.setIsDeclaredHere(), init, varFlags);
@@ -2604,10 +2612,10 @@ public class Parser extends AbstractParser {
                 if (init != null) {
                     final Expression assignment = verifyAssignment(Token.recast(varToken, ASSIGN_INIT), binding, init, true);
                     appendStatement(new ExpressionStatement(varLine, assignment.getToken(), finish, assignment));
-                    if (!isStatement) {
+                    if (forResult != null) {
                         forResult.addBinding(binding);
                     }
-                } else if (!isStatement) {
+                } else if (forResult != null) {
                     forResult.recordMissingAssignment(binding);
                     forResult.addBinding(binding);
                 }
@@ -2626,7 +2634,7 @@ public class Parser extends AbstractParser {
         return forResult;
     }
 
-    private ForVariableDeclarationListResult usingDeclarationList(boolean awaitUsing, boolean isStatement, boolean yield, boolean await, int sourceOrder) {
+    private @Nullable ForVariableDeclarationListResult usingDeclarationList(boolean awaitUsing, boolean isStatement, boolean yield, boolean await, int sourceOrder) {
         int varStart = Token.descPosition(token);
         assert isExplicitResourceManagement();
         if (awaitUsing) {
@@ -2663,13 +2671,13 @@ public class Parser extends AbstractParser {
                 throw error(AbstractParser.message(MSG_EXPECTED_BINDING_IDENTIFIER), token);
             }
             IdentNode ident = bindingIdentifier(yield, await, CONTEXT_VARIABLE_NAME);
-            if (ident.getName().equals(LET.getName())) {
+            if (ident.getName().equals(LET.getNameOrType())) {
                 throw error(AbstractParser.message(MSG_LET_LEXICAL_BINDING));
             }
 
             Expression init = null;
             if (type == ASSIGN) {
-                if (!isStatement) {
+                if (forResult != null) {
                     forResult.recordDeclarationWithInitializer(varToken);
                 }
                 next();
@@ -2679,16 +2687,16 @@ public class Parser extends AbstractParser {
                 } finally {
                     popDefaultName();
                 }
-            } else if (isStatement) {
+            } else if (forResult == null) {
                 throw error(AbstractParser.message(MSG_MISSING_USING_ASSIGNMENT, ident.getName()), ident.getToken());
             } else {
                 forResult.recordMissingAssignment(ident);
             }
 
-            if (!isStatement) {
+            if (forResult != null) {
                 forResult.addBinding(ident);
             }
-            if (isAnonymousFunctionDefinition(init)) {
+            if (init != null && isAnonymousFunctionDefinition(init)) {
                 init = setAnonymousFunctionName(init, ident.getNameTS());
             }
             VarNode var = new VarNode(varLine, varToken, sourceOrder, varStart, finish, ident.setIsDeclaredHere(), init, varFlags);
@@ -2730,7 +2738,7 @@ public class Parser extends AbstractParser {
                     // If we already find a conflicting declaration, we can skip this step.
                     Symbol existingSymbol = varScope.getExistingSymbol(name);
                     if ((existingSymbol == null || (!existingSymbol.isBlockScoped() && !existingSymbol.isParam())) &&
-                                    !scope.getParent().isLexicallyDeclaredName(name, true, true)) {
+                                    !Objects.requireNonNull(scope.getParent()).isLexicallyDeclaredName(name, true, true)) {
                         function.recordHoistableBlockFunctionDeclaration(varNode, scope);
                     }
                 }
@@ -2873,7 +2881,7 @@ public class Parser extends AbstractParser {
                 if (literalNode.isParenthesized()) {
                     throw error(AbstractParser.message(MSG_INVALID_LVALUE), literalNode.getToken());
                 }
-                List<Expression> elements = literalNode.getElementExpressions();
+                List<@Nullable Expression> elements = arrayLiteral.getElementExpressions();
                 if (arrayLiteral.hasSpread() && arrayLiteral.hasTrailingComma()) {
                     throw error("Rest element must be last", elements.get(elements.size() - 1).getToken());
                 }
@@ -2922,7 +2930,7 @@ public class Parser extends AbstractParser {
                     }
                     if (property.isRest()) {
                         restElement = true;
-                        Expression lvalue = ((UnaryNode) property.getKey()).getExpression();
+                        Expression lvalue = ((UnaryNode) property.requireKey()).getExpression();
                         verifyRestProperty(lvalue);
                     } else {
                         property.accept(this);
@@ -3253,6 +3261,7 @@ public class Parser extends AbstractParser {
                                 throw error(AbstractParser.message(MSG_MANY_VARS_IN_FOR_IN_LOOP, isForOf || isForAwaitOf ? CONTEXT_OF : CONTEXT_IN), varDeclList.secondBinding.getToken());
                             }
                             init = varDeclList.firstBinding;
+                            assert init != null;
                             assert init instanceof IdentNode || isDestructuringLhs(init) : init;
                             if (varDeclList.declarationWithInitializerToken != 0 && (!isAnnexB() || isStrictMode || type != IN || varType != VAR || isDestructuringLhs(init))) {
                                 /*
@@ -3348,7 +3357,7 @@ public class Parser extends AbstractParser {
         return lookaheadOfLetDeclaration() != null;
     }
 
-    private TokenType lookaheadOfLetDeclaration() {
+    private @Nullable TokenType lookaheadOfLetDeclaration() {
         assert type == LET;
         for (int i = 1;; i++) {
             TokenType t = T(k + i);
@@ -3891,7 +3900,7 @@ public class Parser extends AbstractParser {
             // block).
             // e.g.: let x = 1; switch (x) { case 0: let x = 2; } =>
             // let x = 1; { let :switch = x; { let x; switch (:switch) { case 0: x = 2; } } }
-            if (useBlockScope()) {
+            if (outerBlock != null) {
                 IdentNode switchExprName = new IdentNode(Token.recast(expression.getToken(), IDENT), expression.getFinish(), lexer.stringIntern(SWITCH_BINDING_NAME));
                 VarNode varNode = new VarNode(expressionLine, Token.recast(expression.getToken(), LET), expression.getFinish(), switchExprName, expression, VarNode.IS_LET);
                 outerBlock.appendStatement(varNode);
@@ -4221,7 +4230,7 @@ public class Parser extends AbstractParser {
         appendStatement(new BlockStatement(startLine, new Block(tryToken, finish, outer.getFlags() | Block.IS_SYNTHETIC, outer.getScope(), outer.getStatements())));
     }
 
-    private CatchNode catchBody(boolean yield, boolean await, long catchToken, int catchLine, IdentNode exception, Expression pattern, Expression ifExpression) {
+    private CatchNode catchBody(boolean yield, boolean await, long catchToken, int catchLine, @Nullable IdentNode exception, @Nullable Expression pattern, @Nullable Expression ifExpression) {
         if (exception != null) {
             final Scope catchScope = lc.getCurrentScope();
             assert catchScope.isCatchParameterScope();
@@ -4289,7 +4298,7 @@ public class Parser extends AbstractParser {
 
         switch (type) {
             case THIS: {
-                final TruffleString name = type.getNameTS();
+                final TruffleString name = type.requireNameTS();
                 next();
                 markThis();
                 return new IdentNode(primaryToken, finish, lexer.stringIntern(name)).setIsThis();
@@ -4427,14 +4436,14 @@ public class Parser extends AbstractParser {
      *
      * @return Expression node.
      */
-    private LiteralNode<Expression[]> arrayLiteral(boolean yield, boolean await, CoverExpressionError coverExpression) {
+    private LiteralNode<@Nullable Expression[]> arrayLiteral(boolean yield, boolean await, CoverExpressionError coverExpression) {
         // Capture LBRACKET token.
         final long arrayToken = token;
         // LBRACKET tested in caller.
         next();
 
         // Prepare to accumulate elements.
-        final ArrayList<Expression> elements = new ArrayList<>();
+        final ArrayList<@Nullable Expression> elements = new ArrayList<>();
         // Track elisions.
         boolean elision = true;
         boolean hasSpread = false;
@@ -4546,7 +4555,7 @@ public class Parser extends AbstractParser {
                     hasDuplicateProto = hasProto && property.isProto();
                     hasProto = hasProto || property.isProto();
 
-                    if (property.isComputed() || property.getKey().isTokenType(SPREAD_OBJECT)) {
+                    if (property.isComputed() || property.requireKey().isTokenType(SPREAD_OBJECT)) {
                         break;
                     }
 
@@ -4555,6 +4564,7 @@ public class Parser extends AbstractParser {
                             recordOrThrowExpressionError(MSG_MULTIPLE_PROTO_KEY, property.getToken(), coverExpression);
                         }
                     } else {
+                        assert propertyNameMapES5 != null;
                         checkES5PropertyDefinition(property, propertyNameMapES5);
                     }
                     break;
@@ -4597,11 +4607,11 @@ public class Parser extends AbstractParser {
         }
     }
 
-    private void checkPropertyRedefinition(final PropertyNode property, final Expression value, final FunctionNode getter, final FunctionNode setter,
-                    final Expression prevValue, final FunctionNode prevGetter, final FunctionNode prevSetter) {
+    private void checkPropertyRedefinition(final PropertyNode property, final @Nullable Expression value, final @Nullable FunctionNode getter, final @Nullable FunctionNode setter,
+                    final @Nullable Expression prevValue, final @Nullable FunctionNode prevGetter, final @Nullable FunctionNode prevSetter) {
         // ECMA 11.1.5 strict mode restrictions
         if (isStrictMode && value != null && prevValue != null) {
-            throw error(AbstractParser.message(MSG_PROPERTY_REDEFINITON, property.getKeyName()), property.getToken());
+            throw error(AbstractParser.message(MSG_PROPERTY_REDEFINITON, Objects.requireNonNull(property.getKeyName())), property.getToken());
         }
 
         final boolean isPrevAccessor = prevGetter != null || prevSetter != null;
@@ -4609,17 +4619,17 @@ public class Parser extends AbstractParser {
 
         // data property redefined as accessor property
         if (prevValue != null && isAccessor) {
-            throw error(AbstractParser.message(MSG_PROPERTY_REDEFINITON, property.getKeyName()), property.getToken());
+            throw error(AbstractParser.message(MSG_PROPERTY_REDEFINITON, Objects.requireNonNull(property.getKeyName())), property.getToken());
         }
 
         // accessor property redefined as data
         if (isPrevAccessor && value != null) {
-            throw error(AbstractParser.message(MSG_PROPERTY_REDEFINITON, property.getKeyName()), property.getToken());
+            throw error(AbstractParser.message(MSG_PROPERTY_REDEFINITON, Objects.requireNonNull(property.getKeyName())), property.getToken());
         }
 
         if (isAccessor && isPrevAccessor) {
             if (getter != null && prevGetter != null || setter != null && prevSetter != null) {
-                throw error(AbstractParser.message(MSG_PROPERTY_REDEFINITON, property.getKeyName()), property.getToken());
+                throw error(AbstractParser.message(MSG_PROPERTY_REDEFINITON, Objects.requireNonNull(property.getKeyName())), property.getToken());
             }
         }
     }
@@ -4748,7 +4758,7 @@ public class Parser extends AbstractParser {
             }
 
             isIdentifier = true;
-            propertyName = new IdentNode(propertyToken, finish, lexer.stringIntern(getOrSet.getNameTS())).setIsPropertyName();
+            propertyName = new IdentNode(propertyToken, finish, lexer.stringIntern(getOrSet.requireNameTS())).setIsPropertyName();
         } else if (type == ELLIPSIS && ES8_REST_SPREAD_PROPERTY && isES2017() && !(generator || async)) {
             long spreadToken = Token.recast(propertyToken, TokenType.SPREAD_OBJECT);
             next();
@@ -4932,7 +4942,7 @@ public class Parser extends AbstractParser {
         }
     }
 
-    private IdentNode createMethodNameIdent(Expression propertyKey, String prefix) {
+    private @Nullable IdentNode createMethodNameIdent(Expression propertyKey, String prefix) {
         TruffleString methodName;
         if (propertyKey instanceof IdentNode) {
             methodName = ((IdentNode) propertyKey).getPropertyNameTS();
@@ -4947,7 +4957,7 @@ public class Parser extends AbstractParser {
         return createIdentNode(propertyKey.getToken(), propertyKey.getFinish(), methodName);
     }
 
-    private static boolean isAnonymousFunctionDefinition(Expression expression) {
+    private static boolean isAnonymousFunctionDefinition(@Nullable Expression expression) {
         if (expression instanceof FunctionNode && ((FunctionNode) expression).isAnonymous()) {
             return true;
         } else if (expression instanceof ClassNode && ((ClassNode) expression).isAnonymous()) {
@@ -4965,7 +4975,7 @@ public class Parser extends AbstractParser {
             return ((FunctionNode) expression).setName(null, functionName);
         } else if (expression instanceof ClassNode && ((ClassNode) expression).isAnonymous()) {
             ClassNode classNode = (ClassNode) expression;
-            FunctionNode constructorFunction = (FunctionNode) classNode.getConstructor().getValue();
+            FunctionNode constructorFunction = (FunctionNode) Objects.requireNonNull(classNode.getConstructor().getValue());
             return classNode.setConstructor(classNode.getConstructor().setValue(constructorFunction.setName(null, functionName)));
         }
         return expression;
@@ -5034,7 +5044,7 @@ public class Parser extends AbstractParser {
                 if (EVAL_NAME.equals(name)) {
                     markEval();
                     eval = true;
-                } else if (SUPER.getName().equals(name)) {
+                } else if (SUPER.getNameOrType().equals(name)) {
                     assert ident.isDirectSuper();
                     markSuperCall();
                     webCompatAssignmentType = false;
@@ -5178,7 +5188,7 @@ public class Parser extends AbstractParser {
             }
         } else if (type == IMPORT && lookaheadIsImportCall()) {
             // new cannot be used with import()
-            throw error(AbstractParser.message(MSG_EXPECTED_OPERAND, IMPORT.getName()), token);
+            throw error(AbstractParser.message(MSG_EXPECTED_OPERAND, IMPORT.getNameOrType()), token);
         }
 
         // Get function base.
@@ -5275,7 +5285,7 @@ public class Parser extends AbstractParser {
                     if (scope.inMethod()) {
                         long identToken = Token.recast(token, IDENT);
                         next();
-                        lhs = new IdentNode(identToken, finish, lexer.stringIntern(SUPER.getNameTS())).setIsSuper();
+                        lhs = new IdentNode(identToken, finish, lexer.stringIntern(SUPER.requireNameTS())).setIsSuper();
 
                         switch (type) {
                             case LBRACKET:
@@ -5427,7 +5437,7 @@ public class Parser extends AbstractParser {
         if (type == PERIOD) {
             next();
             expectDontAdvance(IDENT);
-            String meta = ((TruffleString) getValueNoEscape()).toJavaStringUncached();
+            String meta = ((TruffleString) Objects.requireNonNull(getValueNoEscape())).toJavaStringUncached();
             switch (meta) {
                 case META -> {
                     if (!isModule) {
@@ -5453,9 +5463,9 @@ public class Parser extends AbstractParser {
             }
             throw error(AbstractParser.message(MSG_UNEXPECTED_IDENT, meta), token);
         } else if (type == LPAREN) {
-            return importCall(yield, await, importToken, importStart, importLine, IMPORT.getNameTS(), ImportPhase.Evaluation);
+            return importCall(yield, await, importToken, importStart, importLine, IMPORT.requireNameTS(), ImportPhase.Evaluation);
         } else {
-            throw error(AbstractParser.message(MSG_EXPECTED_OPERAND, IMPORT.getName()), importToken);
+            throw error(AbstractParser.message(MSG_EXPECTED_OPERAND, IMPORT.getNameOrType()), importToken);
         }
     }
 
@@ -5552,7 +5562,8 @@ public class Parser extends AbstractParser {
                 nodeList.add(expression);
             }
         } finally {
-            if (coverAsyncArrow) {
+            if (coverFunction != null) {
+                assert parameterBlock != null;
                 lc.pop(parameterBlock);
                 lc.pop(coverFunction);
             }
@@ -5560,7 +5571,7 @@ public class Parser extends AbstractParser {
 
         expect(RPAREN);
 
-        if (coverAsyncArrow) {
+        if (coverFunction != null) {
             if (type == ARROW && lookbehindNoLineTerminatorBeforeArrow()) {
                 commitArrowHead(coverFunction);
             } else {
@@ -5736,9 +5747,11 @@ public class Parser extends AbstractParser {
             // mark ES6 block functions as lexically scoped
             Scope scope = lc.getCurrentScope();
             final int varFlags = ((topLevel && !scope.isModuleScope()) || !useBlockScope()) ? 0 : VarNode.IS_LET;
+            assert name != null;
             final VarNode varNode = new VarNode(functionLine, functionToken, finish, name, function, varFlags);
             declareVar(scope, varNode);
             if (topLevel) {
+                assert functionDeclarations != null;
                 functionDeclarations.add(varNode);
             } else {
                 appendStatement(varNode);
@@ -5981,7 +5994,7 @@ public class Parser extends AbstractParser {
         function.addDefaultParameter(varNode);
     }
 
-    private void addDestructuringParameter(long paramToken, int paramFinish, int paramLine, Expression target, Expression initializer, ParserContextFunctionNode function, boolean isRest) {
+    private void addDestructuringParameter(long paramToken, int paramFinish, int paramLine, Expression target, @Nullable Expression initializer, ParserContextFunctionNode function, boolean isRest) {
         assert isDestructuringLhs(target);
         // desugar to: target := (param === undefined) ? initializer : param;
         // we use an special positional parameter node not subjected to TDZ rules;
@@ -6222,6 +6235,7 @@ public class Parser extends AbstractParser {
 
     private void addFunctionDeclarations(final ParserContextFunctionNode functionNode) {
         VarNode lastDecl = null;
+        assert functionDeclarations != null;
         for (int i = functionDeclarations.size() - 1; i >= 0; i--) {
             Statement decl = functionDeclarations.get(i);
             if (lastDecl == null && decl instanceof VarNode) {
@@ -6539,7 +6553,8 @@ public class Parser extends AbstractParser {
                 next();
             }
         } finally {
-            if (canBeArrowParameterList) {
+            if (coverFunction != null) {
+                assert parameterBlock != null;
                 lc.pop(parameterBlock);
                 lc.pop(coverFunction);
             }
@@ -6560,7 +6575,7 @@ public class Parser extends AbstractParser {
         }
 
         boolean parenthesized = true;
-        if (canBeArrowParameterList) {
+        if (coverFunction != null) {
             if (arrowAhead) {
                 // arrow parameter list
                 commitArrowHead(coverFunction);
@@ -6571,6 +6586,7 @@ public class Parser extends AbstractParser {
             }
         }
 
+        assert assignmentExpression != null;
         if (parenthesized) {
             assignmentExpression.makeParenthesized(Token.descPosition(primaryToken), finish);
         }
@@ -6592,7 +6608,7 @@ public class Parser extends AbstractParser {
         lc.setCurrentFunctionFlag(cover.getFlags() & FunctionNode.ARROW_HEAD_FLAGS);
     }
 
-    private Expression arrowFunctionRestParameter(Expression paramListExpr, long commaToken, final boolean yield, final boolean await) {
+    private Expression arrowFunctionRestParameter(@Nullable Expression paramListExpr, long commaToken, final boolean yield, final boolean await) {
         final long ellipsisToken = token;
         assert type == ELLIPSIS;
         next();
@@ -6729,7 +6745,7 @@ public class Parser extends AbstractParser {
         if (asyncArrow && exprLhs instanceof IdentNode && isBindingIdentifier() && lookaheadIsArrow()) {
             // async ident =>
             exprLhs = primaryExpression(yield, await, CoverExpressionError.DENY);
-            if (exprLhs instanceof IdentNode && AWAIT.getName().equals(((IdentNode) exprLhs).getName())) {
+            if (exprLhs instanceof IdentNode && AWAIT.getNameOrType().equals(((IdentNode) exprLhs).getName())) {
                 throw error(AbstractParser.message(MSG_INVALID_ARROW_PARAMETER), exprLhs.getToken());
             }
         }
@@ -6871,7 +6887,7 @@ public class Parser extends AbstractParser {
         return function;
     }
 
-    private static Expression convertExpressionListToExpression(ExpressionList exprList) {
+    private static @Nullable Expression convertExpressionListToExpression(ExpressionList exprList) {
         if (exprList.getExpressions().isEmpty()) {
             return null;
         } else if (exprList.getExpressions().size() == 1) {
@@ -6930,7 +6946,7 @@ public class Parser extends AbstractParser {
             if (ident.isParenthesized()) {
                 throw error(AbstractParser.message(MSG_INVALID_ARROW_PARAMETER), param.getToken());
             }
-            assert !(currentFunction.isAsync() && AWAIT.getName().equals(ident.getName()));
+            assert !(currentFunction.isAsync() && AWAIT.getNameOrType().equals(ident.getName()));
             currentFunction.addParameter(ident);
             return;
         }
@@ -6939,7 +6955,7 @@ public class Parser extends AbstractParser {
             Expression lhs = ((BinaryNode) param).getLhs();
             long paramToken = lhs.getToken();
             Expression initializer = ((BinaryNode) param).getRhs();
-            assert !(initializer instanceof IdentNode && currentFunction.isAsync() && AWAIT.getName().equals(((IdentNode) initializer).getName()));
+            assert !(initializer instanceof IdentNode && currentFunction.isAsync() && AWAIT.getNameOrType().equals(((IdentNode) initializer).getName()));
             if (lhs instanceof IdentNode && !lhs.isParenthesized()) {
                 // default parameter
                 IdentNode ident = (IdentNode) lhs;
@@ -7412,7 +7428,7 @@ public class Parser extends AbstractParser {
         expect(IMPORT);
         end: if (type == STRING || type == ESCSTRING) {
             // import ModuleSpecifier WithClause_opt;
-            TruffleString moduleSpecifier = (TruffleString) getValue();
+            TruffleString moduleSpecifier = getStringValue(token);
             long specifierToken = token;
             next();
             LiteralNode<TruffleString> specifier = LiteralNode.newInstance(specifierToken, moduleSpecifier);
@@ -7546,7 +7562,7 @@ public class Parser extends AbstractParser {
             final long errorToken = token;
             TruffleString attributeKey;
             if (type == STRING || type == ESCSTRING) {
-                attributeKey = (TruffleString) getValue();
+                attributeKey = getStringValue(token);
                 next();
             } else {
                 attributeKey = getIdentifierName().getNameTS();
@@ -7554,7 +7570,7 @@ public class Parser extends AbstractParser {
             expect(COLON);
             TruffleString value = null;
             if (type == STRING || type == ESCSTRING) {
-                value = (TruffleString) getValue();
+                value = getStringValue(token);
                 next();
             } else {
                 expect(STRING);
@@ -7655,7 +7671,7 @@ public class Parser extends AbstractParser {
         expect(FROM);
 
         if (type == STRING || type == ESCSTRING) {
-            TruffleString moduleSpecifier = (TruffleString) getValue();
+            TruffleString moduleSpecifier = getStringValue(token);
             long specifierToken = token;
             next();
             LiteralNode<TruffleString> specifier = LiteralNode.newInstance(specifierToken, moduleSpecifier);
@@ -7684,7 +7700,7 @@ public class Parser extends AbstractParser {
         exportDeclaration(module, null);
     }
 
-    private void exportDeclaration(ParserContextModuleNode module, List<Expression> classDecorators) {
+    private void exportDeclaration(ParserContextModuleNode module, @Nullable List<Expression> classDecorators) {
         final long exportToken = token;
         expect(EXPORT);
         final boolean yield = false;
@@ -7778,6 +7794,7 @@ public class Parser extends AbstractParser {
                                 (hoistableDeclaration ? 0 : VarNode.IS_LET) | VarNode.IS_EXPORT);
                 declareVar(lc.getCurrentScope(), varNode);
                 if (hoistableDeclaration) {
+                    assert functionDeclarations != null;
                     functionDeclarations.add(varNode);
                 } else {
                     lc.appendStatementToCurrentNode(varNode);
@@ -7802,18 +7819,18 @@ public class Parser extends AbstractParser {
             case CLASS:
             case AT: {
                 ClassNode classDeclaration = classDeclaration(yield, await, false, classDecorators);
-                module.addExport(new ExportNode(exportToken, Token.descPosition(exportToken), finish, classDeclaration.getIdent(), classDeclaration, false));
+                module.addExport(new ExportNode(exportToken, Token.descPosition(exportToken), finish, Objects.requireNonNull(classDeclaration.getIdent()), classDeclaration, false));
                 break;
             }
             case FUNCTION: {
                 FunctionNode functionDeclaration = (FunctionNode) functionDeclaration(true, true, false, yield, await, false);
-                module.addExport(new ExportNode(exportToken, Token.descPosition(exportToken), finish, functionDeclaration.getIdent(), functionDeclaration, false));
+                module.addExport(new ExportNode(exportToken, Token.descPosition(exportToken), finish, Objects.requireNonNull(functionDeclaration.getIdent()), functionDeclaration, false));
                 break;
             }
             default:
                 if (isAsync() && lookaheadIsAsyncFunction()) {
                     FunctionNode functionDeclaration = (FunctionNode) asyncFunctionDeclaration(true, true, yield, await, false);
-                    module.addExport(new ExportNode(exportToken, Token.descPosition(exportToken), finish, functionDeclaration.getIdent(), functionDeclaration, false));
+                    module.addExport(new ExportNode(exportToken, Token.descPosition(exportToken), finish, Objects.requireNonNull(functionDeclaration.getIdent()), functionDeclaration, false));
                     break;
                 }
                 throw error(AbstractParser.message(MSG_INVALID_EXPORT), token);
@@ -7831,7 +7848,7 @@ public class Parser extends AbstractParser {
      */
     private PropertyKey moduleExportName() {
         if (type == STRING || type == ESCSTRING) {
-            TruffleString name = (TruffleString) getValue();
+            TruffleString name = getStringValue(token);
             long nameToken = token;
             if (!TruffleString.IsValidNode.getUncached().execute(name, TruffleString.Encoding.UTF_16)) {
                 throw error("Malformed export name", nameToken);
@@ -7927,7 +7944,7 @@ public class Parser extends AbstractParser {
         ParserContextFunctionNode currentFunction = lc.getCurrentNonArrowFunction();
         if (currentFunction.isMethod()) {
             currentFunction.setFlag(FunctionNode.USES_SUPER);
-            addIdentifierReference(SUPER.getName());
+            addIdentifierReference(SUPER.getNameOrType());
             markThis();
         }
     }
@@ -7937,13 +7954,13 @@ public class Parser extends AbstractParser {
         if (!fn.isProgram()) {
             assert fn.isDerivedConstructor();
             fn.setFlag(FunctionNode.HAS_DIRECT_SUPER);
-            addIdentifierReference(THIS.getName());
+            addIdentifierReference(THIS.getNameOrType());
         }
     }
 
     private void markThis() {
         lc.setCurrentFunctionFlag(FunctionNode.USES_THIS);
-        addIdentifierReference(THIS.getName());
+        addIdentifierReference(THIS.getNameOrType());
     }
 
     private void markNewTarget() {
@@ -8105,7 +8122,7 @@ public class Parser extends AbstractParser {
      *
      * @return expression node resulting from successful parse
      */
-    public Expression parseExpression() {
+    public @Nullable Expression parseExpression() {
         try {
             prepareLexer(0, source.getLength());
             scanFirstToken();

@@ -9,6 +9,8 @@ import java.lang.foreign.MemorySegment;
 import java.nio.charset.StandardCharsets;
 import java.util.List;
 
+import org.jspecify.annotations.Nullable;
+
 import com.oracle.truffle.api.source.Source;
 
 /** The only JVM entry to a borrowed Oxc parse. All results detach before release. */
@@ -21,15 +23,15 @@ final class OxcParse {
     private OxcParse() {}
 
     @FunctionalInterface
-    interface Reader<T> {
+    interface Reader<T extends @Nullable Object> {
         T read(Arena scope, int bytes, MemorySegment code, MemorySegment view) throws Throwable;
     }
 
-    static <T> T read(String source, int flags, Reader<T> reader) {
+    static <T extends @Nullable Object> T read(String source, int flags, Reader<T> reader) {
         return read(source, flags, null, reader);
     }
 
-    static <T> T read(String source, int flags, OxcWorkspace pool, Reader<T> reader) {
+    static <T extends @Nullable Object> T read(String source, int flags, @Nullable OxcWorkspace pool, Reader<T> reader) {
         int bytes = TypeScript.validate(source);
         var bindings = OxcBindings.current();
         try (var scope = Arena.ofConfined()) {
@@ -48,14 +50,16 @@ final class OxcParse {
             if (status != 0 || handle.address() == 0) {
                 throw new IllegalStateException("Oxc open failed " + status);
             }
-            boolean reuse = false;
+            OxcWorkspace reusablePool = null;
             try {
                 checkLayout(view);
-                reuse = pool != null && !pool.parsedDuringPreinit() && view.get(JAVA_INT, OxcView_reusable_OFFSET) == 1;
+                if (pool != null && !pool.parsedDuringPreinit() && view.get(JAVA_INT, OxcView_reusable_OFFSET) == 1) {
+                    reusablePool = pool;
+                }
                 return reader.read(scope, bytes, code, view);
             } finally {
-                if (reuse) {
-                    pool.put(bindings.park(handle));
+                if (reusablePool != null) {
+                    reusablePool.put(bindings.park(handle));
                 } else {
                     bindings.release(handle);
                 }
@@ -94,7 +98,7 @@ final class OxcParse {
         }
     }
 
-    static TypeScript.Program strip(String source, boolean typed, boolean module, OxcWorkspace pool) {
+    static TypeScript.Program strip(String source, boolean typed, boolean module, @Nullable OxcWorkspace pool) {
         return read(source, (typed ? TYPED : STRIP) | (module ? 1 : 0), pool, (scope, bytes, code, view) -> {
             checkProjection(view, scope);
             int goal = view.get(JAVA_INT, OxcView_isModule_OFFSET);
@@ -105,7 +109,7 @@ final class OxcParse {
         });
     }
 
-    private static String diagnostic(MemorySegment view, Arena scope) {
+    private static @Nullable String diagnostic(MemorySegment view, Arena scope) {
         int status = view.get(JAVA_INT, OxcView_status_OFFSET);
         if (status == 0) {
             return null;
@@ -133,11 +137,11 @@ final class OxcParse {
         });
     }
 
-    static OxcProgram program(Source input, String text, int flags, boolean commonJS, boolean verbatim, OxcWorkspace pool) {
+    static OxcProgram program(Source input, String text, int flags, boolean commonJS, boolean verbatim, @Nullable OxcWorkspace pool) {
         return program(input, text, flags, commonJS, new OxcProgram.Options(verbatim, com.oracle.truffle.js.runtime.JSConfig.AnnexB, null, false), pool);
     }
 
-    static OxcProgram program(Source input, String text, int flags, boolean commonJS, OxcProgram.Options options, OxcWorkspace pool) {
+    static OxcProgram program(Source input, String text, int flags, boolean commonJS, OxcProgram.Options options, @Nullable OxcWorkspace pool) {
         return read(text, flags, pool, (scope, bytes, code, view) -> {
             String detail = diagnostic(view, scope);
             if (detail != null) {

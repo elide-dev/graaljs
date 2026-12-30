@@ -53,6 +53,7 @@ import java.nio.ByteOrder;
 import org.graalvm.polyglot.Context;
 import org.graalvm.polyglot.HostAccess;
 import org.graalvm.polyglot.Value;
+import org.jspecify.annotations.Nullable;
 import org.junit.Assume;
 import org.junit.Test;
 
@@ -441,7 +442,7 @@ public class InteropByteBufferTest {
         }
     }
 
-    private static ByteBuffer allocate(int capacity) {
+    private static @Nullable ByteBuffer allocate(int capacity) {
         try {
             return ByteBuffer.allocate(capacity);
         } catch (OutOfMemoryError oom) {

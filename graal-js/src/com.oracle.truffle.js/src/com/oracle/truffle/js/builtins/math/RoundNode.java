@@ -40,11 +40,12 @@
  */
 package com.oracle.truffle.js.builtins.math;
 
-import com.oracle.truffle.api.CompilerDirectives;
+import com.oracle.truffle.api.dsl.Bind;
 import com.oracle.truffle.api.dsl.Cached;
 import com.oracle.truffle.api.dsl.Cached.Shared;
 import com.oracle.truffle.api.dsl.Specialization;
 import com.oracle.truffle.api.nodes.Node;
+import com.oracle.truffle.api.nodes.SlowPathException;
 import com.oracle.truffle.api.profiles.InlinedBranchProfile;
 import com.oracle.truffle.api.profiles.InlinedConditionProfile;
 import com.oracle.truffle.js.nodes.JavaScriptNode;
@@ -119,15 +120,14 @@ public abstract class RoundNode extends MathOperation {
         }
     }
 
-    @Specialization(guards = {"!isCornercase(value)", "isDoubleInInt32Range(value)"}, rewriteOn = ArithmeticException.class)
+    @Specialization(guards = {"!isCornercase(value)", "isDoubleInInt32Range(value)"}, rewriteOn = SlowPathException.class)
     protected int roundDoubleInt(double value,
                     @Cached @Shared InlinedConditionProfile shiftProfile,
-                    @Cached @Shared InlinedBranchProfile negativeLongBitsProfile) {
+                    @Cached @Shared InlinedBranchProfile negativeLongBitsProfile) throws SlowPathException {
         long longValue = round(value,
                         this, shiftProfile, negativeLongBitsProfile);
         if (longValue == 0 && value < 0) {
-            CompilerDirectives.transferToInterpreterAndInvalidate();
-            throw new ArithmeticException();
+            throw new SlowPathException();
         } else {
             assert JSRuntime.longIsRepresentableAsInt(longValue);
             return (int) longValue;
@@ -139,13 +139,14 @@ public abstract class RoundNode extends MathOperation {
                     @Cached @Shared InlinedConditionProfile largeValueBranch,
                     @Cached @Shared InlinedConditionProfile minusZeroBranch,
                     @Cached @Shared InlinedConditionProfile shiftProfile,
-                    @Cached @Shared InlinedBranchProfile negativeLongBitsProfile) {
+                    @Cached @Shared InlinedBranchProfile negativeLongBitsProfile,
+                    @Bind Node profileTarget) {
         long longValue = round(value,
                         this, shiftProfile, negativeLongBitsProfile);
-        if (largeValueBranch.profile(this, longValue == Long.MIN_VALUE || longValue == Long.MAX_VALUE)) {
+        if (largeValueBranch.profile(profileTarget, longValue == Long.MIN_VALUE || longValue == Long.MAX_VALUE)) {
             // The value is too large to have a fractional part (i.e. is rounded already)
             return value;
-        } else if (minusZeroBranch.profile(this, longValue == 0 && value < 0)) {
+        } else if (minusZeroBranch.profile(profileTarget, longValue == 0 && value < 0)) {
             return -0.0;
         } else {
             return longValue;

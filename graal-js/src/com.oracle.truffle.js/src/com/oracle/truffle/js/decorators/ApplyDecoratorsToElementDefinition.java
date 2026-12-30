@@ -113,6 +113,7 @@ public abstract class ApplyDecoratorsToElementDefinition extends JavaScriptBaseN
                     @Shared @Cached IsCallableNode isCallableNode,
                     @Shared @Cached InlinedBranchProfile errorBranch) {
         JSRealm realm = getRealm();
+        assert record.getDecorators() != null;
         for (Object decorator : record.getDecorators()) {
             Object value = Undefined.instance;
             Object newValue = executeDecoratorWithContext(frame, realm, record, value, extraInitializers, decorator, metadata, createDecoratorContextNode, callNode);
@@ -132,8 +133,10 @@ public abstract class ApplyDecoratorsToElementDefinition extends JavaScriptBaseN
                     @Shared @Cached InlinedBranchProfile errorBranch,
                     @Shared @Cached SetFunctionNameNode setFunctionName) {
         JSRealm realm = getRealm();
+        assert record.getDecorators() != null;
         for (Object decorator : record.getDecorators()) {
             Object value = record.getValue();
+            assert value != null;
             Object newValue = executeDecoratorWithContext(frame, realm, record, value, extraInitializers, decorator, metadata, createDecoratorContextNode, callNode);
             if (isCallableNode.executeBoolean(newValue)) {
                 setFunctionName.execute(newValue, record.getKey());
@@ -154,9 +157,11 @@ public abstract class ApplyDecoratorsToElementDefinition extends JavaScriptBaseN
                     @Shared @Cached InlinedBranchProfile errorBranch,
                     @Shared @Cached SetFunctionNameNode setFunctionName) {
         JSRealm realm = getRealm();
+        assert record.getDecorators() != null;
         for (Object decorator : record.getDecorators()) {
             boolean isGetter = record.isGetter();
             Object value = isGetter ? record.getGetter() : record.getSetter();
+            assert value != null;
             Object newValue = executeDecoratorWithContext(frame, realm, record, value, extraInitializers, decorator, metadata, createDecoratorContextNode, callNode);
             if (isCallableNode.executeBoolean(newValue)) {
                 setFunctionName.execute(newValue, record.getKey(), isGetter ? Strings.GET : Strings.SET);
@@ -187,8 +192,10 @@ public abstract class ApplyDecoratorsToElementDefinition extends JavaScriptBaseN
                     @Cached IsObjectNode isObjectNode,
                     @Shared @Cached InlinedBranchProfile errorBranch) {
         JSRealm realm = getRealm();
+        assert record.getDecorators() != null;
         for (Object decorator : record.getDecorators()) {
             JSObject value = createObjectNode.execute(realm);
+            assert record.getGetter() != null && record.getSetter() != null;
             createGetDataPropertyNode.executeVoid(value, Strings.GET, record.getGetter());
             createSetDataPropertyNode.executeVoid(value, Strings.SET, record.getSetter());
             Object newValue = executeDecoratorWithContext(frame, realm, record, value, extraInitializers, decorator, metadata, createDecoratorContextNode, callNode);

@@ -43,6 +43,8 @@ package com.oracle.truffle.js.runtime.builtins;
 import java.util.ArrayList;
 import java.util.List;
 
+import org.jspecify.annotations.Nullable;
+
 import com.oracle.truffle.api.CompilerDirectives.TruffleBoundary;
 import com.oracle.truffle.api.dsl.Idempotent;
 import com.oracle.truffle.api.nodes.Node;
@@ -99,7 +101,7 @@ public abstract class JSClass {
      * 9.1.5 [[GetOwnProperty]] (P).
      */
     @TruffleBoundary
-    public abstract PropertyDescriptor getOwnProperty(JSDynamicObject thisObj, Object key);
+    public abstract @Nullable PropertyDescriptor getOwnProperty(JSDynamicObject thisObj, Object key);
 
     /**
      * 9.1.6 [[DefineOwnProperty]] (P, Desc).
@@ -138,28 +140,28 @@ public abstract class JSClass {
     }
 
     @TruffleBoundary
-    public abstract Object getHelper(JSDynamicObject store, Object thisObj, Object key, Node encapsulatingNode);
+    public abstract @Nullable Object getHelper(JSDynamicObject store, Object thisObj, Object key, @Nullable Node encapsulatingNode);
 
     @TruffleBoundary
-    public abstract Object getHelper(JSDynamicObject store, Object thisObj, long index, Node encapsulatingNode);
+    public abstract @Nullable Object getHelper(JSDynamicObject store, Object thisObj, long index, @Nullable Node encapsulatingNode);
 
     @TruffleBoundary
-    public abstract Object getOwnHelper(JSDynamicObject store, Object thisObj, Object key, Node encapsulatingNode);
+    public abstract @Nullable Object getOwnHelper(JSDynamicObject store, Object thisObj, Object key, @Nullable Node encapsulatingNode);
 
     @TruffleBoundary
-    public abstract Object getOwnHelper(JSDynamicObject store, Object thisObj, long index, Node encapsulatingNode);
+    public abstract @Nullable Object getOwnHelper(JSDynamicObject store, Object thisObj, long index, @Nullable Node encapsulatingNode);
 
     @TruffleBoundary
-    public abstract Object getMethodHelper(JSDynamicObject store, Object thisObj, Object key, Node encapsulatingNode);
+    public abstract @Nullable Object getMethodHelper(JSDynamicObject store, Object thisObj, Object key, @Nullable Node encapsulatingNode);
 
     /**
      * 9.1.9 [[Set]] (P, V, Receiver).
      */
     @TruffleBoundary
-    public abstract boolean set(JSDynamicObject thisObj, Object key, Object value, Object receiver, boolean isStrict, Node encapsulatingNode);
+    public abstract boolean set(JSDynamicObject thisObj, Object key, Object value, Object receiver, boolean isStrict, @Nullable Node encapsulatingNode);
 
     @TruffleBoundary
-    public abstract boolean set(JSDynamicObject thisObj, long index, Object value, Object receiver, boolean isStrict, Node encapsulatingNode);
+    public abstract boolean set(JSDynamicObject thisObj, long index, Object value, Object receiver, boolean isStrict, @Nullable Node encapsulatingNode);
 
     /**
      * 9.1.10 [[Delete]] (P).
@@ -245,7 +247,7 @@ public abstract class JSClass {
     }
 
     @SuppressWarnings("unused")
-    public Shape makeInitialShape(JSContext context, JSDynamicObject prototype) {
+    public Shape makeInitialShape(JSContext context, @Nullable JSDynamicObject prototype) {
         throw Errors.shouldNotReachHere(getClass().getName());
     }
 

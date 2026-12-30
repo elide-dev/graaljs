@@ -51,6 +51,7 @@ import java.util.Map;
 import org.graalvm.polyglot.Context;
 import org.graalvm.polyglot.Value;
 import org.graalvm.polyglot.proxy.ProxyArray;
+import org.jspecify.annotations.Nullable;
 import org.junit.Test;
 import org.junit.runner.RunWith;
 import org.junit.runners.Parameterized;
@@ -150,7 +151,7 @@ public class GR46212 {
         private Map<Long, Object> map = new HashMap<>();
 
         @Override
-        public Object get(long index) {
+        public @Nullable Object get(long index) {
             return map.get(index);
         }
 

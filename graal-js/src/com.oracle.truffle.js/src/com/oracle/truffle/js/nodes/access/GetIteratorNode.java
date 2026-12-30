@@ -40,6 +40,8 @@
  */
 package com.oracle.truffle.js.nodes.access;
 
+import org.jspecify.annotations.Nullable;
+
 import com.oracle.truffle.api.HostCompilerDirectives.InliningCutoff;
 import com.oracle.truffle.api.dsl.Cached;
 import com.oracle.truffle.api.dsl.GenerateInline;
@@ -57,7 +59,6 @@ import com.oracle.truffle.js.runtime.interop.JSInteropUtil;
 import com.oracle.truffle.js.runtime.objects.IteratorRecord;
 import com.oracle.truffle.js.runtime.objects.JSDynamicObject;
 import com.oracle.truffle.js.runtime.objects.JSObject;
-import com.oracle.truffle.js.runtime.objects.Undefined;
 
 /**
  * GetIterator(obj, hint = sync).
@@ -70,13 +71,15 @@ public abstract class GetIteratorNode extends JavaScriptBaseNode {
     protected GetIteratorNode() {
     }
 
-    public abstract IteratorRecord execute(Node node, Object iteratedObject);
+    public abstract IteratorRecord execute(@Nullable Node node, Object iteratedObject);
 
     @NeverDefault
     public static GetIteratorNode create() {
         return GetIteratorNodeGen.create();
     }
 
+    // Factory for explicit uncached use by callers without an AST.
+    @SuppressWarnings("TruffleUncachedOnFastPath")
     public static GetIteratorNode getUncached() {
         return GetIteratorNodeGen.getUncached();
     }
@@ -95,6 +98,8 @@ public abstract class GetIteratorNode extends JavaScriptBaseNode {
         return getIteratorFromMethodNode.execute(node, items, method);
     }
 
+    // Explicit uncached entry point for callers without an AST.
+    @SuppressWarnings("TruffleUncachedOnFastPath")
     @InliningCutoff
     private static Object getIteratorMethodUncached(Object items) {
         Object obj = JSRuntime.toObject(items);
@@ -104,7 +109,7 @@ public abstract class GetIteratorNode extends JavaScriptBaseNode {
         } else {
             target = ForeignObjectPrototypeNode.getUncached().execute(obj);
         }
-        return JSObject.getOrDefault(target, Symbol.SYMBOL_ITERATOR, obj, Undefined.instance);
+        return JSObject.getWithReceiver(target, Symbol.SYMBOL_ITERATOR, obj, null);
     }
 
     @NeverDefault
@@ -112,7 +117,7 @@ public abstract class GetIteratorNode extends JavaScriptBaseNode {
         return GetMethodNode.create(JSContext.get(null), Symbol.SYMBOL_ITERATOR);
     }
 
-    public static GetMethodNode uncachedIteratorMethodNode() {
+    public static @Nullable GetMethodNode uncachedIteratorMethodNode() {
         return null;
     }
 

@@ -40,9 +40,13 @@
  */
 package com.oracle.truffle.js.builtins;
 
+import org.jspecify.annotations.Nullable;
+
+import com.oracle.truffle.api.dsl.Bind;
 import com.oracle.truffle.api.dsl.Cached;
 import com.oracle.truffle.api.dsl.Fallback;
 import com.oracle.truffle.api.dsl.Specialization;
+import com.oracle.truffle.api.nodes.Node;
 import com.oracle.truffle.api.profiles.InlinedConditionProfile;
 import com.oracle.truffle.js.builtins.SetIteratorPrototypeBuiltinsFactory.SetIteratorNextNodeGen;
 import com.oracle.truffle.js.nodes.access.CreateIterResultObjectNode;
@@ -87,7 +91,7 @@ public final class SetIteratorPrototypeBuiltins extends JSBuiltinsContainer.Swit
     }
 
     @Override
-    protected Object createNode(JSContext context, JSBuiltin builtin, boolean construct, boolean newTarget, SetIteratorPrototype builtinEnum) {
+    protected @Nullable Object createNode(JSContext context, JSBuiltin builtin, boolean construct, boolean newTarget, SetIteratorPrototype builtinEnum) {
         switch (builtinEnum) {
             case next:
                 return SetIteratorNextNodeGen.create(context, builtin, args().withThis().createArgumentNodes(context));
@@ -108,9 +112,10 @@ public final class SetIteratorPrototypeBuiltins extends JSBuiltinsContainer.Swit
         protected final JSObject doSetIterator(JSSetIteratorObject iterator,
                         @Cached InlinedConditionProfile detachedProf,
                         @Cached InlinedConditionProfile doneProf,
-                        @Cached InlinedConditionProfile iterKindProf) {
+                        @Cached InlinedConditionProfile iterKindProf,
+                        @Bind Node profileTarget) {
             Object set = iterator.getIteratedObject();
-            if (detachedProf.profile(this, set == Undefined.instance)) {
+            if (detachedProf.profile(profileTarget, set == Undefined.instance)) {
                 return createIterResultObjectNode.execute(Undefined.instance, true);
             }
 
@@ -118,14 +123,14 @@ public final class SetIteratorPrototypeBuiltins extends JSBuiltinsContainer.Swit
             JSHashMap.Cursor mapCursor = iterator.getNextIndex();
             int itemKind = iterator.getIterationKind();
 
-            if (doneProf.profile(this, !mapCursor.advance())) {
+            if (doneProf.profile(profileTarget, !mapCursor.advance())) {
                 iterator.setIteratedObject(Undefined.instance);
                 return createIterResultObjectNode.execute(Undefined.instance, true);
             }
 
             Object elementValue = mapCursor.getKey();
             Object result;
-            if (iterKindProf.profile(this, itemKind == JSRuntime.ITERATION_KIND_VALUE)) {
+            if (iterKindProf.profile(profileTarget, itemKind == JSRuntime.ITERATION_KIND_VALUE)) {
                 result = elementValue;
             } else {
                 assert itemKind == JSRuntime.ITERATION_KIND_KEY_PLUS_VALUE;

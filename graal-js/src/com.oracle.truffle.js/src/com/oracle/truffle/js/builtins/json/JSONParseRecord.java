@@ -44,12 +44,13 @@ import java.util.ArrayList;
 import java.util.List;
 
 import org.graalvm.collections.EconomicMap;
+import org.jspecify.annotations.Nullable;
 
 import com.oracle.truffle.api.strings.TruffleString;
 
 public record JSONParseRecord(
                 Object value,
-                TruffleString source,
+                @Nullable TruffleString source,
                 List<JSONParseRecord> elements,
                 EconomicMap<TruffleString, JSONParseRecord> entries) {
 

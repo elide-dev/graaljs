@@ -40,6 +40,8 @@
  */
 package com.oracle.truffle.js.runtime.util;
 
+import org.jspecify.annotations.Nullable;
+
 import com.oracle.truffle.api.CompilerAsserts;
 import com.oracle.truffle.api.CompilerDirectives;
 import com.oracle.truffle.api.dsl.Cached;
@@ -138,7 +140,7 @@ public final class TRegexUtil {
     @GenerateUncached
     public abstract static class InteropReadMemberNode extends Node {
 
-        public abstract Object execute(Node node, Object obj, String key);
+        public abstract Object execute(@Nullable Node node, Object obj, String key);
 
         @Specialization(guards = "objs.isMemberReadable(obj, key)", limit = NUMBER_OF_REGEX_RESULT_TYPES)
         static Object read(Object obj, String key,
@@ -155,6 +157,7 @@ public final class TRegexUtil {
             return InteropReadMemberNodeGen.create();
         }
 
+        @SuppressWarnings("TruffleUncachedOnFastPath") // Explicit uncached accessor.
         public static InteropReadMemberNode getUncached() {
             return InteropReadMemberNodeGen.getUncached();
         }
@@ -183,7 +186,7 @@ public final class TRegexUtil {
     @GenerateUncached
     public abstract static class InteropReadIntArrayMemberNode extends Node {
 
-        public abstract int[] execute(Node node, Object obj, String key);
+        public abstract int[] execute(@Nullable Node node, Object obj, String key);
 
         @Specialization(guards = "objs.isMemberReadable(obj, key)", limit = NUMBER_OF_REGEX_RESULT_TYPES)
         static int[] read(Node node, Object obj, String key,
@@ -192,7 +195,7 @@ public final class TRegexUtil {
                         @CachedLibrary(limit = "1") InteropLibrary arrays) {
             try {
                 Object interopArray = objs.readMember(obj, key);
-                int length = (int) arrays.getArraySize(interopArray);
+                int length = Math.toIntExact(arrays.getArraySize(interopArray));
                 int[] array = new int[length];
                 for (int i = 0; i < length; i++) {
                     array[i] = coerceNode.execute(node, arrays.readArrayElement(interopArray, i));
@@ -203,6 +206,7 @@ public final class TRegexUtil {
             }
         }
 
+        @SuppressWarnings("TruffleUncachedOnFastPath") // Explicit uncached accessor.
         public static InteropReadIntArrayMemberNode getUncached() {
             return InteropReadIntArrayMemberNodeGen.getUncached();
         }
@@ -213,7 +217,7 @@ public final class TRegexUtil {
     @GenerateUncached
     public abstract static class InteropReadBooleanMemberNode extends Node {
 
-        public abstract boolean execute(Node node, Object obj, String key);
+        public abstract boolean execute(@Nullable Node node, Object obj, String key);
 
         @Specialization(guards = "objs.isMemberReadable(obj, key)", limit = NUMBER_OF_REGEX_RESULT_TYPES)
         static boolean read(Node node, Object obj, String key,
@@ -231,6 +235,7 @@ public final class TRegexUtil {
             return InteropReadBooleanMemberNodeGen.create();
         }
 
+        @SuppressWarnings("TruffleUncachedOnFastPath") // Explicit uncached accessor.
         public static InteropReadBooleanMemberNode getUncached() {
             return InteropReadBooleanMemberNodeGen.getUncached();
         }
@@ -241,7 +246,7 @@ public final class TRegexUtil {
     @GenerateUncached
     public abstract static class InteropReadStringMemberNode extends Node {
 
-        public abstract TruffleString execute(Node node, Object obj, String key);
+        public abstract TruffleString execute(@Nullable Node node, Object obj, String key);
 
         @Specialization(guards = "objs.isMemberReadable(obj, key)", limit = "3")
         static TruffleString read(Node node, Object obj, String key,
@@ -254,6 +259,7 @@ public final class TRegexUtil {
             }
         }
 
+        @SuppressWarnings("TruffleUncachedOnFastPath") // Explicit uncached accessor.
         public static InteropReadStringMemberNode getUncached() {
             return InteropReadStringMemberNodeGen.getUncached();
         }
@@ -341,7 +347,7 @@ public final class TRegexUtil {
     @ImportStatic(CompiledRegex.class)
     public abstract static class InvokeExecMethodNode extends Node {
 
-        public abstract Object execute(Node node, Object compiledRegex, Object input, long fromIndex);
+        public abstract Object execute(@Nullable Node node, Object compiledRegex, Object input, long fromIndex);
 
         @Specialization(guards = "objs.isMemberInvocable(compiledRegex, EXEC)", limit = "3")
         static Object exec(Object compiledRegex, Object input, long fromIndex,
@@ -353,6 +359,7 @@ public final class TRegexUtil {
             }
         }
 
+        @SuppressWarnings("TruffleUncachedOnFastPath") // Explicit uncached accessor.
         public static InvokeExecMethodNode getUncached() {
             return InvokeExecMethodNodeGen.getUncached();
         }
@@ -363,7 +370,7 @@ public final class TRegexUtil {
     @GenerateUncached
     public abstract static class InvokeGetGroupBoundariesMethodNode extends Node {
 
-        public abstract int execute(Node node, Object regexResult, Object method, int groupNumber);
+        public abstract int execute(@Nullable Node node, Object regexResult, Object method, int groupNumber);
 
         @Specialization(guards = "objs.isMemberInvocable(regexResult, method)", limit = NUMBER_OF_REGEX_RESULT_TYPES)
         static int exec(Node node, Object regexResult, String method, int groupNumber,
@@ -381,6 +388,7 @@ public final class TRegexUtil {
             return InvokeGetGroupBoundariesMethodNodeGen.create();
         }
 
+        @SuppressWarnings("TruffleUncachedOnFastPath") // Explicit uncached accessor.
         public static InvokeGetGroupBoundariesMethodNode getUncached() {
             return InvokeGetGroupBoundariesMethodNodeGen.getUncached();
         }
@@ -424,7 +432,7 @@ public final class TRegexUtil {
         public static int[] getGroupNumbers(Object namedCaptureGroupsMap, TruffleString name, InteropLibrary libMap, InteropLibrary libArray, InteropToIntNode toIntNode, Node node) {
             try {
                 Object interopArray = libMap.readMember(namedCaptureGroupsMap, Strings.toJavaString(name));
-                int length = (int) libArray.getArraySize(interopArray);
+                int length = Math.toIntExact(libArray.getArraySize(interopArray));
                 int[] array = new int[length];
                 for (int i = 0; i < length; i++) {
                     array[i] = toIntNode.execute(node, libArray.readArrayElement(interopArray, i));
@@ -498,7 +506,7 @@ public final class TRegexUtil {
         private TRegexResultAccessor() {
         }
 
-        public static boolean isMatch(Object result, Node node, TRegexUtil.InteropReadBooleanMemberNode readIsMatch) {
+        public static boolean isMatch(Object result, @Nullable Node node, TRegexUtil.InteropReadBooleanMemberNode readIsMatch) {
             return readIsMatch.execute(node, result, TRegexUtil.Props.RegexResult.IS_MATCH);
         }
 
@@ -506,15 +514,15 @@ public final class TRegexUtil {
             return readGroupCount.execute(node, compiledRegex, Props.CompiledRegex.GROUP_COUNT);
         }
 
-        public static int captureGroupStart(Object result, int groupNumber, Node node, TRegexUtil.InvokeGetGroupBoundariesMethodNode getStart) {
+        public static int captureGroupStart(Object result, int groupNumber, @Nullable Node node, TRegexUtil.InvokeGetGroupBoundariesMethodNode getStart) {
             return getStart.execute(node, result, TRegexUtil.Props.RegexResult.GET_START, groupNumber);
         }
 
-        public static int captureGroupEnd(Object result, int groupNumber, Node node, TRegexUtil.InvokeGetGroupBoundariesMethodNode getEnd) {
+        public static int captureGroupEnd(Object result, int groupNumber, @Nullable Node node, TRegexUtil.InvokeGetGroupBoundariesMethodNode getEnd) {
             return getEnd.execute(node, result, TRegexUtil.Props.RegexResult.GET_END, groupNumber);
         }
 
-        public static int captureGroupLength(Object regexResultObject, int groupNumber, Node node,
+        public static int captureGroupLength(Object regexResultObject, int groupNumber, @Nullable Node node,
                         TRegexUtil.InvokeGetGroupBoundariesMethodNode getStart,
                         TRegexUtil.InvokeGetGroupBoundariesMethodNode getEnd) {
             return captureGroupEnd(regexResultObject, groupNumber, node, getStart) - captureGroupStart(regexResultObject, groupNumber, node, getEnd);
@@ -538,7 +546,7 @@ public final class TRegexUtil {
         }
 
         public static Object materializeGroup(JSContext context, Object regexResult, int i, TruffleString input,
-                        Node node, TruffleString.SubstringByteIndexNode substringNode, InvokeGetGroupBoundariesMethodNode getStart, InvokeGetGroupBoundariesMethodNode getEnd) {
+                        @Nullable Node node, TruffleString.SubstringByteIndexNode substringNode, InvokeGetGroupBoundariesMethodNode getStart, InvokeGetGroupBoundariesMethodNode getEnd) {
             final int beginIndex = TRegexResultAccessor.captureGroupStart(regexResult, i, node, getStart);
             if (beginIndex == Constants.CAPTURE_GROUP_NO_MATCH) {
                 assert i > 0;
@@ -550,7 +558,7 @@ public final class TRegexUtil {
         }
 
         public static Object materializeGroup(JSContext context, Object regexResult, int[] indices, TruffleString input,
-                        Node node, TruffleString.SubstringByteIndexNode substringNode, InvokeGetGroupBoundariesMethodNode getStart, InvokeGetGroupBoundariesMethodNode getEnd) {
+                        @Nullable Node node, TruffleString.SubstringByteIndexNode substringNode, InvokeGetGroupBoundariesMethodNode getStart, InvokeGetGroupBoundariesMethodNode getEnd) {
             for (int i : indices) {
                 final int beginIndex = TRegexResultAccessor.captureGroupStart(regexResult, i, node, getStart);
                 if (beginIndex != Constants.CAPTURE_GROUP_NO_MATCH) {
@@ -562,7 +570,7 @@ public final class TRegexUtil {
         }
 
         public static Object[] materializeFull(JSContext context, Object regexResult, int groupCount, TruffleString input,
-                        Node node, TruffleString.SubstringByteIndexNode substringNode, InvokeGetGroupBoundariesMethodNode getStart, InvokeGetGroupBoundariesMethodNode getEnd) {
+                        @Nullable Node node, TruffleString.SubstringByteIndexNode substringNode, InvokeGetGroupBoundariesMethodNode getStart, InvokeGetGroupBoundariesMethodNode getEnd) {
             Object[] result = new Object[groupCount];
             for (int i = 0; i < groupCount; i++) {
                 result[i] = materializeGroup(context, regexResult, i, input, node, substringNode, getStart, getEnd);

@@ -89,7 +89,7 @@ public abstract class IsNullNode extends IsIdenticalBaseNode {
 
     @Override
     protected JavaScriptNode copyUninitialized(Set<Class<? extends Tag>> materializedTags) {
-        return IsNullNode.create(cloneUninitialized(getOperand(), materializedTags), leftConstant);
+        return IsNullNode.create(cloneUninitialized(getRequiredOperand(), materializedTags), leftConstant);
     }
 
     @Override

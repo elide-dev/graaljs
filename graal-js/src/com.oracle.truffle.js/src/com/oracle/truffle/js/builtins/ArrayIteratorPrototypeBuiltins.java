@@ -40,6 +40,8 @@
  */
 package com.oracle.truffle.js.builtins;
 
+import org.jspecify.annotations.Nullable;
+
 import com.oracle.truffle.api.dsl.Bind;
 import com.oracle.truffle.api.dsl.Cached;
 import com.oracle.truffle.api.dsl.Fallback;
@@ -104,7 +106,7 @@ public final class ArrayIteratorPrototypeBuiltins extends JSBuiltinsContainer.Sw
     }
 
     @Override
-    protected Object createNode(JSContext context, JSBuiltin builtin, boolean construct, boolean newTarget, ArrayIteratorPrototype builtinEnum) {
+    protected @Nullable Object createNode(JSContext context, JSBuiltin builtin, boolean construct, boolean newTarget, ArrayIteratorPrototype builtinEnum) {
         switch (builtinEnum) {
             case next:
                 return ArrayIteratorNextNodeGen.create(context, builtin, args().withThis().createArgumentNodes(context));
@@ -132,10 +134,11 @@ public final class ArrayIteratorPrototypeBuiltins extends JSBuiltinsContainer.Sw
                         @Cached ArrayIteratorGetLengthNode getLengthNode,
                         @Cached(inline = true) LongToIntOrDoubleNode toJSIndex,
                         @Cached InlinedIntValueProfile iterationKindProfile,
-                        @Cached InlinedConditionProfile skipLengthCheckBranch) {
+                        @Cached InlinedConditionProfile skipLengthCheckBranch,
+                        @Bind Node profileTarget) {
             long index = iterator.getNextIndex();
             assert index >= 0;
-            if (skipLengthCheckBranch.profile(this, iterator.isSkipGetLength())) {
+            if (skipLengthCheckBranch.profile(profileTarget, iterator.isSkipGetLength())) {
                 // Already checked in the caller, no need to get the length again.
                 iterator.setSkipGetLength(false);
             } else {
@@ -146,14 +149,15 @@ public final class ArrayIteratorPrototypeBuiltins extends JSBuiltinsContainer.Sw
                 }
             }
 
-            int itemKind = iterationKindProfile.profile(this, iterator.getIterationKind());
+            int itemKind = iterationKindProfile.profile(profileTarget, iterator.getIterationKind());
             iterator.setNextIndex(index + 1);
             Object indexNumber = null;
             if ((itemKind & JSRuntime.ITERATION_KIND_KEY) != 0) {
-                indexNumber = toJSIndex.execute(this, index);
+                indexNumber = toJSIndex.execute(profileTarget, index);
             }
             Object result;
             if (itemKind == JSRuntime.ITERATION_KIND_KEY) {
+                assert indexNumber != null;
                 result = indexNumber;
             } else {
                 Object elementValue = readElementNode.executeWithTargetAndIndex(array, index);

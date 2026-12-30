@@ -42,6 +42,8 @@ package com.oracle.truffle.js.builtins.helper;
 
 import java.util.ArrayList;
 
+import org.jspecify.annotations.Nullable;
+
 import com.oracle.truffle.api.CompilerDirectives.TruffleBoundary;
 import com.oracle.truffle.api.nodes.Node;
 import com.oracle.truffle.api.profiles.InlinedBranchProfile;
@@ -53,9 +55,9 @@ import com.oracle.truffle.js.runtime.Strings;
  * Helper for parsing replacement value parameters of String.prototype.[@@replace] and
  * RegExp.prototype.[@@replace].
  */
-public final class ReplaceStringParser<T> {
+public final class ReplaceStringParser<T extends @Nullable Object> {
 
-    public interface Consumer<T, R> {
+    public interface Consumer<T extends @Nullable Object, R> {
 
         void literal(T node, int start, int end);
 
@@ -72,37 +74,37 @@ public final class ReplaceStringParser<T> {
         R getResult();
     }
 
-    private static final class TokenConsumer implements Consumer<Void, Token[]> {
+    private static final class TokenConsumer implements Consumer<@Nullable Void, Token[]> {
 
         private final ArrayList<Token> tokens = new ArrayList<>();
 
         @Override
-        public void literal(Void node, int start, int end) {
+        public void literal(@Nullable Void node, int start, int end) {
             tokens.add(new Token(Token.Kind.literal, start, end, 0, null));
         }
 
         @Override
-        public void match(Void node) {
+        public void match(@Nullable Void node) {
             tokens.add(new Token(Token.Kind.match));
         }
 
         @Override
-        public void matchHead(Void node) {
+        public void matchHead(@Nullable Void node) {
             tokens.add(new Token(Token.Kind.matchHead));
         }
 
         @Override
-        public void matchTail(Void node) {
+        public void matchTail(@Nullable Void node) {
             tokens.add(new Token(Token.Kind.matchTail));
         }
 
         @Override
-        public void captureGroup(Void node, int groupNumber, int literalStart, int literalEnd) {
+        public void captureGroup(@Nullable Void node, int groupNumber, int literalStart, int literalEnd) {
             tokens.add(new Token(Token.Kind.captureGroup, literalStart, literalEnd, groupNumber, null));
         }
 
         @Override
-        public void namedCaptureGroup(Void node, TruffleString groupName) {
+        public void namedCaptureGroup(@Nullable Void node, TruffleString groupName) {
             tokens.add(new Token(Token.Kind.namedCaptureGroup, 0, 0, 0, groupName));
         }
 
@@ -130,13 +132,13 @@ public final class ReplaceStringParser<T> {
         private final int start;
         private final int end;
         private final int groupNumber;
-        private final TruffleString groupName;
+        private final @Nullable TruffleString groupName;
 
         private Token(Kind kind) {
             this(kind, 0, 0, 0, null);
         }
 
-        private Token(Kind kind, int start, int end, int groupNumber, TruffleString groupName) {
+        private Token(Kind kind, int start, int end, int groupNumber, @Nullable TruffleString groupName) {
             this.kind = kind;
             this.start = start;
             this.end = end;
@@ -159,7 +161,7 @@ public final class ReplaceStringParser<T> {
     }
 
     public static <T, R> R process(JSContext context, TruffleString replaceStr, int maxGroupNumber, boolean parseNamedCaptureGroups, Consumer<T, R> consumer, T node,
-                    Node profileNode, InlinedBranchProfile hasDollarBranch) {
+                    @Nullable Node profileNode, InlinedBranchProfile hasDollarBranch) {
         new ReplaceStringParser<T>(replaceStr, maxGroupNumber, parseNamedCaptureGroups).process(consumer, node, profileNode, hasDollarBranch, context);
         return consumer.getResult();
     }
@@ -170,7 +172,7 @@ public final class ReplaceStringParser<T> {
             return EMPTY;
         }
         TokenConsumer consumer = new TokenConsumer();
-        new ReplaceStringParser<Void>(replaceStr, maxGroupNumber, parseNamedCaptureGroups).process(consumer, null, null, InlinedBranchProfile.getUncached(), context);
+        new ReplaceStringParser<@Nullable Void>(replaceStr, maxGroupNumber, parseNamedCaptureGroups).process(consumer, null, null, InlinedBranchProfile.getUncached(), context);
         return consumer.getResult();
     }
 
@@ -198,6 +200,7 @@ public final class ReplaceStringParser<T> {
                     consumer.captureGroup(node, t.groupNumber, t.start, t.end);
                     break;
                 case namedCaptureGroup:
+                    assert t.groupName != null;
                     consumer.namedCaptureGroup(node, t.groupName);
                     break;
             }
@@ -205,7 +208,7 @@ public final class ReplaceStringParser<T> {
         return consumer.getResult();
     }
 
-    public void process(Consumer<T, ?> consumer, T node, Node profileNode, InlinedBranchProfile hasDollarBranch, JSContext context) {
+    public void process(Consumer<T, ?> consumer, T node, @Nullable Node profileNode, InlinedBranchProfile hasDollarBranch, JSContext context) {
         while (hasNext()) {
             parseNextDollar(consumer, node, profileNode, hasDollarBranch, context);
         }
@@ -215,7 +218,7 @@ public final class ReplaceStringParser<T> {
         return index < Strings.length(replaceStr);
     }
 
-    private void parseNextDollar(Consumer<T, ?> consumer, T node, Node profileNode, InlinedBranchProfile hasDollarBranch, JSContext context) {
+    private void parseNextDollar(Consumer<T, ?> consumer, T node, @Nullable Node profileNode, InlinedBranchProfile hasDollarBranch, JSContext context) {
         assert hasNext();
         int dollarPos = Strings.indexOf(replaceStr, '$', index);
         if (dollarPos < 0 || dollarPos + 1 == Strings.length(replaceStr)) {

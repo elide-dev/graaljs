@@ -56,6 +56,7 @@ import org.graalvm.polyglot.Value;
 import org.graalvm.polyglot.proxy.ProxyArray;
 import org.graalvm.polyglot.proxy.ProxyExecutable;
 import org.graalvm.polyglot.proxy.ProxyObject;
+import org.jspecify.annotations.Nullable;
 import org.junit.After;
 import org.junit.Before;
 import org.junit.Test;
@@ -351,7 +352,7 @@ public class ArrayPrototypeInteropTest {
         }
 
         @Override
-        public Object getMember(String key) {
+        public @Nullable Object getMember(String key) {
             if (key.equals("join")) {
                 return (ProxyExecutable) arguments -> {
                     throw new IllegalArgumentException();
@@ -383,7 +384,7 @@ public class ArrayPrototypeInteropTest {
         }
 
         @Override
-        public Object getMember(String key) {
+        public @Nullable Object getMember(String key) {
             if (key.equals("join")) {
                 return (ProxyExecutable) arguments -> {
                     StringBuilder sb = new StringBuilder();

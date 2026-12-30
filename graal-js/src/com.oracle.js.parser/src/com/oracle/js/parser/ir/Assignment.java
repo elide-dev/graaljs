@@ -41,6 +41,8 @@
 
 package com.oracle.js.parser.ir;
 
+import org.jspecify.annotations.Nullable;
+
 /**
  * Can a node be an assignment under certain circumstances? Then it should implement this interface.
  *
@@ -53,12 +55,12 @@ public interface Assignment<D extends Expression> {
      *
      * @return the assignment destination node
      */
-    D getAssignmentDest();
+    @Nullable D getAssignmentDest();
 
     /**
      * Get the assignment source.
      *
      * @return the assignment source node
      */
-    Expression getAssignmentSource();
+    @Nullable Expression getAssignmentSource();
 }

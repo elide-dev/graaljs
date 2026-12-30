@@ -74,6 +74,8 @@ public abstract class JSCollectionsNormalizeNode extends JavaScriptBaseNode {
         return JSCollectionsNormalizeNodeGen.create();
     }
 
+    // Explicit uncached entry point for callers outside a cached AST.
+    @SuppressWarnings("TruffleUncachedOnFastPath")
     public static JSCollectionsNormalizeNode getUncached() {
         return JSCollectionsNormalizeNodeGen.getUncached();
     }

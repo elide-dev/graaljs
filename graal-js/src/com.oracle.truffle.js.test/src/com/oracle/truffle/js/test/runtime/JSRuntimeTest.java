@@ -196,7 +196,7 @@ public class JSRuntimeTest extends JSTest {
             JSRuntime.importValue(new Object());
             fail();
         } catch (Exception ex) {
-            assertTrue(ex.getMessage().contains("not supported in JavaScript"));
+            assertTrue(Objects.requireNonNull(ex.getMessage()).contains("not supported in JavaScript"));
         }
     }
 
@@ -390,7 +390,11 @@ public class JSRuntimeTest extends JSTest {
         JSFunctionObject fnObj = JSFunction.create(realm, JSFunctionData.createCallOnly(ctx, new JavaScriptRootNode(ctx.getLanguage(), null, null) {
             @Override
             public Object execute(VirtualFrame frame) {
-                Object[] args = frame.getArguments();
+                return concatenateArguments(frame.getArguments());
+            }
+
+            @CompilerDirectives.TruffleBoundary
+            private static String concatenateArguments(Object[] args) {
                 return "" + JSArguments.getUserArgument(args, 0) + JSArguments.getUserArgument(args, 1) + JSArguments.getUserArgument(args, 2);
             }
         }.getCallTarget(), 0, Strings.TEST));

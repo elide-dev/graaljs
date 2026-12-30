@@ -41,9 +41,11 @@
 package com.oracle.truffle.js.nodes.access;
 
 import com.oracle.truffle.api.CompilerDirectives;
+import com.oracle.truffle.api.dsl.Bind;
 import com.oracle.truffle.api.dsl.Cached;
 import com.oracle.truffle.api.dsl.ImportStatic;
 import com.oracle.truffle.api.dsl.Specialization;
+import com.oracle.truffle.api.nodes.Node;
 import com.oracle.truffle.api.profiles.InlinedConditionProfile;
 import com.oracle.truffle.js.nodes.JSGuards;
 import com.oracle.truffle.js.nodes.JavaScriptBaseNode;
@@ -68,7 +70,8 @@ public abstract class IsJSDynamicObjectNode extends JavaScriptBaseNode {
 
     @Specialization(replaces = {"isObjectCached"})
     protected boolean isObject(Object object,
-                    @Cached InlinedConditionProfile resultProfile) {
-        return resultProfile.profile(this, JSGuards.isJSDynamicObject(object));
+                    @Cached InlinedConditionProfile resultProfile,
+                    @Bind Node profileTarget) {
+        return resultProfile.profile(profileTarget, JSGuards.isJSDynamicObject(object));
     }
 }

@@ -43,6 +43,8 @@ package com.oracle.truffle.js.runtime.interop;
 import java.util.ArrayList;
 import java.util.List;
 
+import org.jspecify.annotations.Nullable;
+
 import com.oracle.truffle.api.CompilerAsserts;
 import com.oracle.truffle.api.CompilerDirectives;
 import com.oracle.truffle.api.CompilerDirectives.TruffleBoundary;
@@ -78,13 +80,13 @@ import com.oracle.truffle.js.runtime.objects.JSDynamicObject;
 @ExportLibrary(InteropLibrary.class)
 final class ScopeMembers implements TruffleObject {
 
-    private final Frame frame;
+    private final @Nullable Frame frame;
     /** BlockScopeNode or RootNode. */
     private final Node blockOrRoot;
-    private final Frame functionFrame;
-    private Object[] members;
+    private final @Nullable Frame functionFrame;
+    private Object @Nullable [] members;
 
-    ScopeMembers(Frame frame, Node blockOrRoot, Frame functionFrame) {
+    ScopeMembers(@Nullable Frame frame, Node blockOrRoot, @Nullable Frame functionFrame) {
         assert ScopeVariables.isBlockScopeOrRootNode(blockOrRoot);
         this.frame = frame;
         this.blockOrRoot = blockOrRoot;
@@ -136,7 +138,7 @@ final class ScopeMembers implements TruffleObject {
             // Then, we go through all closure scope frames. These only have root location nodes.
 
             class SlotVisitor {
-                Node descNode = blockOrRoot;
+                @Nullable Node descNode = blockOrRoot;
                 int parentSlot = -1;
                 boolean seenThis;
 
@@ -281,15 +283,15 @@ final class ScopeMembers implements TruffleObject {
     static final class Key implements TruffleObject {
 
         private final TruffleString name;
-        private final Node blockOrRoot;
+        private final @Nullable Node blockOrRoot;
         private final int slot;
-        private SourceSection sourceLocation;
+        private @Nullable SourceSection sourceLocation;
 
-        Key(TruffleString name, Node blockOrRoot) {
+        Key(TruffleString name, @Nullable Node blockOrRoot) {
             this(name, blockOrRoot, -1);
         }
 
-        Key(TruffleString name, Node blockOrRoot, int slot) {
+        Key(TruffleString name, @Nullable Node blockOrRoot, int slot) {
             this.name = name;
             this.slot = slot;
             this.blockOrRoot = blockOrRoot;
@@ -328,6 +330,7 @@ final class ScopeMembers implements TruffleObject {
             if (!hasSourceLocation()) {
                 throw UnsupportedMessageException.create();
             }
+            assert sourceLocation != null;
             return sourceLocation;
         }
 
@@ -343,10 +346,11 @@ final class ScopeMembers implements TruffleObject {
             return sourceLocation;
         }
 
-        private SourceSection findSourceLocation() {
+        private @Nullable SourceSection findSourceLocation() {
+            assert blockOrRoot != null;
             if (hasSlot()) {
                 class DeclarationFinder implements NodeVisitor {
-                    JavaScriptNode found;
+                    @Nullable JavaScriptNode found;
 
                     @Override
                     public boolean visit(Node node) {

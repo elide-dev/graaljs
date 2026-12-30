@@ -101,6 +101,6 @@ public abstract class WithStatementToObjectNode extends JSUnaryNode {
 
     @Override
     protected JavaScriptNode copyUninitialized(Set<Class<? extends Tag>> materializedTags) {
-        return WithStatementToObjectNode.create(cloneUninitialized(getOperand(), materializedTags));
+        return WithStatementToObjectNode.create(cloneUninitialized(getRequiredOperand(), materializedTags));
     }
 }

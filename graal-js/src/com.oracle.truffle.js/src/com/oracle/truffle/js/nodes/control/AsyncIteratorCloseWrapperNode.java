@@ -42,6 +42,8 @@ package com.oracle.truffle.js.nodes.control;
 
 import java.util.Set;
 
+import org.jspecify.annotations.Nullable;
+
 import com.oracle.truffle.api.CompilerDirectives;
 import com.oracle.truffle.api.exception.AbstractTruffleException;
 import com.oracle.truffle.api.frame.VirtualFrame;
@@ -71,7 +73,7 @@ public class AsyncIteratorCloseWrapperNode extends AbstractAwaitNode implements 
 
     @Child private JavaScriptNode loopNode;
     @Child private GetMethodNode getReturnNode;
-    @Child private JSFunctionCallNode returnMethodCallNode;
+    @Child private @Nullable JSFunctionCallNode returnMethodCallNode;
     @Child private JavaScriptNode iteratorNode;
     @Child private IsObjectNode isObjectNode;
     private final BranchProfile errorBranch = BranchProfile.create();
@@ -177,6 +179,6 @@ public class AsyncIteratorCloseWrapperNode extends AbstractAwaitNode implements 
     protected JavaScriptNode copyUninitialized(Set<Class<? extends Tag>> materializedTags) {
         return new AsyncIteratorCloseWrapperNode(context, stateSlot,
                         cloneUninitialized(loopNode, materializedTags), cloneUninitialized(iteratorNode, materializedTags),
-                        cloneUninitialized(readAsyncContextNode, materializedTags), cloneUninitialized(readAsyncResultNode, materializedTags));
+                        cloneUninitialized(getAsyncContextNode(), materializedTags), cloneUninitialized(getAsyncResultNode(), materializedTags));
     }
 }

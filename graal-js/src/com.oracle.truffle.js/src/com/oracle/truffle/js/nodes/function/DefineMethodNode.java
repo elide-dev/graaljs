@@ -40,6 +40,8 @@
  */
 package com.oracle.truffle.js.nodes.function;
 
+import org.jspecify.annotations.Nullable;
+
 import com.oracle.truffle.api.CompilerDirectives.TruffleBoundary;
 import com.oracle.truffle.api.dsl.Cached;
 import com.oracle.truffle.api.dsl.Idempotent;
@@ -111,7 +113,7 @@ public class DefineMethodNode extends JavaScriptBaseNode {
             return FunctionCreateNodeGen.create(context, functionData);
         }
 
-        public abstract JSFunctionObject executeWithPrototype(VirtualFrame frame, Object prototype, Object blockScope);
+        public abstract JSFunctionObject executeWithPrototype(VirtualFrame frame, Object prototype, @Nullable Object blockScope);
 
         @SuppressWarnings("unused")
         @Specialization(guards = {"!getContext().isMultiContext()", "prototype == cachedPrototype", "isJSObject(cachedPrototype)"}, limit = "getContext().getPropertyCacheLimit()")
@@ -136,7 +138,7 @@ public class DefineMethodNode extends JavaScriptBaseNode {
 
         @NeverDefault
         @TruffleBoundary
-        protected final JSFunctionFactory makeFactory(JSDynamicObject prototype) {
+        protected final JSFunctionFactory makeFactory(@Nullable JSDynamicObject prototype) {
             return JSFunctionFactory.create(getContext(), prototype);
         }
 

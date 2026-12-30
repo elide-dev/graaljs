@@ -42,11 +42,13 @@ package com.oracle.truffle.js.nodes.binary;
 
 import java.util.Set;
 
+import com.oracle.truffle.api.dsl.Bind;
 import com.oracle.truffle.api.dsl.Cached;
 import com.oracle.truffle.api.dsl.Cached.Shared;
 import com.oracle.truffle.api.dsl.Specialization;
 import com.oracle.truffle.api.frame.VirtualFrame;
 import com.oracle.truffle.api.instrumentation.Tag;
+import com.oracle.truffle.api.nodes.Node;
 import com.oracle.truffle.api.nodes.NodeInfo;
 import com.oracle.truffle.api.profiles.InlinedConditionProfile;
 import com.oracle.truffle.js.nodes.JavaScriptNode;
@@ -65,8 +67,9 @@ public abstract class JSAndNode extends JSLogicalNode {
 
     @Specialization
     protected Object doBoolean(VirtualFrame frame, boolean leftValue,
-                    @Shared @Cached InlinedConditionProfile canShortCircuit) {
-        if (canShortCircuit.profile(this, !leftValue)) {
+                    @Shared @Cached InlinedConditionProfile canShortCircuit,
+                    @Bind Node profileTarget) {
+        if (canShortCircuit.profile(profileTarget, !leftValue)) {
             return leftValue;
         } else {
             return rightNode.execute(frame);
@@ -76,8 +79,9 @@ public abstract class JSAndNode extends JSLogicalNode {
     @Specialization(replaces = "doBoolean")
     protected Object doGeneric(VirtualFrame frame, Object leftValue,
                     @Shared @Cached(inline = true) JSToBooleanNode toBoolean,
-                    @Shared @Cached InlinedConditionProfile canShortCircuit) {
-        if (canShortCircuit.profile(this, !toBoolean.executeBoolean(this, leftValue))) {
+                    @Shared @Cached InlinedConditionProfile canShortCircuit,
+                    @Bind Node profileTarget) {
+        if (canShortCircuit.profile(profileTarget, !toBoolean.executeBoolean(profileTarget, leftValue))) {
             return leftValue;
         } else {
             return rightNode.execute(frame);

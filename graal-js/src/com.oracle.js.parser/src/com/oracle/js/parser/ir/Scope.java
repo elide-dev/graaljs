@@ -48,6 +48,7 @@ import java.util.StringJoiner;
 
 import org.graalvm.collections.EconomicMap;
 import org.graalvm.collections.MapCursor;
+import org.jspecify.annotations.Nullable;
 
 import com.oracle.truffle.api.strings.TruffleString;
 
@@ -55,7 +56,7 @@ import com.oracle.truffle.api.strings.TruffleString;
  * Represents a binding scope (corresponds to LexicalEnvironment or VariableEnvironment).
  */
 public final class Scope {
-    private final Scope parent;
+    private final @Nullable Scope parent;
     private final int type;
     private final int flags;
 
@@ -86,7 +87,7 @@ public final class Scope {
     /** Symbol table - keys must be returned in the order they were put in. */
     protected final EconomicMap<String, Symbol> symbols;
     /** Use map. */
-    protected EconomicMap<String, UseInfo> uses;
+    protected @Nullable EconomicMap<String, UseInfo> uses;
 
     private boolean closed;
     private boolean hasBlockScopedOrRedeclaredSymbols;
@@ -95,18 +96,18 @@ public final class Scope {
     private boolean hasEval;
     private boolean hasNestedEval;
 
-    private Scope(Scope parent, int type, int flags) {
+    private Scope(@Nullable Scope parent, int type, int flags) {
         this.parent = parent;
         this.type = type;
         this.symbols = EconomicMap.create();
         this.flags = flags;
     }
 
-    private Scope(Scope parent, int type) {
+    private Scope(@Nullable Scope parent, int type) {
         this(parent, type, parent == null ? 0 : parent.flags);
     }
 
-    private static int computeFlags(Scope parent, int functionFlags) {
+    private static int computeFlags(@Nullable Scope parent, int functionFlags) {
         if ((functionFlags & FunctionNode.IS_ARROW) != 0) {
             // propagate flags from enclosing function scope.
             return parent == null ? 0 : parent.flags;
@@ -128,12 +129,12 @@ public final class Scope {
         return new Scope(null, FUNCTION_BODY_SCOPE | MODULE_SCOPE | FUNCTION_TOP_SCOPE);
     }
 
-    public static Scope createFunctionBody(Scope parent, int functionFlags, boolean functionTopScope) {
-        assert functionTopScope || (parent.isFunctionParameterScope() && parent.isFunctionTopScope());
+    public static Scope createFunctionBody(@Nullable Scope parent, int functionFlags, boolean functionTopScope) {
+        assert functionTopScope || (parent != null && parent.isFunctionParameterScope() && parent.isFunctionTopScope());
         return new Scope(parent, FUNCTION_BODY_SCOPE | (functionTopScope ? FUNCTION_TOP_SCOPE : 0), computeFlags(parent, functionFlags));
     }
 
-    public static Scope createFunctionBody(Scope parent) {
+    public static Scope createFunctionBody(@Nullable Scope parent) {
         return createFunctionBody(parent, 0, true);
     }
 
@@ -145,7 +146,7 @@ public final class Scope {
         return new Scope(parent, CATCH_PARAMETER_SCOPE);
     }
 
-    public static Scope createFunctionParameter(Scope parent, int functionFlags) {
+    public static Scope createFunctionParameter(@Nullable Scope parent, int functionFlags) {
         return new Scope(parent, FUNCTION_PARAMETER_SCOPE | FUNCTION_TOP_SCOPE |
                         ((functionFlags & FunctionNode.IS_ARROW) != 0 ? ARROW_FUNCTION_PARAMETER_SCOPE : 0),
                         computeFlags(parent, functionFlags));
@@ -163,11 +164,11 @@ public final class Scope {
         return new Scope(parent, CLASS_BODY_SCOPE);
     }
 
-    public static Scope createEval(Scope parent, boolean strict) {
+    public static Scope createEval(@Nullable Scope parent, boolean strict) {
         return new Scope(parent, EVAL_SCOPE | (strict ? FUNCTION_BODY_SCOPE | FUNCTION_TOP_SCOPE : 0));
     }
 
-    public Scope getParent() {
+    public @Nullable Scope getParent() {
         return parent;
     }
 
@@ -187,8 +188,13 @@ public final class Scope {
      * @return an existing symbol with the specified name defined in the current block, or null if
      *         this block doesn't define a symbol with this name.
      */
-    public Symbol getExistingSymbol(final String name) {
+    public @Nullable Symbol getExistingSymbol(final String name) {
         return symbols.get(name);
+    }
+
+    /** Look up a symbol known to have been declared in this scope. */
+    public Symbol requireExistingSymbol(String name) {
+        return Objects.requireNonNull(getExistingSymbol(name), name);
     }
 
     /**
@@ -210,7 +216,7 @@ public final class Scope {
     /**
      * Add symbol to the scope if it does not already exist.
      */
-    public Symbol putSymbol(final Symbol symbol) {
+    public @Nullable Symbol putSymbol(final Symbol symbol) {
         assert !closed : "scope is closed";
         Symbol existing = symbols.putIfAbsent(symbol.getName(), symbol);
         if (existing != null) {
@@ -275,7 +281,7 @@ public final class Scope {
      *
      * @param varName the symbol name
      */
-    public Symbol findBlockScopedSymbolInFunction(String varName) {
+    public @Nullable Symbol findBlockScopedSymbolInFunction(String varName) {
         for (Scope current = this; current != null; current = current.getParent()) {
             Symbol existingSymbol = current.getExistingSymbol(varName);
             if (existingSymbol != null) {
@@ -302,7 +308,7 @@ public final class Scope {
         assert isClassBodyScope();
         // Register a declared private name.
         if (hasSymbol(name.toJavaStringUncached())) {
-            assert getExistingSymbol(name.toJavaStringUncached()).isPrivateName();
+            assert requireExistingSymbol(name.toJavaStringUncached()).isPrivateName();
             return false;
         } else {
             putSymbol(new Symbol(name, Symbol.IS_CONST | Symbol.IS_PRIVATE_NAME | Symbol.HAS_BEEN_DECLARED | symbolFlags));
@@ -433,7 +439,7 @@ public final class Scope {
         addLocalUse(name);
     }
 
-    private UseInfo getUseInfo(String name) {
+    private @Nullable UseInfo getUseInfo(String name) {
         if (uses == null) {
             return null;
         }
@@ -761,13 +767,13 @@ public final class Scope {
         /** Used name. */
         final String name;
         /** Resolved scope in which the symbol has been defined. Must be a parent scope. */
-        Scope def;
+        @Nullable Scope def;
         /** Local scope in which the symbol is used. */
-        Scope use;
+        @Nullable Scope use;
         /** Inner scopes with unresolved uses of the symbol. */
-        List<Scope> innerUseScopes;
+        @Nullable List<Scope> innerUseScopes;
 
-        private UseInfo(String name, Scope use, Scope def) {
+        private UseInfo(String name, @Nullable Scope use, @Nullable Scope def) {
             this.name = Objects.requireNonNull(name);
             this.use = use;
             this.def = def;

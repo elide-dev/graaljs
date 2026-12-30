@@ -40,6 +40,8 @@
  */
 package com.oracle.truffle.js.nodes.access;
 
+import org.jspecify.annotations.Nullable;
+
 import com.oracle.truffle.api.dsl.Cached;
 import com.oracle.truffle.api.dsl.NeverDefault;
 import com.oracle.truffle.api.dsl.Specialization;
@@ -77,7 +79,7 @@ public abstract class CreateDataPropertyNode extends JavaScriptBaseNode {
         return CreateDataPropertyNodeGen.create(context, key, false);
     }
 
-    public abstract void executeVoid(Object object, Object value);
+    public abstract void executeVoid(@Nullable Object object, Object value);
 
     public final void executeVoid(Object object, Object propertyKey, Object value) {
         assert propertyKey.equals(this.key);

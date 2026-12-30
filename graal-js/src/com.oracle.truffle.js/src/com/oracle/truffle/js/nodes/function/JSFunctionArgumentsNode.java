@@ -42,6 +42,10 @@ package com.oracle.truffle.js.nodes.function;
 
 import java.util.Set;
 
+import org.jspecify.annotations.Nullable;
+
+import com.oracle.truffle.api.CompilerAsserts;
+import com.oracle.truffle.api.CompilerDirectives.TruffleBoundary;
 import com.oracle.truffle.api.dsl.Cached;
 import com.oracle.truffle.api.dsl.Specialization;
 import com.oracle.truffle.api.frame.VirtualFrame;
@@ -103,7 +107,7 @@ public class JSFunctionArgumentsNode extends AbstractFunctionArgumentsNode {
     @ExplodeLoop
     @SuppressWarnings("unchecked")
     static Object[] resumeSpreadArguments(VirtualFrame frame, JavaScriptNode[] argumentNodes, Object function, Object receiver, int offset,
-                    WithObjectState resumable, int stateSlot, ArgumentsState state) {
+                    WithObjectState resumable, int stateSlot, @Nullable ArgumentsState state) {
         assert offset == 0 || offset == JSArguments.RUNTIME_ARGUMENT_COUNT;
         SimpleArrayList<Object> args;
         int start;
@@ -115,9 +119,11 @@ public class JSFunctionArgumentsNode extends AbstractFunctionArgumentsNode {
             }
             start = 0;
         } else {
+            assert state.arguments() != null;
             args = (SimpleArrayList<Object>) state.arguments();
             start = state.argumentIndex();
         }
+        CompilerAsserts.partialEvaluationConstant(argumentNodes);
         for (int i = 0; i < argumentNodes.length; i++) {
             if (i >= start) {
                 try {
@@ -136,7 +142,7 @@ public class JSFunctionArgumentsNode extends AbstractFunctionArgumentsNode {
         return args.toArray();
     }
 
-    record ArgumentsState(Object function, Object receiver, int argumentIndex, Object arguments) {
+    record ArgumentsState(Object function, Object receiver, int argumentIndex, @Nullable Object arguments) {
     }
 
     @Override
@@ -144,6 +150,7 @@ public class JSFunctionArgumentsNode extends AbstractFunctionArgumentsNode {
         return new JSFunctionArgumentsNode(JavaScriptNode.cloneUninitialized(args, materializedTags));
     }
 
+    @TruffleBoundary
     @Override
     public void materializeInstrumentableArguments() {
         for (int i = 0; i < args.length; i++) {
@@ -249,6 +256,7 @@ abstract class SpreadFunctionArgumentsNode extends JSFunctionArgumentsNode {
                     @Cached InlinedBranchProfile growBranch) {
         // assume size that avoids growing
         SimpleArrayList<Object> argList = SimpleArrayList.create((long) fixedArgumentsLength + args.length + JSConfig.SpreadArgumentPlaceholderCount);
+        CompilerAsserts.partialEvaluationConstant(fixedArgumentsLength);
         for (int i = 0; i < fixedArgumentsLength; i++) {
             argList.addUnchecked(arguments[i]);
         }

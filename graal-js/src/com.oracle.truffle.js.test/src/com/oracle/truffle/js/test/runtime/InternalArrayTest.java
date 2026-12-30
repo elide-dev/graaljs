@@ -45,6 +45,7 @@ import static org.junit.Assert.assertEquals;
 import static org.junit.Assert.assertFalse;
 import static org.junit.Assert.assertTrue;
 
+import java.util.Objects;
 import java.util.function.Consumer;
 
 import org.junit.Assume;
@@ -185,7 +186,7 @@ public class InternalArrayTest extends JSTest {
         assertArrayEquals(new Object[]{10, Undefined.instance, 12, 13, 14, Undefined.instance}, arr);
 
         String script2 = "var s=''; for (var i in a) { s+= i.toString(); } s;";
-        assertEquals("0234", testHelper.run(script2).toString());
+        assertEquals("0234", Objects.requireNonNull(testHelper.run(script2)).toString());
     }
 
     @Test
@@ -194,7 +195,7 @@ public class InternalArrayTest extends JSTest {
         assertTrue(testHelper.runBoolean(script));
 
         String script2 = "a[999] = true; a[777] = false; a[888] = undefined; var s=''; for (var i in a) { s+= i.toString(); } s;";
-        assertEquals("777888999", testHelper.run(script2).toString());
+        assertEquals("777888999", Objects.requireNonNull(testHelper.run(script2)).toString());
     }
 
     @Test
@@ -205,7 +206,7 @@ public class InternalArrayTest extends JSTest {
         assertArrayEquals(new Object[]{TEST, Undefined.instance, 12, 13, 14, Undefined.instance}, arr);
 
         String script2 = "var s=''; for (var i in a) { s+= i.toString(); } s;";
-        assertEquals("0234", testHelper.run(script2).toString());
+        assertEquals("0234", Objects.requireNonNull(testHelper.run(script2)).toString());
     }
 
     @Test
@@ -519,9 +520,9 @@ public class InternalArrayTest extends JSTest {
     public void testIntToHolesWithMinvalueArray() {
         // a non-holes int array can contain the hole-value as regular value.
         int hole = HolesIntArray.HOLE_VALUE + 1;
-        assertTrue((Boolean) testHelper.run("var a = []; a[0] = " + hole + "-1; a[3] = 3; a[0] !== undefined;"));
-        assertTrue((Boolean) testHelper.run("var b = [0,1,2," + hole + "-1,4,5]; b[3] !== undefined;"));
-        assertTrue((Boolean) testHelper.run("var c = [1000]; for (var i=0;i<1000;i++) { c[i]=i; }; c[1000]=" + hole + "-1; c[1000] !== undefined;"));
+        assertEquals(Boolean.TRUE, testHelper.run("var a = []; a[0] = " + hole + "-1; a[3] = 3; a[0] !== undefined;"));
+        assertEquals(Boolean.TRUE, testHelper.run("var b = [0,1,2," + hole + "-1,4,5]; b[3] !== undefined;"));
+        assertEquals(Boolean.TRUE, testHelper.run("var c = [1000]; for (var i=0;i<1000;i++) { c[i]=i; }; c[1000]=" + hole + "-1; c[1000] !== undefined;"));
     }
 
     @Test
@@ -559,25 +560,25 @@ public class InternalArrayTest extends JSTest {
     @Test
     public void testLiteralWithVoid() {
         Object result = testHelper.run("var a = [,void 0]; a.length == 2 && a.hasOwnProperty(0) == false && a.hasOwnProperty(1) == true;");
-        assertTrue((Boolean) result);
+        assertEquals(Boolean.TRUE, result);
     }
 
     @Test
     public void testLengthMaxintCorner() {
         Object result = testHelper.run("var a = []; a[0x7fffffff]=1; a.length===0x80000000 && a[0x7fffffff]===1 && a[0] === undefined;");
-        assertTrue((Boolean) result);
+        assertEquals(Boolean.TRUE, result);
     }
 
     @Test
     public void testReadForInFromArguments() {
         Object result = testHelper.run("function func(a) { for (var i in arguments) { return arguments[i]; } }; func(\"a\",\"b\",\"c\") === \"a\";");
-        assertTrue((Boolean) result);
+        assertEquals(Boolean.TRUE, result);
     }
 
     @Test
     public void testReadForInFromArray() {
         Object result = testHelper.run("function func(a) { for (var i in a) { return a[i]; } }; func([\"a\",\"b\",\"c\"]) === \"a\";");
-        assertTrue((Boolean) result);
+        assertEquals(Boolean.TRUE, result);
     }
 
     @Test
@@ -590,12 +591,12 @@ public class InternalArrayTest extends JSTest {
 
     @Test
     public void testWriteIndexTrue() {
-        assertTrue((Boolean) testHelper.run("x = []; x[true] = 1; x.length === 0"));
+        assertEquals(Boolean.TRUE, testHelper.run("x = []; x[true] = 1; x.length === 0"));
     }
 
     @Test
     public void testWriteNegativeIndex() {
-        assertTrue((Boolean) testHelper.run("x = []; x[-1] = 'a'; x[-1] === 'a'"));
+        assertEquals(Boolean.TRUE, testHelper.run("x = []; x[-1] = 'a'; x[-1] === 'a'"));
     }
 
     @Test
@@ -608,20 +609,20 @@ public class InternalArrayTest extends JSTest {
 
     @Test
     public void testStringIndexWithWhitespace() {
-        assertTrue((Boolean) testHelper.run("x = [1,2,3]; x[' 1'] === undefined;"));
-        assertTrue((Boolean) testHelper.run("x = [1,2,3]; x['1 '] === undefined;"));
+        assertEquals(Boolean.TRUE, testHelper.run("x = [1,2,3]; x[' 1'] === undefined;"));
+        assertEquals(Boolean.TRUE, testHelper.run("x = [1,2,3]; x['1 '] === undefined;"));
     }
 
     @Test
     public void testStringIndexAlmostInteger() {
-        assertTrue((Boolean) testHelper.run("x = [1,2,3]; x['1.0'] === undefined;"));
-        assertTrue((Boolean) testHelper.run("x = [1,2,3]; x['+1'] === undefined;"));
-        assertTrue((Boolean) testHelper.run("x = [1,2,3]; x['-0'] === undefined;"));
+        assertEquals(Boolean.TRUE, testHelper.run("x = [1,2,3]; x['1.0'] === undefined;"));
+        assertEquals(Boolean.TRUE, testHelper.run("x = [1,2,3]; x['+1'] === undefined;"));
+        assertEquals(Boolean.TRUE, testHelper.run("x = [1,2,3]; x['-0'] === undefined;"));
     }
 
     @Test
     public void testStringIndexLeadingZero() {
-        assertTrue((Boolean) testHelper.run("x = [1,2,3]; x['01'] === undefined;"));
+        assertEquals(Boolean.TRUE, testHelper.run("x = [1,2,3]; x['01'] === undefined;"));
     }
 
     @Test

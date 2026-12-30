@@ -42,6 +42,8 @@ package com.oracle.truffle.trufflenode.info;
 
 import java.util.Objects;
 
+import org.jspecify.annotations.Nullable;
+
 import com.oracle.truffle.api.CallTarget;
 import com.oracle.truffle.api.nodes.RootNode;
 import com.oracle.truffle.js.runtime.JSContext;
@@ -96,7 +98,7 @@ public class Accessor {
         return attributes;
     }
 
-    private Pair<JSFunctionData, JSFunctionData> createFunctions(JSContext context) {
+    private Pair<@Nullable JSFunctionData, @Nullable JSFunctionData> createFunctions(JSContext context) {
         JSFunctionData getter = (getterPtr == 0) ? null : createFunction(context, true);
         JSFunctionData setter = JSAttributes.isWritable(attributes) ? createFunction(context, false) : null;
         return new Pair<>(getter, setter);
@@ -111,9 +113,9 @@ public class Accessor {
         });
     }
 
-    public Pair<JSFunctionData, JSFunctionData> getFunctions(JSContext context) {
+    public Pair<@Nullable JSFunctionData, @Nullable JSFunctionData> getFunctions(JSContext context) {
         ContextData contextData = GraalJSAccess.getContextEmbedderData(context);
-        Pair<JSFunctionData, JSFunctionData> functions = contextData.getAccessorPair(id);
+        Pair<@Nullable JSFunctionData, @Nullable JSFunctionData> functions = contextData.getAccessorPair(id);
         if (functions == null) {
             functions = createFunctions(context);
             contextData.setAccessorPair(id, functions);

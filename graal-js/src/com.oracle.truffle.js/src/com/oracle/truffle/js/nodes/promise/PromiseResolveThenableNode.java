@@ -40,6 +40,8 @@
  */
 package com.oracle.truffle.js.nodes.promise;
 
+import org.jspecify.annotations.Nullable;
+
 import com.oracle.truffle.api.CompilerDirectives;
 import com.oracle.truffle.api.exception.AbstractTruffleException;
 import com.oracle.truffle.js.nodes.JavaScriptBaseNode;
@@ -59,8 +61,8 @@ public class PromiseResolveThenableNode extends JavaScriptBaseNode {
     private final JSContext context;
     @Child private CreateResolvingFunctionNode createResolvingFunctions;
     @Child private JSFunctionCallNode callResolveNode;
-    @Child private JSFunctionCallNode callRejectNode;
-    @Child private TryCatchNode.GetErrorObjectNode getErrorObjectNode;
+    @Child private @Nullable JSFunctionCallNode callRejectNode;
+    @Child private TryCatchNode.@Nullable GetErrorObjectNode getErrorObjectNode;
 
     protected PromiseResolveThenableNode(JSContext context) {
         this.context = context;

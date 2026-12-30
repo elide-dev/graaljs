@@ -77,7 +77,7 @@ public class AsyncIteratorNextNode extends AbstractAwaitNode implements Resumabl
     }
 
     private Object executeBegin(VirtualFrame frame) {
-        IteratorRecord iteratorRecord = (IteratorRecord) expression.execute(frame);
+        IteratorRecord iteratorRecord = (IteratorRecord) getAwaitExpression().execute(frame);
         Object next = iteratorRecord.getNextMethod();
         Object iterator = iteratorRecord.getIterator();
         Object nextResult = methodCallNode.executeCall(JSArguments.createZeroArg(iterator, next));
@@ -102,7 +102,7 @@ public class AsyncIteratorNextNode extends AbstractAwaitNode implements Resumabl
 
     @Override
     protected JavaScriptNode copyUninitialized(Set<Class<? extends Tag>> materializedTags) {
-        return new AsyncIteratorNextNode(context, stateSlot, cloneUninitialized(expression, materializedTags),
-                        cloneUninitialized(readAsyncContextNode, materializedTags), cloneUninitialized(readAsyncResultNode, materializedTags));
+        return new AsyncIteratorNextNode(context, stateSlot, cloneUninitialized(getAwaitExpression(), materializedTags),
+                        cloneUninitialized(getAsyncContextNode(), materializedTags), cloneUninitialized(getAsyncResultNode(), materializedTags));
     }
 }

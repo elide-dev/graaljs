@@ -45,6 +45,7 @@ import static org.junit.Assert.assertEquals;
 import java.util.Arrays;
 import java.util.List;
 import java.util.Map;
+import java.util.Objects;
 import java.util.Set;
 
 import org.graalvm.polyglot.Context;
@@ -103,8 +104,8 @@ public class GR54917 {
         assertEquals(arrayElementsAmongMembers ? 3 : 1, map.size());
         assertEquals(true, map.get("myFlag"));
         if (arrayElementsAmongMembers) {
-            assertEquals(2, ((Number) map.get("0")).intValue());
-            assertEquals(4, ((Number) map.get("1")).intValue());
+            assertEquals(2, Objects.requireNonNull(((Number) map.get("0"))).intValue());
+            assertEquals(4, Objects.requireNonNull(((Number) map.get("1"))).intValue());
         }
     }
 

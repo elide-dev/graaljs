@@ -44,6 +44,8 @@ import static com.oracle.truffle.js.runtime.objects.JSAttributes.NOT_CONFIGURABL
 import static com.oracle.truffle.js.runtime.objects.JSAttributes.NOT_ENUMERABLE;
 import static com.oracle.truffle.js.runtime.objects.JSAttributes.NOT_WRITABLE;
 
+import org.jspecify.annotations.Nullable;
+
 import com.oracle.truffle.api.CompilerDirectives.TruffleBoundary;
 import com.oracle.truffle.api.nodes.Node;
 import com.oracle.truffle.api.object.Property;
@@ -104,8 +106,8 @@ public final class JSProperty {
      * @param store the store that this property's value resides in
      * @return the value assigned to this property
      */
-    @SuppressWarnings("deprecation")
-    public static Object getValue(Property property, JSDynamicObject store, Object thisObj, Node encapsulatingNode) {
+    @SuppressWarnings({"deprecation", "TruffleDeprecatedApi"}) // Read this exact property location without a second key lookup.
+    public static Object getValue(Property property, JSDynamicObject store, Object thisObj, @Nullable Node encapsulatingNode) {
         Object value = property.getLocation().get(store);
         if (isAccessor(property)) {
             return getValueAccessor(thisObj, value, encapsulatingNode);
@@ -117,7 +119,7 @@ public final class JSProperty {
         }
     }
 
-    private static Object getValueAccessor(Object thisObj, Object value, Node encapsulatingNode) {
+    private static Object getValueAccessor(Object thisObj, Object value, @Nullable Node encapsulatingNode) {
         Object getter = ((Accessor) value).getGetter();
         if (getter != Undefined.instance) {
             return JSRuntime.call(getter, thisObj, JSArguments.EMPTY_ARGUMENTS_ARRAY, encapsulatingNode);
@@ -134,7 +136,7 @@ public final class JSProperty {
      * @param value the value to assign to this property
      * @param isStrict whether the set is in a strict mode function
      */
-    public static boolean setValue(Property property, JSDynamicObject store, Object thisObj, Object value, boolean isStrict, Node encapsulatingNode) {
+    public static boolean setValue(Property property, JSDynamicObject store, Object thisObj, Object value, boolean isStrict, @Nullable Node encapsulatingNode) {
         if (isAccessor(property)) {
             return setValueAccessor(property, store, thisObj, value, isStrict, encapsulatingNode);
         } else {
@@ -157,7 +159,7 @@ public final class JSProperty {
         }
     }
 
-    private static boolean setValueAccessor(Property property, JSDynamicObject store, Object thisObj, Object value, boolean isStrict, Node encapsulatingNode) {
+    private static boolean setValueAccessor(Property property, JSDynamicObject store, Object thisObj, Object value, boolean isStrict, @Nullable Node encapsulatingNode) {
         Object setter = ((Accessor) JSDynamicObject.getOrNull(store, property.getKey())).getSetter();
         if (setter != Undefined.instance) {
             JSRuntime.call(setter, thisObj, new Object[]{value}, encapsulatingNode);
@@ -169,7 +171,7 @@ public final class JSProperty {
         }
     }
 
-    private static boolean setValueProxy(Property property, JSDynamicObject store, Object thisObj, Object value, boolean isStrict, Node encapsulatingNode) {
+    private static boolean setValueProxy(Property property, JSDynamicObject store, Object thisObj, Object value, boolean isStrict, @Nullable Node encapsulatingNode) {
         boolean ret = ((PropertyProxy) JSDynamicObject.getOrNull(store, property.getKey())).set(store, value);
         if (!ret && isStrict) {
             throw Errors.createTypeErrorNotWritableProperty(property.getKey(), thisObj, encapsulatingNode);
@@ -249,7 +251,7 @@ public final class JSProperty {
         return (flags & DATA_SPECIAL) != 0;
     }
 
-    public static PropertyProxy getConstantProxy(Property proxyProperty) {
+    public static @Nullable PropertyProxy getConstantProxy(Property proxyProperty) {
         assert isProxy(proxyProperty);
         return proxyProperty.getLocation().isConstant() ? (PropertyProxy) proxyProperty.getLocation().getConstantValue() : null;
     }

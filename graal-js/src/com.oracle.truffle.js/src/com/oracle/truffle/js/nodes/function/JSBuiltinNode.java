@@ -43,7 +43,11 @@ package com.oracle.truffle.js.nodes.function;
 import java.util.Arrays;
 import java.util.Set;
 
+import org.jspecify.annotations.Nullable;
+
 import com.oracle.truffle.api.CompilerDirectives;
+import com.oracle.truffle.api.CompilerDirectives.CompilationFinal;
+import com.oracle.truffle.api.CompilerDirectives.TruffleBoundary;
 import com.oracle.truffle.api.dsl.Idempotent;
 import com.oracle.truffle.api.dsl.NodeChild;
 import com.oracle.truffle.api.instrumentation.StandardTags;
@@ -64,8 +68,8 @@ public abstract class JSBuiltinNode extends AbstractBodyNode {
 
     private final JSContext context;
     private final JSBuiltin builtin;
-    boolean construct;
-    boolean newTarget;
+    @CompilationFinal boolean construct;
+    @CompilationFinal boolean newTarget;
 
     @Override
     public boolean hasTag(Class<? extends Tag> tag) {
@@ -106,7 +110,7 @@ public abstract class JSBuiltinNode extends AbstractBodyNode {
         return this instanceof Inlineable;
     }
 
-    public Inlined tryCreateInlined() {
+    public @Nullable Inlined tryCreateInlined() {
         if (isInlineable()) {
             return ((Inlineable) this).createInlined();
         } else {
@@ -151,6 +155,7 @@ public abstract class JSBuiltinNode extends AbstractBodyNode {
         return createBuiltin(context, builtin, construct, newTarget);
     }
 
+    @TruffleBoundary
     private static void verifyArgumentCount(JSBuiltinNode builtinNode) {
         assert !JSConfig.SubstrateVM;
         long argumentNodeCount = 0;
@@ -189,6 +194,8 @@ public abstract class JSBuiltinNode extends AbstractBodyNode {
     public interface Inlined extends NodeInterface {
         Object callInlined(Object[] arguments) throws RewriteToCallException;
 
+        // The caller rewrites the specialization when it catches this exception.
+        @SuppressWarnings("TruffleDeoptLoop")
         default RuntimeException rewriteToCall() {
             CompilerDirectives.transferToInterpreterAndInvalidate();
             throw RewriteToCallException.INSTANCE;

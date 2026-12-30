@@ -40,10 +40,14 @@
  */
 package com.oracle.truffle.js.nodes.access;
 
+import org.jspecify.annotations.Nullable;
+
 import com.oracle.truffle.api.CompilerDirectives;
+import com.oracle.truffle.api.dsl.Bind;
 import com.oracle.truffle.api.dsl.Cached;
 import com.oracle.truffle.api.dsl.NeverDefault;
 import com.oracle.truffle.api.dsl.Specialization;
+import com.oracle.truffle.api.nodes.Node;
 import com.oracle.truffle.api.object.HiddenKey;
 import com.oracle.truffle.api.profiles.InlinedBranchProfile;
 import com.oracle.truffle.api.profiles.InlinedConditionProfile;
@@ -69,8 +73,8 @@ public abstract class JSProxyPropertyGetNode extends JavaScriptBaseNode {
 
     @Child protected GetMethodNode trapGet;
     @Child private JSFunctionCallNode callNode;
-    @Child private JSGetOwnPropertyNode getOwnPropertyNode;
-    @Child private JSIdenticalNode sameValueNode;
+    @Child private @Nullable JSGetOwnPropertyNode getOwnPropertyNode;
+    @Child private @Nullable JSIdenticalNode sameValueNode;
 
     protected JSProxyPropertyGetNode(JSContext context) {
         this.callNode = JSFunctionCallNode.createCall();
@@ -89,7 +93,8 @@ public abstract class JSProxyPropertyGetNode extends JavaScriptBaseNode {
                     @Cached JSToPropertyKeyNode toPropertyKeyNode,
                     @Cached InlinedBranchProfile errorBranch,
                     @Cached InlinedConditionProfile hasTrap,
-                    @Cached JSClassProfile targetClassProfile) {
+                    @Cached JSClassProfile targetClassProfile,
+                    @Bind Node profileTarget) {
         assert JSProxy.isJSProxy(proxy);
         assert !(key instanceof HiddenKey);
         Object propertyKey = toPropertyKeyNode.execute(key);
@@ -98,12 +103,12 @@ public abstract class JSProxyPropertyGetNode extends JavaScriptBaseNode {
         }
         JSDynamicObject handler = JSProxy.getHandler(proxy);
         if (handler == Null.instance) {
-            errorBranch.enter(this);
+            errorBranch.enter(profileTarget);
             throw Errors.createTypeErrorProxyRevoked(JSProxy.GET, this);
         }
         Object target = JSProxy.getTarget(proxy);
         Object trapFun = trapGet.executeWithTarget(handler);
-        if (hasTrap.profile(this, trapFun == Undefined.instance)) {
+        if (hasTrap.profile(profileTarget, trapFun == Undefined.instance)) {
             if (JSDynamicObject.isJSDynamicObject(target)) {
                 return JSObject.getOrDefault((JSDynamicObject) target, propertyKey, receiver, defaultValue, targetClassProfile, this);
             } else {
@@ -126,7 +131,7 @@ public abstract class JSProxyPropertyGetNode extends JavaScriptBaseNode {
         PropertyDescriptor targetDesc = getOwnProperty((JSDynamicObject) proxyTarget, propertyKey);
         if (targetDesc != null) {
             if (targetDesc.isDataDescriptor() && !targetDesc.getConfigurable() && !targetDesc.getWritable()) {
-                Object targetValue = targetDesc.getValue();
+                Object targetValue = targetDesc.getValueRequired();
                 if (!isSameValue(trapResult, targetValue)) {
                     errorBranch.enter(this);
                     throw Errors.createTypeErrorProxyGetInvariantViolated(propertyKey, targetValue, trapResult);
@@ -149,7 +154,7 @@ public abstract class JSProxyPropertyGetNode extends JavaScriptBaseNode {
         return sameValueNode.executeBoolean(trapResult, value);
     }
 
-    private PropertyDescriptor getOwnProperty(JSDynamicObject target, Object propertyKey) {
+    private @Nullable PropertyDescriptor getOwnProperty(JSDynamicObject target, Object propertyKey) {
         if (getOwnPropertyNode == null) {
             CompilerDirectives.transferToInterpreterAndInvalidate();
             getOwnPropertyNode = insert(JSGetOwnPropertyNode.create());

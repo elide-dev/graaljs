@@ -42,6 +42,8 @@ package com.oracle.truffle.js.runtime.builtins;
 
 import java.util.List;
 
+import org.jspecify.annotations.Nullable;
+
 import com.oracle.truffle.api.CompilerAsserts;
 import com.oracle.truffle.api.CompilerDirectives.TruffleBoundary;
 import com.oracle.truffle.api.nodes.Node;
@@ -78,7 +80,7 @@ public final class JSSlowArray extends JSAbstractArray {
 
     @TruffleBoundary
     @Override
-    public Object getOwnHelper(JSDynamicObject store, Object thisObj, long index, Node encapsulatingNode) {
+    public @Nullable Object getOwnHelper(JSDynamicObject store, Object thisObj, long index, @Nullable Node encapsulatingNode) {
         Object indexAsString = Strings.fromLong(index);
         if (JSOrdinary.INSTANCE.hasOwnProperty(store, indexAsString)) {
             return JSOrdinary.INSTANCE.getOwnHelper(store, thisObj, indexAsString, encapsulatingNode);
@@ -88,7 +90,7 @@ public final class JSSlowArray extends JSAbstractArray {
 
     @TruffleBoundary
     @Override
-    public boolean set(JSDynamicObject thisObj, long index, Object value, Object receiver, boolean isStrict, Node encapsulatingNode) {
+    public boolean set(JSDynamicObject thisObj, long index, Object value, Object receiver, boolean isStrict, @Nullable Node encapsulatingNode) {
         Object indexAsString = Strings.fromLong(index);
         if (JSOrdinary.INSTANCE.hasOwnProperty(thisObj, indexAsString)) {
             return ordinarySet(thisObj, indexAsString, value, receiver, isStrict, encapsulatingNode);
@@ -131,6 +133,7 @@ public final class JSSlowArray extends JSAbstractArray {
         long index = JSRuntime.toUInt32(name);
         if (index >= getLength(thisObj)) {
             PropertyDescriptor desc = getOwnProperty(thisObj, LENGTH);
+            assert desc != null;
             if (!desc.getWritable()) {
                 return DefinePropertyUtil.reject(doThrow, ARRAY_LENGTH_NOT_WRITABLE);
             }

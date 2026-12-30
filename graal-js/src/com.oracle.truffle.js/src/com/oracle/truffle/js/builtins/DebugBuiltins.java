@@ -45,6 +45,8 @@ import java.util.HashMap;
 import java.util.List;
 import java.util.Map;
 
+import org.jspecify.annotations.Nullable;
+
 import com.oracle.js.parser.ir.Module.ModuleRequest;
 import com.oracle.truffle.api.CompilerDirectives;
 import com.oracle.truffle.api.CompilerDirectives.TruffleBoundary;
@@ -169,7 +171,7 @@ public final class DebugBuiltins extends JSBuiltinsContainer.SwitchEnum<DebugBui
     }
 
     @Override
-    protected Object createNode(JSContext context, JSBuiltin builtin, boolean construct, boolean newTarget, Debug builtinEnum) {
+    protected @Nullable Object createNode(JSContext context, JSBuiltin builtin, boolean construct, boolean newTarget, Debug builtinEnum) {
         switch (builtinEnum) {
             case class_:
                 return DebugClassNodeGen.create(context, builtin, true, args().fixedArgs(1).createArgumentNodes(context));
@@ -404,7 +406,7 @@ public final class DebugBuiltins extends JSBuiltinsContainer.SwitchEnum<DebugBui
 
                 // must not invoke accessor functions here
                 Strings.builderAppend(sb, key);
-                if (desc.isDataDescriptor()) {
+                if (desc != null && desc.isDataDescriptor()) {
                     Object value = JSObject.get(object, key);
                     TruffleString valueStr;
                     if (value instanceof JSDynamicObject valueObj) {
@@ -596,7 +598,7 @@ public final class DebugBuiltins extends JSBuiltinsContainer.SwitchEnum<DebugBui
             JSModuleLoader moduleLoader = new JSModuleLoader() {
                 private final Map<TruffleString, JSModuleRecord> moduleMap = new HashMap<>();
 
-                private Source resolveModuleSource(@SuppressWarnings("unused") ScriptOrModule referencingModule, TruffleString specifier) {
+                private Source resolveModuleSource(TruffleString specifier) {
                     Object moduleEntry = JSObject.get(modulesSourceMap, specifier);
                     if (moduleEntry == Undefined.instance) {
                         throw Errors.createSyntaxError(String.format("Could not find imported module %s", specifier));
@@ -606,9 +608,9 @@ public final class DebugBuiltins extends JSBuiltinsContainer.SwitchEnum<DebugBui
                 }
 
                 @Override
-                public JSModuleRecord resolveImportedModule(ScriptOrModule referencingModule, ModuleRequest moduleRequest) {
+                public JSModuleRecord resolveImportedModule(@Nullable ScriptOrModule referencingModule, ModuleRequest moduleRequest) {
                     return moduleMap.computeIfAbsent(moduleRequest.specifier(),
-                                    (key) -> new JSModuleRecord(evaluator.envParseModule(realm, resolveModuleSource(referencingModule, key)), this));
+                                    (key) -> new JSModuleRecord(evaluator.envParseModule(realm, resolveModuleSource(key)), this));
                 }
             };
             AbstractModuleRecord module = moduleLoader.resolveImportedModule(null, ModuleRequest.create(name));

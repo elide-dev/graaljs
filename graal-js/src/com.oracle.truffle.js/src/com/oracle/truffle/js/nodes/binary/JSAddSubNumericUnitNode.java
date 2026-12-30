@@ -137,6 +137,6 @@ public abstract class JSAddSubNumericUnitNode extends JSUnaryNode implements Tru
 
     @Override
     protected JavaScriptNode copyUninitialized(Set<Class<? extends Tag>> materializedTags) {
-        return create(cloneUninitialized(getOperand(), materializedTags), isAddition, truncate);
+        return create(cloneUninitialized(getRequiredOperand(), materializedTags), isAddition, truncate);
     }
 }

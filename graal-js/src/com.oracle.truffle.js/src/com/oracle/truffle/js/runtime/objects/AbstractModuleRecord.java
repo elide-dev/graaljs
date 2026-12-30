@@ -47,6 +47,8 @@ import java.util.List;
 import java.util.Map;
 import java.util.Set;
 
+import org.jspecify.annotations.Nullable;
+
 import com.oracle.js.parser.ir.Module.ImportPhase;
 import com.oracle.truffle.api.CompilerAsserts;
 import com.oracle.truffle.api.CompilerDirectives.TruffleBoundary;
@@ -69,17 +71,17 @@ import com.oracle.truffle.js.runtime.util.Pair;
 public abstract class AbstractModuleRecord extends ScriptOrModule {
 
     /** Lazily initialized Module Namespace object ({@code [[Namespace]]}). */
-    private JSModuleNamespaceObject namespace;
+    private @Nullable JSModuleNamespaceObject namespace;
     /** Lazily initialized Deferred Module Namespace object ({@code [[DeferredNamespace]]}). */
-    private JSModuleNamespaceObject deferredNamespace;
+    private @Nullable JSModuleNamespaceObject deferredNamespace;
     /** Lazily initialized frame ({@code [[Environment]]}). */
-    private MaterializedFrame environment;
-    private FrameDescriptor frameDescriptor;
+    private @Nullable MaterializedFrame environment;
+    private @Nullable FrameDescriptor frameDescriptor;
 
     // [HostDefined]
-    private Object hostDefined;
+    private @Nullable Object hostDefined;
 
-    protected AbstractModuleRecord(JSContext context, Source source, Object hostDefined, FrameDescriptor frameDescriptor) {
+    protected AbstractModuleRecord(JSContext context, Source source, @Nullable Object hostDefined, @Nullable FrameDescriptor frameDescriptor) {
         super(context, source);
         this.frameDescriptor = frameDescriptor;
         this.hostDefined = hostDefined;
@@ -146,7 +148,7 @@ public abstract class AbstractModuleRecord extends ScriptOrModule {
 
     public abstract ExportResolution resolveExport(TruffleString exportName, Set<Pair<? extends AbstractModuleRecord, TruffleString>> resolveSet);
 
-    public final JSModuleNamespaceObject getModuleNamespaceOrNull(ImportPhase phase) {
+    public final @Nullable JSModuleNamespaceObject getModuleNamespaceOrNull(ImportPhase phase) {
         assert phase == ImportPhase.Evaluation || phase == ImportPhase.Defer : phase;
         return getModuleNamespaceOrNull(phase == ImportPhase.Defer);
     }
@@ -156,7 +158,7 @@ public abstract class AbstractModuleRecord extends ScriptOrModule {
         return getModuleNamespace(phase == ImportPhase.Defer);
     }
 
-    public final JSModuleNamespaceObject getModuleNamespaceOrNull(boolean deferred) {
+    public final @Nullable JSModuleNamespaceObject getModuleNamespaceOrNull(boolean deferred) {
         if (deferred) {
             return deferredNamespace;
         } else {
@@ -197,9 +199,9 @@ public abstract class AbstractModuleRecord extends ScriptOrModule {
      * Returns the error thrown during module evaluation, or {@code null} if evaluation has not
      * completed abruptly.
      */
-    public abstract Throwable getEvaluationError();
+    public abstract @Nullable Throwable getEvaluationError();
 
-    public final MaterializedFrame getEnvironment() {
+    public final @Nullable MaterializedFrame getEnvironment() {
         return environment;
     }
 
@@ -212,7 +214,7 @@ public abstract class AbstractModuleRecord extends ScriptOrModule {
         this.environment = null;
     }
 
-    public final FrameDescriptor getFrameDescriptor() {
+    public final @Nullable FrameDescriptor getFrameDescriptor() {
         MaterializedFrame moduleEnvironment = environment;
         return moduleEnvironment != null ? moduleEnvironment.getFrameDescriptor() : frameDescriptor;
     }
@@ -221,7 +223,7 @@ public abstract class AbstractModuleRecord extends ScriptOrModule {
         this.frameDescriptor = frameDescriptor;
     }
 
-    public final Object getHostDefined() {
+    public final @Nullable Object getHostDefined() {
         return this.hostDefined;
     }
 

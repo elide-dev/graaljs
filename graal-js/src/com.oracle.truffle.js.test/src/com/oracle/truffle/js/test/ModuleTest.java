@@ -144,6 +144,24 @@ public class ModuleTest {
     }
 
     @Test
+    public void testFailedAsyncCycleDependency() {
+        Map<String, String> modules = Map.of(
+                        "root.mjs", "import './member.mjs'; await Promise.reject(globalThis.failure);",
+                        "member.mjs", "import './root.mjs';",
+                        "consumer.mjs", "import './member.mjs';");
+        try (Context context = JSTest.newContextBuilder().allowIO(IOAccess.newBuilder().fileSystem(new MockFileSystem(modules)).build()).build()) {
+            context.eval("js", """
+                            globalThis.failure = new Error('failed cycle');
+                            globalThis.rejections = [];
+                            import('./root.mjs').catch(error => rejections.push(error));
+                            """);
+            // The member itself completed, but its cycle root rejected during async evaluation.
+            context.eval("js", "import('./consumer.mjs').catch(error => rejections.push(error));");
+            assertTrue(context.eval("js", "rejections.length === 2 && rejections.every(error => error === failure)").asBoolean());
+        }
+    }
+
+    @Test
     public void testReadModuleImportBinding() {
         Map<String, String> modules = Map.of(
                         "module1.mjs", """

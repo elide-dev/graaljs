@@ -40,6 +40,9 @@
  */
 package com.oracle.truffle.js.test.builtins;
 
+import static org.hamcrest.CoreMatchers.startsWith;
+import static org.hamcrest.MatcherAssert.assertThat;
+
 import org.graalvm.polyglot.Context;
 import org.graalvm.polyglot.PolyglotException;
 import org.graalvm.polyglot.Value;
@@ -59,7 +62,7 @@ public class IteratorFunctionBuiltinsTest {
                 context.eval(JavaScriptLanguage.ID, "new Iterator()");
                 Assert.fail("No exception thrown");
             } catch (PolyglotException e) {
-                Assert.assertTrue(e.getMessage().startsWith("TypeError: "));
+                assertThat(e.getMessage(), startsWith("TypeError: "));
             }
 
             Value result = context.eval(JavaScriptLanguage.ID, "new (class x extends Iterator{})()");

@@ -42,6 +42,9 @@
 package com.oracle.js.parser.ir;
 
 import java.util.List;
+import java.util.Objects;
+
+import org.jspecify.annotations.Nullable;
 
 import com.oracle.js.parser.ParserStrings;
 import com.oracle.js.parser.ir.visitor.NodeVisitor;
@@ -52,11 +55,11 @@ import com.oracle.truffle.api.strings.TruffleString;
  * IR representation for class definitions.
  */
 public class ClassNode extends LexicalContextExpression implements LexicalContextScope {
-    private final IdentNode ident;
-    private final Expression classHeritage;
+    private final @Nullable IdentNode ident;
+    private final @Nullable Expression classHeritage;
     private final ClassElement constructor;
     private final List<ClassElement> classElements;
-    private final List<Expression> classDecorators;
+    private final @Nullable List<Expression> classDecorators;
     private final Scope scope;
     private final int staticElementCount;
     private final boolean hasPrivateMethods;
@@ -72,7 +75,7 @@ public class ClassNode extends LexicalContextExpression implements LexicalContex
      * @param token token
      * @param finish finish
      */
-    public ClassNode(long token, int finish, IdentNode ident, Expression classHeritage, ClassElement constructor, List<ClassElement> classElements, List<Expression> classDecorators,
+    public ClassNode(long token, int finish, @Nullable IdentNode ident, @Nullable Expression classHeritage, ClassElement constructor, List<ClassElement> classElements, @Nullable List<Expression> classDecorators,
                     Scope scope, int staticElementCount, boolean hasPrivateMethods, boolean hasPrivateInstanceMethods, boolean hasInstanceFieldsOrAccessors, boolean hasClassElementDecorators) {
         super(token, finish);
         this.ident = ident;
@@ -90,8 +93,8 @@ public class ClassNode extends LexicalContextExpression implements LexicalContex
         assert scope.isClosed() : scope;
     }
 
-    private ClassNode(final ClassNode classNode, final IdentNode ident, final Expression classHeritage, final ClassElement constructor, final List<ClassElement> classElements,
-                    final List<Expression> classDecorators) {
+    private ClassNode(final ClassNode classNode, final @Nullable IdentNode ident, final @Nullable Expression classHeritage, final ClassElement constructor, final List<ClassElement> classElements,
+                    final @Nullable List<Expression> classDecorators) {
         super(classNode);
         this.ident = ident;
         this.classHeritage = classHeritage;
@@ -119,11 +122,11 @@ public class ClassNode extends LexicalContextExpression implements LexicalContex
     /**
      * Class identifier. Optional.
      */
-    public IdentNode getIdent() {
+    public @Nullable IdentNode getIdent() {
         return ident;
     }
 
-    private ClassNode setIdent(final IdentNode ident) {
+    private ClassNode setIdent(final @Nullable IdentNode ident) {
         if (this.ident == ident) {
             return this;
         }
@@ -133,11 +136,11 @@ public class ClassNode extends LexicalContextExpression implements LexicalContex
     /**
      * The expression of the {@code extends} clause. Optional.
      */
-    public Expression getClassHeritage() {
+    public @Nullable Expression getClassHeritage() {
         return classHeritage;
     }
 
-    private ClassNode setClassHeritage(final Expression classHeritage) {
+    private ClassNode setClassHeritage(final @Nullable Expression classHeritage) {
         if (this.classHeritage == classHeritage) {
             return this;
         }
@@ -175,11 +178,11 @@ public class ClassNode extends LexicalContextExpression implements LexicalContex
     /**
      * Decorators.
      */
-    public List<Expression> getDecorators() {
+    public @Nullable List<Expression> getDecorators() {
         return classDecorators;
     }
 
-    public ClassNode setDecorators(final List<Expression> decorators) {
+    public ClassNode setDecorators(final @Nullable List<Expression> decorators) {
         if (this.classDecorators == decorators) {
             return this;
         }
@@ -191,7 +194,7 @@ public class ClassNode extends LexicalContextExpression implements LexicalContex
         if (visitor.enterClassNode(this)) {
             IdentNode newIdent = ident == null ? null : (IdentNode) ident.accept(visitor);
             Expression newClassHeritage = classHeritage == null ? null : (Expression) classHeritage.accept(visitor);
-            ClassElement newConstructor = constructor == null ? null : (ClassElement) constructor.accept(visitor);
+            ClassElement newConstructor = (ClassElement) constructor.accept(visitor);
             List<ClassElement> newClassElements = Node.accept(visitor, classElements);
             List<Expression> newDecorators = classDecorators == null ? null : Node.accept(visitor, classDecorators);
             return visitor.leaveClassNode(setIdent(newIdent).setClassHeritage(newClassHeritage).setConstructor(newConstructor).setClassElements(newClassElements).setDecorators(newDecorators));
@@ -211,7 +214,7 @@ public class ClassNode extends LexicalContextExpression implements LexicalContex
     }
 
     public Scope getClassHeadScope() {
-        return scope.isClassBodyScope() ? scope.getParent() : scope;
+        return scope.isClassBodyScope() ? Objects.requireNonNull(scope.getParent()) : scope;
     }
 
     public boolean hasInstanceFieldsOrAccessors() {

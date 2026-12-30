@@ -42,6 +42,8 @@ package com.oracle.truffle.js.runtime.interop;
 
 import java.util.OptionalInt;
 
+import org.jspecify.annotations.Nullable;
+
 import com.oracle.truffle.api.CompilerAsserts;
 import com.oracle.truffle.api.CompilerDirectives;
 import com.oracle.truffle.api.CompilerDirectives.TruffleBoundary;
@@ -92,12 +94,12 @@ public final class ScopeVariables implements TruffleObject {
     public static final TruffleString RECEIVER_MEMBER = Strings.THIS;
     static final int LIMIT = 4;
 
-    final Frame frame;
+    final @Nullable Frame frame;
     final boolean nodeEnter;
     /** BlockScopeNode or RootNode. */
     final Node blockOrRoot;
-    final Frame functionFrame;
-    private ScopeMembers members;
+    final @Nullable Frame functionFrame;
+    private @Nullable ScopeMembers members;
 
     /**
      * @param frame Block scope or function frame
@@ -105,7 +107,8 @@ public final class ScopeVariables implements TruffleObject {
      * @param blockOrRoot BlockScopeNode or FunctionRootNode
      * @param functionFrame Optional function frame not accessible via parent chain
      */
-    private ScopeVariables(Frame frame, boolean nodeEnter, Node blockOrRoot, Frame functionFrame) {
+    private ScopeVariables(@Nullable Frame frame, boolean nodeEnter, @Nullable Node blockOrRoot, @Nullable Frame functionFrame) {
+        assert blockOrRoot != null;
         assert isBlockScopeOrRootNode(blockOrRoot);
         this.frame = frame;
         this.nodeEnter = nodeEnter;
@@ -117,7 +120,7 @@ public final class ScopeVariables implements TruffleObject {
         return blockOrRoot instanceof BlockScopeNode || blockOrRoot instanceof RootNode;
     }
 
-    public static ScopeVariables create(Frame frame, boolean nodeEnter, Node blockOrRoot, Frame functionFrame) {
+    public static ScopeVariables create(@Nullable Frame frame, boolean nodeEnter, Node blockOrRoot, @Nullable Frame functionFrame) {
         return new ScopeVariables(frame, nodeEnter, blockOrRoot, functionFrame);
     }
 
@@ -247,7 +250,8 @@ public final class ScopeVariables implements TruffleObject {
     }
 
     @TruffleBoundary
-    private Frame getParentFrame() {
+    private @Nullable Frame getParentFrame() {
+        assert frame != null;
         OptionalInt parentSlot = JSFrameUtil.findOptionalFrameSlotIndex(frame.getFrameDescriptor(), ScopeFrameNode.PARENT_SCOPE_IDENTIFIER);
         if (parentSlot.isPresent()) {
             Object parent = frame.getObject(parentSlot.getAsInt());
@@ -334,8 +338,8 @@ public final class ScopeVariables implements TruffleObject {
             return doRead(receiver, member, readNode, resolvedSlot);
         }
 
-        private static Object doRead(ScopeVariables receiver, String member, JavaScriptNode readNode, ResolvedSlot resolvedSlot) throws UnknownIdentifierException {
-            if (readNode == null) {
+        private static Object doRead(ScopeVariables receiver, String member, @Nullable JavaScriptNode readNode, @Nullable ResolvedSlot resolvedSlot) throws UnknownIdentifierException {
+            if (readNode == null || resolvedSlot == null) {
                 throw UnknownIdentifierException.create(member);
             }
             Frame frame = resolvedSlot.isFunctionFrame() ? receiver.functionFrame : receiver.frame;
@@ -369,9 +373,9 @@ public final class ScopeVariables implements TruffleObject {
             doWrite(receiver, member, value, writeNode, resolvedSlot, importNode);
         }
 
-        private static void doWrite(ScopeVariables receiver, String member, Object value, WriteNode writeNode, ResolvedSlot resolvedSlot, ImportValueNode importNode)
+        private static void doWrite(ScopeVariables receiver, String member, Object value, @Nullable WriteNode writeNode, @Nullable ResolvedSlot resolvedSlot, ImportValueNode importNode)
                         throws UnknownIdentifierException {
-            if (writeNode == null) {
+            if (writeNode == null || resolvedSlot == null) {
                 throw UnknownIdentifierException.create(member);
             }
             Frame frame = resolvedSlot.isFunctionFrame() ? receiver.functionFrame : receiver.frame;
@@ -430,9 +434,9 @@ public final class ScopeVariables implements TruffleObject {
         final int slot;
         final int frameLevel;
         final int scopeLevel;
-        final FrameDescriptor descriptor;
+        final @Nullable FrameDescriptor descriptor;
 
-        ResolvedSlot(int slot, int frameLevel, int scopeLevel, FrameDescriptor descriptor) {
+        ResolvedSlot(int slot, int frameLevel, int scopeLevel, @Nullable FrameDescriptor descriptor) {
             this.slot = slot;
             this.frameLevel = frameLevel;
             this.scopeLevel = scopeLevel;
@@ -447,14 +451,16 @@ public final class ScopeVariables implements TruffleObject {
             if (!hasSlot()) {
                 return JSConstantNode.createUndefined();
             }
+            assert descriptor != null;
             ScopeFrameNode scopeFrameNode = createScopeFrameNode();
             return JSReadFrameSlotNode.create(JSFrameSlot.fromIndexedFrameSlot(descriptor, slot), scopeFrameNode, JSFrameUtil.hasTemporalDeadZone(descriptor, slot));
         }
 
-        WriteNode createWriteNode() {
+        @Nullable WriteNode createWriteNode() {
             if (!hasSlot()) {
                 return null;
             }
+            assert descriptor != null;
             ScopeFrameNode scopeFrameNode = createScopeFrameNode();
             return JSWriteFrameSlotNode.create(JSFrameSlot.fromIndexedFrameSlot(descriptor, slot), scopeFrameNode, null, JSFrameUtil.hasTemporalDeadZone(descriptor, slot));
         }
@@ -467,7 +473,7 @@ public final class ScopeVariables implements TruffleObject {
         }
 
         boolean isModifiable() {
-            return hasSlot() && !JSFrameUtil.isConst(descriptor, slot) && !JSFrameUtil.isThisSlot(descriptor, slot) && !JSFrameUtil.isImportBinding(descriptor, slot);
+            return hasSlot() && descriptor != null && !JSFrameUtil.isConst(descriptor, slot) && !JSFrameUtil.isThisSlot(descriptor, slot) && !JSFrameUtil.isImportBinding(descriptor, slot);
         }
 
         boolean hasSlot() {
@@ -481,6 +487,7 @@ public final class ScopeVariables implements TruffleObject {
         @Override
         public String toString() {
             if (hasSlot()) {
+                assert descriptor != null;
                 return getClass().getSimpleName() + "(" + String.valueOf(descriptor.getSlotName(slot)) + ", #" + slot + ", " + frameLevel + "/" + scopeLevel + ")";
             }
             return super.toString();
@@ -501,9 +508,10 @@ public final class ScopeVariables implements TruffleObject {
 
             class EvalRead extends JavaScriptNode {
                 @Child JavaScriptNode getDynamicScope = readDynamicScope;
-                @Child DynamicObject.GetNode getNode;
+                @Child DynamicObject.@Nullable GetNode getNode;
 
                 @Override
+                @SuppressWarnings("TruffleChildWriteWithoutInsert") // Cached children are inserted above. Uncached nodes have no parent.
                 public Object execute(VirtualFrame frame) {
                     JSDynamicObject scope = (JSDynamicObject) getDynamicScope.execute(frame);
                     if (!JSRuntime.isObject(scope)) {
@@ -531,7 +539,7 @@ public final class ScopeVariables implements TruffleObject {
 
             class EvalWrite extends JavaScriptNode implements WriteNode {
                 @Child JavaScriptNode getDynamicScope = readDynamicScope;
-                @Child DynamicObject.PutNode putNode;
+                @Child DynamicObject.@Nullable PutNode putNode;
 
                 @Override
                 public Object execute(VirtualFrame frame) {
@@ -539,6 +547,7 @@ public final class ScopeVariables implements TruffleObject {
                 }
 
                 @Override
+                @SuppressWarnings("TruffleChildWriteWithoutInsert") // Cached children are inserted above. Uncached nodes have no parent.
                 public void executeWrite(VirtualFrame frame, Object value) {
                     JSDynamicObject scope = (JSDynamicObject) getDynamicScope.execute(frame);
                     if (!JSRuntime.isObject(scope)) {
@@ -554,11 +563,11 @@ public final class ScopeVariables implements TruffleObject {
                         }
                         putNode = put;
                     }
-                    Properties.putIfPresent(putNode, scope, key, value);
+                    Properties.putIfPresent(put, scope, key, value);
                 }
 
                 @Override
-                public JavaScriptNode getRhs() {
+                public @Nullable JavaScriptNode getRhs() {
                     return null;
                 }
             }
@@ -580,7 +589,7 @@ public final class ScopeVariables implements TruffleObject {
         }
     }
 
-    static ResolvedSlot findSlot(String memberString, ScopeVariables receiver) {
+    static @Nullable ResolvedSlot findSlot(String memberString, ScopeVariables receiver) {
         CompilerAsserts.neverPartOfCompilation();
         TruffleString member = Strings.fromJavaString(memberString);
         if (receiver.frame == null) {
@@ -588,12 +597,12 @@ public final class ScopeVariables implements TruffleObject {
         }
 
         class SlotVisitor {
-            Node descNode = receiver.blockOrRoot;
+            @Nullable Node descNode = receiver.blockOrRoot;
             int parentSlot = -1;
             int frameLevel = 0;
             int scopeLevel = 0;
 
-            public ResolvedSlot accept(FrameDescriptor frameDescriptor, int slot, Frame targetFrame) {
+            public @Nullable ResolvedSlot accept(FrameDescriptor frameDescriptor, int slot, Frame targetFrame) {
                 assert targetFrame.getFrameDescriptor() == frameDescriptor;
                 int effectiveScopeLevel = scopeLevel;
                 if (targetFrame == receiver.functionFrame) {
@@ -716,7 +725,7 @@ public final class ScopeVariables implements TruffleObject {
         return null; // Not found
     }
 
-    private static ResolvedSlot findSlotWithoutFrame(TruffleString member, Node blockOrRootNode) {
+    private static @Nullable ResolvedSlot findSlotWithoutFrame(TruffleString member, Node blockOrRootNode) {
         CompilerAsserts.neverPartOfCompilation();
         Node descNode = blockOrRootNode;
         while (descNode != null) {
@@ -742,7 +751,7 @@ public final class ScopeVariables implements TruffleObject {
     }
 
     @TruffleBoundary
-    static JavaScriptNode findReadNode(ResolvedSlot slot) {
+    static @Nullable JavaScriptNode findReadNode(@Nullable ResolvedSlot slot) {
         if (slot != null) {
             return slot.createReadNode();
         } else {
@@ -751,7 +760,7 @@ public final class ScopeVariables implements TruffleObject {
     }
 
     @TruffleBoundary
-    static WriteNode findWriteNode(ResolvedSlot slot) {
+    static @Nullable WriteNode findWriteNode(@Nullable ResolvedSlot slot) {
         if (slot != null && slot.isModifiable()) {
             return slot.createWriteNode();
         } else {
@@ -789,9 +798,9 @@ public final class ScopeVariables implements TruffleObject {
     }
 
     static final class ReadThisNode extends JavaScriptNode {
-        @Child JavaScriptNode readThis;
+        @Child @Nullable JavaScriptNode readThis;
 
-        ReadThisNode(JavaScriptNode readThis) {
+        ReadThisNode(@Nullable JavaScriptNode readThis) {
             this.readThis = readThis;
         }
 

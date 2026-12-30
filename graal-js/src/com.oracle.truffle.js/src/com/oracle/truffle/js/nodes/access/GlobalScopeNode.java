@@ -42,11 +42,13 @@ package com.oracle.truffle.js.nodes.access;
 
 import java.util.Set;
 
+import com.oracle.truffle.api.dsl.Bind;
 import com.oracle.truffle.api.dsl.Cached;
 import com.oracle.truffle.api.dsl.Executed;
 import com.oracle.truffle.api.dsl.Specialization;
 import com.oracle.truffle.api.frame.VirtualFrame;
 import com.oracle.truffle.api.instrumentation.Tag;
+import com.oracle.truffle.api.nodes.Node;
 import com.oracle.truffle.api.object.Property;
 import com.oracle.truffle.api.object.Shape;
 import com.oracle.truffle.api.profiles.InlinedBranchProfile;
@@ -108,9 +110,10 @@ abstract class GlobalScopeTDZCheckNode extends GlobalScopeNode {
     @Specialization(replaces = "doCached")
     final Object doUncached(Object scope,
                     @Cached("create(varName, context)") PropertyGetNode getNode,
-                    @Cached InlinedBranchProfile deadBranch) {
+                    @Cached InlinedBranchProfile deadBranch,
+                    @Bind Node profileTarget) {
         if (getNode.getValue(scope) == Dead.instance()) {
-            deadBranch.enter(this);
+            deadBranch.enter(profileTarget);
             throw Errors.createReferenceErrorNotDefined(varName, this);
         }
         return scope;

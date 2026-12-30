@@ -43,6 +43,8 @@ package com.oracle.truffle.js.runtime.objects;
 import java.util.Collections;
 import java.util.List;
 
+import org.jspecify.annotations.Nullable;
+
 import com.oracle.truffle.api.CompilerDirectives.TruffleBoundary;
 import com.oracle.truffle.api.interop.InteropLibrary;
 import com.oracle.truffle.api.library.ExportLibrary;
@@ -136,28 +138,28 @@ public final class Nullish extends JSDynamicObject {
 
     @TruffleBoundary
     @Override
-    public Object getOwnHelper(Object thisObj, Object name, Node encapsulatingNode) {
+    public @Nullable Object getOwnHelper(Object thisObj, Object name, @Nullable Node encapsulatingNode) {
         throw cannotDoPropertyOf("get", name, thisObj);
     }
 
     @TruffleBoundary
     @Override
-    public Object getOwnHelper(Object thisObj, long index, Node encapsulatingNode) {
+    public @Nullable Object getOwnHelper(Object thisObj, long index, @Nullable Node encapsulatingNode) {
         throw cannotDoPropertyOf("get", index, thisObj);
     }
 
     @Override
-    public Object getMethodHelper(Object thisObj, Object name, Node encapsulatingNode) {
+    public @Nullable Object getMethodHelper(Object thisObj, Object name, @Nullable Node encapsulatingNode) {
         return getHelper(thisObj, name, encapsulatingNode);
     }
 
     @Override
-    public Object getHelper(Object thisObj, Object name, Node encapsulatingNode) {
+    public @Nullable Object getHelper(Object thisObj, Object name, @Nullable Node encapsulatingNode) {
         return getOwnHelper(thisObj, name, encapsulatingNode);
     }
 
     @Override
-    public Object getHelper(Object thisObj, long index, Node encapsulatingNode) {
+    public @Nullable Object getHelper(Object thisObj, long index, @Nullable Node encapsulatingNode) {
         return getOwnHelper(thisObj, index, encapsulatingNode);
     }
 
@@ -183,13 +185,13 @@ public final class Nullish extends JSDynamicObject {
 
     @TruffleBoundary
     @Override
-    public boolean set(Object key, Object value, Object receiver, boolean isStrict, Node encapsulatingNode) {
+    public boolean set(Object key, Object value, Object receiver, boolean isStrict, @Nullable Node encapsulatingNode) {
         throw cannotDoPropertyOf("set", key, this);
     }
 
     @TruffleBoundary
     @Override
-    public boolean set(long index, Object value, Object receiver, boolean isStrict, Node encapsulatingNode) {
+    public boolean set(long index, Object value, Object receiver, boolean isStrict, @Nullable Node encapsulatingNode) {
         throw cannotDoPropertyOf("set", index, this);
     }
 
@@ -254,7 +256,7 @@ public final class Nullish extends JSDynamicObject {
     }
 
     @Override
-    public PropertyDescriptor getOwnProperty(Object propertyKey) {
+    public @Nullable PropertyDescriptor getOwnProperty(Object propertyKey) {
         throw Errors.createTypeErrorNotAnObject(this);
     }
 

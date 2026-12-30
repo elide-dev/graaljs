@@ -44,6 +44,7 @@ import java.util.Locale;
 
 import org.graalvm.shadowed.com.ibm.icu.text.BreakIterator;
 import org.graalvm.shadowed.com.ibm.icu.util.ULocale;
+import org.jspecify.annotations.Nullable;
 
 import com.oracle.truffle.api.CompilerDirectives.TruffleBoundary;
 import com.oracle.truffle.api.object.Shape;
@@ -172,7 +173,7 @@ public final class JSSegmenter extends JSNonProxy implements JSConstructorFactor
     }
 
     @Override
-    public Shape makeInitialShape(JSContext ctx, JSDynamicObject prototype) {
+    public Shape makeInitialShape(JSContext ctx, @Nullable JSDynamicObject prototype) {
         return JSObjectUtil.getProtoChildShape(prototype, INSTANCE, ctx);
     }
 
@@ -238,13 +239,14 @@ public final class JSSegmenter extends JSNonProxy implements JSConstructorFactor
     }
 
     public static class InternalState {
-        private String locale;
-        private Locale javaLocale;
+        private @Nullable String locale;
+        private @Nullable Locale javaLocale;
 
         Granularity granularity = Granularity.GRAPHEME;
 
         JSObject toResolvedOptionsObject(JSContext context, JSRealm realm) {
             JSObject result = JSOrdinary.create(context, realm);
+            assert locale != null;
             JSObjectUtil.putDataProperty(result, IntlUtil.KEY_LOCALE, Strings.fromJavaString(locale), JSAttributes.getDefault());
             JSObjectUtil.putDataProperty(result, IntlUtil.KEY_GRANULARITY, Strings.fromJavaString(granularity.getName()), JSAttributes.getDefault());
             return result;

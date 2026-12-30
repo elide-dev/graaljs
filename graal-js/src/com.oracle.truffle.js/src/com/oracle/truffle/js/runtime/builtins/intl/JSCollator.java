@@ -49,6 +49,7 @@ import java.util.Objects;
 import org.graalvm.shadowed.com.ibm.icu.text.Collator;
 import org.graalvm.shadowed.com.ibm.icu.text.RuleBasedCollator;
 import org.graalvm.shadowed.com.ibm.icu.util.ULocale;
+import org.jspecify.annotations.Nullable;
 
 import com.oracle.truffle.api.CompilerAsserts;
 import com.oracle.truffle.api.CompilerDirectives.TruffleBoundary;
@@ -231,7 +232,7 @@ public final class JSCollator extends JSNonProxy implements JSConstructorFactory
     }
 
     @Override
-    public Shape makeInitialShape(JSContext ctx, JSDynamicObject prototype) {
+    public Shape makeInitialShape(JSContext ctx, @Nullable JSDynamicObject prototype) {
         Shape initialShape = JSObjectUtil.getProtoChildShape(prototype, INSTANCE, ctx);
         return initialShape;
     }
@@ -260,6 +261,7 @@ public final class JSCollator extends JSNonProxy implements JSConstructorFactory
     @TruffleBoundary
     public static int compare(JSCollatorObject collatorObj, String one, String two) {
         Collator collator = collatorObj.getInternalState().collator;
+        assert collator != null;
         return collator.compare(normalize(one), normalize(two));
     }
 
@@ -271,11 +273,11 @@ public final class JSCollator extends JSNonProxy implements JSConstructorFactory
     public static class InternalState {
 
         private boolean initializedCollator = false;
-        private Collator collator;
+        private @Nullable Collator collator;
 
-        private JSDynamicObject boundCompareFunction = null;
+        private @Nullable JSDynamicObject boundCompareFunction;
 
-        private String locale;
+        private @Nullable String locale;
         private String usage = IntlUtil.SORT;
         private String sensitivity = IntlUtil.VARIANT;
         private String collation = IntlUtil.DEFAULT;
@@ -285,6 +287,7 @@ public final class JSCollator extends JSNonProxy implements JSConstructorFactory
 
         JSObject toResolvedOptionsObject(JSContext context, JSRealm realm) {
             JSObject result = JSOrdinary.create(context, realm);
+            assert locale != null;
             JSObjectUtil.putDataProperty(result, IntlUtil.KEY_LOCALE, Strings.fromJavaString(locale), JSAttributes.getDefault());
             JSObjectUtil.putDataProperty(result, IntlUtil.KEY_USAGE, Strings.fromJavaString(usage), JSAttributes.getDefault());
             JSObjectUtil.putDataProperty(result, IntlUtil.KEY_SENSITIVITY, Strings.fromJavaString(sensitivity), JSAttributes.getDefault());
@@ -299,7 +302,7 @@ public final class JSCollator extends JSNonProxy implements JSConstructorFactory
             return initializedCollator;
         }
 
-        public JSDynamicObject getBoundCompareFunction() {
+        public @Nullable JSDynamicObject getBoundCompareFunction() {
             return boundCompareFunction;
         }
 

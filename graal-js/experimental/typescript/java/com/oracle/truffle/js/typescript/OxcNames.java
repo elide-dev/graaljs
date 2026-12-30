@@ -2,6 +2,8 @@ package com.oracle.truffle.js.typescript;
 
 import static com.oracle.truffle.js.typescript.TypeScript.require;
 
+import org.jspecify.annotations.Nullable;
+
 import com.oracle.truffle.api.strings.TruffleString;
 import com.oracle.truffle.js.runtime.Strings;
 
@@ -15,8 +17,8 @@ final class OxcNames {
     private static final int TEMP = SLOTS;
     // Reject equal-length misses cheaply even when the source and cached names share prefixes.
     private final int[] hashes = new int[SLOTS + 1];
-    private final String[] names = new String[SLOTS + 1];
-    private final TruffleString[] values = new TruffleString[SLOTS + 1];
+    private final @Nullable String[] names = new String[SLOTS + 1];
+    private final @Nullable TruffleString[] values = new TruffleString[SLOTS + 1];
 
     int intern(OxcScript script, int start, int end, long ident) {
         String source = script.text;
@@ -38,7 +40,7 @@ final class OxcNames {
 
     // Oxc's hash selects two adjacent slots. Only an exact UTF-16 match can
     // reuse a name, including when Oxc supplies a zero hash or hashes collide.
-    private int intern(String source, int start, int end, int hash, TruffleString decoded) {
+    private int intern(String source, int start, int end, int hash, @Nullable TruffleString decoded) {
         require(start >= 0 && start < end && end <= source.length());
         int length = end - start;
         int slot = TEMP;
@@ -67,11 +69,11 @@ final class OxcNames {
         return slot;
     }
 
-    String spelling(int slot) {
+    @Nullable String spelling(int slot) {
         return names[slot];
     }
 
-    TruffleString value(int slot) {
+    @Nullable TruffleString value(int slot) {
         return values[slot];
     }
 

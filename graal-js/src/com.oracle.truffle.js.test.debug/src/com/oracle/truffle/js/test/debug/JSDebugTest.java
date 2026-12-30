@@ -55,6 +55,7 @@ import java.util.Arrays;
 import java.util.LinkedHashMap;
 import java.util.List;
 import java.util.Map;
+import java.util.Objects;
 import java.util.stream.Collectors;
 
 import org.graalvm.polyglot.Context;
@@ -1166,7 +1167,7 @@ public class JSDebugTest {
                     frame.eval("gc = 3");
                     Assert.fail("Expected const assignment to fail");
                 } catch (DebugException ex) {
-                    assertTrue(ex.getMessage(), ex.getMessage().contains("Assignment to constant variable") || ex.getMessage().contains("const"));
+                    assertTrue(ex.getMessage(), Objects.requireNonNull(ex.getMessage()).contains("Assignment to constant variable") || ex.getMessage().contains("const"));
                 }
                 assertEquals(2, frame.eval("gc").asInt());
 

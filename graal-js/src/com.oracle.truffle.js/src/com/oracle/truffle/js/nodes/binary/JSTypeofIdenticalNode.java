@@ -43,12 +43,15 @@ package com.oracle.truffle.js.nodes.binary;
 import java.util.Locale;
 import java.util.Set;
 
+import org.jspecify.annotations.Nullable;
+
 import com.oracle.js.parser.ParserException;
 import com.oracle.js.parser.TokenType;
 import com.oracle.js.parser.ir.BinaryNode;
 import com.oracle.js.parser.ir.Expression;
 import com.oracle.js.parser.ir.LiteralNode;
 import com.oracle.js.parser.ir.UnaryNode;
+import com.oracle.truffle.api.CompilerDirectives.TruffleBoundary;
 import com.oracle.truffle.api.HostCompilerDirectives.InliningCutoff;
 import com.oracle.truffle.api.dsl.Cached;
 import com.oracle.truffle.api.dsl.ImportStatic;
@@ -123,7 +126,7 @@ public abstract class JSTypeofIdenticalNode extends JSUnaryNode {
 
     @NeverDefault
     public static JSTypeofIdenticalNode create(JavaScriptNode childNode, JSConstantStringNode constStringNode) {
-        return create(childNode, (TruffleString) constStringNode.execute(null));
+        return create(childNode, (TruffleString) constStringNode.getValue());
     }
 
     @NeverDefault
@@ -167,6 +170,7 @@ public abstract class JSTypeofIdenticalNode extends JSUnaryNode {
         }
     }
 
+    @TruffleBoundary
     @Override
     public InstrumentableNode materializeInstrumentableNodes(Set<Class<? extends Tag>> materializedTags) {
         if (materializedTags.contains(BinaryOperationTag.class) || materializedTags.contains(UnaryOperationTag.class) || materializedTags.contains(LiteralTag.class)) {
@@ -175,7 +179,7 @@ public abstract class JSTypeofIdenticalNode extends JSUnaryNode {
                 info = new Object[]{Strings.fromJavaString(type.name().toLowerCase(Locale.ROOT)), true, true};
             }
             JavaScriptNode lhs = JSConstantNode.create(info[0]);
-            JavaScriptNode rhs = TypeOfNode.create(cloneUninitialized(getOperand(), materializedTags));
+            JavaScriptNode rhs = TypeOfNode.create(cloneUninitialized(getRequiredOperand(), materializedTags));
             if ((Boolean) info[2]) {
                 JavaScriptNode tmp = lhs;
                 lhs = rhs;
@@ -191,24 +195,27 @@ public abstract class JSTypeofIdenticalNode extends JSUnaryNode {
         }
     }
 
-    private JavaScriptLanguage getLanguageSafe() {
+    private @Nullable JavaScriptLanguage getLanguageSafe() {
+        if (getRootNode() == null) {
+            return null;
+        }
         try {
             JavaScriptLanguage language = getRootNode().getLanguage(JavaScriptLanguage.class);
             if (language == null) {
                 language = getLanguage();
             }
             return language;
-        } catch (Throwable e) {
+        } catch (IllegalStateException | AssertionError e) {
             return null;
         }
     }
 
-    private Object[] parseMaterializationInfo() {
+    private Object @Nullable [] parseMaterializationInfo() {
         TruffleString literal;
         boolean identity;
         boolean typeofAsLeftOperand;
         JavaScriptLanguage language = getLanguageSafe();
-        if (language == null) {
+        if (language == null || getSourceSection() == null) {
             return null;
         }
         JSContext context = language.getJSContext();
@@ -379,6 +386,6 @@ public abstract class JSTypeofIdenticalNode extends JSUnaryNode {
 
     @Override
     protected JavaScriptNode copyUninitialized(Set<Class<? extends Tag>> materializedTags) {
-        return JSTypeofIdenticalNodeGen.create(cloneUninitialized(getOperand(), materializedTags), type);
+        return JSTypeofIdenticalNodeGen.create(cloneUninitializedOptional(getOperand(), materializedTags), type);
     }
 }

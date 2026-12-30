@@ -119,9 +119,7 @@ final class ArrayCopy {
         Object[] copyArray = new Object[array.length];
         for (int i = arrayOffset; i < arrayOffset + usedLength; i++) {
             int intValue = array[i];
-            if (intValue == HolesIntArray.HOLE_VALUE) {
-                copyArray[i] = null;
-            } else {
+            if (intValue != HolesIntArray.HOLE_VALUE) {
                 copyArray[i] = intValue;
             }
         }
@@ -148,9 +146,7 @@ final class ArrayCopy {
         Object[] copyArray = new Object[array.length];
         for (int i = arrayOffset; i < arrayOffset + usedLength; i++) {
             double value = array[i];
-            if (HolesDoubleArray.isHoleValue(value)) {
-                copyArray[i] = null;
-            } else {
+            if (!HolesDoubleArray.isHoleValue(value)) {
                 copyArray[i] = value;
             }
         }

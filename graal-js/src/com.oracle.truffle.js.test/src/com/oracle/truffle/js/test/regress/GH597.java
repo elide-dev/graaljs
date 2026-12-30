@@ -59,6 +59,7 @@ import java.nio.file.Paths;
 import java.nio.file.attribute.FileAttribute;
 import java.util.HashMap;
 import java.util.Map;
+import java.util.Objects;
 import java.util.Set;
 import java.util.concurrent.CompletableFuture;
 import java.util.function.Consumer;
@@ -97,7 +98,7 @@ public class GH597 {
                 javaPromise.join();
                 assert false;
             } catch (Throwable t) {
-                Assert.assertEquals("TypeError: Unsupported file extension: 'file:/no-ext-esm-module'", t.getCause().getMessage());
+                Assert.assertEquals("TypeError: Unsupported file extension: 'file:/no-ext-esm-module'", Objects.requireNonNull(t.getCause()).getMessage());
             }
         }
     }
@@ -172,7 +173,7 @@ public class GH597 {
         public SeekableByteChannel newByteChannel(Path path, Set<? extends OpenOption> options, FileAttribute<?>... attrs) throws IOException {
             String filepath = path.toString().replace(File.separator, "/");
             String contents = files.get(filepath);
-            byte[] bytes = contents.getBytes(StandardCharsets.UTF_8);
+            byte[] bytes = Objects.requireNonNull(contents).getBytes(StandardCharsets.UTF_8);
             return new ReadOnlySeekableByteArrayChannel(bytes);
         }
 

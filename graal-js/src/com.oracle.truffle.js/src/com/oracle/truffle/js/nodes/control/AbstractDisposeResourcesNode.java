@@ -40,6 +40,8 @@
  */
 package com.oracle.truffle.js.nodes.control;
 
+import org.jspecify.annotations.Nullable;
+
 import com.oracle.truffle.api.CompilerDirectives;
 import com.oracle.truffle.api.exception.AbstractTruffleException;
 import com.oracle.truffle.api.object.DynamicObject;
@@ -59,9 +61,9 @@ import com.oracle.truffle.js.runtime.util.DisposeCapability.DisposableResource;
 
 abstract class AbstractDisposeResourcesNode extends JavaScriptBaseNode {
     @Child private JSFunctionCallNode callNode;
-    @Child private TryCatchNode.GetErrorObjectNode getErrorObjectNode;
-    @Child private DynamicObject.PutNode setErrorNode;
-    @Child private DynamicObject.PutNode setSuppressedNode;
+    @Child private TryCatchNode.@Nullable GetErrorObjectNode getErrorObjectNode;
+    @Child private DynamicObject.@Nullable PutNode setErrorNode;
+    @Child private DynamicObject.@Nullable PutNode setSuppressedNode;
 
     protected AbstractDisposeResourcesNode() {
         this.callNode = JSFunctionCallNode.createCall();
@@ -73,6 +75,7 @@ abstract class AbstractDisposeResourcesNode extends JavaScriptBaseNode {
         }
         Object[] args;
         if (resource.hasDisposeArgument()) {
+            assert resource.getDisposeArgument() != null;
             args = JSArguments.createOneArg(resource.getResourceValue(), resource.getDisposeMethod(), resource.getDisposeArgument());
         } else {
             args = JSArguments.createZeroArg(resource.getResourceValue(), resource.getDisposeMethod());
@@ -98,7 +101,7 @@ abstract class AbstractDisposeResourcesNode extends JavaScriptBaseNode {
         }
     }
 
-    protected final Object combineDisposeErrors(Object newError, Object currentError) {
+    protected final Object combineDisposeErrors(Object newError, @Nullable Object currentError) {
         if (currentError == null) {
             return newError;
         }

@@ -45,6 +45,8 @@ import java.util.List;
 import java.util.Objects;
 import java.util.function.UnaryOperator;
 
+import org.jspecify.annotations.Nullable;
+
 import com.oracle.truffle.api.bytecode.BytecodeLabel;
 import com.oracle.truffle.js.nodes.bytecode.JSBytecodeRootNodeGen;
 import com.oracle.truffle.js.runtime.objects.Undefined;
@@ -64,7 +66,7 @@ public interface ParseResult {
      * the value produced when its chain short-circuits.
      */
     record Reference(Expr receiver, UnaryOperator<Expr> readWithReceiverOperator, UnaryOperator<Expr> readForCallWithReceiverOperator, Object callPropertyKey,
-                    boolean rootedOptional, Object shortCircuitResult) {
+                    boolean rootedOptional, @Nullable Object shortCircuitResult) {
         public Reference(Expr receiver, UnaryOperator<Expr> readWithReceiverOperator) {
             this(receiver, readWithReceiverOperator, readWithReceiverOperator, Undefined.instance, false, null);
         }
@@ -283,7 +285,7 @@ public interface ParseResult {
             }
         }
 
-        record Const(Expr expr, Object constantValue) implements Expr {
+        record Const(Expr expr, @Nullable Object constantValue) implements Expr {
             @Override
             public void accept(JSBytecodeRootNodeGen.Builder b) {
                 expr.accept(b);
@@ -310,7 +312,7 @@ public interface ParseResult {
             }
         }
 
-        static Expr ofConstant(Expr expr, Object constantValue) {
+        static Expr ofConstant(Expr expr, @Nullable Object constantValue) {
             Objects.requireNonNull(expr);
             return new Const(expr, constantValue);
         }
@@ -462,7 +464,7 @@ public interface ParseResult {
             }
 
             @Override
-            public Object constantValue() {
+            public @Nullable Object constantValue() {
                 return expr.constantValue();
             }
 
@@ -541,7 +543,7 @@ public interface ParseResult {
         return isConstant();
     }
 
-    default Object constantValue() {
+    default @Nullable Object constantValue() {
         return null;
     }
 

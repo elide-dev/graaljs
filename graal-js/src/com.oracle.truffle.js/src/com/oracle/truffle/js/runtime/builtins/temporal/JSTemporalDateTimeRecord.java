@@ -40,6 +40,8 @@
  */
 package com.oracle.truffle.js.runtime.builtins.temporal;
 
+import org.jspecify.annotations.Nullable;
+
 import com.oracle.truffle.api.strings.TruffleString;
 
 public class JSTemporalDateTimeRecord {
@@ -53,10 +55,10 @@ public class JSTemporalDateTimeRecord {
     private final int microsecond;
     private final int nanosecond;
 
-    private final TruffleString calendar;
+    private final @Nullable TruffleString calendar;
 
     protected JSTemporalDateTimeRecord(int year, int month, int day, int hour, int minute, int second, int millisecond, int microsecond, int nanosecond,
-                    TruffleString calendar) {
+                    @Nullable TruffleString calendar) {
         this.year = year;
         this.month = month;
         this.day = day;
@@ -76,7 +78,7 @@ public class JSTemporalDateTimeRecord {
     }
 
     public static JSTemporalDateTimeRecord createCalendar(int year, int month, int day, int hour, int minute, int second,
-                    int millisecond, int microsecond, int nanosecond, TruffleString calendar) {
+                    int millisecond, int microsecond, int nanosecond, @Nullable TruffleString calendar) {
         return new JSTemporalDateTimeRecord(year, month, day, hour, minute, second, millisecond, microsecond, nanosecond, calendar);
     }
 
@@ -116,7 +118,7 @@ public class JSTemporalDateTimeRecord {
         return nanosecond;
     }
 
-    public TruffleString getCalendar() {
+    public @Nullable TruffleString getCalendar() {
         return calendar;
     }
 

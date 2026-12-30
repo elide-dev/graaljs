@@ -43,6 +43,8 @@ package com.oracle.truffle.js.runtime;
 import java.util.ServiceLoader;
 import java.util.function.Consumer;
 
+import org.jspecify.annotations.Nullable;
+
 import com.oracle.truffle.api.CompilerDirectives;
 import com.oracle.truffle.api.TruffleLanguage;
 import com.oracle.truffle.js.lang.JavaScriptLanguage;
@@ -50,11 +52,11 @@ import com.oracle.truffle.js.lang.JavaScriptLanguage;
 public final class JSEngine {
     private static final JSEngine INSTANCE = new JSEngine();
 
-    @CompilerDirectives.CompilationFinal private static volatile JSModuleLoaderFactory MODULE_LOADER_FACTORY = null;
+    @CompilerDirectives.CompilationFinal private static volatile @Nullable JSModuleLoaderFactory MODULE_LOADER_FACTORY = null;
 
-    @CompilerDirectives.CompilationFinal private static volatile CommonJSResolverHook CJS_RESOLVER_HOOK = null;
+    @CompilerDirectives.CompilationFinal private static volatile @Nullable CommonJSResolverHook CJS_RESOLVER_HOOK = null;
 
-    private static volatile Consumer<JSRealm> realmInitializedHook;
+    private static volatile @Nullable Consumer<JSRealm> realmInitializedHook;
 
     private final Evaluator parser;
 
@@ -79,7 +81,7 @@ public final class JSEngine {
         return JSContext.createContext(parser, language, env);
     }
 
-    public static void setModuleLoaderFactory(JSModuleLoaderFactory factory) {
+    public static void setModuleLoaderFactory(@Nullable JSModuleLoaderFactory factory) {
         MODULE_LOADER_FACTORY = factory;
     }
 
@@ -96,19 +98,19 @@ public final class JSEngine {
      * Child realms and patching an existing realm do not invoke the hook. Exceptions propagate
      * to the caller initializing the context.
      */
-    public static void setRealmInitializedHook(Consumer<JSRealm> hook) {
+    public static void setRealmInitializedHook(@Nullable Consumer<JSRealm> hook) {
         realmInitializedHook = hook;
     }
 
-    public static Consumer<JSRealm> getRealmInitializedHook() {
+    public static @Nullable Consumer<JSRealm> getRealmInitializedHook() {
         return realmInitializedHook;
     }
 
-    public static JSModuleLoaderFactory getModuleLoaderFactory() {
+    public static @Nullable JSModuleLoaderFactory getModuleLoaderFactory() {
         return MODULE_LOADER_FACTORY;
     }
 
-    public static CommonJSResolverHook getCjsResolverHook() {
+    public static @Nullable CommonJSResolverHook getCjsResolverHook() {
         return CJS_RESOLVER_HOOK;
     }
 

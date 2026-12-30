@@ -46,6 +46,8 @@ import java.util.ArrayDeque;
 import java.util.Arrays;
 import java.util.Set;
 
+import org.jspecify.annotations.Nullable;
+
 import com.oracle.js.parser.ir.Module.ImportPhase;
 import com.oracle.js.parser.ir.Module.ModuleRequest;
 import com.oracle.truffle.api.CallTarget;
@@ -342,9 +344,9 @@ public abstract class JSBytecodeRootNode extends JavaScriptRootNode implements B
 
     public static final Nullish UNDEFINED = Undefined.instance;
 
-    @CompilerDirectives.CompilationFinal JSFunctionData functionData;
-    @CompilerDirectives.CompilationFinal TruffleString internalFunctionName;
-    @CompilerDirectives.CompilationFinal ScriptOrModule activeScriptOrModule;
+    @CompilerDirectives.CompilationFinal @Nullable JSFunctionData functionData;
+    @CompilerDirectives.CompilationFinal @Nullable TruffleString internalFunctionName;
+    @CompilerDirectives.CompilationFinal @Nullable ScriptOrModule activeScriptOrModule;
 
     protected JSBytecodeRootNode(JavaScriptLanguage lang, FrameDescriptor frameDescriptor) {
         super(lang, null, frameDescriptor);
@@ -361,12 +363,13 @@ public abstract class JSBytecodeRootNode extends JavaScriptRootNode implements B
     }
 
     public JSFunctionData getFunctionData() {
+        assert functionData != null;
         return functionData;
     }
 
     // Both translators bind fresh roots before publishing the function or its call target.
     @SuppressWarnings("TruffleCompilationFinalWrite")
-    public void setFunctionData(JSFunctionData functionData, TruffleString internalFunctionName, ScriptOrModule activeScriptOrModule) {
+    public void setFunctionData(JSFunctionData functionData, @Nullable TruffleString internalFunctionName, @Nullable ScriptOrModule activeScriptOrModule) {
         CompilerAsserts.neverPartOfCompilation();
         assert this.functionData == null;
         this.functionData = functionData;
@@ -392,7 +395,7 @@ public abstract class JSBytecodeRootNode extends JavaScriptRootNode implements B
         super.prepareForInstrumentation(materializedTags);
     }
 
-    public ScriptOrModule getActiveScriptOrModule() {
+    public @Nullable ScriptOrModule getActiveScriptOrModule() {
         return activeScriptOrModule;
     }
 
@@ -435,7 +438,7 @@ public abstract class JSBytecodeRootNode extends JavaScriptRootNode implements B
     }
 
     @TruffleBoundary
-    public SourceSection getSourceSectionForLocation(BytecodeLocation location) {
+    public SourceSection getSourceSectionForLocation(@Nullable BytecodeLocation location) {
         // An unstarted generator has no bytecode location; use the start of its root.
         return location != null ? location.getSourceLocation() : getSourceSection();
     }
@@ -556,7 +559,7 @@ public abstract class JSBytecodeRootNode extends JavaScriptRootNode implements B
         }
     }
 
-    private static Object toCopyDataPropertiesSource(Object source, JSToObjectNode toObjectNode) {
+    private static @Nullable Object toCopyDataPropertiesSource(Object source, JSToObjectNode toObjectNode) {
         if (JSRuntime.isNullOrUndefined(source)) {
             return null;
         }
@@ -568,7 +571,7 @@ public abstract class JSBytecodeRootNode extends JavaScriptRootNode implements B
         return (SimpleArrayList<Object>) list;
     }
 
-    private static Object[] decoratorsOrNull(Object decorators) {
+    private static Object @Nullable [] decoratorsOrNull(Object decorators) {
         return decorators instanceof Object[] values ? values : null;
     }
 
@@ -584,7 +587,7 @@ public abstract class JSBytecodeRootNode extends JavaScriptRootNode implements B
         if (functionData == null) {
             return "(unknown)";
         }
-        if (functionData.isBuiltin() || (Strings.isEmpty(functionData.getName()) && internalFunctionName != null)) {
+        if (internalFunctionName != null && (functionData.isBuiltin() || Strings.isEmpty(functionData.getName()))) {
             return internalFunctionName.toString();
         }
         return functionData.getName().toString();
@@ -3504,6 +3507,7 @@ public abstract class JSBytecodeRootNode extends JavaScriptRootNode implements B
         @Specialization
         public static MaterializedFrame doGet(VirtualFrame frame) {
             JSModuleRecord moduleRecord = (JSModuleRecord) JSArguments.getUserArgument(frame.getArguments(), 0);
+            assert moduleRecord.getEnvironment() != null;
             return JSFrameUtil.castMaterializedFrame(moduleRecord.getEnvironment());
         }
     }
@@ -3752,7 +3756,7 @@ public abstract class JSBytecodeRootNode extends JavaScriptRootNode implements B
     public static final class ClassElementValue {
         @Specialization
         public static Object doIt(int i, ClassElementDefinitionRecord[] elements) {
-            return elements[i].getValue();
+            return elements[i].getRequiredValue();
         }
     }
 
@@ -3977,11 +3981,10 @@ public abstract class JSBytecodeRootNode extends JavaScriptRootNode implements B
         @Specialization
         public static void doIt(int i, ClassElementDefinitionRecord[] elements, Object homeObject) {
             ClassElementDefinitionRecord element = elements[i];
-            Object key = element.getKey();
             if (element.isMethod()) {
-                JSRuntime.definePropertyOrThrow((JSDynamicObject) homeObject, key, PropertyDescriptor.createData(element.getValue(), JSAttributes.getDefaultNotEnumerable()));
+                JSRuntime.definePropertyOrThrow((JSDynamicObject) homeObject, element.getKey(), PropertyDescriptor.createData(element.getRequiredValue(), JSAttributes.getDefaultNotEnumerable()));
             } else if (element.isAccessor() || element.isAutoAccessor()) {
-                JSRuntime.definePropertyOrThrow((JSDynamicObject) homeObject, key,
+                JSRuntime.definePropertyOrThrow((JSDynamicObject) homeObject, element.getKey(),
                                 PropertyDescriptor.createAccessor(element.getGetter(), element.getSetter(), JSAttributes.fromConfigurableEnumerable(true, false)));
             }
         }
@@ -4141,7 +4144,7 @@ public abstract class JSBytecodeRootNode extends JavaScriptRootNode implements B
     @Operation
     public static final class AsyncDisposeResourcesNext {
         @Specialization
-        public static Object doIt(AsyncDisposeResourcesNode.AsyncDisposeState state,
+        public static @Nullable Object doIt(AsyncDisposeResourcesNode.AsyncDisposeState state,
                         @Cached("create($rootNode.getJSContext())") AsyncDisposeResourcesNode asyncDisposeResourcesNode) {
             return asyncDisposeResourcesNode.disposeUntilAwait(state);
         }
@@ -4592,7 +4595,9 @@ public abstract class JSBytecodeRootNode extends JavaScriptRootNode implements B
         @Specialization
         public static Object doIt(int index,
                         JSArgumentsObject argumentsObject) {
-            return JSArgumentsArray.getDisconnectedIndexValue(argumentsObject, index);
+            Object value = JSArgumentsArray.getDisconnectedIndexValue(argumentsObject, index);
+            assert value != null;
+            return value;
         }
     }
 

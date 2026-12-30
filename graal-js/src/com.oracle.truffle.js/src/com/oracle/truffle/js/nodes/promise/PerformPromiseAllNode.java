@@ -40,6 +40,8 @@
  */
 package com.oracle.truffle.js.nodes.promise;
 
+import org.jspecify.annotations.Nullable;
+
 import com.oracle.truffle.api.CompilerDirectives;
 import com.oracle.truffle.api.RootCallTarget;
 import com.oracle.truffle.api.Truffle;
@@ -103,7 +105,7 @@ public abstract class PerformPromiseAllNode extends PerformPromiseCombinatorNode
     @Child protected PropertyGetNode getThen;
     @Child protected JSFunctionCallNode callThen;
     @Child protected PropertySetNode setArgs;
-    @Child protected PerformPromiseThenNode performPromiseThenNode;
+    @Child protected @Nullable PerformPromiseThenNode performPromiseThenNode;
 
     protected PerformPromiseAllNode(JSContext context) {
         super(context);

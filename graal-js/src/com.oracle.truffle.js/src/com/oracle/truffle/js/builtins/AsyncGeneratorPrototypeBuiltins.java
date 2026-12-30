@@ -40,6 +40,8 @@
  */
 package com.oracle.truffle.js.builtins;
 
+import org.jspecify.annotations.Nullable;
+
 import com.oracle.truffle.api.dsl.Specialization;
 import com.oracle.truffle.js.builtins.AsyncGeneratorPrototypeBuiltinsFactory.AsyncGeneratorResumeNodeGen;
 import com.oracle.truffle.js.nodes.control.AsyncGeneratorEnqueueNode;
@@ -80,7 +82,7 @@ public final class AsyncGeneratorPrototypeBuiltins extends JSBuiltinsContainer.S
     }
 
     @Override
-    protected Object createNode(JSContext context, JSBuiltin builtin, boolean construct, boolean newTarget, AsyncGeneratorPrototype builtinEnum) {
+    protected @Nullable Object createNode(JSContext context, JSBuiltin builtin, boolean construct, boolean newTarget, AsyncGeneratorPrototype builtinEnum) {
         assert context.getEcmaScriptVersion() >= JSConfig.ECMAScript2017;
         Completion.Type resumeMethod;
         switch (builtinEnum) {

@@ -42,6 +42,8 @@ package com.oracle.truffle.js.runtime.builtins;
 
 import java.util.Objects;
 
+import org.jspecify.annotations.Nullable;
+
 import com.oracle.truffle.api.CompilerDirectives.TruffleBoundary;
 import com.oracle.truffle.api.object.Shape;
 import com.oracle.truffle.js.runtime.JSRuntime;
@@ -56,7 +58,7 @@ import com.oracle.truffle.js.runtime.objects.JSNonProxyObject;
  */
 public abstract class JSArrayBase extends JSNonProxyObject {
     protected JSArrayBase(Shape shape, JSDynamicObject proto, DynamicArray arrayType,
-                    Object array, ArrayAllocationSite site, long length, int usedLength, int indexOffset, int arrayOffset, int holeCount) {
+                    Object array, @Nullable ArrayAllocationSite site, long length, int usedLength, int indexOffset, int arrayOffset, int holeCount) {
         super(shape, proto);
         assert JSRuntime.isRepresentableAsUnsignedInt(length);
         this.length = (int) length;
@@ -81,7 +83,7 @@ public abstract class JSArrayBase extends JSNonProxyObject {
     int holeCount; // number of holes in usedLength section of arrayStorage
     Object arrayStorage;
     ScriptArray arrayStrategy;
-    ArrayAllocationSite allocationSite;
+    @Nullable ArrayAllocationSite allocationSite;
 
     public final ScriptArray getArrayType() {
         return arrayStrategy;

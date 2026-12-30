@@ -44,14 +44,15 @@ import static org.junit.Assert.assertEquals;
 import static org.junit.Assert.assertTrue;
 
 import java.util.HashSet;
+import java.util.Objects;
 import java.util.Set;
 
+import com.oracle.truffle.api.frame.FrameDescriptor;
 import com.oracle.truffle.api.strings.TruffleString;
 import com.oracle.truffle.js.runtime.Strings;
 import org.graalvm.polyglot.Context;
 import org.junit.After;
 import org.junit.Before;
-import org.junit.BeforeClass;
 import org.junit.Test;
 
 import com.oracle.truffle.api.Truffle;
@@ -115,13 +116,10 @@ public class MaterializedNodes {
     private JSContext jsContext;
     private Context polyContext;
 
-    @BeforeClass
-    public static void initClass() {
-        dummyWithSourceSection.setSourceSection(dummySourceSection);
-    }
 
     @Before
     public void init() {
+        dummyWithSourceSection.setSourceSection(dummySourceSection);
         polyContext = TestUtil.newContextBuilder().build();
         polyContext.enter();
         JSRealm jsRealm = JavaScriptLanguage.getJSRealm(polyContext);
@@ -144,7 +142,7 @@ public class MaterializedNodes {
         c.addStatementTag();
         JSFunctionCallNode m = (JSFunctionCallNode) c.materializeInstrumentableNodes(s);
         assertTrue(m.hasTag(StatementTag.class));
-        assertTrue(!m.getTarget().hasTag(StatementTag.class));
+        assertTrue(!Objects.requireNonNull(m.getTarget()).hasTag(StatementTag.class));
     }
 
     @Test
@@ -162,7 +160,7 @@ public class MaterializedNodes {
         InvokeNode i = (InvokeNode) m;
         assertTrue(i.getFunctionTargetNode().getSourceSection() != null);
         assertTrue(m.hasTag(StatementTag.class));
-        assertTrue(!m.getTarget().hasTag(StatementTag.class));
+        assertTrue(!Objects.requireNonNull(m.getTarget()).hasTag(StatementTag.class));
         assertTrue(m.hasSourceSection());
     }
 
@@ -203,11 +201,11 @@ public class MaterializedNodes {
 
     }
 
-    private static final JSConstantNode dummy = JSConstantNode.createUndefined();
-    private static final JSConstantNode dummyWithSourceSection = JSConstantNode.createUndefined();
-    private static final JavaScriptNode dummyInt = JSConstantNode.createInt(42);
-    private static final JavaScriptNode dummyDouble = JSConstantNode.createDouble(42.42);
-    private static final JavaScriptNode dummyJSNode = new DummyConstantNode(42);
+    private final JSConstantNode dummy = JSConstantNode.createUndefined();
+    private final JSConstantNode dummyWithSourceSection = JSConstantNode.createUndefined();
+    private final JavaScriptNode dummyInt = JSConstantNode.createInt(42);
+    private final JavaScriptNode dummyDouble = JSConstantNode.createDouble(42.42);
+    private final JavaScriptNode dummyJSNode = new DummyConstantNode(42);
     private static final SourceSection dummySourceSection = Source.newBuilder(JavaScriptLanguage.ID, "", "").build().createUnavailableSection();
 
     private JSContext getDummyCx() {
@@ -316,7 +314,7 @@ public class MaterializedNodes {
         JavaScriptNode setNotFirst = VoidNode.create(dummy);
         JSReadFrameSlotNode[] reads = new JSReadFrameSlotNode[]{};
         JSWriteFrameSlotNode[] writes = new JSWriteFrameSlotNode[]{};
-        IterationScopeNode dummyScope = IterationScopeNode.create(null, reads, writes, 0);
+        IterationScopeNode dummyScope = IterationScopeNode.create(FrameDescriptor.newBuilder().build(), reads, writes, 0);
 
         RepeatingNode repeatingNode = ForNode.createForRepeatingNode(condition, body, modify, dummyScope, first, setNotFirst);
         LoopNode loopNode = Truffle.getRuntime().createLoopNode(repeatingNode);

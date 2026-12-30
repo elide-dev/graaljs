@@ -106,8 +106,9 @@ public abstract class ArrayLengthNode extends JavaScriptBaseNode {
 
         @Specialization(guards = {"target.hasAutoLength()"})
         protected final int doTypedArrayAutoLength(JSTypedArrayObject target,
-                        @Cached TypedArrayLengthNode typedArrayLengthNode) {
-            return typedArrayLengthNode.execute(this, target, getJSContext());
+                        @Cached TypedArrayLengthNode typedArrayLengthNode,
+                        @Bind Node profileTarget) {
+            return typedArrayLengthNode.execute(profileTarget, target, getJSContext());
         }
 
         @Specialization(guards = {"arrayType.isInstance(target.getArrayType())", "isLengthAlwaysInt(arrayType)"}, limit = "1")
@@ -116,6 +117,8 @@ public abstract class ArrayLengthNode extends JavaScriptBaseNode {
             return arrayType.lengthInt(target);
         }
 
+        // UnexpectedResultException rewrites the caller to a more general result type.
+        @SuppressWarnings("TruffleDeoptLoop")
         @Specialization(replaces = {"doIntLength"}, rewriteOn = UnexpectedResultException.class)
         protected static int doUncachedIntLength(JSArrayBase target) throws UnexpectedResultException {
             long uint32Len = JSAbstractArray.arrayGetLength(target);
@@ -179,10 +182,11 @@ public abstract class ArrayLengthNode extends JavaScriptBaseNode {
         @Specialization(replaces = "doCached")
         protected void doGeneric(JSArrayObject arrayObj, int length,
                         @Cached @Shared InlinedConditionProfile sealedProfile,
-                        @Cached @Shared ScriptArray.SetLengthProfileAccess setLengthProfile) {
+                        @Cached @Shared ScriptArray.SetLengthProfileAccess setLengthProfile,
+                        @Bind Node profileTarget) {
             assert length >= 0;
             ScriptArray arrayType = getArrayType(arrayObj);
-            if (sealedProfile.profile(this, arrayType.isSealed())) {
+            if (sealedProfile.profile(profileTarget, arrayType.isSealed())) {
                 setLengthSealed(arrayObj, length, arrayType, this, setLengthProfile);
                 return;
             }
@@ -225,10 +229,11 @@ public abstract class ArrayLengthNode extends JavaScriptBaseNode {
         @Specialization(replaces = "doCached")
         protected void doGeneric(JSArrayObject arrayObj, int length,
                         @Cached @Shared InlinedConditionProfile mustDeleteProfile,
-                        @Cached @Shared ScriptArray.SetLengthProfileAccess setLengthProfile) {
+                        @Cached @Shared ScriptArray.SetLengthProfileAccess setLengthProfile,
+                        @Bind Node profileTarget) {
             assert length >= 0;
             ScriptArray arrayType = getArrayType(arrayObj);
-            if (mustDeleteProfile.profile(this, arrayType.isLengthNotWritable() || arrayType.isSealed())) {
+            if (mustDeleteProfile.profile(profileTarget, arrayType.isLengthNotWritable() || arrayType.isSealed())) {
                 deleteAndSetLength(arrayObj, length, arrayType, this, setLengthProfile);
                 return;
             }

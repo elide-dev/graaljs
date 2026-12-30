@@ -40,6 +40,8 @@
  */
 package com.oracle.truffle.js.parser.env;
 
+import org.jspecify.annotations.Nullable;
+
 import com.oracle.truffle.js.nodes.JSFrameSlot;
 import com.oracle.truffle.js.nodes.NodeFactory;
 import com.oracle.truffle.js.runtime.JSContext;
@@ -47,9 +49,9 @@ import com.oracle.truffle.js.runtime.JSContext;
 public class EvalEnvironment extends Environment {
     private final boolean isDirectEval;
 
-    public EvalEnvironment(Environment parent, NodeFactory factory, JSContext context, boolean isDirectEval) {
+    public EvalEnvironment(@Nullable Environment parent, NodeFactory factory, JSContext context, boolean isDirectEval) {
         super(parent, factory, context);
-        assert parent == null || parent.function() == null || parent.function().isDeepFrozen();
+        assert parent == null || parent.functionOrNull() == null || parent.function().isDeepFrozen();
         this.isDirectEval = isDirectEval;
     }
 

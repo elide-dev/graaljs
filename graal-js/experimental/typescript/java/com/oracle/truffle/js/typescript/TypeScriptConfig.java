@@ -15,6 +15,8 @@ import java.util.Map;
 import java.util.Objects;
 import java.util.StringJoiner;
 
+import org.jspecify.annotations.Nullable;
+
 import com.oracle.truffle.js.runtime.JSRuntime;
 
 /**
@@ -30,8 +32,8 @@ public record TypeScriptConfig(CompilerOptions compilerOptions) {
     }
 
     /** Paths preserve declaration order. A null baseUrl disables bare lookups outside paths. */
-    public record CompilerOptions(boolean verbatimModuleSyntax, String baseUrl, Map<String, List<String>> paths, List<String> moduleSuffixes, String jsxImportSource) {
-        public CompilerOptions(boolean verbatimModuleSyntax, String baseUrl, Map<String, List<String>> paths, List<String> moduleSuffixes) {
+    public record CompilerOptions(boolean verbatimModuleSyntax, @Nullable String baseUrl, Map<String, List<String>> paths, List<String> moduleSuffixes, String jsxImportSource) {
+        public CompilerOptions(boolean verbatimModuleSyntax, @Nullable String baseUrl, Map<String, List<String>> paths, List<String> moduleSuffixes) {
             this(verbatimModuleSyntax, baseUrl, paths, moduleSuffixes, "react");
         }
 
@@ -64,10 +66,10 @@ public record TypeScriptConfig(CompilerOptions compilerOptions) {
 
         // Map equality alone would lose declaration order, which breaks wildcard ties.
         @Override
-        public boolean equals(Object other) {
-            return this == other || other instanceof CompilerOptions o && verbatimModuleSyntax == o.verbatimModuleSyntax &&
+        public boolean equals(@Nullable Object other) {
+            return this == other || (other instanceof CompilerOptions o && verbatimModuleSyntax == o.verbatimModuleSyntax &&
                             Objects.equals(baseUrl, o.baseUrl) && moduleSuffixes.equals(o.moduleSuffixes) && jsxImportSource.equals(o.jsxImportSource) &&
-                            List.copyOf(paths.entrySet()).equals(List.copyOf(o.paths.entrySet()));
+                            List.copyOf(paths.entrySet()).equals(List.copyOf(o.paths.entrySet())));
         }
 
         @Override
@@ -77,7 +79,7 @@ public record TypeScriptConfig(CompilerOptions compilerOptions) {
 
         private static void validate(String value, boolean pattern) {
             TypeScript.validate(value);
-            if (value.indexOf('\0') >= 0 || pattern && value.indexOf('*') != value.lastIndexOf('*')) {
+            if (value.indexOf('\0') >= 0 || (pattern && value.indexOf('*') != value.lastIndexOf('*'))) {
                 throw new IllegalArgumentException("Invalid path or wildcard in compilerOptions");
             }
         }
@@ -103,22 +105,27 @@ public record TypeScriptConfig(CompilerOptions compilerOptions) {
             if (status < 0 || output.equals(MemorySegment.NULL)) {
                 throw new IllegalStateException("Native TypeScript failure " + status);
             }
-            try {
+            try (var buffer = new ConfigBuffer(bindings, output, length)) {
                 require(length >= 0 && length <= Integer.MAX_VALUE);
                 if (status != 0) {
                     var diagnostic = output.reinterpret(length, arena, null).asByteBuffer();
                     throw new IllegalArgumentException(StandardCharsets.UTF_8.decode(diagnostic).toString());
                 }
                 // The borrowed view and its cursors must not escape the native allocation.
-                return decode(bindings.borrowConfig(output, length, arena));
+                return decode(bindings.borrowConfig(buffer.output(), length, arena));
             } catch (TsConfigException ex) {
                 throw new IllegalStateException("Malformed native tsconfig snapshot", ex);
-            } finally {
-                try {
-                    bindings.free(output, length);
-                } catch (Throwable ex) {
-                    throw new IllegalStateException(ex);
-                }
+            }
+        }
+    }
+
+    private record ConfigBuffer(OxcBindings bindings, MemorySegment output, long length) implements AutoCloseable {
+        @Override
+        public void close() {
+            try {
+                bindings.free(output, length);
+            } catch (Throwable ex) {
+                throw new IllegalStateException(ex);
             }
         }
     }

@@ -72,7 +72,7 @@ public abstract class IsIdenticalBooleanNode extends IsIdenticalBaseNode {
 
     @Override
     protected JavaScriptNode copyUninitialized(Set<Class<? extends Tag>> materializedTags) {
-        return IsIdenticalBooleanNode.create(bool, cloneUninitialized(getOperand(), materializedTags), leftConstant);
+        return IsIdenticalBooleanNode.create(bool, cloneUninitialized(getRequiredOperand(), materializedTags), leftConstant);
     }
 
     @Override

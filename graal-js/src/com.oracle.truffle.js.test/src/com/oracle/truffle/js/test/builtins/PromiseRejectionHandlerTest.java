@@ -45,6 +45,7 @@ import org.graalvm.polyglot.Context;
 import org.graalvm.polyglot.Engine;
 import org.graalvm.polyglot.PolyglotException;
 import org.graalvm.polyglot.Value;
+import org.jspecify.annotations.Nullable;
 import org.junit.Test;
 
 import java.util.concurrent.atomic.AtomicBoolean;
@@ -169,7 +170,7 @@ public class PromiseRejectionHandlerTest {
         }
     }
 
-    Context newUnhandledRejectionContext(Engine engine) {
+    Context newUnhandledRejectionContext(@Nullable Engine engine) {
         Context.Builder builder = JSTest.newContextBuilder().option("js.unhandled-rejections", "handler").allowAllAccess(true);
         if (engine != null) {
             builder.engine(engine);

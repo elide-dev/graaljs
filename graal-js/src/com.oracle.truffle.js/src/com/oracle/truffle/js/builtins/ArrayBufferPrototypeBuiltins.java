@@ -43,6 +43,8 @@ package com.oracle.truffle.js.builtins;
 import java.nio.ByteBuffer;
 import java.util.Arrays;
 
+import org.jspecify.annotations.Nullable;
+
 import com.oracle.truffle.api.CompilerDirectives;
 import com.oracle.truffle.api.dsl.Cached;
 import com.oracle.truffle.api.dsl.Cached.Shared;
@@ -136,7 +138,7 @@ public final class ArrayBufferPrototypeBuiltins extends JSBuiltinsContainer.Swit
     }
 
     @Override
-    protected Object createNode(JSContext context, JSBuiltin builtin, boolean construct, boolean newTarget, ArrayBufferPrototype builtinEnum) {
+    protected @Nullable Object createNode(JSContext context, JSBuiltin builtin, boolean construct, boolean newTarget, ArrayBufferPrototype builtinEnum) {
         switch (builtinEnum) {
             case slice:
                 return JSArrayBufferSliceNodeGen.create(context, builtin, false, args().withThis().fixedArgs(2).createArgumentNodes(context));
@@ -228,7 +230,7 @@ public final class ArrayBufferPrototypeBuiltins extends JSBuiltinsContainer.Swit
             super(context, builtin);
         }
 
-        @Child private JSToIntegerAsLongNode toIntegerNode;
+        @Child private @Nullable JSToIntegerAsLongNode toIntegerNode;
 
         protected long toInteger(Object thisObject) {
             if (toIntegerNode == null) {
@@ -241,7 +243,7 @@ public final class ArrayBufferPrototypeBuiltins extends JSBuiltinsContainer.Swit
 
     public abstract static class JSArrayBufferAbstractSliceNode extends JSArrayBufferOperation {
 
-        @Child private ArraySpeciesConstructorNode arraySpeciesCreateNode;
+        @Child private @Nullable ArraySpeciesConstructorNode arraySpeciesCreateNode;
 
         public JSArrayBufferAbstractSliceNode(JSContext context, JSBuiltin builtin) {
             super(context, builtin);
@@ -606,6 +608,7 @@ public final class ArrayBufferPrototypeBuiltins extends JSBuiltinsContainer.Swit
 
             if (arrayBuffer instanceof JSArrayBufferObject.Heap heapArrayBuffer) {
                 byte[] array = heapArrayBuffer.getByteArray();
+                assert array != null;
                 if (oldByteLength < newByteLength) {
                     if (newByteLength > array.length) {
                         byte[] newArray = new byte[newByteLength];
@@ -618,6 +621,7 @@ public final class ArrayBufferPrototypeBuiltins extends JSBuiltinsContainer.Swit
                 newBuffer = JSArrayBuffer.createArrayBuffer(context, realm, array, newByteLength, newMaxByteLength);
             } else if (arrayBuffer instanceof JSArrayBufferObject.Direct directArrayBuffer) {
                 ByteBuffer byteBuffer = directArrayBuffer.getByteBuffer();
+                assert byteBuffer != null;
                 if (oldByteLength < newByteLength) {
                     if (newByteLength > byteBuffer.capacity()) {
                         ByteBuffer newByteBuffer = DirectByteBufferHelper.allocateDirect(newByteLength);
@@ -696,7 +700,7 @@ public final class ArrayBufferPrototypeBuiltins extends JSBuiltinsContainer.Swit
         private Object arrayBuffer(JSArrayBufferObject thisObj, Object newLength,
                         JSToIndexNode toIndexNode,
                         InlinedBranchProfile errorBranch,
-                        PropertyGetNode getMemoryObjectNode) {
+                        @Nullable PropertyGetNode getMemoryObjectNode) {
             if (thisObj.isFixedLength()) {
                 errorBranch.enter(this);
                 throw Errors.createTypeError("Resizable ArrayBuffer expected!");
@@ -736,6 +740,7 @@ public final class ArrayBufferPrototypeBuiltins extends JSBuiltinsContainer.Swit
                 } else {
                     ByteBuffer buffer = ((JSArrayBufferObject.Direct) thisObj).getByteBuffer();
                     for (int i = newByteLength; i < oldByteLength; i++) {
+                        assert buffer != null;
                         buffer.put(i, (byte) 0);
                     }
                 }

@@ -40,6 +40,8 @@
  */
 package com.oracle.truffle.js.runtime.builtins.asynccontext;
 
+import org.jspecify.annotations.Nullable;
+
 import com.oracle.truffle.api.object.Shape;
 import com.oracle.truffle.api.strings.TruffleString;
 import com.oracle.truffle.js.builtins.asynccontext.AsyncContextBuiltins;
@@ -87,7 +89,7 @@ public final class JSAsyncContextVariable extends JSNonProxy implements JSConstr
     }
 
     @Override
-    public Shape makeInitialShape(JSContext context, JSDynamicObject prototype) {
+    public Shape makeInitialShape(JSContext context, @Nullable JSDynamicObject prototype) {
         return JSObjectUtil.getProtoChildShape(prototype, INSTANCE, context);
     }
 

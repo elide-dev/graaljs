@@ -50,6 +50,8 @@ import static java.lang.Character.UPPERCASE_LETTER;
 import java.util.HashMap;
 import java.util.Locale;
 
+import org.jspecify.annotations.Nullable;
+
 import com.oracle.truffle.js.runtime.JSContext;
 import com.oracle.truffle.js.runtime.JSRealm;
 
@@ -90,9 +92,9 @@ public class DateParser {
     private final int length;
     private final Integer[] fields;
     private int pos = 0;
-    private Token token;
+    private @Nullable Token token;
     private int tokenLength;
-    private Name nameValue;
+    private @Nullable Name nameValue;
     private int numValue;
     private int currentField = YEAR;
     private int yearSign = 0;
@@ -550,7 +552,7 @@ public class DateParser {
         return n;
     }
 
-    private Name readName() {
+    private @Nullable Name readName() {
         final int start = pos;
         final int limit = Math.min(pos + 3, length);
 

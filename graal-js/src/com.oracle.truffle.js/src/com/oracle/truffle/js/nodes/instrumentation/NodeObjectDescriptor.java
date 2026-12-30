@@ -43,6 +43,8 @@ package com.oracle.truffle.js.nodes.instrumentation;
 import java.util.HashMap;
 import java.util.Map;
 
+import org.jspecify.annotations.Nullable;
+
 import com.oracle.truffle.api.CompilerDirectives.TruffleBoundary;
 import com.oracle.truffle.api.interop.InteropLibrary;
 import com.oracle.truffle.api.interop.TruffleObject;
@@ -71,7 +73,7 @@ public final class NodeObjectDescriptor implements TruffleObject {
 
     @ExportMessage
     @TruffleBoundary
-    Object readMember(String key) {
+    @Nullable Object readMember(String key) {
         assert data.containsKey(key);
         return data.get(key);
     }

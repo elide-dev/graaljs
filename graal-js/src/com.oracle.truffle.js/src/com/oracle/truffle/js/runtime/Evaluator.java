@@ -42,6 +42,8 @@ package com.oracle.truffle.js.runtime;
 
 import java.util.List;
 
+import org.jspecify.annotations.Nullable;
+
 import com.oracle.js.parser.ir.Expression;
 import com.oracle.js.parser.ir.Module;
 import com.oracle.truffle.api.frame.MaterializedFrame;
@@ -72,7 +74,7 @@ public interface Evaluator {
      *
      * @param lastNode the node invoking the eval or {@code null}
      */
-    ScriptNode parseEval(JSContext context, Node lastNode, Source code, ScriptOrModule activeScriptOrModule);
+    ScriptNode parseEval(JSContext context, @Nullable Node lastNode, Source code, @Nullable ScriptOrModule activeScriptOrModule);
 
     /**
      * Parse direct eval code using the local execution context.
@@ -80,9 +82,9 @@ public interface Evaluator {
      * @param lastNode the node invoking the eval or {@code null}
      * @param callerSourceSection the source section of the direct eval call or {@code null}
      */
-    ScriptNode parseDirectEval(JSContext context, Node lastNode, SourceSection callerSourceSection, Source source, Object currEnv);
+    ScriptNode parseDirectEval(JSContext context, @Nullable Node lastNode, @Nullable SourceSection callerSourceSection, Source source, Object currEnv);
 
-    Integer[] parseDate(JSRealm realm, String date, boolean extraLenient);
+    Integer @Nullable [] parseDate(JSRealm realm, String date, boolean extraLenient);
 
     String parseToJSON(JSContext context, String code, String name, boolean includeLoc);
 
@@ -110,7 +112,7 @@ public interface Evaluator {
 
     AbstractModuleRecord parseBytesModule(JSRealm realm, Source source);
 
-    void hostLoadImportedModule(JSRealm realm, ScriptOrModule referrer, Module.ModuleRequest moduleRequest, Object hostDefined, Object payload);
+    void hostLoadImportedModule(JSRealm realm, @Nullable ScriptOrModule referrer, Module.ModuleRequest moduleRequest, Object hostDefined, Object payload);
 
     JSPromiseObject loadRequestedModules(JSRealm realm, CyclicModuleRecord moduleRecord, Object hostDefined);
 
@@ -126,7 +128,7 @@ public interface Evaluator {
     /**
      * Parse function using parameter list and body, to be used by the {@code Function} constructor.
      */
-    ScriptNode parseFunction(JSContext context, String parameterList, String body, boolean generatorFunction, boolean asyncFunction, String sourceName, ScriptOrModule activeScriptOrModule);
+    ScriptNode parseFunction(JSContext context, String parameterList, String body, boolean generatorFunction, boolean asyncFunction, String sourceName, @Nullable ScriptOrModule activeScriptOrModule);
 
     default ScriptNode parseScript(JSContext context, Source source) {
         return parseScript(context, source, "", "", context.getParserOptions().strict());
@@ -136,7 +138,7 @@ public interface Evaluator {
         return parseScript(context, source, prolog, epilog, isStrict, null);
     }
 
-    ScriptNode parseScript(JSContext context, Source source, String prolog, String epilog, boolean isStrict, List<String> argumentNames);
+    ScriptNode parseScript(JSContext context, Source source, String prolog, String epilog, boolean isStrict, @Nullable List<String> argumentNames);
 
     ScriptNode parseScript(JSContext context, String sourceString);
 

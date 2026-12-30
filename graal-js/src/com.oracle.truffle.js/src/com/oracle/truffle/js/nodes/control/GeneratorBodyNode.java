@@ -43,6 +43,9 @@ package com.oracle.truffle.js.nodes.control;
 import java.util.Objects;
 import java.util.Set;
 
+import org.jspecify.annotations.Nullable;
+
+import com.oracle.truffle.api.CompilerDirectives.TruffleBoundary;
 import com.oracle.truffle.api.frame.VirtualFrame;
 import com.oracle.truffle.api.instrumentation.InstrumentableNode;
 import com.oracle.truffle.api.instrumentation.Tag;
@@ -82,7 +85,7 @@ public final class GeneratorBodyNode extends JavaScriptNode {
         private final ConditionProfile returnOrExceptionProfile = ConditionProfile.create();
         private final TruffleString functionName;
 
-        GeneratorRootNode(JSContext context, JavaScriptNode functionBody, JSWriteFrameSlotNode writeYieldValueNode, JSReadFrameSlotNode readYieldResultNode, SourceSection functionSourceSection,
+        GeneratorRootNode(JSContext context, JavaScriptNode functionBody, JSWriteFrameSlotNode writeYieldValueNode, @Nullable JSReadFrameSlotNode readYieldResultNode, SourceSection functionSourceSection,
                         TruffleString functionName, ScriptOrModule activeScriptOrModule) {
             super(context.getLanguage(), functionSourceSection, null, activeScriptOrModule);
             this.functionBody = new FunctionBodyNode(functionBody);
@@ -140,7 +143,9 @@ public final class GeneratorBodyNode extends JavaScriptNode {
                 return result;
             } catch (YieldException e) {
                 generatorState = GeneratorState.SuspendedYield;
-                return readYieldResult == null ? e.getResult() : readYieldResult.execute(generatorFrame);
+                Object yielded = readYieldResult == null ? e.getResult() : readYieldResult.execute(generatorFrame);
+                assert yielded != null;
+                return yielded;
             } finally {
                 if (GeneratorState.Executing.equals(generatorState)) {
                     generatorState = GeneratorState.Completed;
@@ -182,7 +187,7 @@ public final class GeneratorBodyNode extends JavaScriptNode {
         this.generatorRootNode = generatorRootNode;
     }
 
-    public static GeneratorBodyNode create(JSContext context, JavaScriptNode body, JSWriteFrameSlotNode writeYieldValue, JSReadFrameSlotNode readYieldResult,
+    public static GeneratorBodyNode create(JSContext context, JavaScriptNode body, JSWriteFrameSlotNode writeYieldValue, @Nullable JSReadFrameSlotNode readYieldResult,
                     SourceSection functionSourceSection, TruffleString functionName, ScriptOrModule activeScriptOrModule) {
         var resumptionRootNode = new GeneratorRootNode(context, body, writeYieldValue, readYieldResult, functionSourceSection, functionName, activeScriptOrModule);
         return new GeneratorBodyNode(context, resumptionRootNode);
@@ -212,6 +217,7 @@ public final class GeneratorBodyNode extends JavaScriptNode {
         return new GeneratorBodyNode(context, generatorRootNode);
     }
 
+    @TruffleBoundary
     @Override
     public InstrumentableNode materializeInstrumentableNodes(Set<Class<? extends Tag>> materializedTags) {
         if (!materializedTags.isEmpty()) {

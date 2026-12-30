@@ -72,6 +72,7 @@ import org.graalvm.shadowed.com.ibm.icu.text.FormattedValue;
 import org.graalvm.shadowed.com.ibm.icu.text.NumberFormat;
 import org.graalvm.shadowed.com.ibm.icu.text.NumberingSystem;
 import org.graalvm.shadowed.com.ibm.icu.util.MeasureUnit;
+import org.jspecify.annotations.Nullable;
 
 import com.oracle.truffle.api.CompilerAsserts;
 import com.oracle.truffle.api.CompilerDirectives.TruffleBoundary;
@@ -173,7 +174,7 @@ public final class JSNumberFormat extends JSNonProxy implements JSConstructorFac
     }
 
     @Override
-    public Shape makeInitialShape(JSContext ctx, JSDynamicObject prototype) {
+    public Shape makeInitialShape(JSContext ctx, @Nullable JSDynamicObject prototype) {
         Shape initialShape = JSObjectUtil.getProtoChildShape(prototype, INSTANCE, ctx);
         return initialShape;
     }
@@ -199,7 +200,7 @@ public final class JSNumberFormat extends JSNonProxy implements JSConstructorFac
         return factory.trackAllocation(newObj);
     }
 
-    static Notation notationToICUNotation(String notation, String compactDisplay) {
+    static Notation notationToICUNotation(String notation, @Nullable String compactDisplay) {
         Notation icuNotation;
         switch (notation) {
             case IntlUtil.STANDARD:
@@ -632,7 +633,7 @@ public final class JSNumberFormat extends JSNonProxy implements JSConstructorFac
         return JSArray.createConstant(context, realm, resultParts.toArray());
     }
 
-    static List<JSObject> innerFormatToParts(JSContext context, JSRealm realm, AttributedCharacterIterator iterator, double value, String formattedValue, String unit, boolean stylePercent) {
+    static List<JSObject> innerFormatToParts(JSContext context, JSRealm realm, AttributedCharacterIterator iterator, double value, String formattedValue, @Nullable String unit, boolean stylePercent) {
         List<JSObject> resultParts = new ArrayList<>();
         int beginIndex = iterator.getBeginIndex();
         int endIndex = iterator.getEndIndex();
@@ -699,17 +700,17 @@ public final class JSNumberFormat extends JSNonProxy implements JSConstructorFac
     }
 
     public abstract static class BasicInternalState extends AbstractInternalState {
-        private UnlocalizedNumberFormatter unlocalizedFormatter;
+        private @Nullable UnlocalizedNumberFormatter unlocalizedFormatter;
 
         private int minimumIntegerDigits;
-        private Integer minimumFractionDigits;
-        private Integer maximumFractionDigits;
-        private Integer minimumSignificantDigits;
-        private Integer maximumSignificantDigits;
-        private String roundingType;
-        private String roundingMode;
+        private @Nullable Integer minimumFractionDigits;
+        private @Nullable Integer maximumFractionDigits;
+        private @Nullable Integer minimumSignificantDigits;
+        private @Nullable Integer maximumSignificantDigits;
+        private @Nullable String roundingType;
+        private @Nullable String roundingMode;
         private int roundingIncrement;
-        private String trailingZeroDisplay;
+        private @Nullable String trailingZeroDisplay;
 
         JSObject toResolvedOptionsObject(JSContext context, JSRealm realm) {
             JSObject resolvedOptions = JSOrdinary.create(context, realm);
@@ -737,6 +738,7 @@ public final class JSNumberFormat extends JSNonProxy implements JSConstructorFac
 
         void fillRoundingResolvedOptions(JSDynamicObject result) {
             JSObjectUtil.putDataProperty(result, IntlUtil.KEY_ROUNDING_INCREMENT, roundingIncrement, JSAttributes.getDefault());
+            assert roundingMode != null && roundingType != null && trailingZeroDisplay != null;
             JSObjectUtil.putDataProperty(result, IntlUtil.KEY_ROUNDING_MODE, Strings.fromJavaString(roundingMode), JSAttributes.getDefault());
 
             String resolvedRoundingType = (IntlUtil.MORE_PRECISION.equals(roundingType) || IntlUtil.LESS_PRECISION.equals(roundingType)) ? roundingType : IntlUtil.AUTO;
@@ -749,20 +751,24 @@ public final class JSNumberFormat extends JSNonProxy implements JSConstructorFac
         public void initializeNumberFormatter() {
             UnlocalizedNumberFormatter formatter = NumberFormatter.with();
 
+            assert roundingMode != null;
             formatter = formatter.roundingMode(roundingModeToICURoundingMode(roundingMode));
             formatter = formatter.symbols(NumberingSystem.getInstanceByName(numberingSystem));
             formatter = formatter.integerWidth(IntegerWidth.zeroFillTo(minimumIntegerDigits));
 
             Precision precision;
             if (IntlUtil.SIGNIFICANT_DIGITS.equals(roundingType)) {
+                assert minimumSignificantDigits != null && maximumSignificantDigits != null;
                 precision = Precision.minMaxSignificantDigits(minimumSignificantDigits, maximumSignificantDigits);
             } else {
+                assert minimumFractionDigits != null && maximumFractionDigits != null;
                 FractionPrecision fractionPrecision = Precision.minMaxFraction(minimumFractionDigits, maximumFractionDigits);
                 if (IntlUtil.FRACTION_DIGITS.equals(roundingType)) {
                     precision = fractionPrecision;
                 } else {
                     boolean morePrecision = IntlUtil.MORE_PRECISION.equals(roundingType);
                     assert morePrecision || IntlUtil.LESS_PRECISION.equals(roundingType);
+                    assert minimumSignificantDigits != null && maximumSignificantDigits != null;
                     precision = fractionPrecision.withSignificantDigits(minimumSignificantDigits, maximumSignificantDigits,
                                     morePrecision ? NumberFormatter.RoundingPriority.RELAXED : NumberFormatter.RoundingPriority.STRICT);
                 }
@@ -774,7 +780,8 @@ public final class JSNumberFormat extends JSNonProxy implements JSConstructorFac
                 // the combination of increment and minimumFractionDigits, see ICU-21887)
                 // but this should be fine because minimumFractionDigits == maximumFractionDigits
                 // here (according to the latest version of the specification).
-                BigDecimal increment = BigDecimal.ONE.movePointLeft(getMaximumFractionDigits()).multiply(BigDecimal.valueOf(roundingIncrement));
+                assert maximumFractionDigits != null;
+                BigDecimal increment = BigDecimal.ONE.movePointLeft(maximumFractionDigits).multiply(BigDecimal.valueOf(roundingIncrement));
                 precision = Precision.increment(increment);
             }
             if (IntlUtil.STRIP_IF_INTEGER.equals(trailingZeroDisplay)) {
@@ -786,18 +793,21 @@ public final class JSNumberFormat extends JSNonProxy implements JSConstructorFac
         }
 
         public UnlocalizedNumberFormatter getUnlocalizedFormatter() {
+            assert unlocalizedFormatter != null;
             return unlocalizedFormatter;
         }
 
         public Locale getJavaLocale() {
+            assert javaLocale != null;
             return javaLocale;
         }
 
         public String getLocale() {
+            assert locale != null;
             return locale;
         }
 
-        public String getNumberingSystem() {
+        public @Nullable String getNumberingSystem() {
             return numberingSystem;
         }
 
@@ -813,7 +823,7 @@ public final class JSNumberFormat extends JSNonProxy implements JSConstructorFac
             this.minimumFractionDigits = minimumFractionDigits;
         }
 
-        public Integer getMinimumFractionDigits() {
+        public @Nullable Integer getMinimumFractionDigits() {
             return minimumFractionDigits;
         }
 
@@ -821,7 +831,7 @@ public final class JSNumberFormat extends JSNonProxy implements JSConstructorFac
             this.maximumFractionDigits = maximumFractionDigits;
         }
 
-        public Integer getMaximumFractionDigits() {
+        public @Nullable Integer getMaximumFractionDigits() {
             return maximumFractionDigits;
         }
 
@@ -829,7 +839,7 @@ public final class JSNumberFormat extends JSNonProxy implements JSConstructorFac
             this.minimumSignificantDigits = minimumSignificantDigits;
         }
 
-        public Integer getMinimumSignificantDigits() {
+        public @Nullable Integer getMinimumSignificantDigits() {
             return minimumSignificantDigits;
         }
 
@@ -837,7 +847,7 @@ public final class JSNumberFormat extends JSNonProxy implements JSConstructorFac
             this.maximumSignificantDigits = maximumSignificantDigits;
         }
 
-        public Integer getMaximumSignificantDigits() {
+        public @Nullable Integer getMaximumSignificantDigits() {
             return maximumSignificantDigits;
         }
 
@@ -846,6 +856,7 @@ public final class JSNumberFormat extends JSNonProxy implements JSConstructorFac
         }
 
         public String getRoundingType() {
+            assert roundingType != null;
             return roundingType;
         }
 
@@ -854,6 +865,7 @@ public final class JSNumberFormat extends JSNonProxy implements JSConstructorFac
         }
 
         public String getRoundingMode() {
+            assert roundingMode != null;
             return roundingMode;
         }
 
@@ -868,26 +880,27 @@ public final class JSNumberFormat extends JSNonProxy implements JSConstructorFac
     }
 
     public static class InternalState extends BasicInternalState {
-        private LocalizedNumberFormatter positiveNumberFormatter;
-        private LocalizedNumberFormatter negativeNumberFormatter;
-        private LocalizedNumberRangeFormatter[] numberRangeFormatter;
+        private @Nullable LocalizedNumberFormatter positiveNumberFormatter;
+        private @Nullable LocalizedNumberFormatter negativeNumberFormatter;
+        private LocalizedNumberRangeFormatter @Nullable [] numberRangeFormatter;
 
-        private String style;
-        private String currency;
-        private String currencyDisplay;
-        private String currencySign;
-        private String unit;
-        private String unitDisplay;
-        private Object useGrouping;
-        private String notation;
-        private String compactDisplay;
-        private String signDisplay;
+        private @Nullable String style;
+        private @Nullable String currency;
+        private @Nullable String currencyDisplay;
+        private @Nullable String currencySign;
+        private @Nullable String unit;
+        private @Nullable String unitDisplay;
+        private @Nullable Object useGrouping;
+        private @Nullable String notation;
+        private @Nullable String compactDisplay;
+        private @Nullable String signDisplay;
 
-        JSDynamicObject boundFormatFunction;
+        @Nullable JSDynamicObject boundFormatFunction;
 
         @Override
         void fillResolvedOptions(JSContext context, JSRealm realm, JSDynamicObject result) {
             JSObjectUtil.putDataProperty(result, IntlUtil.KEY_LOCALE, Strings.fromJavaString(getLocale()), JSAttributes.getDefault());
+            assert getNumberingSystem() != null && style != null && notation != null && signDisplay != null;
             JSObjectUtil.putDataProperty(result, IntlUtil.KEY_NUMBERING_SYSTEM, Strings.fromJavaString(getNumberingSystem()), JSAttributes.getDefault());
             JSObjectUtil.putDataProperty(result, IntlUtil.KEY_STYLE, Strings.fromJavaString(style), JSAttributes.getDefault());
             if (currency != null) {
@@ -912,6 +925,7 @@ public final class JSNumberFormat extends JSNonProxy implements JSConstructorFac
             if (useGrouping instanceof String && context.getEcmaScriptVersion() < JSConfig.ECMAScript2023) {
                 resolvedUseGrouping = true;
             }
+            assert resolvedUseGrouping != null;
             JSObjectUtil.putDataProperty(result, IntlUtil.KEY_USE_GROUPING,
                             resolvedUseGrouping instanceof String ? Strings.fromJavaString((String) resolvedUseGrouping) : resolvedUseGrouping, JSAttributes.getDefault());
             JSObjectUtil.putDataProperty(result, IntlUtil.KEY_NOTATION, Strings.fromJavaString(notation), JSAttributes.getDefault());
@@ -930,17 +944,20 @@ public final class JSNumberFormat extends JSNonProxy implements JSConstructorFac
 
             UnlocalizedNumberFormatter formatter = getUnlocalizedFormatter();
 
+            assert notation != null && useGrouping != null && signDisplay != null;
             formatter = formatter.notation(notationToICUNotation(notation, compactDisplay));
             formatter = formatter.grouping(useGroupingToGroupingStrategy(useGrouping));
 
             if (IntlUtil.CURRENCY.equals(style)) {
                 formatter = formatter.unit(org.graalvm.shadowed.com.ibm.icu.util.Currency.getInstance(currency));
+                assert currencyDisplay != null;
                 formatter = formatter.unitWidth(currencyDisplayToUnitWidth(currencyDisplay));
             } else if (IntlUtil.PERCENT.equals(style)) {
                 formatter = formatter.unit(MeasureUnit.PERCENT);
                 formatter = formatter.scale(Scale.powerOfTen(2));
             } else if (IntlUtil.UNIT.equals(style)) {
                 String per = "-per-";
+                assert unit != null && unitDisplay != null;
                 int index = unit.indexOf(per);
                 if (index == -1) {
                     formatter = formatter.unit(unitToMeasureUnit(unit));
@@ -983,6 +1000,7 @@ public final class JSNumberFormat extends JSNonProxy implements JSConstructorFac
         }
 
         public String getStyle() {
+            assert style != null;
             return style;
         }
 
@@ -990,7 +1008,7 @@ public final class JSNumberFormat extends JSNonProxy implements JSConstructorFac
             this.style = style;
         }
 
-        public String getCurrency() {
+        public @Nullable String getCurrency() {
             return currency;
         }
 
@@ -1032,14 +1050,16 @@ public final class JSNumberFormat extends JSNonProxy implements JSConstructorFac
         }
 
         public LocalizedNumberFormatter getNumberFormatter(boolean forNegativeNumbers) {
+            assert negativeNumberFormatter != null && positiveNumberFormatter != null;
             return forNegativeNumbers ? negativeNumberFormatter : positiveNumberFormatter;
         }
 
         public LocalizedNumberRangeFormatter getNumberRangeFormatter(boolean firstNegative, boolean secondNegative) {
+            assert numberRangeFormatter != null;
             return numberRangeFormatter[secondNegative ? 0 : (firstNegative ? 1 : 2)];
         }
 
-        public JSDynamicObject getBoundFormatFunction() {
+        public @Nullable JSDynamicObject getBoundFormatFunction() {
             return boundFormatFunction;
         }
 

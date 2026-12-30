@@ -42,6 +42,8 @@ package com.oracle.truffle.js.nodes.module;
 
 import java.util.Set;
 
+import org.jspecify.annotations.Nullable;
+
 import com.oracle.js.parser.ir.Module.ImportPhase;
 import com.oracle.truffle.api.CompilerDirectives;
 import com.oracle.truffle.api.CompilerDirectives.TruffleBoundary;
@@ -77,13 +79,14 @@ import com.oracle.truffle.js.runtime.objects.ExportResolution;
 @ImportStatic(Strings.class)
 public abstract class ReadImportBindingNode extends JavaScriptNode {
 
-    @Child @Executed JavaScriptNode resolutionNode;
+    // A direct execute(resolution) invocation does not need an expression child.
+    @Child @Executed @Nullable JavaScriptNode resolutionNode;
 
-    ReadImportBindingNode(JavaScriptNode resolutionNode) {
+    ReadImportBindingNode(@Nullable JavaScriptNode resolutionNode) {
         this.resolutionNode = resolutionNode;
     }
 
-    public static JavaScriptNode create(JavaScriptNode resolutionNode) {
+    public static JavaScriptNode create(@Nullable JavaScriptNode resolutionNode) {
         return ReadImportBindingNodeGen.create(resolutionNode);
     }
 
@@ -103,6 +106,7 @@ public abstract class ReadImportBindingNode extends JavaScriptNode {
                     @Cached @SuppressWarnings("unused") TruffleString.EqualNode equalNode) {
         AbstractModuleRecord module = resolution.getModule();
         assert !(module instanceof CyclicModuleRecord cyclicModule) || cyclicModule.isLinked() : module;
+        assert module.getEnvironment() != null;
         MaterializedFrame environment = JSFrameUtil.castMaterializedFrame(module.getEnvironment());
         Object value = readFrameSlot.execute(environment);
         assert value != null;
@@ -118,7 +122,9 @@ public abstract class ReadImportBindingNode extends JavaScriptNode {
         TruffleString bindingName = resolution.getBindingName();
         FrameDescriptor moduleFrameDescriptor = module.getFrameDescriptor();
         int slotIndex = findImportedSlotIndex(bindingName, module);
+        assert moduleFrameDescriptor != null;
         boolean hasTemporalDeadZone = JSFrameUtil.hasTemporalDeadZone(moduleFrameDescriptor, slotIndex);
+        assert module.getEnvironment() != null;
         MaterializedFrame environment = JSFrameUtil.castMaterializedFrame(module.getEnvironment());
         if (hasTemporalDeadZone && environment.getTag(slotIndex) == FrameSlotKind.Illegal.tag) {
             // Uninitialized binding
@@ -130,6 +136,7 @@ public abstract class ReadImportBindingNode extends JavaScriptNode {
     }
 
     public static int findImportedSlotIndex(TruffleString bindingName, AbstractModuleRecord module) {
+        assert module.getFrameDescriptor() != null;
         return JSFrameUtil.findRequiredFrameSlotIndex(module.getFrameDescriptor(), bindingName);
     }
 
@@ -160,15 +167,15 @@ public abstract class ReadImportBindingNode extends JavaScriptNode {
     }
 
     @Fallback
-    public static Object doUnresolved(@SuppressWarnings("unused") Object uninitialized) {
+    public static Object doUnresolved(@SuppressWarnings("unused") @Nullable Object uninitialized) {
         // Note: Should not reach here normally; this is just a safeguard in case the scope is
         // intercepted before all imports are resolved and the environment is fully initialized.
         throw Errors.createReferenceError("Unresolved import");
     }
 
     @Override
-    protected JavaScriptNode copyUninitialized(Set<Class<? extends Tag>> materializedTags) {
-        return create(cloneUninitialized(resolutionNode, materializedTags));
+    protected JavaScriptNode copyUninitialized(@Nullable Set<Class<? extends Tag>> materializedTags) {
+        return create(cloneUninitializedOptional(resolutionNode, materializedTags));
     }
 
 }

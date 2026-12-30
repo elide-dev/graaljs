@@ -77,7 +77,7 @@ public final class AsyncDisposeResourcesWrapperNode extends AbstractAwaitNode im
         if (savedState == Undefined.instance) {
             DisposeCapability capability = (DisposeCapability) capabilityNode.execute(frame);
             Object errorObject = errorNode.execute(frame);
-            state = AsyncDisposeResourcesNode.createState(capability, errorObject);
+            state = AsyncDisposeResourcesNode.createState(capability, errorObject == DisposeResourcesWrapperNode.NO_ERROR ? null : errorObject);
         } else {
             state = (AsyncDisposeState) savedState;
             Completion completion = resumeAwaitCompletion(frame);
@@ -104,7 +104,7 @@ public final class AsyncDisposeResourcesWrapperNode extends AbstractAwaitNode im
         return create(context, stateSlot,
                         cloneUninitialized(capabilityNode, materializedTags),
                         cloneUninitialized(errorNode, materializedTags),
-                        cloneUninitialized(readAsyncContextNode, materializedTags),
-                        cloneUninitialized(readAsyncResultNode, materializedTags));
+                        cloneUninitialized(getAsyncContextNode(), materializedTags),
+                        cloneUninitialized(getAsyncResultNode(), materializedTags));
     }
 }

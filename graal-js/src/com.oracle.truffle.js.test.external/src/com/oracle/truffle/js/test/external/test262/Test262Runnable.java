@@ -64,6 +64,7 @@ import java.util.regex.Pattern;
 import org.graalvm.polyglot.PolyglotException;
 import org.graalvm.polyglot.Source;
 import org.graalvm.polyglot.io.IOAccess;
+import org.jspecify.annotations.Nullable;
 
 import com.oracle.truffle.js.runtime.JSConfig;
 import com.oracle.truffle.js.runtime.JSContextOptions;
@@ -318,7 +319,6 @@ public class Test262Runnable extends TestRunnable {
         String frontmatter = getFrontmatter(scriptCode);
         Map<String, Object> meta = SimpleYAML.parseMap(frontmatter);
         String negativeExpectedMessage = getNegativeMessage(meta);
-        boolean negative = negativeExpectedMessage != null;
         Set<String> flags = getFlags(meta);
         Set<String> features = getFeatures(meta);
         boolean runStrict = flags.contains(ONLY_STRICT_FLAG);
@@ -345,7 +345,7 @@ public class Test262Runnable extends TestRunnable {
             extraOptions.put(JSContextOptions.ERROR_STACK_ACCESSOR_NAME, "true");
         }
 
-        assert !asyncTest || !negative || negativeExpectedMessage.equals("SyntaxError") : "unsupported async negative test (does not expect an early SyntaxError): " + testFile.getFilePath();
+        assert !asyncTest || negativeExpectedMessage == null || negativeExpectedMessage.equals("SyntaxError") : "unsupported async negative test (does not expect an early SyntaxError): " + testFile.getFilePath();
 
         if (getConfig().isPrintScript()) {
             synchronized (suite) {
@@ -408,13 +408,13 @@ public class Test262Runnable extends TestRunnable {
         testSource = createSource(file, prefix, scriptCode, module);
         final Source src = testSource;
         if (supported) {
-            testFile.setResult(runTest(ecmaVersion, version -> runInternal(version, file, src, negative, asyncTest, runStrict, module, negativeExpectedMessage, harnessSources, extraOptions)));
+            testFile.setResult(runTest(ecmaVersion, version -> runInternal(version, file, src, asyncTest, runStrict, module, negativeExpectedMessage, harnessSources, extraOptions)));
         } else {
             testFile.setStatus(TestFile.Status.SKIP);
         }
     }
 
-    private TestFile.Result runInternal(int ecmaVersion, File file, Source testSource, boolean negative, boolean asyncTest, boolean strict, boolean module, String negativeExpectedMessage,
+    private TestFile.Result runInternal(int ecmaVersion, File file, Source testSource, boolean asyncTest, boolean strict, boolean module, @Nullable String negativeExpectedMessage,
                     Source[] harnessSources, Map<String, String> extraOptions) {
         suite.logVerbose(getName() + ecmaVersionToString(ecmaVersion));
         TestFile.Result testResult;
@@ -428,9 +428,9 @@ public class Test262Runnable extends TestRunnable {
             outputStream = makeDualStream(byteArrayOutputStream, System.out);
         }
         if (suite.getConfig().isExtLauncher()) {
-            testResult = runExternalLauncher(ecmaVersion, testSource, negative, asyncTest, strict, module, negativeExpectedMessage, harnessSources, extraOptions, byteArrayOutputStream, outputStream);
+            testResult = runExternalLauncher(ecmaVersion, testSource, asyncTest, strict, module, negativeExpectedMessage, harnessSources, extraOptions, byteArrayOutputStream, outputStream);
         } else {
-            testResult = runInJVM(ecmaVersion, file, testSource, negative, asyncTest, negativeExpectedMessage, harnessSources, extraOptions, byteArrayOutputStream, outputStream);
+            testResult = runInJVM(ecmaVersion, file, testSource, asyncTest, negativeExpectedMessage, harnessSources, extraOptions, byteArrayOutputStream, outputStream);
         }
 
         reportEnd(startDate);
@@ -438,7 +438,7 @@ public class Test262Runnable extends TestRunnable {
         return testResult;
     }
 
-    private TestFile.Result runInJVM(int ecmaVersion, File file, Source testSource, boolean negative, boolean asyncTest, String negativeExpectedMessage, Source[] harnessSources,
+    private TestFile.Result runInJVM(int ecmaVersion, File file, Source testSource, boolean asyncTest, @Nullable String negativeExpectedMessage, Source[] harnessSources,
                     Map<String, String> extraOptions, OutputStream byteArrayOutputStream, OutputStream outputStream) {
         Future<Object> future = null;
         try {
@@ -454,7 +454,7 @@ public class Test262Runnable extends TestRunnable {
             } else {
                 tc.call();
             }
-            return processSuccessfulRun(ecmaVersion, negative, asyncTest, byteArrayOutputStream);
+            return processSuccessfulRun(ecmaVersion, negativeExpectedMessage != null, asyncTest, byteArrayOutputStream);
         } catch (TimeoutException e) {
             logTimeout(ecmaVersion);
             if (future != null) {
@@ -467,7 +467,7 @@ public class Test262Runnable extends TestRunnable {
             if (suite.executeWithSeparateThreads()) {
                 cause = cause.getCause() != null ? cause.getCause() : cause;
             }
-            if (negative) {
+            if (negativeExpectedMessage != null) {
                 if (cause instanceof PolyglotException) {
                     return processFailedNegativeRun(ecmaVersion, negativeExpectedMessage, cause.getMessage());
                 } else {
@@ -480,7 +480,7 @@ public class Test262Runnable extends TestRunnable {
         }
     }
 
-    private TestFile.Result runExternalLauncher(int ecmaVersion, Source testSource, boolean negative, boolean asyncTest, boolean strict, boolean module, String negativeExpectedMessage,
+    private TestFile.Result runExternalLauncher(int ecmaVersion, Source testSource, boolean asyncTest, boolean strict, boolean module, @Nullable String negativeExpectedMessage,
                     Source[] harnessSources, Map<String, String> extraOptions, OutputStream byteArrayOutputStream, OutputStream outputStream) {
         TestExtProcessCallable tc = new TestExtProcessCallable(suite, ecmaVersion, createExtLauncherArgs(harnessSources, testSource, strict, module), extraOptions);
         tc.setOutput(outputStream);
@@ -488,10 +488,10 @@ public class Test262Runnable extends TestRunnable {
         try {
             switch (tc.call()) {
                 case SUCCESS:
-                    return processSuccessfulRun(ecmaVersion, negative, asyncTest, byteArrayOutputStream);
+                    return processSuccessfulRun(ecmaVersion, negativeExpectedMessage != null, asyncTest, byteArrayOutputStream);
                 case FAILURE:
                     String output = byteArrayOutputStream.toString();
-                    if (negative) {
+                    if (negativeExpectedMessage != null) {
                         String errorMessage = extLauncherFindErrorMessage(output);
                         if (errorMessage != null) {
                             return processFailedNegativeRun(ecmaVersion, negativeExpectedMessage, errorMessage);
@@ -551,7 +551,7 @@ public class Test262Runnable extends TestRunnable {
         return TestFile.Result.PASSED;
     }
 
-    private TestFile.Result processFailedNegativeRun(int ecmaVersion, String negativeExpectedMessage, String actualMessage) {
+    private TestFile.Result processFailedNegativeRun(int ecmaVersion, String negativeExpectedMessage, @Nullable String actualMessage) {
         if (actualMessage != null && actualMessage.startsWith(negativeExpectedMessage)) {
             return TestFile.Result.PASSED;
         } else {
@@ -559,7 +559,7 @@ public class Test262Runnable extends TestRunnable {
         }
     }
 
-    private TestFile.Result failNegativeWrongException(int ecmaVersion, String expectedMessage, String actualMessage) {
+    private TestFile.Result failNegativeWrongException(int ecmaVersion, String expectedMessage, @Nullable String actualMessage) {
         logFailure(ecmaVersion, "negative test, was expected to fail, what it did, but for wrong reasons:\n" + actualMessage + "\n" + "expected: " + expectedMessage);
         return TestFile.Result.failed("negative test expected to fail with different reasons" + ecmaVersionToString(ecmaVersion));
     }
@@ -577,7 +577,7 @@ public class Test262Runnable extends TestRunnable {
         return m.find() ? m.group(1).stripTrailing().stripIndent() : "";
     }
 
-    private static String getNegativeMessage(Map<String, Object> meta) {
+    private static @Nullable String getNegativeMessage(Map<String, Object> meta) {
         Map<String, String> negative = getAsMap(meta, "negative", null);
         return negative == null ? null : negative.getOrDefault("type", "");
     }
@@ -604,7 +604,7 @@ public class Test262Runnable extends TestRunnable {
     }
 
     @SuppressWarnings("unchecked")
-    private static <T> Map<String, T> getAsMap(Map<String, Object> meta, String key, Map<String, T> defaultValue) {
+    private static <T> @Nullable Map<String, T> getAsMap(Map<String, Object> meta, String key, @Nullable Map<String, T> defaultValue) {
         if (meta.get(key) instanceof Map<?, ?> map) {
             return (Map<String, T>) map;
         } else {

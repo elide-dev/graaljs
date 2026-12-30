@@ -66,6 +66,7 @@ import org.graalvm.polyglot.proxy.ProxyHashMap;
 import org.graalvm.polyglot.proxy.ProxyIterable;
 import org.graalvm.polyglot.proxy.ProxyIterator;
 import org.graalvm.polyglot.proxy.ProxyObject;
+import org.jspecify.annotations.Nullable;
 import org.junit.Test;
 import org.junit.runner.RunWith;
 import org.junit.runners.Parameterized;
@@ -88,9 +89,9 @@ public class ForeignObjectPrototypeModeTest {
         return Arrays.asList(null, NONE, DEFAULT, SPECIALIZED_ONLY);
     }
 
-    @Parameter public ForeignObjectPrototypeMode mode;
+    @Parameter public @Nullable ForeignObjectPrototypeMode mode;
 
-    private static Context.Builder newContextBuilder(ForeignObjectPrototypeMode mode) {
+    private static Context.Builder newContextBuilder(@Nullable ForeignObjectPrototypeMode mode) {
         Context.Builder builder = Context.newBuilder(ID).allowExperimentalOptions(false);
         if (mode != null) {
             builder.option(FOREIGN_OBJECT_PROTOTYPE_NAME, mode.toString());
@@ -98,11 +99,11 @@ public class ForeignObjectPrototypeModeTest {
         return builder;
     }
 
-    private static boolean isEnabled(ForeignObjectPrototypeMode mode) {
+    private static boolean isEnabled(@Nullable ForeignObjectPrototypeMode mode) {
         return mode != NONE;
     }
 
-    private static void assertPrototype(Context context, ForeignObjectPrototypeMode mode, Object foreign) {
+    private static void assertPrototype(Context context, @Nullable ForeignObjectPrototypeMode mode, Object foreign) {
         Value result = context.eval(ID, """
                         (foreign) => {
                             const proto = Object.getPrototypeOf(foreign);
@@ -556,7 +557,7 @@ public class ForeignObjectPrototypeModeTest {
         }
     }
 
-    private static void assertContextResult(Value result, ForeignObjectPrototypeMode mode, String marker) {
+    private static void assertContextResult(Value result, @Nullable ForeignObjectPrototypeMode mode, String marker) {
         assertEquals(mode == SPECIALIZED_ONLY, result.getArrayElement(0).asBoolean());
         if (isEnabled(mode)) {
             assertEquals(marker, result.getArrayElement(1).asString());

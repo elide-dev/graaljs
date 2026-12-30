@@ -43,13 +43,18 @@ package com.oracle.truffle.js.nodes.binary;
 import java.util.Objects;
 import java.util.Set;
 
+import org.jspecify.annotations.Nullable;
+
+import com.oracle.truffle.api.CompilerDirectives.TruffleBoundary;
 import com.oracle.truffle.api.HostCompilerDirectives.InliningCutoff;
+import com.oracle.truffle.api.dsl.Bind;
 import com.oracle.truffle.api.dsl.Cached;
 import com.oracle.truffle.api.dsl.Cached.Shared;
 import com.oracle.truffle.api.dsl.NeverDefault;
 import com.oracle.truffle.api.dsl.Specialization;
 import com.oracle.truffle.api.instrumentation.InstrumentableNode;
 import com.oracle.truffle.api.instrumentation.Tag;
+import com.oracle.truffle.api.nodes.Node;
 import com.oracle.truffle.api.nodes.NodeInfo;
 import com.oracle.truffle.api.profiles.InlinedConditionProfile;
 import com.oracle.truffle.api.strings.TruffleString;
@@ -71,7 +76,7 @@ public abstract class JSBitwiseAndConstantNode extends JSUnaryNode {
 
     protected final boolean isInt;
     protected final int rightIntValue;
-    protected final BigInt rightBigIntValue;
+    protected final @Nullable BigInt rightBigIntValue;
 
     protected JSBitwiseAndConstantNode(JavaScriptNode left, Object rightValue) {
         super(left);
@@ -90,6 +95,11 @@ public abstract class JSBitwiseAndConstantNode extends JSUnaryNode {
         return JSBitwiseAndConstantNodeGen.create(left, right);
     }
 
+    private BigInt getRightBigIntValue() {
+        assert rightBigIntValue != null;
+        return rightBigIntValue;
+    }
+
     @Override
     public boolean hasTag(Class<? extends Tag> tag) {
         if (tag == BinaryOperationTag.class) {
@@ -99,12 +109,13 @@ public abstract class JSBitwiseAndConstantNode extends JSUnaryNode {
         }
     }
 
+    @TruffleBoundary
     @Override
     public InstrumentableNode materializeInstrumentableNodes(Set<Class<? extends Tag>> materializedTags) {
         if (materializedTags.contains(BinaryOperationTag.class)) {
             // need to call the generated factory directly to avoid constant optimizations
-            JSConstantNode constantNode = JSConstantNode.create(isInt ? rightIntValue : rightBigIntValue);
-            JavaScriptNode node = JSBitwiseAndNodeGen.create(cloneUninitialized(getOperand(), materializedTags), constantNode);
+            JSConstantNode constantNode = JSConstantNode.create(isInt ? rightIntValue : getRightBigIntValue());
+            JavaScriptNode node = JSBitwiseAndNodeGen.create(cloneUninitializedOptional(getOperand(), materializedTags), constantNode);
             transferSourceSectionAddExpressionTag(this, constantNode);
             transferSourceSectionAndTags(this, node);
             return node;
@@ -147,14 +158,14 @@ public abstract class JSBitwiseAndConstantNode extends JSUnaryNode {
 
     @Specialization(guards = "!isInt")
     protected BigInt doBigInt(BigInt a) {
-        return a.and(rightBigIntValue);
+        return a.and(getRightBigIntValue());
     }
 
     @InliningCutoff
     @Specialization
     protected Object doOverloaded(JSOverloadedOperatorsObject a,
                     @Cached("createNumeric(getOverloadedOperatorName())") JSOverloadedBinaryNode overloadedOperatorNode) {
-        return overloadedOperatorNode.execute(a, isInt ? rightIntValue : rightBigIntValue);
+        return overloadedOperatorNode.execute(a, isInt ? rightIntValue : getRightBigIntValue());
     }
 
     protected TruffleString getOverloadedOperatorName() {
@@ -165,9 +176,10 @@ public abstract class JSBitwiseAndConstantNode extends JSUnaryNode {
     protected Object doGeneric(Object a,
                     @Cached @Shared JSToNumericNode toNumeric,
                     @Cached @Shared InlinedConditionProfile profileIsBigInt,
-                    @Cached("makeCopy()") JavaScriptNode innerAndNode) {
+                    @Cached("makeCopy()") JavaScriptNode innerAndNode,
+                    @Bind Node profileTarget) {
         Object numericA = toNumeric.execute(a);
-        if (profileIsBigInt.profile(this, JSRuntime.isBigInt(numericA))) {
+        if (profileIsBigInt.profile(profileTarget, JSRuntime.isBigInt(numericA))) {
             throw Errors.createTypeErrorCannotMixBigIntWithOtherTypes(this);
         } else {
             return ((JSBitwiseAndConstantNode) innerAndNode).executeObject(numericA);
@@ -176,15 +188,16 @@ public abstract class JSBitwiseAndConstantNode extends JSUnaryNode {
 
     @NeverDefault
     final JSBitwiseAndConstantNode makeCopy() {
-        return JSBitwiseAndConstantNodeGen.create(null, isInt ? rightIntValue : rightBigIntValue);
+        return JSBitwiseAndConstantNodeGen.create(null, isInt ? rightIntValue : getRightBigIntValue());
     }
 
     @Specialization(guards = {"!hasOverloadedOperators(a)", "!isInt"}, replaces = {"doIntegerThrows", "doDoubleThrows", "doBigInt"})
     protected BigInt doGenericBigIntCase(Object a,
                     @Cached @Shared JSToNumericNode toNumeric,
-                    @Cached @Shared InlinedConditionProfile profileIsBigInt) {
+                    @Cached @Shared InlinedConditionProfile profileIsBigInt,
+                    @Bind Node profileTarget) {
         Object numericA = toNumeric.execute(a);
-        if (profileIsBigInt.profile(this, JSRuntime.isBigInt(numericA))) {
+        if (profileIsBigInt.profile(profileTarget, JSRuntime.isBigInt(numericA))) {
             return doBigInt((BigInt) numericA);
         } else {
             throw Errors.createTypeErrorCannotMixBigIntWithOtherTypes(this);
@@ -193,13 +206,14 @@ public abstract class JSBitwiseAndConstantNode extends JSUnaryNode {
 
     @Override
     protected JavaScriptNode copyUninitialized(Set<Class<? extends Tag>> materializedTags) {
-        return JSBitwiseAndConstantNodeGen.create(cloneUninitialized(getOperand(), materializedTags), isInt ? rightIntValue : rightBigIntValue);
+        return JSBitwiseAndConstantNodeGen.create(cloneUninitializedOptional(getOperand(), materializedTags), isInt ? rightIntValue : getRightBigIntValue());
     }
 
+    @TruffleBoundary
     @Override
-    public String expressionToString() {
+    public @Nullable String expressionToString() {
         if (getOperand() != null) {
-            return "(" + Objects.toString(getOperand().expressionToString(), INTERMEDIATE_VALUE) + " & " + (isInt ? rightIntValue : rightBigIntValue.toString()) + ")";
+            return "(" + Objects.toString(getOperand().expressionToString(), INTERMEDIATE_VALUE) + " & " + (isInt ? rightIntValue : getRightBigIntValue().toString()) + ")";
         }
         return null;
     }

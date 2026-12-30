@@ -42,8 +42,12 @@ package com.oracle.truffle.js.builtins;
 
 import java.nio.ByteBuffer;
 import java.util.EnumSet;
+import java.util.Objects;
+
+import org.jspecify.annotations.Nullable;
 
 import com.oracle.truffle.api.CompilerAsserts;
+import com.oracle.truffle.api.dsl.Bind;
 import com.oracle.truffle.api.dsl.Cached;
 import com.oracle.truffle.api.dsl.Cached.Shared;
 import com.oracle.truffle.api.dsl.GenerateCached;
@@ -229,11 +233,12 @@ public final class DataViewPrototypeBuiltins {
                         @Cached InlinedBranchProfile errorBranch,
                         @Cached InlinedExactClassProfile bufferTypeProfile,
                         @Cached GetViewByteLengthNode getViewByteLengthNode,
-                        @Cached GetBufferElementNode getBufferElement) {
+                        @Cached GetBufferElementNode getBufferElement,
+                        @Bind Node profileTarget) {
             long getIndex = toIndexNode.executeLong(byteOffset);
-            boolean isLittleEndian = factory.getBytesPerElement() == 1 || toBooleanNode.executeBoolean(this, littleEndian);
+            boolean isLittleEndian = factory.getBytesPerElement() == 1 || toBooleanNode.executeBoolean(profileTarget, littleEndian);
 
-            JSArrayBufferObject buffer = bufferTypeProfile.profile(this, dataView.getArrayBuffer());
+            JSArrayBufferObject buffer = bufferTypeProfile.profile(profileTarget, dataView.getArrayBuffer());
             checkViewOutOfBounds(getContext(), dataView, errorBranch, this);
             int bufferIndex = getBufferIndex(dataView, getIndex, errorBranch, getViewByteLengthNode);
 
@@ -251,7 +256,7 @@ public final class DataViewPrototypeBuiltins {
         @GenerateCached(false)
         @ImportStatic({JSConfig.class})
         public abstract static class GetBufferElementNode extends JavaScriptBaseNode {
-            public abstract Object execute(Node node, JSArrayBufferObject buffer, int bufferIndex, boolean littleEndian, TypedArrayFactory factory, ByteBuffer byteBuffer);
+            public abstract Object execute(Node node, JSArrayBufferObject buffer, int bufferIndex, boolean littleEndian, TypedArrayFactory factory, @Nullable ByteBuffer byteBuffer);
 
             public final Object execute(Node node, JSArrayBufferObject buffer, int bufferIndex, boolean littleEndian, TypedArrayFactory factory) {
                 return execute(node, buffer, bufferIndex, littleEndian, factory, null);
@@ -291,7 +296,7 @@ public final class DataViewPrototypeBuiltins {
                 return getBufferElement(buffer, bufferIndex, false, factory, TypedArray.BUFFER_TYPE_INTEROP, interop);
             }
 
-            private static Object getBufferElement(JSArrayBufferObject buffer, int bufferIndex, boolean littleEndian, TypedArrayFactory factory, byte bufferType, InteropLibrary interop) {
+            private static Object getBufferElement(JSArrayBufferObject buffer, int bufferIndex, boolean littleEndian, TypedArrayFactory factory, byte bufferType, @Nullable InteropLibrary interop) {
                 CompilerAsserts.partialEvaluationConstant(factory);
                 TypedArray strategy = factory.createArrayType(bufferType, true, false);
                 CompilerAsserts.partialEvaluationConstant(strategy);
@@ -311,9 +316,9 @@ public final class DataViewPrototypeBuiltins {
     }
 
     public abstract static class DataViewSetNode extends DataViewAccessNode {
-        @Child private JSToBigIntNode toBigIntNode;
-        @Child private JSToDoubleNode toDoubleNode;
-        @Child private JSToInt32Node toInt32Node;
+        @Child private @Nullable JSToBigIntNode toBigIntNode;
+        @Child private @Nullable JSToDoubleNode toDoubleNode;
+        @Child private @Nullable JSToInt32Node toInt32Node;
 
         public DataViewSetNode(JSContext context, JSBuiltin builtin, TypedArrayFactory typedArrayFactory) {
             super(context, builtin, typedArrayFactory);
@@ -333,21 +338,22 @@ public final class DataViewPrototypeBuiltins {
                         @Cached InlinedBranchProfile errorBranch,
                         @Cached InlinedExactClassProfile bufferTypeProfile,
                         @Cached GetViewByteLengthNode getViewByteLengthNode,
-                        @Cached SetBufferElementNode setBufferElement) {
-            JSArrayBufferObject buffer = bufferTypeProfile.profile(this, dataView.getArrayBuffer());
+                        @Cached SetBufferElementNode setBufferElement,
+                        @Bind Node profileTarget) {
+            JSArrayBufferObject buffer = bufferTypeProfile.profile(profileTarget, dataView.getArrayBuffer());
 
             if (buffer.isImmutable()) {
-                errorBranch.enter(this);
+                errorBranch.enter(profileTarget);
                 throw Errors.createTypeErrorImmutableBuffer();
             }
 
             long getIndex = toIndexNode.executeLong(byteOffset);
             Object numberValue = switch (factory) {
-                case BigInt64Array, BigUint64Array -> toBigIntNode.executeBigInteger(value);
-                case Float64Array, Float32Array, Float16Array -> toDoubleNode.executeDouble(value);
-                default -> toInt32Node.executeInt(value);
+                case BigInt64Array, BigUint64Array -> Objects.requireNonNull(toBigIntNode).executeBigInteger(value);
+                case Float64Array, Float32Array, Float16Array -> Objects.requireNonNull(toDoubleNode).executeDouble(value);
+                default -> Objects.requireNonNull(toInt32Node).executeInt(value);
             };
-            boolean isLittleEndian = factory.getBytesPerElement() == 1 || toBooleanNode.executeBoolean(this, littleEndian);
+            boolean isLittleEndian = factory.getBytesPerElement() == 1 || toBooleanNode.executeBoolean(profileTarget, littleEndian);
 
             checkViewOutOfBounds(getContext(), dataView, errorBranch, this);
             int bufferIndex = getBufferIndex(dataView, getIndex, errorBranch, getViewByteLengthNode);
@@ -367,7 +373,7 @@ public final class DataViewPrototypeBuiltins {
         @GenerateCached(false)
         @ImportStatic({JSConfig.class})
         public abstract static class SetBufferElementNode extends JavaScriptBaseNode {
-            public abstract void execute(Node node, JSArrayBufferObject buffer, int bufferIndex, boolean littleEndian, Object value, TypedArrayFactory factory, ByteBuffer byteBuffer);
+            public abstract void execute(Node node, JSArrayBufferObject buffer, int bufferIndex, boolean littleEndian, Object value, TypedArrayFactory factory, @Nullable ByteBuffer byteBuffer);
 
             public final void execute(Node node, JSArrayBufferObject buffer, int bufferIndex, boolean littleEndian, Object value, TypedArrayFactory factory) {
                 execute(node, buffer, bufferIndex, littleEndian, value, factory, null);
@@ -407,7 +413,7 @@ public final class DataViewPrototypeBuiltins {
                 setBufferElement(buffer, bufferIndex, false, value, factory, TypedArray.BUFFER_TYPE_INTEROP, interop);
             }
 
-            private static void setBufferElement(JSArrayBufferObject buffer, int bufferIndex, boolean littleEndian, Object value, TypedArrayFactory factory, byte bufferType, InteropLibrary interop) {
+            private static void setBufferElement(JSArrayBufferObject buffer, int bufferIndex, boolean littleEndian, Object value, TypedArrayFactory factory, byte bufferType, @Nullable InteropLibrary interop) {
                 CompilerAsserts.partialEvaluationConstant(factory);
                 TypedArray strategy = factory.createArrayType(bufferType, true, false);
                 CompilerAsserts.partialEvaluationConstant(strategy);

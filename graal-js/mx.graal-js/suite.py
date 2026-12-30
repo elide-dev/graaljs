@@ -68,6 +68,16 @@ suite = {
       "urls" : ["https://lafo.ssw.uni-linz.ac.at/pub/graal-external-deps/truffle/js/nashorn-internal-tests-700f5e3f5ff2.jar"],
     },
 
+    "JSPECIFY" : {
+      "digest" : "sha512:8f5ca6f5c25ee353bfbe3e5e5cd9847b3b3ed1e954a14a52c9aa016c673e02bfbc2e0f9308ad576c2a58720f8bf2139ad9883c7a881050fe96a2f87e2e623711",
+      "moduleName" : "org.jspecify",
+      "maven" : {
+        "groupId" : "org.jspecify",
+        "artifactId" : "jspecify",
+        "version" : "1.0.1",
+      },
+    },
+
     "JACKSON_CORE" : {
       "digest" : "sha512:a8a3ddf5c8a732fc3810f9c113d88fd59bf613d15dbf9d3e24dd196b2b8c2195f4088375e3d03906f2629e62983fef3267b5478abd5ab1df733ec58cd00efae6",
       "maven" : {
@@ -106,6 +116,7 @@ suite = {
       "dependencies" : [
         "com.oracle.js.parser",
         "com.oracle.truffle.js.annotations",
+        "JSPECIFY",
         "com.oracle.truffle.js.codec",
         "com.oracle.truffle.js.runtime.doubleconv",
         "truffle:TRUFFLE_ICU4J",
@@ -128,6 +139,7 @@ suite = {
       "subDir" : "src",
       "sourceDirs" : ["src"],
       "dependencies" : [
+        "JSPECIFY",
         "com.oracle.truffle.js",
       ],
       "jacoco" : "include",
@@ -142,6 +154,7 @@ suite = {
       "subDir" : "src",
       "sourceDirs" : ["src"],
       "dependencies" : [
+        "JSPECIFY",
         "truffle:TRUFFLE_API",
       ],
       "jacoco" : "include",
@@ -154,7 +167,7 @@ suite = {
     "com.oracle.truffle.js.typescript" : {
       "dir" : "experimental/typescript",
       "sourceDirs" : ["java", "generated"],
-      "dependencies" : ["com.oracle.truffle.js.parser", "sdk:NATIVEIMAGE"],
+      "dependencies" : ["com.oracle.truffle.js.parser", "sdk:NATIVEIMAGE", "JSPECIFY"],
       "annotationProcessors" : ["truffle:TRUFFLE_DSL_PROCESSOR"],
       "javaCompliance" : "25+",
       "workingSets" : "Truffle,JavaScript",
@@ -164,6 +177,7 @@ suite = {
       "subDir" : "src",
       "sourceDirs" : ["src"],
       "dependencies" : [
+        "JSPECIFY",
         "sdk:LAUNCHER_COMMON",
         "sdk:JLINE3",
       ],
@@ -178,6 +192,7 @@ suite = {
       "subDir" : "src",
       "sourceDirs": ["src"],
       "dependencies" : [
+        "JSPECIFY",
         "com.oracle.truffle.js.shell"
       ],
       "checkstyle" : "com.oracle.truffle.js",
@@ -189,7 +204,7 @@ suite = {
     "com.oracle.truffle.js.annotations" : {
       "subDir" : "src",
       "sourceDirs" : ["src"],
-      "dependencies" : [],
+      "dependencies" : ["JSPECIFY"],
       "jacoco" : "include",
       "checkstyle" : "com.oracle.truffle.js",
       "spotbugs" : "true",
@@ -201,6 +216,7 @@ suite = {
       "subDir" : "src",
       "sourceDirs" : ["src"],
       "dependencies" : [
+        "JSPECIFY",
         "truffle:TRUFFLE_API",
       ],
       "jacoco" : "include",
@@ -214,6 +230,7 @@ suite = {
       "subDir" : "src",
       "sourceDirs" : ["src"],
       "dependencies" : [
+        "JSPECIFY",
         "com.oracle.truffle.js.parser",
       ],
       "jacoco" : "include",
@@ -227,6 +244,7 @@ suite = {
       "subDir" : "src",
       "sourceDirs" : ["src"],
       "dependencies" : [
+        "JSPECIFY",
         "com.oracle.truffle.js.annotations",
         "com.oracle.truffle.js.codec",
         "truffle:TRUFFLE_API",
@@ -244,7 +262,7 @@ suite = {
     "com.oracle.truffle.js.runtime.doubleconv" : {
       "subDir" : "src",
       "sourceDirs" : ["src"],
-      "dependencies" : [],
+      "dependencies" : ["JSPECIFY"],
       "jacoco" : "include",
       "spotbugs" : "false",
 #     checkstyle and spotbugs turned off to keep the source aligned
@@ -257,6 +275,7 @@ suite = {
       "subDir" : "src",
       "sourceDirs" : ["src"],
       "dependencies" : [
+        "JSPECIFY",
         "sdk:POLYGLOT",
         "mx:JUNIT",
         "GRAALJS",
@@ -278,6 +297,7 @@ suite = {
       "subDir" : "src",
       "sourceDirs" : ["src"],
       "dependencies" : [
+        "JSPECIFY",
         "sdk:POLYGLOT",
         "mx:JUNIT",
         "GRAALJS",
@@ -296,6 +316,7 @@ suite = {
       "subDir" : "src",
       "sourceDirs" : ["src"],
       "dependencies" : [
+        "JSPECIFY",
         "mx:JUNIT",
         "com.oracle.truffle.js",
         "com.oracle.truffle.js.parser",
@@ -312,6 +333,7 @@ suite = {
       "subDir" : "src",
       "sourceDirs" : ["src"],
       "dependencies" : [
+        "JSPECIFY",
         "mx:JUNIT",
         "sdk:POLYGLOT",
       ],
@@ -327,6 +349,7 @@ suite = {
       "subDir" : "src",
       "sourceDirs" : ["src"],
       "dependencies" : [
+        "JSPECIFY",
         "mx:JUNIT",
         "sdk:POLYGLOT",
         "com.oracle.truffle.js.test",
@@ -346,6 +369,7 @@ suite = {
       "subDir" : "src",
       "sourceDirs" : ["src"],
       "dependencies" : [
+        "JSPECIFY",
         "sdk:POLYGLOT",
       ],
       "requires" : [
@@ -362,6 +386,7 @@ suite = {
       "subDir" : "src",
       "sourceDirs" : ["src"],
       "dependencies" : [
+        "JSPECIFY",
         "com.oracle.truffle.js.scriptengine",
         "sdk:POLYGLOT",
         "mx:JUNIT",
@@ -383,6 +408,7 @@ suite = {
       "subDir" : "src",
       "sourceDirs" : ["src"],
       "dependencies" : [
+        "JSPECIFY",
         "sdk:POLYGLOT",
         "GRAALJS",
         "mx:JMH_1_21"
@@ -399,6 +425,7 @@ suite = {
       "subDir" : "src",
       "sourceDirs" : ["src"],
       "dependencies" : [
+        "JSPECIFY",
         "graal-js:GRAALJS",
         "mx:JUNIT",
         "JACKSON_CORE",
@@ -421,6 +448,7 @@ suite = {
       "subDir" : "src",
       "sourceDirs" : ["src"],
       "dependencies" : [
+        "JSPECIFY",
         "mx:JUNIT",
         "sdk:POLYGLOT_TCK"
       ],
@@ -519,6 +547,7 @@ suite = {
         "requires": [
           "org.graalvm.collections",
           "org.graalvm.nativeimage",
+          "static org.jspecify",
         ],
       },
       "subDir" : "src",
@@ -532,8 +561,8 @@ suite = {
         "sdk:POLYGLOT",
         "truffle:TRUFFLE_ICU4J",
       ],
-      "exclude" : [
-      ],
+      "exclude" : ["JSPECIFY"],
+      "optionalDependencies" : ["JSPECIFY"],
       "description": "GraalJS, a high-performance embeddable JavaScript runtime for Java. This artifact includes the core language runtime without standard libraries. It is not recommended to depend on the artifact directly. Instead, use \'org.graalvm.polyglot:js\' or \'org.graalvm.polyglot:js-community\' to ensure all dependencies are pulled in correctly.",
       "maven": {
         "artifactId": "js-language",
@@ -551,8 +580,10 @@ suite = {
       "moduleInfo" : {
         "name" : "org.graalvm.js.typescript",
         "exports" : ["com.oracle.truffle.js.typescript"],
-        "requires" : ["org.graalvm.nativeimage"],
+        "requires" : ["org.graalvm.nativeimage", "static org.jspecify"],
       },
+      "exclude" : ["JSPECIFY"],
+      "optionalDependencies" : ["JSPECIFY"],
       "subDir" : "experimental/typescript",
       "dependencies" : ["com.oracle.truffle.js.typescript"],
       "distDependencies" : ["GRAALJS", "truffle:TRUFFLE_API", "sdk:POLYGLOT", "sdk:NATIVEIMAGE"],
@@ -590,12 +621,15 @@ suite = {
             "com.oracle.truffle.js.shell to org.graalvm.js.fuzzillilauncher",
         ],
         "requires": [
+          "static org.jspecify",
           "org.graalvm.polyglot",
         ],
       },
       "subDir" : "src",
       "dependencies" : ["com.oracle.truffle.js.shell"],
       "mainClass" : "com.oracle.truffle.js.shell.JSLauncher",
+      "exclude" : ["JSPECIFY"],
+      "optionalDependencies" : ["JSPECIFY"],
       "distDependencies" : [
         "sdk:LAUNCHER_COMMON",
         "sdk:JLINE3",
@@ -613,6 +647,7 @@ suite = {
       "moduleInfo" : {
         "name" : "org.graalvm.js.fuzzillilauncher",
         "requires": [
+          "static org.jspecify",
           "org.graalvm.js.launcher",
           "org.graalvm.collections",
           "org.graalvm.nativeimage",
@@ -622,6 +657,8 @@ suite = {
       "subDir" : "src",
       "dependencies" : ["com.oracle.truffle.js.fuzzillilauncher"],
       "mainClass" : "com.oracle.truffle.js.fuzzillilauncher.JSFuzzilliLauncher",
+      "exclude" : ["JSPECIFY"],
+      "optionalDependencies" : ["JSPECIFY"],
       "distDependencies" : [
         "sdk:LAUNCHER_COMMON",
         "sdk:JLINE3",
@@ -638,6 +675,7 @@ suite = {
       "moduleInfo" : {
         "name" : "org.graalvm.js.scriptengine",
         "requires" : [
+          "static org.jspecify",
           "java.scripting",
           "org.graalvm.collections",
         ],
@@ -647,6 +685,8 @@ suite = {
       },
       "subDir" : "src",
       "dependencies" : ["com.oracle.truffle.js.scriptengine"],
+      "exclude" : ["JSPECIFY"],
+      "optionalDependencies" : ["JSPECIFY"],
       "distDependencies" : [
         "sdk:POLYGLOT"
       ],
@@ -661,6 +701,8 @@ suite = {
     "TRUFFLE_JS_FACTORY_PROCESSOR" : {
       "subDir" : "src",
       "dependencies" : ["com.oracle.truffle.js.factory.processor"],
+      "exclude" : ["JSPECIFY"],
+      "optionalDependencies" : ["JSPECIFY"],
       "distDependencies" : [
         "truffle:TRUFFLE_API",
         "sdk:POLYGLOT"
@@ -676,6 +718,7 @@ suite = {
           "com.oracle.truffle.js.snapshot",
         ],
         "requires": [
+          "static org.jspecify",
           "org.graalvm.polyglot",
           "org.graalvm.truffle",
         ],
@@ -683,6 +726,8 @@ suite = {
       "subDir" : "src",
       "dependencies" : ["com.oracle.truffle.js.snapshot"],
       "mainClass" : "com.oracle.truffle.js.snapshot.SnapshotTool",
+      "exclude" : ["JSPECIFY"],
+      "optionalDependencies" : ["JSPECIFY"],
       "distDependencies" : [
         "GRAALJS",
       ],
@@ -692,6 +737,8 @@ suite = {
     "GRAALJS_SCRIPTENGINE_TESTS" : {
       "subDir" : "src",
       "dependencies" : ["com.oracle.truffle.js.scriptengine.test"],
+      "exclude" : ["JSPECIFY"],
+      "optionalDependencies" : ["JSPECIFY"],
       "distDependencies" : [
         "mx:JUNIT",
         "sdk:POLYGLOT",
@@ -716,6 +763,7 @@ suite = {
           "com.oracle.truffle.js.test.external.suite to com.fasterxml.jackson.databind",
         ],
         "requires": [
+          "static org.jspecify",
           "org.graalvm.collections",
           "org.graalvm.truffle",
         ],
@@ -728,12 +776,14 @@ suite = {
         "com.oracle.truffle.js.test.threading",
       ],
       "exclude" : [
+        "JSPECIFY",
         "mx:HAMCREST",
         "mx:JUNIT",
         "JACKSON_CORE",
         "JACKSON_ANNOTATIONS",
         "JACKSON_DATABIND",
       ],
+      "optionalDependencies" : ["JSPECIFY"],
       "distDependencies" : [
         "GRAALJS",
         "TRUFFLE_JS_SNAPSHOT_TOOL",
@@ -755,9 +805,11 @@ suite = {
         "com.oracle.truffle.js.test.debug",
       ],
       "exclude" : [
+        "JSPECIFY",
         "mx:HAMCREST",
         "mx:JUNIT",
       ],
+      "optionalDependencies" : ["JSPECIFY"],
       "distDependencies" : [
         "GRAALJS",
         "TRUFFLE_JS_TESTS",
@@ -772,8 +824,10 @@ suite = {
       "javaCompliance" : "17+",
       "dependencies" : ["com.oracle.truffle.js.test.sdk"],
       "exclude" : [
+        "JSPECIFY",
         "mx:JUNIT",
       ],
+      "optionalDependencies" : ["JSPECIFY"],
       "distDependencies" : [
         "sdk:POLYGLOT_TCK",
         "GRAALJS",
@@ -915,8 +969,10 @@ suite = {
       "description" : "GraalJS JMH Interop Suite.",
       "dependencies" : ["com.oracle.truffle.js.jmh"],
       "exclude" : [
+        "JSPECIFY",
         "mx:JUNIT"
       ],
+      "optionalDependencies" : ["JSPECIFY"],
       "distDependencies" : [
         "sdk:POLYGLOT",
         "truffle:TRUFFLE_RUNTIME",

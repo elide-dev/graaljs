@@ -2,6 +2,8 @@ package com.oracle.truffle.js.typescript;
 
 import java.util.List;
 
+import org.jspecify.annotations.Nullable;
+
 import com.oracle.truffle.api.TruffleFile;
 import com.oracle.truffle.js.lang.JavaScriptLanguage;
 import com.oracle.truffle.js.runtime.Errors;
@@ -25,9 +27,10 @@ final class TypeScriptPaths {
         return options;
     }
 
-    TruffleFile mapped(String specifier, boolean require) {
+    @Nullable TruffleFile mapped(String specifier, boolean require) {
         // Explicit URLs, builtins and relative requests stay with their normal loaders.
-        if (options.baseUrl() == null && options.paths().isEmpty() || specifier.isEmpty() ||
+        String baseUrl = options.baseUrl();
+        if ((baseUrl == null && options.paths().isEmpty()) || specifier.isEmpty() ||
                         specifier.indexOf(':') >= 0 || specifier.startsWith("/") || specifier.startsWith("./") ||
                         specifier.startsWith("../") || specifier.equals(".") || specifier.equals("..")) {
             return null;
@@ -39,7 +42,7 @@ final class TypeScriptPaths {
             return null;
         }
         var root = env.getPublicTruffleFile(directory).getAbsoluteFile().normalize();
-        var base = options.baseUrl() == null ? root : expand(root, root, options.baseUrl());
+        var base = baseUrl == null ? root : expand(root, root, baseUrl);
         var targets = options.paths().get(specifier);
         String capture = null;
         if (targets == null) {
@@ -65,7 +68,7 @@ final class TypeScriptPaths {
                 }
             }
         }
-        return options.baseUrl() == null ? null : find(base.resolve(specifier).normalize(), specifier, require);
+        return baseUrl == null ? null : find(base.resolve(specifier).normalize(), specifier, require);
     }
 
     private static TruffleFile expand(TruffleFile root, TruffleFile base, String path) {
@@ -89,7 +92,7 @@ final class TypeScriptPaths {
         return file;
     }
 
-    private TruffleFile find(TruffleFile file, String specifier, boolean require) {
+    private @Nullable TruffleFile find(TruffleFile file, String specifier, boolean require) {
         String name = file.getName();
         if (name == null) {
             return null;
@@ -135,7 +138,7 @@ final class TypeScriptPaths {
         return file.isDirectory() ? withExtension(file.resolve("index"), require) : null;
     }
 
-    private TruffleFile withExtension(TruffleFile file, boolean require) {
+    private @Nullable TruffleFile withExtension(TruffleFile file, boolean require) {
         for (String extension : require ? REQUIRE_EXTENSIONS : EXTENSIONS) {
             var candidate = withSuffix(file, file.getName(), extension);
             if (candidate != null) {
@@ -145,7 +148,7 @@ final class TypeScriptPaths {
         return null;
     }
 
-    private TruffleFile withSuffix(TruffleFile file, String stem, String extension) {
+    private @Nullable TruffleFile withSuffix(TruffleFile file, String stem, String extension) {
         for (String suffix : options.moduleSuffixes()) {
             var candidate = file.resolveSibling(stem + suffix + extension);
             if (candidate.isRegularFile()) {

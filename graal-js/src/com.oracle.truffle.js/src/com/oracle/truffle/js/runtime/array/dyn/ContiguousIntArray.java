@@ -40,6 +40,8 @@
  */
 package com.oracle.truffle.js.runtime.array.dyn;
 
+import org.jspecify.annotations.Nullable;
+
 import com.oracle.truffle.api.CompilerDirectives;
 import com.oracle.truffle.api.nodes.Node;
 import com.oracle.truffle.js.runtime.JSConfig;
@@ -65,12 +67,12 @@ public final class ContiguousIntArray extends AbstractContiguousIntArray {
     }
 
     @Override
-    protected int prepareInBounds(JSDynamicObject object, int index, Node node, SetSupportedProfileAccess profile) {
+    protected int prepareInBounds(JSDynamicObject object, int index, @Nullable Node node, SetSupportedProfileAccess profile) {
         return prepareInBoundsContiguous(object, index, node, profile);
     }
 
     @Override
-    protected int prepareSupported(JSDynamicObject object, int index, Node node, SetSupportedProfileAccess profile) {
+    protected int prepareSupported(JSDynamicObject object, int index, @Nullable Node node, SetSupportedProfileAccess profile) {
         return prepareSupportedContiguous(object, index, node, profile);
     }
 
@@ -142,7 +144,7 @@ public final class ContiguousIntArray extends AbstractContiguousIntArray {
     }
 
     @Override
-    public ZeroBasedIntArray toNonContiguous(JSDynamicObject object, int index, Object value, Node node, SetSupportedProfileAccess profile) {
+    public ZeroBasedIntArray toNonContiguous(JSDynamicObject object, int index, Object value, @Nullable Node node, SetSupportedProfileAccess profile) {
         setSupported(object, index, (int) value, node, profile);
 
         int[] array = getArray(object);

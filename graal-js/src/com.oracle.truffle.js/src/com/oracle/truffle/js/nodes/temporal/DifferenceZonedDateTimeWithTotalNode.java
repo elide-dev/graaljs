@@ -40,6 +40,8 @@
  */
 package com.oracle.truffle.js.nodes.temporal;
 
+import org.jspecify.annotations.Nullable;
+
 import com.oracle.truffle.api.dsl.Cached;
 import com.oracle.truffle.api.dsl.ImportStatic;
 import com.oracle.truffle.api.dsl.Specialization;
@@ -63,7 +65,7 @@ public abstract class DifferenceZonedDateTimeWithTotalNode extends JavaScriptBas
 
     public abstract double execute(BigInt ns1, BigInt ns2,
                     TruffleString timeZone, TruffleString calendar,
-                    Unit unit, JSTemporalPlainDateTimeObject precalculatedDateTime);
+                    Unit unit, @Nullable JSTemporalPlainDateTimeObject precalculatedDateTime);
 
     @Specialization
     static double differenceZonedDateTimeWithTotal(BigInt ns1, BigInt ns2,

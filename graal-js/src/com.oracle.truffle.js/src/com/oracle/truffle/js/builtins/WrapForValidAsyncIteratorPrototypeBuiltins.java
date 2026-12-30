@@ -40,6 +40,8 @@
  */
 package com.oracle.truffle.js.builtins;
 
+import org.jspecify.annotations.Nullable;
+
 import com.oracle.truffle.api.CompilerDirectives;
 import com.oracle.truffle.api.dsl.ImportStatic;
 import com.oracle.truffle.api.dsl.Specialization;
@@ -94,7 +96,7 @@ public final class WrapForValidAsyncIteratorPrototypeBuiltins extends JSBuiltins
     }
 
     @Override
-    protected Object createNode(JSContext context, JSBuiltin builtin, boolean construct, boolean newTarget, WrapForWrapForAsyncIterator builtinEnum) {
+    protected @Nullable Object createNode(JSContext context, JSBuiltin builtin, boolean construct, boolean newTarget, WrapForWrapForAsyncIterator builtinEnum) {
         switch (builtinEnum) {
             case next:
                 return WrapForValidAsyncIteratorPrototypeBuiltinsFactory.WrapForAsyncIteratorNextNodeGen.create(context, builtin, args().withThis().createArgumentNodes(context));
@@ -110,7 +112,7 @@ public final class WrapForValidAsyncIteratorPrototypeBuiltins extends JSBuiltins
         @Child private IteratorNextNode iteratorNextNode;
         @Child private PropertyGetNode getConstructorNode;
         @Child private JSFunctionCallNode callNode;
-        @Child private TryCatchNode.GetErrorObjectNode getErrorObjectNode;
+        @Child private TryCatchNode.@Nullable GetErrorObjectNode getErrorObjectNode;
 
         public WrapForAsyncIteratorNextNode(JSContext context, JSBuiltin builtin) {
             super(context, builtin);
@@ -165,7 +167,7 @@ public final class WrapForValidAsyncIteratorPrototypeBuiltins extends JSBuiltins
         @Child private GetMethodNode getReturnNode;
         @Child private JSFunctionCallNode returnMethodCallNode;
         @Child private PropertyGetNode getConstructorNode;
-        @Child private TryCatchNode.GetErrorObjectNode getErrorObjectNode;
+        @Child private TryCatchNode.@Nullable GetErrorObjectNode getErrorObjectNode;
 
         public WrapForAsyncIteratorReturnNode(JSContext context, JSBuiltin builtin) {
             super(context, builtin);

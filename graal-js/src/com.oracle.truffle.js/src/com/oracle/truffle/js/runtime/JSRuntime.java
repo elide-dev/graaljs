@@ -45,6 +45,8 @@ import java.nio.ByteBuffer;
 import java.util.ArrayList;
 import java.util.List;
 
+import org.jspecify.annotations.Nullable;
+
 import com.oracle.truffle.api.CompilerAsserts;
 import com.oracle.truffle.api.CompilerDirectives;
 import com.oracle.truffle.api.CompilerDirectives.TruffleBoundary;
@@ -236,21 +238,21 @@ public final class JSRuntime {
                 return JSFunction.TYPE_NAME;
             }
             return JSOrdinary.TYPE_NAME;
-        } else if (value instanceof TruffleObject object) {
+        } else if (value instanceof TruffleObject) {
             assert !isJSNative(value) : value;
-            InteropLibrary interop = InteropLibrary.getUncached(object);
+            InteropLibrary interop = InteropLibrary.getUncached(value);
             if (JSRealm.get(null).getContext().isOptionNashornCompatibilityMode()) {
-                if (interop.isHostObject(object) && interop.isScope(object)) {
+                if (interop.isHostObject(value) && interop.isScope(value)) {
                     return JSFunction.TYPE_NAME;
                 }
             }
-            if (interop.isBoolean(object)) {
+            if (interop.isBoolean(value)) {
                 return JSBoolean.TYPE_NAME;
-            } else if (interop.isString(object)) {
+            } else if (interop.isString(value)) {
                 return JSString.TYPE_NAME;
-            } else if (interop.isNumber(object)) {
+            } else if (interop.isNumber(value)) {
                 return JSNumber.TYPE_NAME;
-            } else if (interop.isExecutable(object) || interop.isInstantiable(object)) {
+            } else if (interop.isExecutable(value) || interop.isInstantiable(value)) {
                 return JSFunction.TYPE_NAME;
             } else {
                 return JSOrdinary.TYPE_NAME;
@@ -270,7 +272,7 @@ public final class JSRuntime {
     /**
      * Returns whether {@code value} is JS {@code null} or {@code undefined}.
      */
-    public static boolean isNullOrUndefined(Object value) {
+    public static boolean isNullOrUndefined(@Nullable Object value) {
         return value instanceof Nullish;
     }
 
@@ -810,7 +812,7 @@ public final class JSRuntime {
      * @param depth current recursion depth (starts at 0 = top level)
      * @param parent parent object or null
      */
-    public static TruffleString toDisplayStringImpl(Object value, boolean allowSideEffects, ToDisplayStringFormat format, int depth, Object parent) {
+    public static TruffleString toDisplayStringImpl(Object value, boolean allowSideEffects, ToDisplayStringFormat format, int depth, @Nullable Object parent) {
         CompilerAsserts.neverPartOfCompilation();
         if (value == parent) {
             return Strings.PARENS_THIS;
@@ -848,13 +850,13 @@ public final class JSRuntime {
     }
 
     @TruffleBoundary
-    public static TruffleString objectToDisplayString(JSDynamicObject obj, boolean allowSideEffects, ToDisplayStringFormat format, int depth, TruffleString name) {
+    public static TruffleString objectToDisplayString(JSDynamicObject obj, boolean allowSideEffects, ToDisplayStringFormat format, int depth, @Nullable TruffleString name) {
         return objectToDisplayString(obj, allowSideEffects, format, depth, name, null, null);
     }
 
     @TruffleBoundary
-    public static TruffleString objectToDisplayString(JSDynamicObject obj, boolean allowSideEffects, ToDisplayStringFormat format, int depth, TruffleString name, TruffleString[] internalKeys,
-                    Object[] internalValues) {
+    public static TruffleString objectToDisplayString(JSDynamicObject obj, boolean allowSideEffects, ToDisplayStringFormat format, int depth, @Nullable TruffleString name, TruffleString @Nullable [] internalKeys,
+                    Object @Nullable [] internalValues) {
         assert !JSFunction.isJSFunction(obj) && !JSProxy.isJSProxy(obj);
         boolean v8CompatMode = JSObject.getJSContext(obj).isOptionV8CompatibilityMode();
         var sb = Strings.builderCreate();
@@ -956,8 +958,9 @@ public final class JSRuntime {
                 Strings.builderAppend(sb, ": ");
             }
             TruffleString valueStr;
+            assert desc != null;
             if (desc.isDataDescriptor()) {
-                Object value = desc.getValue();
+                Object value = desc.getValueRequired();
                 valueStr = toDisplayStringInner(value, allowSideEffects, format, depth, obj);
             } else if (desc.isAccessorDescriptor()) {
                 valueStr = Strings.ACCESSOR;
@@ -1139,7 +1142,6 @@ public final class JSRuntime {
             JSHashMap.Cursor cursor = map.getEntries();
             while (cursor.advance()) {
                 Object key = cursor.getKey();
-                Object value = isMap ? cursor.getValue() : null;
                 if (key != null) {
                     if (!isFirst) {
                         Strings.builderAppend(sb, Strings.COMMA_SPC);
@@ -1147,7 +1149,7 @@ public final class JSRuntime {
                     Strings.builderAppend(sb, toDisplayStringInner(key, allowSideEffects, format, depth, obj));
                     if (isMap) {
                         Strings.builderAppend(sb, Strings.BIG_ARROW_SPACES);
-                        Strings.builderAppend(sb, toDisplayStringInner(value, allowSideEffects, format, depth, obj));
+                        Strings.builderAppend(sb, toDisplayStringInner(cursor.getValue(), allowSideEffects, format, depth, obj));
                     }
                     isFirst = false;
                 }
@@ -1295,7 +1297,10 @@ public final class JSRuntime {
      * 9.12 SameValue Algorithm.
      */
     @TruffleBoundary
-    public static boolean isSameValue(Object x, Object y) {
+    public static boolean isSameValue(@Nullable Object x, @Nullable Object y) {
+        if (x == null || y == null) {
+            return x == y;
+        }
         if (x == Undefined.instance && y == Undefined.instance) {
             return true;
         } else if (x == Null.instance && y == Null.instance) {
@@ -1392,6 +1397,7 @@ public final class JSRuntime {
         return value instanceof TruffleObject && isForeignObject((TruffleObject) value);
     }
 
+    @SuppressWarnings("TruffleDeclaredType") // Callers with a known TruffleObject can skip the marker check.
     public static boolean isForeignObject(TruffleObject value) {
         return !JSDynamicObject.isJSDynamicObject(value) && !(value instanceof Symbol) && !(value instanceof SafeInteger) &&
                         !(value instanceof BigInt);
@@ -1790,7 +1796,7 @@ public final class JSRuntime {
         return longValue == doubleValue && isArrayIndex(longValue);
     }
 
-    public static boolean isArrayIndexString(TruffleString property) {
+    public static boolean isArrayIndexString(@Nullable TruffleString property) {
         long idx = propertyNameToArrayIndex(property, TruffleString.ReadCharUTF16Node.getUncached());
         return isArrayIndex(idx);
     }
@@ -1826,7 +1832,7 @@ public final class JSRuntime {
     }
 
     @TruffleBoundary
-    public static long propertyNameToArrayIndex(TruffleString propertyName, TruffleString.ReadCharUTF16Node charAtNode) {
+    public static long propertyNameToArrayIndex(@Nullable TruffleString propertyName, TruffleString.ReadCharUTF16Node charAtNode) {
         if (propertyName != null && arrayIndexLengthInRange(propertyName)) {
             if (isAsciiDigit(Strings.charAt(propertyName, 0))) {
                 return parseArrayIndexRaw(propertyName, charAtNode);
@@ -1870,15 +1876,15 @@ public final class JSRuntime {
                         value instanceof Symbol;
     }
 
-    public static Object nullToUndefined(Object value) {
+    public static Object nullToUndefined(@Nullable Object value) {
         return value == null ? Undefined.instance : value;
     }
 
-    public static Object toJSNull(Object value) {
+    public static Object toJSNull(@Nullable Object value) {
         return value == null ? Null.instance : value;
     }
 
-    public static Object toJavaNull(Object value) {
+    public static @Nullable Object toJavaNull(Object value) {
         return value == Null.instance ? null : value;
     }
 
@@ -1896,7 +1902,7 @@ public final class JSRuntime {
     }
 
     @TruffleBoundary
-    public static BigInt stringToBigInt(TruffleString s) {
+    public static @Nullable BigInt stringToBigInt(TruffleString s) {
         try {
             return Strings.parseBigInt(s);
         } catch (NumberFormatException e) {
@@ -1984,22 +1990,22 @@ public final class JSRuntime {
 
     // ES2015, 6.2.4.4, FromPropertyDescriptor
     @TruffleBoundary
-    public static JSDynamicObject fromPropertyDescriptor(PropertyDescriptor desc, JSContext context) {
+    public static JSDynamicObject fromPropertyDescriptor(@Nullable PropertyDescriptor desc, JSContext context) {
         if (desc == null) {
             return Undefined.instance;
         }
         JSObject obj = JSOrdinary.create(context, JSRealm.get(null));
         if (desc.hasValue()) {
-            JSObject.set(obj, JSAttributes.VALUE, desc.getValue());
+            JSObject.set(obj, JSAttributes.VALUE, desc.getValueRequired());
         }
         if (desc.hasWritable()) {
             JSObject.set(obj, JSAttributes.WRITABLE, desc.getWritable());
         }
         if (desc.hasGet()) {
-            JSObject.set(obj, JSAttributes.GET, desc.getGet());
+            JSObject.set(obj, JSAttributes.GET, desc.getGetterRequired());
         }
         if (desc.hasSet()) {
-            JSObject.set(obj, JSAttributes.SET, desc.getSet());
+            JSObject.set(obj, JSAttributes.SET, desc.getSetterRequired());
         }
         if (desc.hasEnumerable()) {
             JSObject.set(obj, JSAttributes.ENUMERABLE, desc.getEnumerable());
@@ -2317,7 +2323,7 @@ public final class JSRuntime {
         }
     }
 
-    public static Object call(Object fnObj, Object holder, Object[] arguments, Node encapsulatingNode) {
+    public static Object call(Object fnObj, Object holder, Object[] arguments, @Nullable Node encapsulatingNode) {
         EncapsulatingNodeReference encapsulating = null;
         Node prev = null;
         if (encapsulatingNode != null) {
@@ -2328,6 +2334,7 @@ public final class JSRuntime {
             return call(fnObj, holder, arguments);
         } finally {
             if (encapsulatingNode != null) {
+                assert encapsulating != null;
                 encapsulating.set(prev);
             }
         }
@@ -2421,7 +2428,7 @@ public final class JSRuntime {
     /**
      * Carefully try getting the constructor name, must not throw.
      */
-    public static TruffleString getConstructorName(JSObject receiver, TruffleString defaultName) {
+    public static TruffleString getConstructorName(JSObject receiver, @Nullable TruffleString defaultName) {
         // Try @@toStringTag first
         Object toStringTag = getDataProperty(receiver, Symbol.SYMBOL_TO_STRING_TAG);
         if (toStringTag instanceof TruffleString str) {
@@ -2462,7 +2469,7 @@ public final class JSRuntime {
         throw Errors.shouldNotReachHereUnexpectedValue(primitive);
     }
 
-    public static Object getDataProperty(JSDynamicObject thisObj, Object key) {
+    public static @Nullable Object getDataProperty(JSDynamicObject thisObj, Object key) {
         assert JSRuntime.isPropertyKey(key);
         JSDynamicObject current = thisObj;
         while (current != Null.instance && current != null && !isProxyLike(current)) {
@@ -2483,7 +2490,7 @@ public final class JSRuntime {
         return JSProxy.isJSProxy(receiver) || JSAdapter.isJSAdapter(receiver);
     }
 
-    public static boolean isJSRootNode(RootNode rootNode) {
+    public static boolean isJSRootNode(@Nullable RootNode rootNode) {
         return rootNode instanceof JavaScriptRootNode;
     }
 
@@ -2765,7 +2772,7 @@ public final class JSRuntime {
         return getException(errorObject, null);
     }
 
-    public static AbstractTruffleException getException(Object errorObject, Node node) {
+    public static AbstractTruffleException getException(Object errorObject, @Nullable Node node) {
         if (errorObject instanceof JSErrorObject jsErrorObject) {
             return JSError.getException(jsErrorObject);
         } else if (errorObject instanceof AbstractTruffleException atex) {
@@ -2783,6 +2790,7 @@ public final class JSRuntime {
             target = ForeignObjectPrototypeNode.getUncached().execute(iteratedObject);
         }
         Object method = JSObject.getOrDefault(target, Symbol.SYMBOL_ITERATOR, iteratedObject, Undefined.instance);
+        assert method != null;
         if (!isCallable(method)) {
             throw Errors.createTypeErrorNotIterable(iteratedObject, null);
         }

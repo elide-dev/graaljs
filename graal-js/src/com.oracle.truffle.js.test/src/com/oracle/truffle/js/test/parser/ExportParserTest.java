@@ -40,6 +40,7 @@
  */
 package com.oracle.truffle.js.test.parser;
 
+import static com.oracle.truffle.js.test.parser.ParserTest.assertPresent;
 import static org.junit.Assert.assertEquals;
 import static org.junit.Assert.assertFalse;
 import static org.junit.Assert.assertNotNull;
@@ -74,29 +75,32 @@ import com.oracle.truffle.js.runtime.Strings;
 
 public class ExportParserTest {
 
-    private static FunctionNode parseModule(String code) {
+    private static Module parseModule(String code) {
         ScriptEnvironment env = ScriptEnvironment.builder().strict(true).ecmaScriptVersion(ScriptEnvironment.ES_2020).importAttributes(true).build();
         Parser parser = new Parser(env, Source.sourceFor("name", code), new ErrorManager.ThrowErrorManager());
-        return parser.parseModule("moduleName");
+        var parsed = assertPresent(parser.parseModule("moduleName"));
+        return assertPresent(parsed.getModule());
+    }
+
+    private static ExportNode singleExport(Module module) {
+        List<ExportNode> exports = assertPresent(module.getExports());
+        assertEquals(1, exports.size());
+        return exports.get(0);
     }
 
     @Test
     public void testConstNumber() {
         String code = "export const foo = 1;";
-        List<ExportNode> exports = parseModule(code).getModule().getExports();
-        assertEquals(1, exports.size());
-        ExportNode export = exports.get(0);
+        ExportNode export = singleExport(parseModule(code));
         assertFalse(export.isDefault());
-        VarNode var = export.getVar();
+        VarNode var = assertPresent(export.getVar());
         assertTrue(var.isConst());
         assertEquals(ImportParserTest.FOO, var.getName().getNameTS());
         assertNotNull(var.getInit());
     }
 
     private static Expression testHelper(String code, boolean isDefault) {
-        List<ExportNode> exports = parseModule(code).getModule().getExports();
-        assertEquals(1, exports.size());
-        ExportNode export = exports.get(0);
+        ExportNode export = singleExport(parseModule(code));
         assertEquals(isDefault, export.isDefault());
         Expression expression = export.getExpression();
         assertNotNull(expression);
@@ -133,7 +137,7 @@ public class ExportParserTest {
         Expression expression = testHelper("export default function foo() {}", true);
         assertTrue(expression instanceof FunctionNode);
         FunctionNode fn = (FunctionNode) expression;
-        assertEquals(ImportParserTest.FOO, fn.getIdent().getNameTS());
+        assertEquals(ImportParserTest.FOO, assertPresent(fn.getIdent()).getNameTS());
     }
 
     @Test
@@ -157,12 +161,10 @@ public class ExportParserTest {
     }
 
     private static ExportSpecifierNode testFromHelper(String code) {
-        List<ExportNode> exports = parseModule(code).getModule().getExports();
-        assertEquals(1, exports.size());
-        ExportNode export = exports.get(0);
+        ExportNode export = singleExport(parseModule(code));
         assertFalse(export.isDefault());
-        assertEquals(ImportParserTest.FOO, export.getModuleSpecifier().getValue());
-        List<ExportSpecifierNode> specifiers = export.getNamedExports().getExportSpecifiers();
+        assertEquals(ImportParserTest.FOO, assertPresent(export.getModuleSpecifier()).getValue());
+        List<ExportSpecifierNode> specifiers = assertPresent(export.getNamedExports()).getExportSpecifiers();
         assertEquals(1, specifiers.size());
         return specifiers.get(0);
     }
@@ -170,11 +172,9 @@ public class ExportParserTest {
     @Test
     public void testFromBatch() {
         String code = "export * from \"foo\";";
-        List<ExportNode> exports = parseModule(code).getModule().getExports();
-        assertEquals(1, exports.size());
-        ExportNode export = exports.get(0);
+        ExportNode export = singleExport(parseModule(code));
         assertFalse(export.isDefault());
-        assertEquals(ImportParserTest.FOO, export.getModuleSpecifier().getValue());
+        assertEquals(ImportParserTest.FOO, assertPresent(export.getModuleSpecifier()).getValue());
     }
 
     @Test
@@ -189,7 +189,7 @@ public class ExportParserTest {
         String code = "export {foo as default} from \"foo\";";
         ExportSpecifierNode specifier = testFromHelper(code);
         assertEquals(ImportParserTest.FOO, specifier.getIdentifier().getPropertyNameTS());
-        assertEquals(ImportParserTest.DEFAULT, specifier.getExportIdentifier().getPropertyNameTS());
+        assertEquals(ImportParserTest.DEFAULT, assertPresent(specifier.getExportIdentifier()).getPropertyNameTS());
     }
 
     @Test
@@ -197,7 +197,7 @@ public class ExportParserTest {
         String code = "export {default as default} from \"foo\";";
         ExportSpecifierNode specifier = testFromHelper(code);
         assertEquals(ImportParserTest.DEFAULT, specifier.getIdentifier().getPropertyNameTS());
-        assertEquals(ImportParserTest.DEFAULT, specifier.getExportIdentifier().getPropertyNameTS());
+        assertEquals(ImportParserTest.DEFAULT, assertPresent(specifier.getExportIdentifier()).getPropertyNameTS());
     }
 
     @Test
@@ -205,23 +205,21 @@ public class ExportParserTest {
         String code = "export {foo as bar} from \"foo\";";
         ExportSpecifierNode specifier = testFromHelper(code);
         assertEquals(ImportParserTest.FOO, specifier.getIdentifier().getPropertyNameTS());
-        assertEquals(ImportParserTest.BAR, specifier.getExportIdentifier().getPropertyNameTS());
+        assertEquals(ImportParserTest.BAR, assertPresent(specifier.getExportIdentifier()).getPropertyNameTS());
     }
 
     @Test
     public void testFromNamedAsSpecifiers() {
         String code = "export {foo as default, bar} from \"foo\";";
-        List<ExportNode> exports = parseModule(code).getModule().getExports();
-        assertEquals(1, exports.size());
-        ExportNode export = exports.get(0);
+        ExportNode export = singleExport(parseModule(code));
         assertFalse(export.isDefault());
-        assertEquals(ImportParserTest.FOO, export.getModuleSpecifier().getValue());
-        List<ExportSpecifierNode> specifiers = export.getNamedExports().getExportSpecifiers();
+        assertEquals(ImportParserTest.FOO, assertPresent(export.getModuleSpecifier()).getValue());
+        List<ExportSpecifierNode> specifiers = assertPresent(export.getNamedExports()).getExportSpecifiers();
         assertEquals(2, specifiers.size());
 
         ExportSpecifierNode specifier = specifiers.get(0);
         assertEquals(ImportParserTest.FOO, specifier.getIdentifier().getPropertyNameTS());
-        assertEquals(ImportParserTest.DEFAULT, specifier.getExportIdentifier().getPropertyNameTS());
+        assertEquals(ImportParserTest.DEFAULT, assertPresent(specifier.getExportIdentifier()).getPropertyNameTS());
 
         specifier = specifiers.get(1);
         assertEquals(ImportParserTest.BAR, specifier.getIdentifier().getPropertyNameTS());
@@ -237,12 +235,10 @@ public class ExportParserTest {
     @Test
     public void testFromSpecifiers() {
         String code = "export {foo, bar} from \"foo\";";
-        List<ExportNode> exports = parseModule(code).getModule().getExports();
-        assertEquals(1, exports.size());
-        ExportNode export = exports.get(0);
+        ExportNode export = singleExport(parseModule(code));
         assertFalse(export.isDefault());
-        assertEquals(ImportParserTest.FOO, export.getModuleSpecifier().getValue());
-        List<ExportSpecifierNode> specifiers = export.getNamedExports().getExportSpecifiers();
+        assertEquals(ImportParserTest.FOO, assertPresent(export.getModuleSpecifier()).getValue());
+        List<ExportSpecifierNode> specifiers = assertPresent(export.getNamedExports()).getExportSpecifiers();
         assertEquals(2, specifiers.size());
 
         ExportSpecifierNode specifier = specifiers.get(0);
@@ -257,15 +253,13 @@ public class ExportParserTest {
         String code = """
                         export {bar} from "foo" with {type: "json"};
                         """;
-        Module module = parseModule(code).getModule();
+        Module module = parseModule(code);
         Map<TruffleString, TruffleString> expectedAttributes = Map.of(Strings.fromJavaString("type"), Strings.fromJavaString("json"));
 
-        List<ExportNode> exports = module.getExports();
-        assertEquals(1, exports.size());
-        ExportNode export = exports.get(0);
+        ExportNode export = singleExport(module);
         assertFalse(export.isDefault());
-        assertEquals(ImportParserTest.FOO, export.getModuleSpecifier().getValue());
-        List<ExportSpecifierNode> specifiers = export.getNamedExports().getExportSpecifiers();
+        assertEquals(ImportParserTest.FOO, assertPresent(export.getModuleSpecifier()).getValue());
+        List<ExportSpecifierNode> specifiers = assertPresent(export.getNamedExports()).getExportSpecifiers();
         assertEquals(1, specifiers.size());
         assertEquals(ImportParserTest.BAR, specifiers.get(0).getIdentifier().getPropertyNameTS());
 
@@ -274,8 +268,9 @@ public class ExportParserTest {
 
         assertEquals(1, module.getIndirectExportEntries().size());
         ExportEntry exportEntry = module.getIndirectExportEntries().get(0);
-        assertEquals(exportEntry.toString(), expectedAttributes.size(), exportEntry.getModuleRequest().attributes().size());
-        assertEquals(exportEntry.toString(), expectedAttributes, exportEntry.getModuleRequest().attributes());
+        var request = assertPresent(exportEntry.getModuleRequest());
+        assertEquals(exportEntry.toString(), expectedAttributes.size(), request.attributes().size());
+        assertEquals(exportEntry.toString(), expectedAttributes, request.attributes());
     }
 
     @Test
@@ -283,22 +278,21 @@ public class ExportParserTest {
         String code = """
                         export * from "foo" with {type: "json"};
                         """;
-        Module module = parseModule(code).getModule();
+        Module module = parseModule(code);
         Map<TruffleString, TruffleString> expectedAttributes = Map.of(Strings.fromJavaString("type"), Strings.fromJavaString("json"));
 
-        List<ExportNode> exports = module.getExports();
-        assertEquals(1, exports.size());
-        ExportNode export = exports.get(0);
+        ExportNode export = singleExport(module);
         assertFalse(export.isDefault());
-        assertEquals(ImportParserTest.FOO, export.getModuleSpecifier().getValue());
+        assertEquals(ImportParserTest.FOO, assertPresent(export.getModuleSpecifier()).getValue());
 
         assertEquals(export.toString(), expectedAttributes.size(), export.getAttributes().size());
         assertEquals(export.toString(), expectedAttributes, export.getAttributes());
 
         assertEquals(1, module.getStarExportEntries().size());
         ExportEntry exportEntry = module.getStarExportEntries().get(0);
-        assertEquals(exportEntry.toString(), expectedAttributes.size(), exportEntry.getModuleRequest().attributes().size());
-        assertEquals(exportEntry.toString(), expectedAttributes, exportEntry.getModuleRequest().attributes());
+        var request = assertPresent(exportEntry.getModuleRequest());
+        assertEquals(exportEntry.toString(), expectedAttributes.size(), request.attributes().size());
+        assertEquals(exportEntry.toString(), expectedAttributes, request.attributes());
     }
 
     @Test
@@ -306,24 +300,23 @@ public class ExportParserTest {
         String code = """
                         export * as bar from "foo" with {type: "json"};
                         """;
-        Module module = parseModule(code).getModule();
+        Module module = parseModule(code);
         Map<TruffleString, TruffleString> expectedAttributes = Map.of(Strings.fromJavaString("type"), Strings.fromJavaString("json"));
 
-        List<ExportNode> exports = module.getExports();
-        assertEquals(1, exports.size());
-        ExportNode export = exports.get(0);
+        ExportNode export = singleExport(module);
         assertFalse(export.isDefault());
-        assertEquals(ImportParserTest.FOO, export.getModuleSpecifier().getValue());
+        assertEquals(ImportParserTest.FOO, assertPresent(export.getModuleSpecifier()).getValue());
         assertNull(export.toString(), export.getNamedExports());
-        assertEquals(export.toString(), ImportParserTest.BAR, export.getExportIdentifier().getPropertyNameTS());
+        assertEquals(export.toString(), ImportParserTest.BAR, assertPresent(export.getExportIdentifier()).getPropertyNameTS());
 
         assertEquals(export.toString(), expectedAttributes.size(), export.getAttributes().size());
         assertEquals(export.toString(), expectedAttributes, export.getAttributes());
 
         assertEquals(1, module.getIndirectExportEntries().size());
         ExportEntry exportEntry = module.getIndirectExportEntries().get(0);
-        assertEquals(exportEntry.toString(), expectedAttributes.size(), exportEntry.getModuleRequest().attributes().size());
-        assertEquals(exportEntry.toString(), expectedAttributes, exportEntry.getModuleRequest().attributes());
+        var request = assertPresent(exportEntry.getModuleRequest());
+        assertEquals(exportEntry.toString(), expectedAttributes.size(), request.attributes().size());
+        assertEquals(exportEntry.toString(), expectedAttributes, request.attributes());
     }
 
     @Test
@@ -331,28 +324,24 @@ public class ExportParserTest {
         Expression expression = testHelper("export function foo () {}", false);
         assertTrue(expression instanceof FunctionNode);
         FunctionNode fn = (FunctionNode) expression;
-        assertEquals(ImportParserTest.FOO, fn.getIdent().getNameTS());
+        assertEquals(ImportParserTest.FOO, assertPresent(fn.getIdent()).getNameTS());
     }
 
     @Test
     public void testLetNumber() {
         String code = "export let foo = 1;";
-        List<ExportNode> exports = parseModule(code).getModule().getExports();
-        assertEquals(1, exports.size());
-        ExportNode export = exports.get(0);
+        ExportNode export = singleExport(parseModule(code));
         assertFalse(export.isDefault());
-        VarNode var = export.getVar();
+        VarNode var = assertPresent(export.getVar());
         assertTrue(var.isLet());
         assertEquals(ImportParserTest.FOO, var.getName().getNameTS());
         assertNotNull(var.getInit());
     }
 
     private static ExportSpecifierNode testNamedHelper(String code) {
-        List<ExportNode> exports = parseModule(code).getModule().getExports();
-        assertEquals(1, exports.size());
-        ExportNode export = exports.get(0);
+        ExportNode export = singleExport(parseModule(code));
         assertFalse(export.isDefault());
-        List<ExportSpecifierNode> specifiers = export.getNamedExports().getExportSpecifiers();
+        List<ExportSpecifierNode> specifiers = assertPresent(export.getNamedExports()).getExportSpecifiers();
         assertEquals(1, specifiers.size());
         return specifiers.get(0);
     }
@@ -362,7 +351,7 @@ public class ExportParserTest {
         String code = "var foo; export {foo as default};";
         ExportSpecifierNode specifier = testNamedHelper(code);
         assertEquals(ImportParserTest.FOO, specifier.getIdentifier().getPropertyNameTS());
-        assertEquals(ImportParserTest.DEFAULT, specifier.getExportIdentifier().getPropertyNameTS());
+        assertEquals(ImportParserTest.DEFAULT, assertPresent(specifier.getExportIdentifier()).getPropertyNameTS());
     }
 
     @Test
@@ -370,22 +359,20 @@ public class ExportParserTest {
         String code = "var foo; export {foo as bar};";
         ExportSpecifierNode specifier = testNamedHelper(code);
         assertEquals(ImportParserTest.FOO, specifier.getIdentifier().getPropertyNameTS());
-        assertEquals(ImportParserTest.BAR, specifier.getExportIdentifier().getPropertyNameTS());
+        assertEquals(ImportParserTest.BAR, assertPresent(specifier.getExportIdentifier()).getPropertyNameTS());
     }
 
     @Test
     public void testNamedAsSpecifiers() {
         String code = "var foo, bar; export {foo as default, bar};";
-        List<ExportNode> exports = parseModule(code).getModule().getExports();
-        assertEquals(1, exports.size());
-        ExportNode export = exports.get(0);
+        ExportNode export = singleExport(parseModule(code));
         assertFalse(export.isDefault());
-        List<ExportSpecifierNode> specifiers = export.getNamedExports().getExportSpecifiers();
+        List<ExportSpecifierNode> specifiers = assertPresent(export.getNamedExports()).getExportSpecifiers();
         assertEquals(2, specifiers.size());
 
         ExportSpecifierNode specifier = specifiers.get(0);
         assertEquals(ImportParserTest.FOO, specifier.getIdentifier().getPropertyNameTS());
-        assertEquals(ImportParserTest.DEFAULT, specifier.getExportIdentifier().getPropertyNameTS());
+        assertEquals(ImportParserTest.DEFAULT, assertPresent(specifier.getExportIdentifier()).getPropertyNameTS());
 
         specifier = specifiers.get(1);
         assertEquals(ImportParserTest.BAR, specifier.getIdentifier().getPropertyNameTS());
@@ -394,11 +381,9 @@ public class ExportParserTest {
     @Test
     public void testNamedEmpty() {
         String code = "export {};";
-        List<ExportNode> exports = parseModule(code).getModule().getExports();
-        assertEquals(1, exports.size());
-        ExportNode export = exports.get(0);
+        ExportNode export = singleExport(parseModule(code));
         assertFalse(export.isDefault());
-        List<ExportSpecifierNode> specifiers = export.getNamedExports().getExportSpecifiers();
+        List<ExportSpecifierNode> specifiers = assertPresent(export.getNamedExports()).getExportSpecifiers();
         assertEquals(0, specifiers.size());
     }
 
@@ -412,11 +397,9 @@ public class ExportParserTest {
     @Test
     public void testNamedSpecifiers() {
         String code = "var foo, bar; export {foo, bar};";
-        List<ExportNode> exports = parseModule(code).getModule().getExports();
-        assertEquals(1, exports.size());
-        ExportNode export = exports.get(0);
+        ExportNode export = singleExport(parseModule(code));
         assertFalse(export.isDefault());
-        List<ExportSpecifierNode> specifiers = export.getNamedExports().getExportSpecifiers();
+        List<ExportSpecifierNode> specifiers = assertPresent(export.getNamedExports()).getExportSpecifiers();
         assertEquals(2, specifiers.size());
 
         ExportSpecifierNode specifier = specifiers.get(0);
@@ -429,22 +412,18 @@ public class ExportParserTest {
     @Test
     public void testVar() {
         String code = "export var bar;";
-        List<ExportNode> exports = parseModule(code).getModule().getExports();
-        assertEquals(1, exports.size());
-        ExportNode export = exports.get(0);
+        ExportNode export = singleExport(parseModule(code));
         assertFalse(export.isDefault());
-        VarNode var = export.getVar();
+        VarNode var = assertPresent(export.getVar());
         assertEquals(ImportParserTest.BAR, var.getName().getNameTS());
     }
 
     @Test
     public void testVarAnonymousFunction() {
         String code = "export var foo = function () {};";
-        List<ExportNode> exports = parseModule(code).getModule().getExports();
-        assertEquals(1, exports.size());
-        ExportNode export = exports.get(0);
+        ExportNode export = singleExport(parseModule(code));
         assertFalse(export.isDefault());
-        VarNode var = export.getVar();
+        VarNode var = assertPresent(export.getVar());
         assertEquals(ImportParserTest.FOO, var.getName().getNameTS());
         assertNotNull(var.getInit());
     }
@@ -452,11 +431,9 @@ public class ExportParserTest {
     @Test
     public void testVarNumber() {
         String code = "export var foo = 1;";
-        List<ExportNode> exports = parseModule(code).getModule().getExports();
-        assertEquals(1, exports.size());
-        ExportNode export = exports.get(0);
+        ExportNode export = singleExport(parseModule(code));
         assertFalse(export.isDefault());
-        VarNode var = export.getVar();
+        VarNode var = assertPresent(export.getVar());
         assertEquals(ImportParserTest.FOO, var.getName().getNameTS());
         assertNotNull(var.getInit());
     }
@@ -464,48 +441,48 @@ public class ExportParserTest {
     @Test(expected = ParserException.class)
     public void testInvalidBatchMissingFromClause() {
         String code = "export *";
-        parseModule(code).getModule().getExports();
+        parseModule(code);
     }
 
     @Test(expected = ParserException.class)
     public void testInvalidBatchToken() {
         String code = "export * +";
-        parseModule(code).getModule().getExports();
+        parseModule(code);
     }
 
     @Test(expected = ParserException.class)
     public void testInvalidExportDefault() {
         String code = "export default from \"foo\"";
-        parseModule(code).getModule().getExports();
+        parseModule(code);
     }
 
     @Test(expected = ParserException.class)
     public void testInvalidExportDefaultEquals() {
         String code = "export default = 42";
-        parseModule(code).getModule().getExports();
+        parseModule(code);
     }
 
     @Test(expected = ParserException.class)
     public void testInvalidExportDefaultToken() {
         String code = "export {default} +";
-        parseModule(code).getModule().getExports();
+        parseModule(code);
     }
 
     @Test(expected = ParserException.class)
     public void testInvalidExportNamedDefault() {
         String code = "export {default}";
-        parseModule(code).getModule().getExports();
+        parseModule(code);
     }
 
     @Test(expected = ParserException.class)
     public void testInvalidExportYield() {
         String code = "export {yield}";
-        parseModule(code).getModule().getExports();
+        parseModule(code);
     }
 
     @Test
     public void testInvalidExportYieldFrom() {
         String code = "export {yield} from \"foo\"";
-        parseModule(code).getModule().getExports();
+        parseModule(code);
     }
 }

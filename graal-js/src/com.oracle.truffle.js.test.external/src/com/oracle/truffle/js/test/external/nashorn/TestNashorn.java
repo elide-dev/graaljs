@@ -49,6 +49,8 @@ import java.util.Collections;
 import java.util.List;
 import java.util.Map;
 
+import org.jspecify.annotations.Nullable;
+
 import com.oracle.truffle.js.test.external.suite.SuiteConfig;
 import com.oracle.truffle.js.test.external.suite.TestFile;
 import com.oracle.truffle.js.test.external.suite.TestRunnable;
@@ -71,7 +73,7 @@ public class TestNashorn extends TestSuite {
     private final PrintStream origErr;
 
     private static final boolean isWindows = System.getProperty("os.name").startsWith("Windows");
-    private static Boolean useNashornDiffBat;
+    private static @Nullable Boolean useNashornDiffBat;
 
     public TestNashorn(SuiteConfig config) {
         super(config);

@@ -47,6 +47,7 @@ import static org.junit.Assert.assertTrue;
 
 import java.math.BigInteger;
 import java.util.List;
+import java.util.Objects;
 import java.util.stream.Stream;
 
 import org.graalvm.collections.Pair;
@@ -732,7 +733,7 @@ public class BigIntTest {
                                             expectedError = null;
                                         } catch (PolyglotException ex) {
                                             // Result too big, or negative exponent
-                                            if (ex.getMessage().startsWith("RangeError")) {
+                                            if (Objects.requireNonNull(ex.getMessage()).startsWith("RangeError")) {
                                                 expectedError = JSErrorType.RangeError;
                                             } else {
                                                 throw ex;

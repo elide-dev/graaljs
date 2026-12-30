@@ -53,10 +53,12 @@ import java.io.UnsupportedEncodingException;
 import java.nio.charset.StandardCharsets;
 import java.util.Collections;
 import java.util.Map;
+import java.util.Objects;
 
 import org.graalvm.polyglot.Context;
 import org.graalvm.polyglot.Source;
 import org.graalvm.polyglot.Value;
+import org.jspecify.annotations.Nullable;
 import org.junit.Assume;
 
 import com.oracle.truffle.api.CompilerDirectives;
@@ -92,14 +94,14 @@ public class TestHelper implements AutoCloseable {
 
     private static final double DELTA = 1e-15;
 
-    private final Context.Builder contextBuilder;
-    private Context ctx;
+    private final Context.@Nullable Builder contextBuilder;
+    private @Nullable Context ctx;
 
     public TestHelper() {
         this(JSTest.newContextBuilder().option(JSContextOptions.DEBUG_BUILTIN_NAME, "true"));
     }
 
-    public TestHelper(Context.Builder contextBuilder) {
+    public TestHelper(Context.@Nullable Builder contextBuilder) {
         this.contextBuilder = contextBuilder;
     }
 
@@ -113,7 +115,7 @@ public class TestHelper implements AutoCloseable {
 
     public Context getPolyglotContext() {
         if (ctx == null) {
-            ctx = contextBuilder.build();
+            ctx = Objects.requireNonNull(contextBuilder).build();
         }
         return ctx;
     }
@@ -138,7 +140,7 @@ public class TestHelper implements AutoCloseable {
         Properties.putIfPresentUncached(getGlobalObject(), key, value);
     }
 
-    public Object run(String sourceCode) {
+    public @Nullable Object run(String sourceCode) {
         return toHostValue(runValue(sourceCode));
     }
 
@@ -231,7 +233,7 @@ public class TestHelper implements AutoCloseable {
         }
     }
 
-    public Object runSilent(String sourceCode) {
+    public @Nullable Object runSilent(String sourceCode) {
         OutputStream out = new OutputStream() {
 
             @Override
@@ -292,7 +294,7 @@ public class TestHelper implements AutoCloseable {
         return new ParsedFunction(functionNode.getFunctionData());
     }
 
-    private static <T> T findFirstNodeInstance(Node root, Class<T> clazz) {
+    private static <T> @Nullable T findFirstNodeInstance(Node root, Class<T> clazz) {
         if (clazz.isInstance(root)) {
             return clazz.cast(root);
         }
@@ -322,7 +324,7 @@ public class TestHelper implements AutoCloseable {
         return getParser().parseScript(getJSContext(), script);
     }
 
-    public static Object toHostValue(final Value value) {
+    public static @Nullable Object toHostValue(final Value value) {
         if (value.isBoolean()) {
             return value.asBoolean();
         }
@@ -363,13 +365,11 @@ public class TestHelper implements AutoCloseable {
 
     public static <T extends Node> T adopt(T node) {
         RootNode root = new RootNode(null) {
-            {
-                insert(node);
-            }
+            @Child private Node adopted = node;
 
             @Override
             public Object execute(VirtualFrame frame) {
-                return null;
+                return adopted;
             }
         };
         root.getCallTarget();

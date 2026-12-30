@@ -42,6 +42,8 @@ package com.oracle.truffle.js.nodes.binary;
 
 import static com.oracle.truffle.js.nodes.JSGuards.isString;
 
+import org.jspecify.annotations.Nullable;
+
 import com.oracle.truffle.api.dsl.Bind;
 import com.oracle.truffle.api.dsl.Cached;
 import com.oracle.truffle.api.dsl.Idempotent;
@@ -349,7 +351,7 @@ public abstract class JSOverloadedBinaryNode extends JavaScriptBaseNode {
             }
         }
 
-        private Object performOverloaded(JSFunctionCallNode callNode, Object operatorImplementation, Object left, Object right) {
+        private Object performOverloaded(JSFunctionCallNode callNode, @Nullable Object operatorImplementation, Object left, Object right) {
             if (operatorImplementation == null) {
                 return missingImplementation(left, right);
             }

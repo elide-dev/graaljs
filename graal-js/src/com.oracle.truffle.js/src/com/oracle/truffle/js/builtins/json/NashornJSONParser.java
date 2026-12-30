@@ -47,6 +47,7 @@ import static com.oracle.truffle.js.runtime.builtins.JSAbstractArray.arraySetArr
 
 import java.util.Locale;
 
+
 import com.oracle.js.parser.ECMAErrors;
 import com.oracle.js.parser.JSErrorType;
 import com.oracle.js.parser.JSType;

@@ -50,12 +50,14 @@ import static com.oracle.truffle.js.lang.JavaScriptLanguage.SCRIPT_SOURCE_NAME_S
 import java.io.IOException;
 import java.nio.charset.Charset;
 
+import org.jspecify.annotations.Nullable;
+
 import com.oracle.truffle.api.TruffleFile;
 
 public final class JSFileTypeDetector implements TruffleFile.FileTypeDetector {
 
     @Override
-    public String findMimeType(TruffleFile file) throws IOException {
+    public @Nullable String findMimeType(TruffleFile file) throws IOException {
         String fileName = file.getName();
         if (fileName != null) {
             if (fileName.endsWith(SCRIPT_SOURCE_NAME_SUFFIX)) {
@@ -70,7 +72,7 @@ public final class JSFileTypeDetector implements TruffleFile.FileTypeDetector {
     }
 
     @Override
-    public Charset findEncoding(TruffleFile file) throws IOException {
+    public @Nullable Charset findEncoding(TruffleFile file) throws IOException {
         return null;
     }
 }

@@ -45,10 +45,12 @@ import static org.junit.Assert.assertTrue;
 
 import java.util.ArrayList;
 import java.util.List;
+import java.util.Objects;
 
 import org.graalvm.polyglot.Context;
 import org.graalvm.polyglot.Source;
 import org.graalvm.polyglot.Value;
+import org.jspecify.annotations.Nullable;
 import org.junit.Test;
 
 import com.oracle.truffle.js.lang.JavaScriptLanguage;
@@ -72,11 +74,11 @@ public class JavaBuiltinsTest extends JSTest {
         return test(sourceCode, failedMessage, allowAllAccess, null);
     }
 
-    private static String test(String sourceCode, String failedMessage, boolean allowAllAccess, Object arg) {
+    private static String test(String sourceCode, @Nullable String failedMessage, boolean allowAllAccess, @Nullable Object arg) {
         return test(sourceCode, failedMessage, allowAllAccess, arg, false);
     }
 
-    private static String test(String sourceCode, String failedMessage, boolean allowAllAccess, Object arg, boolean nashornCompat) {
+    private static String test(String sourceCode, @Nullable String failedMessage, boolean allowAllAccess, @Nullable Object arg, boolean nashornCompat) {
         try (Context context = JSTest.newContextBuilder().allowAllAccess(allowAllAccess).option(JSContextOptions.NASHORN_COMPATIBILITY_MODE_NAME,
                         String.valueOf(nashornCompat)).build()) {
             if (arg != null) {
@@ -87,7 +89,7 @@ public class JavaBuiltinsTest extends JSTest {
             return result.asString();
         } catch (Exception ex) {
             assertTrue(ex.getMessage(), failedMessage != null);
-            assertTrue(ex.getMessage(), ex.getMessage().contains(failedMessage));
+            assertTrue(ex.getMessage(), Objects.requireNonNull(ex.getMessage()).contains(failedMessage));
             return "FAILED_AS_EXPECTED";
         }
     }

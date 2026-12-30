@@ -41,12 +41,14 @@
 
 package com.oracle.js.parser.ir;
 
+import org.jspecify.annotations.Nullable;
+
 /**
  * A loop node, for example a while node, do while node or for node
  */
 public abstract class LoopNode extends BreakableStatement {
     /** Loop test node, null if infinite */
-    protected final JoinPredecessorExpression test;
+    protected final @Nullable JoinPredecessorExpression test;
 
     /** Loop body */
     protected final Block body;
@@ -64,7 +66,7 @@ public abstract class LoopNode extends BreakableStatement {
      * @param test test
      * @param controlFlowEscapes controlFlowEscapes
      */
-    protected LoopNode(final int lineNumber, final long token, final int finish, final Block body, final JoinPredecessorExpression test, final boolean controlFlowEscapes) {
+    protected LoopNode(final int lineNumber, final long token, final int finish, final Block body, final @Nullable JoinPredecessorExpression test, final boolean controlFlowEscapes) {
         super(lineNumber, token, finish);
         this.body = body;
         this.controlFlowEscapes = controlFlowEscapes;
@@ -79,7 +81,7 @@ public abstract class LoopNode extends BreakableStatement {
      * @param body new body
      * @param controlFlowEscapes controlFlowEscapes
      */
-    protected LoopNode(final LoopNode loopNode, final JoinPredecessorExpression test, final Block body, final boolean controlFlowEscapes) {
+    protected LoopNode(final LoopNode loopNode, final @Nullable JoinPredecessorExpression test, final Block body, final boolean controlFlowEscapes) {
         super(loopNode);
         this.test = test;
         this.body = body;
@@ -134,7 +136,7 @@ public abstract class LoopNode extends BreakableStatement {
      *
      * @return the test
      */
-    public final JoinPredecessorExpression getTest() {
+    public @Nullable JoinPredecessorExpression getTest() {
         return test;
     }
 

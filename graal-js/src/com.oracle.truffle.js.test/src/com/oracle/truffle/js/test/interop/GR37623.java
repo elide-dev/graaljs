@@ -46,6 +46,7 @@ import static org.junit.Assert.assertTrue;
 import static org.junit.Assert.fail;
 
 import java.util.Map;
+import java.util.Objects;
 
 import org.graalvm.polyglot.Context;
 import org.graalvm.polyglot.Value;
@@ -90,7 +91,7 @@ public class GR37623 {
         } catch (PolyglotException pex) {
             assertTrue(pex.isGuestException());
             String message = pex.getMessage();
-            assertTrue(message, message.startsWith("TypeError"));
+            assertTrue(message, Objects.requireNonNull(message).startsWith("TypeError"));
         }
     }
 

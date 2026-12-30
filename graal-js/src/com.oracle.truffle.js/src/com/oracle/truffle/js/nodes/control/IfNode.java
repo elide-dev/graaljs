@@ -42,6 +42,10 @@ package com.oracle.truffle.js.nodes.control;
 
 import java.util.Set;
 
+import org.jspecify.annotations.Nullable;
+
+import com.oracle.truffle.api.CompilerDirectives.TruffleBoundary;
+import com.oracle.truffle.api.dsl.Bind;
 import com.oracle.truffle.api.dsl.Cached;
 import com.oracle.truffle.api.dsl.Cached.Shared;
 import com.oracle.truffle.api.dsl.Executed;
@@ -49,6 +53,7 @@ import com.oracle.truffle.api.dsl.Specialization;
 import com.oracle.truffle.api.frame.VirtualFrame;
 import com.oracle.truffle.api.instrumentation.InstrumentableNode;
 import com.oracle.truffle.api.instrumentation.Tag;
+import com.oracle.truffle.api.nodes.Node;
 import com.oracle.truffle.api.nodes.NodeInfo;
 import com.oracle.truffle.api.profiles.InlinedCountingConditionProfile;
 import com.oracle.truffle.js.nodes.JSNodeUtil;
@@ -75,7 +80,7 @@ abstract class AbstractIfNode extends StatementNode implements ResumableNode.Wit
 
     public abstract JavaScriptNode getCondition();
 
-    protected abstract AbstractIfNode copyWith(JavaScriptNode newCondition, JavaScriptNode newThenPart, JavaScriptNode newElsePart);
+    protected abstract AbstractIfNode copyWith(JavaScriptNode newCondition, @Nullable JavaScriptNode newThenPart, @Nullable JavaScriptNode newElsePart);
 
     @Override
     public boolean hasTag(Class<? extends Tag> tag) {
@@ -123,6 +128,7 @@ abstract class AbstractIfNode extends StatementNode implements ResumableNode.Wit
         return !(JSNodeUtil.isTaggedNode(getCondition()) && (getElsePart() == null || JSNodeUtil.isTaggedNode(getElsePart())) && (getThenPart() == null || JSNodeUtil.isTaggedNode(getThenPart())));
     }
 
+    @TruffleBoundary
     private static boolean hasMaterializationTag(Set<Class<? extends Tag>> materializedTags) {
         return materializedTags.contains(ControlFlowRootTag.class) || materializedTags.contains(ControlFlowBranchTag.class) ||
                         materializedTags.contains(ControlFlowBlockTag.class);
@@ -153,10 +159,10 @@ public abstract class IfNode extends AbstractIfNode {
     @Child protected JavaScriptNode thenPart;
     @Child protected JavaScriptNode elsePart;
 
-    public static IfNode create(JavaScriptNode condition, JavaScriptNode thenPart, JavaScriptNode elsePart) {
+    public static IfNode create(JavaScriptNode condition, @Nullable JavaScriptNode thenPart, @Nullable JavaScriptNode elsePart) {
         if (condition instanceof JSNotNode) {
             // if (!a) {b()} => if (a) {} else {b(); }
-            JavaScriptNode operand = ((JSNotNode) condition).getOperand();
+            JavaScriptNode operand = ((JSNotNode) condition).getRequiredOperand();
             transferSourceSectionAddExpressionTag(condition, operand);
             return IfNodeGen.create(operand, elsePart, thenPart);
         }
@@ -171,8 +177,9 @@ public abstract class IfNode extends AbstractIfNode {
 
     @Specialization
     protected Object doBoolean(VirtualFrame frame, boolean conditionResult,
-                    @Shared @Cached InlinedCountingConditionProfile conditionProfile) {
-        if (conditionProfile.profile(this, conditionResult)) {
+                    @Shared @Cached InlinedCountingConditionProfile conditionProfile,
+                    @Bind Node profileTarget) {
+        if (conditionProfile.profile(profileTarget, conditionResult)) {
             if (thenPart != null) {
                 return thenPart.execute(frame);
             } else {
@@ -190,9 +197,10 @@ public abstract class IfNode extends AbstractIfNode {
     @Specialization(replaces = "doBoolean")
     protected Object doObject(VirtualFrame frame, Object conditionResult,
                     @Shared @Cached(inline = true) JSToBooleanNode toBooleanNode,
-                    @Shared @Cached InlinedCountingConditionProfile conditionProfile) {
-        boolean booleanResult = toBooleanNode.executeBoolean(this, conditionResult);
-        return doBoolean(frame, booleanResult, conditionProfile);
+                    @Shared @Cached InlinedCountingConditionProfile conditionProfile,
+                    @Bind Node profileTarget) {
+        boolean booleanResult = toBooleanNode.executeBoolean(profileTarget, conditionResult);
+        return doBoolean(frame, booleanResult, conditionProfile, profileTarget);
     }
 
     @Override
@@ -211,7 +219,7 @@ public abstract class IfNode extends AbstractIfNode {
     }
 
     @Override
-    protected AbstractIfNode copyWith(JavaScriptNode newCondition, JavaScriptNode newThenPart, JavaScriptNode newElsePart) {
+    protected AbstractIfNode copyWith(JavaScriptNode newCondition, @Nullable JavaScriptNode newThenPart, @Nullable JavaScriptNode newElsePart) {
         return IfNode.create(newCondition, newThenPart, newElsePart);
     }
 
@@ -238,9 +246,10 @@ abstract class GeneratorIfNode extends AbstractIfNode implements GeneratorNode {
     @Specialization
     protected Object doDefault(VirtualFrame frame,
                     @Cached(inline = true) JSToBooleanNode toBooleanNode,
-                    @Cached InlinedCountingConditionProfile conditionProfile) {
+                    @Cached InlinedCountingConditionProfile conditionProfile,
+                    @Bind Node profileTarget) {
         int index = getStateAsIntAndReset(frame, stateSlot);
-        if (index == 0 && conditionProfile.profile(this, toBooleanNode.executeBoolean(this, condition.execute(frame))) || index == 1) {
+        if (index == 0 && conditionProfile.profile(profileTarget, toBooleanNode.executeBoolean(profileTarget, condition.execute(frame))) || index == 1) {
             try {
                 if (thenPart != null) {
                     return thenPart.execute(frame);
@@ -282,7 +291,7 @@ abstract class GeneratorIfNode extends AbstractIfNode implements GeneratorNode {
     }
 
     @Override
-    protected AbstractIfNode copyWith(JavaScriptNode newCondition, JavaScriptNode newThenPart, JavaScriptNode newElsePart) {
+    protected AbstractIfNode copyWith(JavaScriptNode newCondition, @Nullable JavaScriptNode newThenPart, @Nullable JavaScriptNode newElsePart) {
         return GeneratorIfNodeGen.create(newCondition, newThenPart, newElsePart, stateSlot);
     }
 }

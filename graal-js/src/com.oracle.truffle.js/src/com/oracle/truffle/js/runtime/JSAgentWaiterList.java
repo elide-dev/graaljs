@@ -46,6 +46,8 @@ import java.util.concurrent.ConcurrentLinkedQueue;
 import java.util.concurrent.locks.Condition;
 import java.util.concurrent.locks.ReentrantLock;
 
+import org.jspecify.annotations.Nullable;
+
 import com.oracle.truffle.api.CompilerDirectives.TruffleBoundary;
 import com.oracle.truffle.api.strings.TruffleString;
 import com.oracle.truffle.js.builtins.helper.SharedMemorySync;
@@ -68,12 +70,9 @@ public class JSAgentWaiterList {
 
     @TruffleBoundary
     public JSAgentWaiterListEntry getListForIndex(int indexPos) {
-        JSAgentWaiterListEntry list = Boundaries.mapPutIfAbsent(waiters, indexPos, new JSAgentWaiterListEntry());
-        if (list == null) {
-            return Boundaries.mapGet(waiters, indexPos);
-        } else {
-            return list;
-        }
+        JSAgentWaiterListEntry created = new JSAgentWaiterListEntry();
+        JSAgentWaiterListEntry list = Boundaries.mapPutIfAbsent(waiters, indexPos, created);
+        return list == null ? created : list;
     }
 
     @TruffleBoundary
@@ -157,7 +156,7 @@ public class JSAgentWaiterList {
     public static final class WaiterRecord {
 
         private final int agentSignifier;
-        private final PromiseCapabilityRecord promiseCapability;
+        private final @Nullable PromiseCapabilityRecord promiseCapability;
         private final double timeout;
         private TruffleString result;
         private final JSAgentWaiterListEntry wl;
@@ -166,7 +165,7 @@ public class JSAgentWaiterList {
         private long creationTimestamp;
         private boolean notified;
 
-        private WaiterRecord(int agentSignifier, PromiseCapabilityRecord promiseCapability, double timeout, TruffleString result, JSAgentWaiterListEntry wl, JSAgent agent) {
+        private WaiterRecord(int agentSignifier, @Nullable PromiseCapabilityRecord promiseCapability, double timeout, TruffleString result, JSAgentWaiterListEntry wl, JSAgent agent) {
             this.agentSignifier = agentSignifier;
             this.promiseCapability = promiseCapability;
             this.timeout = timeout;
@@ -177,7 +176,7 @@ public class JSAgentWaiterList {
             this.notified = false;
         }
 
-        public static WaiterRecord create(int agentSignifier, PromiseCapabilityRecord promiseCapability, double timeout, TruffleString result, JSAgentWaiterListEntry wl, JSAgent agent) {
+        public static WaiterRecord create(int agentSignifier, @Nullable PromiseCapabilityRecord promiseCapability, double timeout, TruffleString result, JSAgentWaiterListEntry wl, JSAgent agent) {
             return new WaiterRecord(agentSignifier, promiseCapability, timeout, result, wl, agent);
         }
 
@@ -185,7 +184,7 @@ public class JSAgentWaiterList {
             return agentSignifier;
         }
 
-        public PromiseCapabilityRecord getPromiseCapability() {
+        public @Nullable PromiseCapabilityRecord getPromiseCapability() {
             return promiseCapability;
         }
 

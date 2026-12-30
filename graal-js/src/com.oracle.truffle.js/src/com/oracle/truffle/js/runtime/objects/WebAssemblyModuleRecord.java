@@ -45,6 +45,8 @@ import java.util.LinkedHashSet;
 import java.util.List;
 import java.util.Set;
 
+import org.jspecify.annotations.Nullable;
+
 import com.oracle.js.parser.ir.Module;
 import com.oracle.js.parser.ir.Module.ModuleRequest;
 import com.oracle.truffle.api.CompilerAsserts;
@@ -80,8 +82,8 @@ public class WebAssemblyModuleRecord extends CyclicModuleRecord {
 
     private final JSWebAssemblyModuleObject webAssemblyModule;
 
-    private List<ModuleRequest> requestedModules;
-    private List<TruffleString> exportNameList;
+    private @Nullable List<ModuleRequest> requestedModules;
+    private @Nullable List<TruffleString> exportNameList;
 
     public WebAssemblyModuleRecord(JSContext context, Source source, JSWebAssemblyModuleObject webAssemblyModule) {
         super(context, source, null, null);
@@ -115,10 +117,10 @@ public class WebAssemblyModuleRecord extends CyclicModuleRecord {
             Object importsArray = InteropLibrary.getUncached().execute(realm.getWASMModuleImports(), webAssemblyModule.getWASMModule());
 
             InteropLibrary importsArrayLib = InteropLibrary.getUncached(importsArray);
-            int importsArrayLength = (int) importsArrayLib.getArraySize(importsArray);
+            long importsArrayLength = importsArrayLib.getArraySize(importsArray);
             Set<ModuleRequest> requestedModuleSet = new LinkedHashSet<>();
 
-            for (int i = 0; i < importsArrayLength; i++) {
+            for (long i = 0; i < importsArrayLength; i++) {
                 Object importDesc = importsArrayLib.readArrayElement(importsArray, i);
 
                 TruffleString importedModuleName = Strings.interopAsTruffleString(InteropLibrary.getUncached().readMember(importDesc, "module"));
@@ -147,7 +149,7 @@ public class WebAssemblyModuleRecord extends CyclicModuleRecord {
             Object exportsArray = InteropLibrary.getUncached().execute(exportsFunction, webAssemblyModule.getWASMModule());
 
             InteropLibrary exportsArrayLib = InteropLibrary.getUncached(exportsArray);
-            int exportsArrayLength = (int) exportsArrayLib.getArraySize(exportsArray);
+            int exportsArrayLength = Math.toIntExact(exportsArrayLib.getArraySize(exportsArray));
             TruffleString[] exportNames = new TruffleString[exportsArrayLength];
             for (int i = 0; i < exportsArrayLength; i++) {
                 Object exportDesc = exportsArrayLib.readArrayElement(exportsArray, i);
@@ -191,7 +193,7 @@ public class WebAssemblyModuleRecord extends CyclicModuleRecord {
 
     @TruffleBoundary
     @Override
-    public Object executeModule(JSRealm realm, PromiseCapabilityRecord promiseCapability) {
+    public Object executeModule(JSRealm realm, @Nullable PromiseCapabilityRecord promiseCapability) {
         assert promiseCapability == null;
         var importObject = JSOrdinary.createWithNullPrototype(context);
         for (ModuleRequest requestedModule : getRequestedModules()) {
@@ -202,9 +204,9 @@ public class WebAssemblyModuleRecord extends CyclicModuleRecord {
             Object importsArray = InteropLibrary.getUncached().execute(realm.getWASMModuleImports(), webAssemblyModule.getWASMModule());
 
             InteropLibrary importsArrayLib = InteropLibrary.getUncached(importsArray);
-            int importsArrayLength = (int) importsArrayLib.getArraySize(importsArray);
+            long importsArrayLength = importsArrayLib.getArraySize(importsArray);
 
-            for (int i = 0; i < importsArrayLength; i++) {
+            for (long i = 0; i < importsArrayLength; i++) {
                 Object importDesc = importsArrayLib.readArrayElement(importsArray, i);
 
                 TruffleString importedModuleName = Strings.interopAsTruffleString(InteropLibrary.getUncached().readMember(importDesc, "module"));
@@ -221,6 +223,7 @@ public class WebAssemblyModuleRecord extends CyclicModuleRecord {
             MaterializedFrame environment = getEnvironment();
             int i = 0;
             for (var name : getExportedNames()) {
+                assert environment != null;
                 environment.setObject(i++, instance.getExports().getValue(name));
             }
         } catch (UnsupportedMessageException | UnsupportedTypeException | ArityException | InvalidArrayIndexException | UnknownIdentifierException ex) {

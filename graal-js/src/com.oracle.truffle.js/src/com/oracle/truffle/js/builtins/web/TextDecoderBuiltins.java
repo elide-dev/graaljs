@@ -43,6 +43,8 @@ package com.oracle.truffle.js.builtins.web;
 import java.nio.ByteOrder;
 import java.util.Locale;
 
+import org.jspecify.annotations.Nullable;
+
 import com.oracle.truffle.api.ArrayUtils;
 import com.oracle.truffle.api.CompilerDirectives.TruffleBoundary;
 import com.oracle.truffle.api.HostCompilerDirectives;
@@ -368,7 +370,7 @@ public class TextDecoderBuiltins {
         }
 
         private TruffleString decodeBufferSlice(JSTextDecoderObject thisObj, JSArrayBufferObject buffer, int byteOffset, int byteLength, boolean stream,
-                        InteropLibrary interop, InlinedBranchProfile utf16Branch) {
+                        @Nullable InteropLibrary interop, InlinedBranchProfile utf16Branch) {
             boolean error = false;
             try {
                 byte[] prefix = thisObj.getPendingBytes();

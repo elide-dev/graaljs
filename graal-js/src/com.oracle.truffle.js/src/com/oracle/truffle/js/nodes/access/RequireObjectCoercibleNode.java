@@ -150,7 +150,7 @@ public abstract class RequireObjectCoercibleNode extends JavaScriptBaseNode {
 
         @Override
         public boolean isResultAlwaysOfType(Class<?> clazz) {
-            return getOperand().isResultAlwaysOfType(clazz);
+            return getRequiredOperand().isResultAlwaysOfType(clazz);
         }
 
         @Specialization
@@ -160,7 +160,7 @@ public abstract class RequireObjectCoercibleNode extends JavaScriptBaseNode {
 
         @Override
         protected JavaScriptNode copyUninitialized(Set<Class<? extends Tag>> materializedTags) {
-            return RequireObjectCoercibleWrapperNode.create(cloneUninitialized(getOperand(), materializedTags));
+            return RequireObjectCoercibleWrapperNode.create(cloneUninitialized(getRequiredOperand(), materializedTags));
         }
     }
 }

@@ -40,9 +40,13 @@
  */
 package com.oracle.truffle.js.builtins.intl;
 
+import org.jspecify.annotations.Nullable;
+
 import com.oracle.truffle.api.CompilerDirectives;
+import com.oracle.truffle.api.dsl.Bind;
 import com.oracle.truffle.api.dsl.Cached;
 import com.oracle.truffle.api.dsl.Specialization;
+import com.oracle.truffle.api.nodes.Node;
 import com.oracle.truffle.api.profiles.InlinedBranchProfile;
 import com.oracle.truffle.api.strings.TruffleString;
 import com.oracle.truffle.js.builtins.JSBuiltinsContainer;
@@ -98,7 +102,7 @@ public final class IntlBuiltins extends JSBuiltinsContainer.SwitchEnum<IntlBuilt
     }
 
     @Override
-    protected Object createNode(JSContext context, JSBuiltin builtin, boolean construct, boolean newTarget, Intl builtinEnum) {
+    protected @Nullable Object createNode(JSContext context, JSBuiltin builtin, boolean construct, boolean newTarget, Intl builtinEnum) {
         switch (builtinEnum) {
             case getCanonicalLocales:
                 return GetCanonicalLocalesNodeGen.create(context, builtin, args().fixedArgs(1).createArgumentNodes(context));
@@ -110,7 +114,7 @@ public final class IntlBuiltins extends JSBuiltinsContainer.SwitchEnum<IntlBuilt
 
     public abstract static class GetCanonicalLocalesNode extends JSBuiltinNode {
 
-        @Child JSToCanonicalizedLocaleListNode canonicalizeLocaleListNode;
+        @Child @Nullable JSToCanonicalizedLocaleListNode canonicalizeLocaleListNode;
 
         public GetCanonicalLocalesNode(JSContext context, JSBuiltin builtin) {
             super(context, builtin);
@@ -137,7 +141,8 @@ public final class IntlBuiltins extends JSBuiltinsContainer.SwitchEnum<IntlBuilt
         @Specialization
         protected Object supportedValuesOf(Object keyArg,
                         @Cached JSToStringNode toStringNode,
-                        @Cached InlinedBranchProfile errorBranch) {
+                        @Cached InlinedBranchProfile errorBranch,
+                        @Bind Node profileTarget) {
             TruffleString key = toStringNode.executeString(keyArg);
             String[] list;
             if (Strings.equals(IntlUtil.KEY_CALENDAR, key)) {
@@ -153,7 +158,7 @@ public final class IntlBuiltins extends JSBuiltinsContainer.SwitchEnum<IntlBuilt
             } else if (Strings.equals(IntlUtil.KEY_UNIT, key)) {
                 list = IntlUtil.availableUnits();
             } else {
-                errorBranch.enter(this);
+                errorBranch.enter(profileTarget);
                 throw Errors.createRangeErrorFormat("Invalid key : %s", this, key);
             }
             return JSArray.createConstant(getContext(), getRealm(), Strings.fromJavaStringArray(list));

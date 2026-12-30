@@ -63,7 +63,6 @@ import com.oracle.truffle.js.runtime.array.TypedArray;
 import com.oracle.truffle.js.runtime.interop.InteropArray;
 import com.oracle.truffle.js.runtime.objects.JSDynamicObject;
 import com.oracle.truffle.js.runtime.objects.JSObject;
-import com.oracle.truffle.js.runtime.objects.Undefined;
 
 @ExportLibrary(InteropLibrary.class)
 public final class JSTypedArrayObject extends JSArrayBufferViewBase {
@@ -142,8 +141,9 @@ public final class JSTypedArrayObject extends JSArrayBufferViewBase {
         if (readNode == null) {
             result = JSArrayBufferView.INSTANCE.getOwnHelper(target, target, index, self);
         } else {
-            result = readNode.executeWithTargetAndIndexOrDefault(target, index, Undefined.instance);
+            result = readNode.executeWithTargetAndIndex(target, index);
         }
+        assert result != null;
         return exportNode.execute(result);
     }
 

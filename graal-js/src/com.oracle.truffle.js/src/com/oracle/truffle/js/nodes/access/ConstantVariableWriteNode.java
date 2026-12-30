@@ -42,6 +42,8 @@ package com.oracle.truffle.js.nodes.access;
 
 import java.util.Set;
 
+import org.jspecify.annotations.Nullable;
+
 import com.oracle.truffle.api.frame.VirtualFrame;
 import com.oracle.truffle.api.instrumentation.Tag;
 import com.oracle.truffle.js.nodes.JavaScriptNode;
@@ -50,11 +52,11 @@ import com.oracle.truffle.js.runtime.Errors;
 public class ConstantVariableWriteNode extends JavaScriptNode implements WriteNode {
     @Child protected JavaScriptNode rhs;
     // Keep the check separate from rhs so dynamic bindings can evaluate rhs without checking TDZ.
-    @Child private JavaScriptNode tdzCheck;
+    @Child private @Nullable JavaScriptNode tdzCheck;
     protected final boolean doThrow;
     protected final Object varName;
 
-    protected ConstantVariableWriteNode(JavaScriptNode rhs, boolean doThrow, Object varName, JavaScriptNode tdzCheck) {
+    protected ConstantVariableWriteNode(JavaScriptNode rhs, boolean doThrow, Object varName, @Nullable JavaScriptNode tdzCheck) {
         this.rhs = rhs;
         this.tdzCheck = tdzCheck;
         this.doThrow = doThrow;
@@ -65,7 +67,7 @@ public class ConstantVariableWriteNode extends JavaScriptNode implements WriteNo
         return create(rhs, doThrow, varName, null);
     }
 
-    public static ConstantVariableWriteNode create(JavaScriptNode rhs, boolean doThrow, Object varName, JavaScriptNode tdzCheck) {
+    public static ConstantVariableWriteNode create(JavaScriptNode rhs, boolean doThrow, Object varName, @Nullable JavaScriptNode tdzCheck) {
         return new ConstantVariableWriteNode(rhs, doThrow, varName, tdzCheck);
     }
 
@@ -94,7 +96,7 @@ public class ConstantVariableWriteNode extends JavaScriptNode implements WriteNo
 
     @Override
     protected JavaScriptNode copyUninitialized(Set<Class<? extends Tag>> materializedTags) {
-        return create(cloneUninitialized(rhs, materializedTags), doThrow, varName, cloneUninitialized(tdzCheck, materializedTags));
+        return create(cloneUninitialized(rhs, materializedTags), doThrow, varName, cloneUninitializedOptional(tdzCheck, materializedTags));
     }
 
 }

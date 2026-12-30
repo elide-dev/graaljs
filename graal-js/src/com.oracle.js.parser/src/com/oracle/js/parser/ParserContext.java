@@ -42,6 +42,9 @@ package com.oracle.js.parser;
 
 import java.util.Iterator;
 import java.util.NoSuchElementException;
+import java.util.Objects;
+
+import org.jspecify.annotations.Nullable;
 
 import com.oracle.js.parser.ir.Block;
 import com.oracle.js.parser.ir.Scope;
@@ -57,7 +60,7 @@ import com.oracle.js.parser.ir.Statement;
 
 class ParserContext {
 
-    private ParserContextNode[] stack;
+    private @Nullable ParserContextNode[] stack;
     private int sp;
 
     private static final int INITIAL_DEPTH = 16;
@@ -95,7 +98,7 @@ class ParserContext {
      * @return The topmost node on the stack
      */
     public ParserContextNode peek() {
-        return stack[sp - 1];
+        return Objects.requireNonNull(stack[sp - 1]);
     }
 
     /**
@@ -130,7 +133,7 @@ class ParserContext {
      * @return Returns the topmost {@link ParserContextBreakableNode} on the stack, null if none on
      *         stack
      */
-    private ParserContextBreakableNode getBreakable() {
+    private @Nullable ParserContextBreakableNode getBreakable() {
         for (final NodeIterator<ParserContextBreakableNode> iter = new NodeIterator<>(ParserContextBreakableNode.class, getCurrentFunction()); iter.hasNext();) {
             final ParserContextBreakableNode next = iter.next();
             if (next.isBreakableWithoutLabel()) {
@@ -147,7 +150,7 @@ class ParserContext {
      *            returned unconditionally, e.g. a while loop with no label
      * @return closest breakable node
      */
-    public ParserContextBreakableNode getBreakable(final String labelName) {
+    public @Nullable ParserContextBreakableNode getBreakable(final @Nullable String labelName) {
         if (labelName != null) {
             return findLabelledItem(labelName, ParserContextBreakableNode.class);
         } else {
@@ -160,12 +163,12 @@ class ParserContext {
      *
      * @return nearest loop node
      */
-    public ParserContextLoopNode getCurrentLoop() {
+    public @Nullable ParserContextLoopNode getCurrentLoop() {
         final Iterator<ParserContextLoopNode> iter = new NodeIterator<>(ParserContextLoopNode.class, getCurrentFunction());
         return iter.hasNext() ? iter.next() : null;
     }
 
-    private ParserContextLoopNode getContinueTo() {
+    private @Nullable ParserContextLoopNode getContinueTo() {
         return getCurrentLoop();
     }
 
@@ -176,7 +179,7 @@ class ParserContext {
      *            unconditionally, e.g. a while loop with no label
      * @return closest continue target node
      */
-    public ParserContextLoopNode getContinueTo(final String labelName) {
+    public @Nullable ParserContextLoopNode getContinueTo(final @Nullable String labelName) {
         if (labelName != null) {
             return findLabelledItem(labelName, ParserContextLoopNode.class);
         }
@@ -189,7 +192,7 @@ class ParserContext {
      * @param name name of the label
      * @return LabelNode if found, null otherwise
      */
-    public ParserContextLabelNode findLabel(final String name) {
+    public @Nullable ParserContextLabelNode findLabel(final String name) {
         for (final Iterator<ParserContextLabelNode> iter = new NodeIterator<>(ParserContextLabelNode.class, getCurrentFunction()); iter.hasNext();) {
             final ParserContextLabelNode next = iter.next();
             if (next.getLabelName().equals(name)) {
@@ -206,7 +209,7 @@ class ParserContext {
      * @param breakableType {@link ParserContextBreakableNode} or {@link ParserContextLoopNode}
      * @return nearest breakable/loop
      */
-    private <T extends ParserContextBreakableNode> T findLabelledItem(final String labelName, Class<T> breakableType) {
+    private <T extends ParserContextBreakableNode> @Nullable T findLabelledItem(final String labelName, Class<T> breakableType) {
         T prev = null;
         for (final Iterator<ParserContextNode> iter = new NodeIterator<>(ParserContextNode.class, getCurrentFunction()); iter.hasNext();) {
             final ParserContextNode next = iter.next();
@@ -233,7 +236,7 @@ class ParserContext {
      */
     public void prependStatementToCurrentNode(final Statement statement) {
         assert statement != null;
-        stack[sp - 1].prependStatement(statement);
+        peek().prependStatement(statement);
     }
 
     /**
@@ -243,7 +246,7 @@ class ParserContext {
      */
     public void appendStatementToCurrentNode(final Statement statement) {
         assert statement != null;
-        stack[sp - 1].appendStatement(statement);
+        peek().appendStatement(statement);
     }
 
     /**
@@ -252,6 +255,10 @@ class ParserContext {
      * @return the innermost function in the context.
      */
     public ParserContextFunctionNode getCurrentFunction() {
+        return Objects.requireNonNull(getCurrentFunctionOrNull());
+    }
+
+    public @Nullable ParserContextFunctionNode getCurrentFunctionOrNull() {
         for (int i = sp - 1; i >= 0; i--) {
             if (stack[i] instanceof ParserContextFunctionNode) {
                 ParserContextFunctionNode function = (ParserContextFunctionNode) stack[i];
@@ -288,11 +295,11 @@ class ParserContext {
      *
      * @return The last statement added to the context
      */
-    public Statement getLastStatement() {
+    public @Nullable Statement getLastStatement() {
         if (sp == 0) {
             return null;
         }
-        final ParserContextNode top = stack[sp - 1];
+        final ParserContextNode top = peek();
         final int s = top.getStatements().size();
         return s == 0 ? null : top.getStatements().get(s - 1);
     }
@@ -308,6 +315,10 @@ class ParserContext {
     }
 
     public ParserContextFunctionNode getCurrentNonArrowFunction() {
+        return Objects.requireNonNull(getCurrentNonArrowFunctionOrNull());
+    }
+
+    public @Nullable ParserContextFunctionNode getCurrentNonArrowFunctionOrNull() {
         final Iterator<ParserContextFunctionNode> iter = getFunctions();
         while (iter.hasNext()) {
             final ParserContextFunctionNode fn = iter.next();
@@ -322,6 +333,10 @@ class ParserContext {
      * Returns the innermost scope in the context.
      */
     public Scope getCurrentScope() {
+        return Objects.requireNonNull(getCurrentScopeOrNull());
+    }
+
+    public @Nullable Scope getCurrentScopeOrNull() {
         for (int i = sp - 1; i >= 0; i--) {
             if (stack[i] instanceof ParserContextScopableNode) {
                 ParserContextScopableNode scopable = (ParserContextScopableNode) stack[i];
@@ -334,7 +349,7 @@ class ParserContext {
     /**
      * Returns the current class node or null if not inside a class.
      */
-    public ParserContextClassNode getCurrentClass() {
+    public @Nullable ParserContextClassNode getCurrentClass() {
         final Iterator<ParserContextClassNode> iter = new NodeIterator<>(ParserContextClassNode.class);
         return iter.hasNext() ? iter.next() : null;
     }
@@ -358,7 +373,7 @@ class ParserContext {
     /**
      * Sets function flags on the current function or provisional arrow function in the context.
      */
-    public ParserContextFunctionNode setCurrentFunctionFlag(int flag) {
+    public @Nullable ParserContextFunctionNode setCurrentFunctionFlag(int flag) {
         for (int i = sp - 1; i >= 0; i--) {
             if (stack[i] instanceof ParserContextFunctionNode) {
                 ParserContextFunctionNode fn = (ParserContextFunctionNode) stack[i];
@@ -390,15 +405,15 @@ class ParserContext {
 
     private class NodeIterator<T extends ParserContextNode> implements Iterator<T> {
         private int index;
-        private T next;
+        private @Nullable T next;
         private final Class<T> clazz;
-        private ParserContextNode until;
+        private @Nullable ParserContextNode until;
 
         NodeIterator(final Class<T> clazz) {
             this(clazz, null);
         }
 
-        NodeIterator(final Class<T> clazz, final ParserContextNode until) {
+        NodeIterator(final Class<T> clazz, final @Nullable ParserContextNode until) {
             this.index = sp - 1;
             this.clazz = clazz;
             this.until = until;
@@ -421,9 +436,9 @@ class ParserContext {
         }
 
         @SuppressWarnings("unchecked")
-        private T findNext() {
+        private @Nullable T findNext() {
             for (int i = index; i >= 0; i--) {
-                final Object node = stack[i];
+                final Object node = Objects.requireNonNull(stack[i]);
                 if (node == until) {
                     return null;
                 }

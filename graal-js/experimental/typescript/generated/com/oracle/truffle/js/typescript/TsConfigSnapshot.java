@@ -139,7 +139,7 @@ public abstract class TsConfigSnapshot {
   static final ValueLayout.OfInt LE_I32 = ValueLayout.JAVA_INT_UNALIGNED.withOrder(ByteOrder.LITTLE_ENDIAN);
   static final ValueLayout.OfLong LE_I64 = ValueLayout.JAVA_LONG_UNALIGNED.withOrder(ByteOrder.LITTLE_ENDIAN);
 
-  record M(int kind, int offset, int width, int item, boolean optional, long max, int target, int check, long[] enumVals, long mask) {}
+  record M(int kind, int offset, int width, int item, boolean optional, long max, int target, int check, long @org.jspecify.annotations.Nullable [] enumVals, long mask) {}
   record V(int tag, int end, M[] cols) {}
   record T(boolean sum, int stride, int commonEnd, M[] common, V[] variants) {}
 
@@ -268,12 +268,12 @@ public abstract class TsConfigSnapshot {
 
   static long pad8(long n) { return (n + 7L) & ~7L; }
 
-  final void validate(HeaderCheck accept) {
+  final void validate(@org.jspecify.annotations.Nullable HeaderCheck accept) {
     int[] failure = check(accept);
     if (failure != null) throw new TsConfigException(failure[0], Integer.toUnsignedLong(failure[1]), failure[2]);
   }
 
-  final int[] check(HeaderCheck accept) {
+  final int @org.jspecify.annotations.Nullable [] check(@org.jspecify.annotations.Nullable HeaderCheck accept) {
     if (byteLength < 48L) return new int[] {ERR_TRUNCATED, (int) byteLength, -1};
     if (i32(0L) != MAGIC) return new int[] {ERR_BAD_MAGIC, 0, -1};
     if (i32(4L) != VERSION) return new int[] {ERR_BAD_VERSION, 4, -1};
@@ -395,7 +395,7 @@ public abstract class TsConfigSnapshot {
     return -1;
   }
 
-  private int[] validateCols(long rowBase, int r, int pos, M[] cols, long sc, long rc, long bb) {
+  private int @org.jspecify.annotations.Nullable [] validateCols(long rowBase, int r, int pos, M[] cols, long sc, long rc, long bb) {
     for (M col : cols) {
       while (pos < col.offset) {
         if (i8(rowBase + pos) != 0) return new int[] {ERR_BAD_ROW, (int) (rowBase + pos), r};
@@ -499,7 +499,7 @@ public abstract class TsConfigSnapshot {
    * @param length the slice byte length
    * @return {@code null} when valid, or {@code int[] {kind, offset, row}} on error
    */
-  public static int[] checkBytes(byte[] bytes, int offset, int length) {
+  public static int @org.jspecify.annotations.Nullable [] checkBytes(byte[] bytes, int offset, int length) {
     Objects.requireNonNull(bytes);
     Objects.checkFromIndexSize(offset, length, bytes.length);
     return new Bytes(bytes, offset, length).check(null);
@@ -535,7 +535,7 @@ public abstract class TsConfigSnapshot {
    * @param segment the backing memory segment
    * @return {@code null} when valid, or {@code int[] {kind, offset, row}} on error
    */
-  public static int[] checkSegment(MemorySegment segment) {
+  public static int @org.jspecify.annotations.Nullable [] checkSegment(MemorySegment segment) {
     Objects.requireNonNull(segment);
     return new Segment(segment.asReadOnly()).check(null);
   }
@@ -689,7 +689,7 @@ public abstract class TsConfigSnapshot {
    * @param row the zero-based row index
    * @return the decoded string, or {@code null} when absent
    */
-  public final String options_baseUrl(int row) {
+  public final @org.jspecify.annotations.Nullable String options_baseUrl(int row) {
     int id = options_baseUrlId(row);
     return id == NO_REF ? null : string(id);
   }
@@ -821,7 +821,7 @@ public abstract class TsConfigSnapshot {
     /** Reads string column {@code base_url} of the current row.
      * @return the decoded string, or {@code null}
      */
-    public String baseUrl() { return options_baseUrl(row()); }
+    public @org.jspecify.annotations.Nullable String baseUrl() { return options_baseUrl(row()); }
     /** Returns the string ID of {@code jsx_import_source} on the current row.
      * @return the string ID, or {@link #NO_REF}
      */

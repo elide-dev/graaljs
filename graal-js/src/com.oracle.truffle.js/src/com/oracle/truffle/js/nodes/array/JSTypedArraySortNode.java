@@ -43,6 +43,8 @@ package com.oracle.truffle.js.nodes.array;
 import java.util.Comparator;
 import java.util.Objects;
 
+import org.jspecify.annotations.Nullable;
+
 import com.oracle.truffle.api.dsl.Bind;
 import com.oracle.truffle.api.dsl.Cached;
 import com.oracle.truffle.api.dsl.Cached.Shared;
@@ -83,7 +85,7 @@ public abstract class JSTypedArraySortNode extends JavaScriptBaseNode {
     protected JSTypedArraySortNode() {
     }
 
-    public abstract void execute(JSTypedArrayObject fromArray, JSTypedArrayObject toArray, int length, Comparator<Object> comparator);
+    public abstract void execute(JSTypedArrayObject fromArray, JSTypedArrayObject toArray, int length, @Nullable Comparator<Object> comparator);
 
     @SuppressWarnings("unused")
     @Specialization(guards = {"cachedFromType.isInstance(fromType)", "cachedToType.isInstance(toType)", "cachedComparatorIsNull == comparatorIsNull"}, limit = "CACHE_LIMIT")
@@ -119,7 +121,7 @@ public abstract class JSTypedArraySortNode extends JavaScriptBaseNode {
         LoopNode.reportLoopCount(this, length);
     }
 
-    private void sortIntArray(JSTypedArrayObject fromArray, JSTypedArrayObject toArray, int length, Comparator<Object> comparator,
+    private void sortIntArray(JSTypedArrayObject fromArray, JSTypedArrayObject toArray, int length, @Nullable Comparator<Object> comparator,
                     TypedIntArray fromType, TypedIntArray toType, InteropLibrary interop) {
         if (comparator == null) {
             if (fromType instanceof AbstractUint32Array) {
@@ -167,7 +169,7 @@ public abstract class JSTypedArraySortNode extends JavaScriptBaseNode {
         }
     }
 
-    private void sortFloatArray(JSTypedArrayObject fromArray, JSTypedArrayObject toArray, int length, Comparator<Object> comparator,
+    private void sortFloatArray(JSTypedArrayObject fromArray, JSTypedArrayObject toArray, int length, @Nullable Comparator<Object> comparator,
                     TypedFloatArray fromType, TypedFloatArray toType, InteropLibrary interop) {
         if (comparator == null) {
             double[] arr = new double[length];
@@ -198,7 +200,7 @@ public abstract class JSTypedArraySortNode extends JavaScriptBaseNode {
         }
     }
 
-    private void sortBigInt64Array(JSTypedArrayObject fromArray, JSTypedArrayObject toArray, int length, Comparator<Object> comparator,
+    private void sortBigInt64Array(JSTypedArrayObject fromArray, JSTypedArrayObject toArray, int length, @Nullable Comparator<Object> comparator,
                     TypedBigIntArray fromType, TypedBigIntArray toType, InteropLibrary interop) {
         if (comparator == null && (fromType instanceof TypedArray.BigInt64Array ||
                         fromType instanceof TypedArray.DirectBigInt64Array ||

@@ -564,6 +564,7 @@ public class Serializer {
             TypedArray typedArray = view.getArrayType();
             int length = typedArray.lengthInt(view) * typedArray.bytesPerElement();
             ArrayBufferViewTag tag = ArrayBufferViewTag.fromFactory(typedArray.getFactory());
+            assert tag != null;
             writeJSArrayBufferView(tag, offset, length, view);
         }
     }
@@ -626,7 +627,7 @@ public class Serializer {
         PropertyDescriptor desc = JSObject.getOwnProperty(error, JSError.MESSAGE);
         if (desc != null && desc.isDataDescriptor()) {
             writeTag(ErrorTag.MESSAGE);
-            TruffleString message = JSRuntime.toString(desc.getValue());
+            TruffleString message = JSRuntime.toString(desc.getValueRequired());
             writeString(message);
         }
 
@@ -683,6 +684,7 @@ public class Serializer {
     private void writeSharedJavaObjectReference(Object value) {
         JavaMessagePortData messagePort = access.getCurrentMessagePortData();
         writeTag(SerializationTag.SHARED_JAVA_OBJECT);
+        assert messagePort != null;
         writeVarInt(messagePort.getMessagePortDataPointer());
         messagePort.enqueueJavaRef(value);
     }

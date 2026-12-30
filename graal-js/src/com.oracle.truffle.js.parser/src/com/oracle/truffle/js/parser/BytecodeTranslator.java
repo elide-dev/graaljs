@@ -46,7 +46,10 @@ import java.util.Arrays;
 import java.util.Collections;
 import java.util.Comparator;
 import java.util.List;
+import java.util.Objects;
 import java.util.function.UnaryOperator;
+
+import org.jspecify.annotations.Nullable;
 
 import com.oracle.js.parser.Lexer;
 import com.oracle.js.parser.Token;
@@ -173,18 +176,23 @@ public final class BytecodeTranslator extends com.oracle.js.parser.ir.visitor.Tr
 
     private static final InternalSlotId APPLY_CALL_ARGUMENTS = new InternalSlotId("apply-call-arguments", 0);
 
-    private Environment environment;
+    private @Nullable Environment environment;
+
+    private Environment currentEnvironment() {
+        return Objects.requireNonNull(environment);
+    }
+
     protected final JSContext context;
     protected final NodeFactory nodeFactory;
     protected final BytecodeFactory factory;
     protected final Source source;
-    protected final List<String> argumentNames;
+    protected final @Nullable List<String> argumentNames;
     protected final int sourceLength;
     protected final int prologLength;
     protected final ScriptOrModule activeScriptOrModule;
     private final boolean isParentStrict;
-    private final TranslationPass translationPass;
-    private UsingScopeInfo currentUsingScope;
+    private final @Nullable TranslationPass translationPass;
+    private @Nullable UsingScopeInfo currentUsingScope;
 
     private static final class UsingScopeInfo {
         final VarRef capabilityVar;
@@ -205,7 +213,7 @@ public final class BytecodeTranslator extends com.oracle.js.parser.ir.visitor.Tr
         }
     }
 
-    private record OptionalChainResult(ParseResult.Expr value, ParseResult.Reference reference) {
+    private record OptionalChainResult(ParseResult.Expr value, ParseResult.@Nullable Reference reference) {
         OptionalChainResult(ParseResult.Expr value) {
             this(value, null);
         }
@@ -214,7 +222,7 @@ public final class BytecodeTranslator extends com.oracle.js.parser.ir.visitor.Tr
     private record ModuleBodyParts(ParseResult.Void linkBody, ParseResult.Expr evalBody, JSFrameSlot blockScopeSlot) {
     }
 
-    private record TranslatedFunctionBody(ParseResult.Expr body, ModuleBodyParts moduleParts) implements ParseResult.Expr {
+    private record TranslatedFunctionBody(ParseResult.Expr body, @Nullable ModuleBodyParts moduleParts) implements ParseResult.Expr {
         @Override
         public void accept(JSBytecodeRootNodeGen.Builder b) {
             body.accept(b);
@@ -246,13 +254,13 @@ public final class BytecodeTranslator extends com.oracle.js.parser.ir.visitor.Tr
         return new ScopedReference(reference, receiver, reference.readForCallWithReceiver(receiver));
     }
 
-    BytecodeTranslator(LexicalContext lc, NodeFactory factory, JSContext context, Source source, List<String> argumentNames, int prologLength, Environment environment,
+    BytecodeTranslator(LexicalContext lc, NodeFactory factory, JSContext context, Source source, @Nullable List<String> argumentNames, int prologLength, @Nullable Environment environment,
                     boolean isParentStrict, ScriptOrModule scriptOrModule) {
         this(lc, factory, context, source, argumentNames, prologLength, environment, isParentStrict, scriptOrModule, null);
     }
 
-    BytecodeTranslator(LexicalContext lc, NodeFactory factory, JSContext context, Source source, List<String> argumentNames, int prologLength, Environment environment,
-                    boolean isParentStrict, ScriptOrModule scriptOrModule, TranslationPass translationPass) {
+    BytecodeTranslator(LexicalContext lc, NodeFactory factory, JSContext context, Source source, @Nullable List<String> argumentNames, int prologLength, @Nullable Environment environment,
+                    boolean isParentStrict, ScriptOrModule scriptOrModule, @Nullable TranslationPass translationPass) {
         super(lc);
         this.context = context;
         this.environment = environment;
@@ -267,20 +275,21 @@ public final class BytecodeTranslator extends com.oracle.js.parser.ir.visitor.Tr
         this.translationPass = translationPass;
     }
 
-    BytecodeTranslator(NodeFactory factory, JSContext context, Source source, int prologLength, Environment environment, boolean isParentStrict, ScriptOrModule scriptOrModule) {
+    BytecodeTranslator(NodeFactory factory, JSContext context, Source source, int prologLength, @Nullable Environment environment, boolean isParentStrict, ScriptOrModule scriptOrModule) {
         this(new LexicalContext(), factory, context, source, null, prologLength, environment, isParentStrict, scriptOrModule, null);
     }
 
-    BytecodeTranslator(NodeFactory factory, JSContext context, Source source, int prologLength, Environment environment, boolean isParentStrict, ScriptOrModule scriptOrModule,
+    BytecodeTranslator(NodeFactory factory, JSContext context, Source source, int prologLength, @Nullable Environment environment, boolean isParentStrict, ScriptOrModule scriptOrModule,
                     TranslationPass translationPass) {
         this(new LexicalContext(), factory, context, source, null, prologLength, environment, isParentStrict, scriptOrModule, translationPass);
     }
 
     protected ParseResult.Expr transform(com.oracle.js.parser.ir.Node node) {
-        if (node != null) {
-            return node.accept(this);
-        }
-        return null;
+        return node.accept(this);
+    }
+
+    private ParseResult.@Nullable Expr transformOptional(com.oracle.js.parser.ir.@Nullable Node node) {
+        return node == null ? null : transform(node);
     }
 
     private ParseResult.Bool createIsNullish(ParseResult.Expr value) {
@@ -311,7 +320,7 @@ public final class BytecodeTranslator extends com.oracle.js.parser.ir.visitor.Tr
 
     private OptionalChainResult lowerOptionalBase(Expression node) {
         if (node instanceof JoinPredecessorExpression join) {
-            return lowerOptionalBase(join.getExpression());
+            return lowerOptionalBase(Objects.requireNonNull(join.getExpression()));
         }
         if (isOptionalChainSpine(node)) {
             return lowerOptionalChain(node);
@@ -319,7 +328,7 @@ public final class BytecodeTranslator extends com.oracle.js.parser.ir.visitor.Tr
         if (node instanceof BaseNode baseNode) {
             // Share the lowered base/key between value reads and reference calls.
             ParseResult.Reference reference = lowerReference(baseNode);
-            return new OptionalChainResult(emitReferenceRead(reference, baseNode.isSuper()), reference);
+            return new OptionalChainResult(emitReferenceRead(Objects.requireNonNull(reference), baseNode.isSuper()), reference);
         }
         ParseResult.Expr value = transform(node);
         return new OptionalChainResult(value, node instanceof IdentNode ? lowerReference(node) : null);
@@ -391,7 +400,7 @@ public final class BytecodeTranslator extends com.oracle.js.parser.ir.visitor.Tr
 
     private OptionalChainResult lowerOptionalChain(Expression node) {
         if (node instanceof JoinPredecessorExpression join) {
-            return lowerOptionalChain(join.getExpression());
+            return lowerOptionalChain(Objects.requireNonNull(join.getExpression()));
         } else if (node instanceof AccessNode accessNode) {
             return lowerOptionalAccess(accessNode);
         } else if (node instanceof IndexNode indexNode) {
@@ -404,19 +413,19 @@ public final class BytecodeTranslator extends com.oracle.js.parser.ir.visitor.Tr
 
     private OptionalChainResult lowerOptionalAccess(AccessNode accessNode) {
         if (accessNode.isSuper()) {
-            ParseResult.Expr receiver = checkThisBindingInitialized(environment.findThisVar().emitRead());
-            ParseResult.Expr superBase = factory.createGetPrototype(environment.findSuperVar().emitRead());
+            ParseResult.Expr receiver = checkThisBindingInitialized(currentEnvironment().findThisVar().emitRead());
+            ParseResult.Expr superBase = factory.createGetPrototype(currentEnvironment().findSuperVar().emitRead());
             UnaryOperator<ParseResult.Expr> access = newReceiver -> tagExpression(
                             factory.createReadPropertyWithReceiver(superBase, accessNode.getPropertyTS(), false, newReceiver), accessNode);
             ParseResult.Reference reference = new ParseResult.Reference(receiver, access);
-            return new OptionalChainResult(emitReferenceRead(reference, true), reference);
+            return new OptionalChainResult(emitReferenceRead(Objects.requireNonNull(reference), true), reference);
         }
         ParseResult.Expr base = lowerOptionalBase(accessNode.getBase()).value();
         UnaryOperator<ParseResult.Expr> access;
         if (accessNode.isPrivate()) {
-            VarRef privateNameVar = environment.findLocalVar(accessNode.getPrivateNameTS());
+            VarRef privateNameVar = currentEnvironment().findLocalVar(accessNode.getPrivateNameTS());
             ParseResult.Expr privateName = privateNameVar.emitRead();
-            JSFrameSlot frameSlot = privateNameVar.getFrameSlot();
+            JSFrameSlot frameSlot = privateNameVar.requireFrameSlot();
             ParseResult.Expr privateBrand = JSFrameUtil.needsPrivateBrandCheck(frameSlot) ? getPrivateBrandNode(frameSlot, privateNameVar) : null;
             access = newBase -> tagExpression(createPrivateFieldGet(newBase, privateName, privateBrand, accessNode.getPrivateNameTS()), accessNode);
         } else {
@@ -431,12 +440,12 @@ public final class BytecodeTranslator extends com.oracle.js.parser.ir.visitor.Tr
         ParseResult.Expr index = transform(indexNode.getIndex());
         if (indexNode.isSuper()) {
             // For super[key], evaluate and save the computed key before GetSuperBase.
-            ParseResult.Expr receiver = checkThisBindingInitialized(environment.findThisVar().emitRead());
-            VarRef indexTemp = environment.createTempVar();
-            ParseResult.Expr superBase = indexTemp.emitWrite(index).andThen(factory.createGetPrototype(environment.findSuperVar().emitRead()));
+            ParseResult.Expr receiver = checkThisBindingInitialized(currentEnvironment().findThisVar().emitRead());
+            VarRef indexTemp = currentEnvironment().createTempVar();
+            ParseResult.Expr superBase = indexTemp.emitWrite(index).andThen(factory.createGetPrototype(currentEnvironment().findSuperVar().emitRead()));
             UnaryOperator<ParseResult.Expr> access = newReceiver -> tagExpression(factory.createReadElementWithReceiver(superBase, indexTemp.emitRead(), newReceiver), indexNode);
             ParseResult.Reference reference = new ParseResult.Reference(receiver, access);
-            return new OptionalChainResult(emitReferenceRead(reference, true), reference);
+            return new OptionalChainResult(emitReferenceRead(Objects.requireNonNull(reference), true), reference);
         }
         ParseResult.Expr base = lowerOptionalBase(indexNode.getBase()).value();
         UnaryOperator<ParseResult.Expr> access = newBase -> tagExpression(factory.createReadElementNode(context, newBase, index), indexNode);
@@ -490,7 +499,7 @@ public final class BytecodeTranslator extends com.oracle.js.parser.ir.visitor.Tr
 
     private ParseResult.Expr lowerOptionalDelete(BaseNode baseNode) {
         ParseResult.Expr target = lowerOptionalBase(baseNode.getBase()).value();
-        boolean strictMode = environment.isStrictMode();
+        boolean strictMode = currentEnvironment().isStrictMode();
         if (baseNode instanceof AccessNode accessNode) {
             ParseResult.Expr key = factory.createConstantString(accessNode.getPropertyTS());
             return composeOptionalValue(target, accessNode.isOptional(), base -> factory.createDeleteProperty(base, key, strictMode));
@@ -657,7 +666,7 @@ public final class BytecodeTranslator extends com.oracle.js.parser.ir.visitor.Tr
             }
 
             @Override
-            public Object constantValue() {
+            public @Nullable Object constantValue() {
                 return result.constantValue();
             }
 
@@ -712,7 +721,7 @@ public final class BytecodeTranslator extends com.oracle.js.parser.ir.visitor.Tr
     }
 
     private FunctionEnvironment currentFunction() {
-        return environment.function();
+        return currentEnvironment().function();
     }
 
     private ParseResult.Expr createBlock(ParseResult.Expr[] statements, boolean terminal, boolean expressionBlock) {
@@ -760,14 +769,14 @@ public final class BytecodeTranslator extends com.oracle.js.parser.ir.visitor.Tr
         translationPass.emitRoots(builder);
     }
 
-    private static void initFunctionData(JSFunctionData functionData, ParseResult.Expr parseResult, TruffleString internalFunctionName, ScriptOrModule activeScriptOrModule) {
+    private static void initFunctionData(JSFunctionData functionData, ParseResult.Expr parseResult, @Nullable TruffleString internalFunctionName, ScriptOrModule activeScriptOrModule) {
         JSBytecodeRootNode functionRootNode = createFunctionRootNode(functionData, parseResult, internalFunctionName, activeScriptOrModule);
         functionData.setRootNode(functionRootNode);
     }
 
-    private static JSBytecodeRootNode createFunctionRootNode(JSFunctionData functionData, ParseResult.Expr parseResult, TruffleString internalFunctionName, ScriptOrModule activeScriptOrModule) {
+    private static JSBytecodeRootNode createFunctionRootNode(JSFunctionData functionData, ParseResult.Expr parseResult, @Nullable TruffleString internalFunctionName, ScriptOrModule activeScriptOrModule) {
         JSContext context = functionData.getContext();
-        BytecodeRootNodes<JSBytecodeRootNode> result = JSBytecodeRootNodeGen.create(context.getLanguage(), context.getLanguageOptions().bytecodeConfig(), b -> {
+        BytecodeRootNodes<JSBytecodeRootNode> result = JSBytecodeRootNodeGen.create(context.getLanguage(), Objects.requireNonNull(context.getLanguageOptions().bytecodeConfig()), b -> {
             parseResult.accept(b);
         });
         // result.update(BytecodeConfig.WITH_SOURCE_CONTENT);
@@ -781,10 +790,10 @@ public final class BytecodeTranslator extends com.oracle.js.parser.ir.visitor.Tr
 
     // ---
     private record FunctionParseResult(ParseResult.Expr resultNode,
-                    JSFrameSlot blockScopeSlot,
+                    @Nullable JSFrameSlot blockScopeSlot,
                     FunctionNode parseNode,
                     JSFunctionData functionData,
-                    ParseResult.Expr lexicalThis,
+                    ParseResult.@Nullable Expr lexicalThis,
                     ScriptOrModule activeScriptOrModule,
                     boolean sourceWide) implements ParseResult.Expr {
         @Override
@@ -838,7 +847,7 @@ public final class BytecodeTranslator extends com.oracle.js.parser.ir.visitor.Tr
         }
         int functionId = translationPass == null ? -1 : translationPass.enterFunction();
 
-        boolean isStrict = functionNode.isStrict() || isParentStrict || (environment != null && environment.function() != null && environment.isStrictMode());
+        boolean isStrict = functionNode.isStrict() || isParentStrict || (environment != null && environment.functionOrNull() != null && environment.isStrictMode());
         boolean isArrowFunction = functionNode.isArrow();
         boolean isGeneratorFunction = functionNode.isGenerator();
         boolean isAsyncFunction = functionNode.isAsync();
@@ -860,10 +869,10 @@ public final class BytecodeTranslator extends com.oracle.js.parser.ir.visitor.Tr
             isEval = true;
             boolean isDirectEval = ((EvalEnvironment) environment).isDirectEval();
             isIndirectEval = !isDirectEval;
-            Environment evalParent = environment.getParent();
+            Environment evalParent = currentEnvironment().getParent();
             isGlobal = evalParent == null || (isDirectEval && (!isStrict && evalParent.function().isGlobal()));
         } else if (environment instanceof DebugEnvironment) {
-            isGlobal = environment.getParent() == null;
+            isGlobal = currentEnvironment().getParent() == null;
             isEval = true;
         } else {
             isGlobal = environment == null && argumentNames == null;
@@ -1143,7 +1152,7 @@ public final class BytecodeTranslator extends com.oracle.js.parser.ir.visitor.Tr
     }
 
     private ParseResult.Expr finishDerivedConstructorBody(FunctionNode function, ParseResult.Expr body) {
-        ParseResult.Expr getThisBinding = (function.hasDirectSuper() || function.hasEval() || function.hasArrowEval()) ? environment.findThisVar().emitRead() : loadUndefined();
+        ParseResult.Expr getThisBinding = (function.hasDirectSuper() || function.hasEval() || function.hasArrowEval()) ? currentEnvironment().findThisVar().emitRead() : loadUndefined();
         if (currentFunction().hasReturn()) {
             return factory.createDerivedConstructorReturnTarget(body, getThisBinding, currentFunction().getReturnSlot());
         }
@@ -1157,8 +1166,8 @@ public final class BytecodeTranslator extends com.oracle.js.parser.ir.visitor.Tr
      */
     private ParseResult.Expr handleAsyncFunctionBody(ParseResult.Expr body) {
         assert currentFunction().isAsyncFunction() && !currentFunction().isGeneratorFunction();
-        VarRef asyncContextVar = environment.findAsyncContextVar();
-        return factory.createAsyncFunctionBody(body, asyncContextVar.getFrameSlot());
+        VarRef asyncContextVar = currentEnvironment().findAsyncContextVar();
+        return factory.createAsyncFunctionBody(body, asyncContextVar.requireFrameSlot());
     }
 
     /**
@@ -1179,21 +1188,21 @@ public final class BytecodeTranslator extends com.oracle.js.parser.ir.visitor.Tr
 
     private ParseResult.Expr handleGeneratorBody(ParseResult.Expr body) {
         assert currentFunction().isGeneratorFunction() && !currentFunction().isAsyncGeneratorFunction() && !currentFunction().isModule();
-        var generatorObject = environment.findTempVar(currentFunction().getYieldResultSlot()).emitWrite(factory.createGeneratorObject());
+        var generatorObject = currentEnvironment().findTempVar(currentFunction().getYieldResultSlot()).emitWrite(factory.createGeneratorObject());
         return factory.createGeneratorBody(body, generatorObject);
     }
 
     private ParseResult.Expr handleAsyncGeneratorBody(ParseResult.Expr body) {
         assert currentFunction().isAsyncGeneratorFunction() && !currentFunction().isModule();
-        VarRef asyncContextVar = environment.findAsyncContextVar();
-        return factory.createAsyncGeneratorBody(body, asyncContextVar.getFrameSlot());
+        VarRef asyncContextVar = currentEnvironment().findAsyncContextVar();
+        return factory.createAsyncGeneratorBody(body, asyncContextVar.requireFrameSlot());
     }
 
     private ParseResult.Expr handleModuleBody(ParseResult.Expr body) {
         assert currentFunction().isModule();
         if (currentFunction().isAsyncGeneratorFunction()) {
-            VarRef asyncContextVar = environment.findAsyncContextVar();
-            return factory.createTopLevelAsyncModuleBody(body, asyncContextVar.getFrameSlot());
+            VarRef asyncContextVar = currentEnvironment().findAsyncContextVar();
+            return factory.createTopLevelAsyncModuleBody(body, asyncContextVar.requireFrameSlot());
         } else {
             return factory.createModuleBody(body);
         }
@@ -1219,7 +1228,7 @@ public final class BytecodeTranslator extends com.oracle.js.parser.ir.visitor.Tr
         Environment functionEnv;
         if (environment instanceof EvalEnvironment) {
             assert !function.isArrow() && !function.isGenerator() && !function.isDerivedConstructor() && !function.isAsync();
-            functionEnv = new FunctionEnvironment(environment.getParent(), nodeFactory, context, scope, isStrict,
+            functionEnv = new FunctionEnvironment(currentEnvironment().getParent(), nodeFactory, context, scope, isStrict,
                             true, ((EvalEnvironment) environment).isDirectEval(), false, false, false, false, isGlobal, hasSyntheticArguments);
         } else if (environment instanceof DebugEnvironment) {
             assert !function.isArrow() && !function.isGenerator() && !function.isDerivedConstructor() && !function.isAsync();
@@ -1265,12 +1274,12 @@ public final class BytecodeTranslator extends com.oracle.js.parser.ir.visitor.Tr
     }
 
     private void prepareParameters(List<ParseResult.Void> init) {
-        FunctionNode function = lc.getCurrentFunction();
+        FunctionNode function = lc.requireCurrentFunction();
         FunctionEnvironment currentFunction = currentFunction();
 
         if (needsThisSlot(function, currentFunction) && !function.isDerivedConstructor()) {
             // Derived constructor: `this` binding is initialized after super() call.
-            assert environment.findThisVar() != null;
+            assert currentEnvironment().findThisVar() != null;
             init.add(prepareThis(function));
         }
         if (function.needsSuper()) {
@@ -1312,10 +1321,10 @@ public final class BytecodeTranslator extends com.oracle.js.parser.ir.visitor.Tr
                 continue;
             }
             TruffleString paramName = param.getNameTS();
-            VarRef paramRef = environment.findLocalVar(paramName);
+            VarRef paramRef = currentEnvironment().findLocalVar(paramName);
             init.add(paramRef.emitWrite(valueNode));
             if (hasMappedArguments) {
-                currentFunction.addMappedParameter(paramRef.getFrameSlot(), i);
+                currentFunction.addMappedParameter(paramRef.requireFrameSlot(), i);
             }
         }
     }
@@ -1407,7 +1416,7 @@ public final class BytecodeTranslator extends com.oracle.js.parser.ir.visitor.Tr
         return visitor.directArgumentsAccess;
     }
 
-    private static void markTerminalReturnNodes(com.oracle.js.parser.ir.Node node) {
+    private static void markTerminalReturnNodes(com.oracle.js.parser.ir.@Nullable Node node) {
         if (node instanceof Block && ((Block) node).isTerminal()) {
             Statement lastStatement = ((Block) node).getLastStatement();
             if (lastStatement != null) {
@@ -1447,11 +1456,11 @@ public final class BytecodeTranslator extends com.oracle.js.parser.ir.visitor.Tr
     }
 
     private ParseResult.Expr prepareArguments(FunctionNode function) {
-        VarRef argumentsVar = environment.findLocalVar(Strings.ARGUMENTS);
+        VarRef argumentsVar = currentEnvironment().findLocalVar(Strings.ARGUMENTS);
         boolean unmappedArgumentsObject = currentFunction().isStrictMode() || !currentFunction().hasSimpleParameterList();
         ParseResult.Expr argumentsObject = factory.createArgumentsObjectNode(unmappedArgumentsObject, currentFunction().getLeadingArgumentCount(), function.getNumOfParams());
         if (!unmappedArgumentsObject) {
-            argumentsObject = environment.findArgumentsVar().emitWrite(argumentsObject);
+            argumentsObject = currentEnvironment().findArgumentsVar().emitWrite(argumentsObject);
         }
         return argumentsVar.emitWrite(argumentsObject);
     }
@@ -1459,12 +1468,12 @@ public final class BytecodeTranslator extends com.oracle.js.parser.ir.visitor.Tr
     private ParseResult.Expr prepareThis(FunctionNode functionNode) {
         // In a derived class constructor, we cannot get the this value from the arguments.
         assert !currentFunction().getNonArrowParentFunction().isDerivedConstructor();
-        VarRef thisVar = environment.findThisVar();
+        VarRef thisVar = currentEnvironment().findThisVar();
         boolean isLexicalThis = functionNode.isArrow();
         ParseResult.Expr getThisNode;
         if (isLexicalThis) {
             getThisNode = factory.createAccessLexicalThis();
-        } else if (environment.isStrictMode()) {
+        } else if (currentEnvironment().isStrictMode()) {
             getThisNode = factory.createAccessThis();
         } else {
             getThisNode = factory.createAccessAndPrepareThis();
@@ -1477,12 +1486,12 @@ public final class BytecodeTranslator extends com.oracle.js.parser.ir.visitor.Tr
 
     private ParseResult.Expr prepareSuper() {
         ParseResult.Expr getHomeObject = factory.createAccessHomeObject();
-        return environment.findSuperVar().emitWrite(getHomeObject);
+        return currentEnvironment().findSuperVar().emitWrite(getHomeObject);
     }
 
     private ParseResult.Expr prepareNewTarget() {
         ParseResult.Expr getNewTarget = factory.createAccessNewTarget();
-        return environment.findNewTargetVar().emitWrite(getNewTarget);
+        return currentEnvironment().findNewTargetVar().emitWrite(getNewTarget);
     }
 
     @Override
@@ -1503,10 +1512,10 @@ public final class BytecodeTranslator extends com.oracle.js.parser.ir.visitor.Tr
             returnStatement = factory.createAsyncReturn(expression, currentFunction().getAsyncContextSlot());
         } else if (currentFunction().isAsyncGeneratorFunction()) {
             currentFunction().addReturn();
-            returnStatement = factory.createAsyncGeneratorReturn(expression, environment.findTempVar(currentFunction().getAsyncContextSlot()).emitRead());
+            returnStatement = factory.createAsyncGeneratorReturn(expression, currentEnvironment().findTempVar(currentFunction().getAsyncContextSlot()).emitRead());
         } else if (currentFunction().isGeneratorFunction()) {
             currentFunction().addReturn();
-            returnStatement = factory.createGeneratorReturn(expression, environment.findTempVar(currentFunction().getYieldResultSlot()).emitRead());
+            returnStatement = factory.createGeneratorReturn(expression, currentEnvironment().findTempVar(currentFunction().getYieldResultSlot()).emitRead());
         } else if (currentFunction().isDerivedConstructor()) {
             returnStatement = createDerivedConstructorReturnNode(expression);
         } else if (returnNode.isInTerminalPosition()) {
@@ -1544,7 +1553,7 @@ public final class BytecodeTranslator extends com.oracle.js.parser.ir.visitor.Tr
             UsingScopeInfo usingScopeInfo = null;
             UsingScopeInfo parentUsingScope = currentUsingScope;
             if (block.hasDirectUsingDeclarations()) {
-                usingScopeInfo = new UsingScopeInfo(environment.createTempVar(), environment.createTempVar(), block.hasDirectAwaitUsingDeclarations());
+                usingScopeInfo = new UsingScopeInfo(currentEnvironment().createTempVar(), currentEnvironment().createTempVar(), block.hasDirectAwaitUsingDeclarations());
                 currentUsingScope = usingScopeInfo;
             }
             try {
@@ -1573,21 +1582,20 @@ public final class BytecodeTranslator extends com.oracle.js.parser.ir.visitor.Tr
                         blockNode = transformStatements(blockStatements, block.isTerminal(), block.isExpressionBlock() || block.isParameterBlock());
                     }
 
-                    boolean moduleAsyncUsingScope = block.isModuleBody() && usingScopeInfo != null && usingScopeInfo.async;
-                    FunctionNode function = lc.getCurrentFunction();
+                    FunctionNode function = lc.requireCurrentFunction();
                     blockNode = handleFunctionReturn(function, blockNode);
                     if (currentFunction.isDerivedConstructor()) {
                         blockNode = finishDerivedConstructorBody(function, blockNode);
                     }
                     blockNode = tagBody(blockNode, block);
 
-                    if (moduleAsyncUsingScope) {
+                    if (block.isModuleBody() && usingScopeInfo != null && usingScopeInfo.async) {
                         blockNode = wrapUsingScope(blockNode, true, usingScopeInfo.capabilityVar, usingScopeInfo.errorVar);
                         usingScopeWrapped = true;
                     }
 
                     if (moduleLinkBody != null) {
-                        moduleBodyParts = new ModuleBodyParts(moduleLinkBody, blockNode, environment.getCurrentBlockScopeSlot());
+                        moduleBodyParts = new ModuleBodyParts(moduleLinkBody, blockNode, Objects.requireNonNull(currentEnvironment().getCurrentBlockScopeSlot()));
                     }
                     if (!scopeInit.isEmpty()) {
                         blockNode = ParseResult.Void.of(scopeInit).andThen(blockNode);
@@ -1662,7 +1670,7 @@ public final class BytecodeTranslator extends com.oracle.js.parser.ir.visitor.Tr
     }
 
     private boolean annexBBlockToFunctionTransfer(VarNode varNode) {
-        return context.isOptionAnnexB() && !environment.isStrictMode() && varNode.isFunctionDeclaration();
+        return context.isOptionAnnexB() && !currentEnvironment().isStrictMode() && varNode.isFunctionDeclaration();
     }
 
     private boolean allowScopeOptimization() {
@@ -1702,7 +1710,8 @@ public final class BytecodeTranslator extends com.oracle.js.parser.ir.visitor.Tr
             if (symbol.isVarRedeclaredHere()) {
                 // redeclaration of parameter binding; initial value is copied from outer scope.
                 assert blockScope.isFunctionBodyScope();
-                VarRef outerVarRef = environment.findBlockScopedVar(symbol.getNameTS());
+                VarRef outerVarRef = currentEnvironment().findBlockScopedVar(symbol.getNameTS());
+                assert outerVarRef != null;
                 VarRef innerVarRef = findScopeVar(symbol.getNameTS(), true);
                 ParseResult.Expr outerVar = outerVarRef.emitRead();
                 blockWithInit.add(innerVarRef.emitWrite(outerVar));
@@ -1774,20 +1783,20 @@ public final class BytecodeTranslator extends com.oracle.js.parser.ir.visitor.Tr
         assert functionNode.isModule();
 
         // Assert: all named exports from module are resolvable.
-        for (ImportEntry importEntry : functionNode.getModule().getImportEntries()) {
-            ModuleRequest moduleRequest = importEntry.getModuleRequest();
+        for (ImportEntry importEntry : Objects.requireNonNull(functionNode.getModule()).getImportEntries()) {
+            ModuleRequest moduleRequest = Objects.requireNonNull(importEntry.getModuleRequest());
             TruffleString localName = importEntry.getLocalName();
             String localNameJS = localName.toJavaStringUncached();
             ParseResult.Expr thisModule = getActiveModule();
             if (importEntry.getImportName().equals(Module.STAR_NAME)) { // namespace-object
-                assert functionNode.getBody().getScope().hasSymbol(localNameJS) && functionNode.getBody().getScope().getExistingSymbol(localNameJS).hasBeenDeclared();
-                declarations.add(environment.findLocalVar(localName).emitWrite(factory.createResolveStarImport(thisModule, moduleRequest)));
+                assert functionNode.getBody().getScope().hasSymbol(localNameJS) && functionNode.getBody().getScope().requireExistingSymbol(localNameJS).hasBeenDeclared();
+                declarations.add(currentEnvironment().findLocalVar(localName).emitWrite(factory.createResolveStarImport(thisModule, moduleRequest)));
             } else if (importEntry.getImportName().equals(Module.SOURCE_IMPORT_NAME)) { // source
-                assert functionNode.getBody().getScope().hasSymbol(localNameJS) && functionNode.getBody().getScope().getExistingSymbol(localNameJS).hasBeenDeclared();
-                declarations.add(environment.findLocalVar(localName).emitWrite(factory.createResolveSourceImport(thisModule, moduleRequest)));
+                assert functionNode.getBody().getScope().hasSymbol(localNameJS) && functionNode.getBody().getScope().requireExistingSymbol(localNameJS).hasBeenDeclared();
+                declarations.add(currentEnvironment().findLocalVar(localName).emitWrite(factory.createResolveSourceImport(thisModule, moduleRequest)));
             } else {
-                assert functionNode.getBody().getScope().hasSymbol(localNameJS) && functionNode.getBody().getScope().getExistingSymbol(localNameJS).isImportBinding();
-                declarations.add(environment.findLocalVar(localName).emitWrite(factory.createResolveNamedImport(thisModule, moduleRequest, importEntry.getImportName())));
+                assert functionNode.getBody().getScope().hasSymbol(localNameJS) && functionNode.getBody().getScope().requireExistingSymbol(localNameJS).isImportBinding();
+                declarations.add(currentEnvironment().findLocalVar(localName).emitWrite(factory.createResolveNamedImport(thisModule, moduleRequest, importEntry.getImportName())));
             }
         }
     }
@@ -1815,7 +1824,7 @@ public final class BytecodeTranslator extends com.oracle.js.parser.ir.visitor.Tr
     private void prependDynamicScopeBindingInit(Block block, List<ParseResult.Void> blockWithInit) {
         assert currentFunction().isCallerContextEval();
         for (Symbol symbol : block.getSymbols()) {
-            if (symbol.isVar() && !environment.getVariableEnvironment().hasLocalVar(symbol.getName())) {
+            if (symbol.isVar() && !currentEnvironment().getVariableEnvironment().hasLocalVar(symbol.getName())) {
                 blockWithInit.add(createDynamicScopeBinding(symbol.getNameTS(), true));
             }
         }
@@ -1823,9 +1832,9 @@ public final class BytecodeTranslator extends com.oracle.js.parser.ir.visitor.Tr
 
     private ParseResult.Void createDynamicScopeBinding(TruffleString varName, boolean deleteable) {
         assert deleteable;
-        VarRef dynamicScopeVar = environment.findDynamicScopeVar();
+        VarRef dynamicScopeVar = currentEnvironment().findDynamicScopeVar();
         assert dynamicScopeVar.isFrameVar();
-        VarRef dynamicScopeTempVar = environment.createTempVar();
+        VarRef dynamicScopeTempVar = currentEnvironment().createTempVar();
         ParseResult.Expr initDynamicScope = dynamicScopeVar.emitWrite(factory.createObjectWithPrototype(factory.createConstantNull()));
         return b -> {
             b.beginBlock();
@@ -1912,7 +1921,7 @@ public final class BytecodeTranslator extends com.oracle.js.parser.ir.visitor.Tr
             createTemporalDeadZoneInit(block.getScope(), scopeInit);
         }
         if (block.isModuleBody()) {
-            createResolveImports(lc.getCurrentFunction(), scopeInit);
+            createResolveImports(lc.requireCurrentFunction(), scopeInit);
         }
         if (block.getScope().isFunctionTopScope() || block.getScope().isEvalScope()) {
             prepareParameters(scopeInit);
@@ -1925,7 +1934,7 @@ public final class BytecodeTranslator extends com.oracle.js.parser.ir.visitor.Tr
             // precise w.r.t. dynamic eval scope bindings but probably not worth it since eval
             // in parameter expressions is rare and there's little cost in an unused frame slot.
             if (!currentFunction.isGlobal() && currentFunction.isDynamicallyScoped()) {
-                environment.reserveDynamicScopeSlot();
+                currentEnvironment().reserveDynamicScopeSlot();
             }
             if (block.isFunctionBody()) {
                 if (currentFunction.isCallerContextEval()) {
@@ -1945,14 +1954,14 @@ public final class BytecodeTranslator extends com.oracle.js.parser.ir.visitor.Tr
         // Note: indirect eval creates a new environment for lexically-scoped declarations.
         // Note 2: When argument names are present in Source, use standard (local) block environment
         // for function-like semantics, not the global scope.
-        if (block.isFunctionBody() && lc.getCurrentFunction().isScript() && this.argumentNames == null) {
+        if (block.isFunctionBody() && lc.requireCurrentFunction().isScript() && this.argumentNames == null) {
             FunctionEnvironment currentFunction = currentFunction();
             if (!currentFunction.isEval()) {
-                GlobalEnvironment globalEnv = new GlobalEnvironment(environment, nodeFactory, context);
+                GlobalEnvironment globalEnv = new GlobalEnvironment(currentEnvironment(), nodeFactory, context);
                 setupGlobalEnvironment(globalEnv, block);
                 return globalEnv;
             } else if (currentFunction.isIndirectEval()) {
-                GlobalEnvironment globalEnv = new GlobalEnvironment(environment, nodeFactory, context);
+                GlobalEnvironment globalEnv = new GlobalEnvironment(currentEnvironment(), nodeFactory, context);
                 BlockEnvironment blockEnv = new BlockEnvironment(globalEnv, nodeFactory, context, block.getScope());
                 blockEnv.addFrameSlotsFromSymbols(block.getScope().getSymbols());
                 return blockEnv;
@@ -1981,12 +1990,12 @@ public final class BytecodeTranslator extends com.oracle.js.parser.ir.visitor.Tr
                 assert environment instanceof FunctionEnvironment;
                 Environment functionEnv = environment;
 
-                FunctionNode function = lc.getCurrentFunction();
+                FunctionNode function = lc.requireCurrentFunction();
                 assert function.hasClosures() || !hasClosures(function.getBody()) : function;
                 if (function.isModule() || (allowScopeOptimization()
                                 ? BlockEnvironment.isScopeCaptured(scope)
                                 : (function.hasClosures() || function.hasEval()))) {
-                    functionEnv = new BlockEnvironment(environment, nodeFactory, context, scope);
+                    functionEnv = new BlockEnvironment(currentEnvironment(), nodeFactory, context, scope);
                 }
 
                 // Debugger-evaluated var and function declarations must outlive the temporary
@@ -2000,16 +2009,16 @@ public final class BytecodeTranslator extends com.oracle.js.parser.ir.visitor.Tr
 
                 return functionEnv;
             } else if (scope.hasDeclarations() || JSConfig.ManyBlockScopes) {
-                BlockEnvironment blockEnv = new BlockEnvironment(environment, nodeFactory, context, scope);
+                BlockEnvironment blockEnv = new BlockEnvironment(currentEnvironment(), nodeFactory, context, scope);
                 blockEnv.addFrameSlotsFromSymbols(scope.getSymbols());
                 return blockEnv;
             }
         }
-        return environment;
+        return currentEnvironment();
     }
 
     private Environment newPerIterationEnvironment(Scope scope) {
-        BlockEnvironment blockEnv = new BlockEnvironment(environment, nodeFactory, context, scope);
+        BlockEnvironment blockEnv = new BlockEnvironment(currentEnvironment(), nodeFactory, context, scope);
         blockEnv.addFrameSlotsFromSymbols(scope.getSymbols(), true, (!scope.hasNestedEval() && allowScopeOptimization()) ? Symbol::isClosedOver : null);
         return blockEnv;
     }
@@ -2050,7 +2059,7 @@ public final class BytecodeTranslator extends com.oracle.js.parser.ir.visitor.Tr
             // A method using `super` also needs `this`.
             return true;
         }
-        if (function.isClassConstructor() && (lc.getCurrentClass().needsInitializeInstanceElements())) {
+        if (function.isClassConstructor() && (Objects.requireNonNull(lc.getCurrentClass()).needsInitializeInstanceElements())) {
             // Allocate the this slot to ensure InitializeInstanceElements is performed
             // regardless of whether the class constructor itself uses `this`.
             // Note: the this slot could be elided in this case.
@@ -2113,7 +2122,7 @@ public final class BytecodeTranslator extends com.oracle.js.parser.ir.visitor.Tr
         return factory.createConstant(value);
     }
 
-    private ParseResult.Expr createArrayLiteral(List<? extends Expression> elementExpressions) {
+    private ParseResult.Expr createArrayLiteral(List<? extends @Nullable Expression> elementExpressions) {
         ParseResult.Expr[] elements = javaScriptNodeArray(elementExpressions.size());
         boolean hasSpread = false;
         boolean hasElement = false;
@@ -2148,9 +2157,9 @@ public final class BytecodeTranslator extends com.oracle.js.parser.ir.visitor.Tr
             result = enterImportMeta();
         } else if (identNode.isPrivateInCheck()) {
             TruffleString privateVarName = identNode.getNameTS();
-            VarRef privateVarRef = environment.findLocalVar(privateVarName);
+            VarRef privateVarRef = currentEnvironment().findLocalVar(privateVarName);
             ParseResult.Expr readNode = privateVarRef.emitRead();
-            JSFrameSlot frameSlot = privateVarRef.getFrameSlot();
+            JSFrameSlot frameSlot = privateVarRef.requireFrameSlot();
             if (JSFrameUtil.needsPrivateBrandCheck(frameSlot)) {
                 // Create a brand node so that a brand check can be performed in the InNode.
                 result = getPrivateBrandNode(frameSlot, privateVarRef);
@@ -2166,7 +2175,7 @@ public final class BytecodeTranslator extends com.oracle.js.parser.ir.visitor.Tr
     }
 
     private ParseResult.Expr enterNewTarget() {
-        return environment.findNewTargetVar().emitRead();
+        return currentEnvironment().findNewTargetVar().emitRead();
     }
 
     private ParseResult.Expr enterIdentNodeSuper(IdentNode identNode) {
@@ -2177,7 +2186,7 @@ public final class BytecodeTranslator extends com.oracle.js.parser.ir.visitor.Tr
         if (currentFunction().isGlobal()) {
             return factory.createAccessThis();
         } else {
-            return checkThisBindingInitialized(environment.findThisVar().emitRead());
+            return checkThisBindingInitialized(currentEnvironment().findThisVar().emitRead());
         }
     }
 
@@ -2185,7 +2194,7 @@ public final class BytecodeTranslator extends com.oracle.js.parser.ir.visitor.Tr
         if (currentFunction().isGlobal()) {
             return factory.createAccessThis();
         } else {
-            return environment.findThisVar().emitRead();
+            return currentEnvironment().findThisVar().emitRead();
         }
     }
 
@@ -2203,11 +2212,11 @@ public final class BytecodeTranslator extends com.oracle.js.parser.ir.visitor.Tr
 
     private ParseResult.Expr getActiveModule() {
         assert lc.inModule();
-        return environment.findActiveModule().emitRead();
+        return currentEnvironment().findActiveModule().emitRead();
     }
 
     private VarRef findScopeVar(TruffleString name, boolean skipWith) {
-        return environment.findVar(name, skipWith);
+        return currentEnvironment().findVar(name, skipWith);
     }
 
     private VarRef findScopeVarCheckTDZ(TruffleString name, boolean initializationAssignment) {
@@ -2216,7 +2225,7 @@ public final class BytecodeTranslator extends com.oracle.js.parser.ir.visitor.Tr
             if (varRef.hasBeenDeclared()) {
                 return varRef;
             }
-            Symbol symbol = lc.getCurrentScope().findBlockScopedSymbolInFunction(varRef.getName().toJavaStringUncached());
+            Symbol symbol = lc.requireCurrentScope().findBlockScopedSymbolInFunction(varRef.getName().toJavaStringUncached());
             if (symbol == null) {
                 // variable is not block-scoped
                 return varRef;
@@ -2250,7 +2259,7 @@ public final class BytecodeTranslator extends com.oracle.js.parser.ir.visitor.Tr
         VarRef varRef = null;
         if (varNode.isBlockScoped()) {
             // below, `symbol!=null` implies `isBlockScoped`
-            symbol = lc.getCurrentScope().getExistingSymbol(varNode.getName().getName());
+            symbol = lc.requireCurrentScope().getExistingSymbol(varNode.getName().getName());
             varRef = findScopeVar(varName, true);
             assert symbol != null && varRef != null : varName;
         }
@@ -2259,7 +2268,7 @@ public final class BytecodeTranslator extends com.oracle.js.parser.ir.visitor.Tr
         if (varNode.isAssignment()) {
             assignment = createVarAssignNode(varNode, varName);
         } else if (symbol != null && (!varNode.isDestructuring() || symbol.isDeclaredInSwitchBlock()) && !symbol.hasBeenDeclared()) {
-            assert varNode.isBlockScoped();
+            assert varNode.isBlockScoped() && varRef != null;
             assignment = varRef.emitWrite(factory.createConstantUndefined());
         } else {
             assignment = factory.createEmpty();
@@ -2268,7 +2277,7 @@ public final class BytecodeTranslator extends com.oracle.js.parser.ir.visitor.Tr
         // (a) symbols declared in a switch case always need the dynamic TDZ check
         // (b) destructuring: the symbol does not come alive until the destructuring assignment
         if (symbol != null && (!symbol.isDeclaredInSwitchBlock() && !varNode.isDestructuring())) {
-            assert varNode.isBlockScoped();
+            assert varNode.isBlockScoped() && varRef != null;
             varRef.setHasBeenDeclared(true);
         }
         return assignment;
@@ -2278,21 +2287,21 @@ public final class BytecodeTranslator extends com.oracle.js.parser.ir.visitor.Tr
         ParseResult.Expr assignment = null;
         if (varNode.isBlockScoped() && varNode.isFunctionDeclaration() && context.isOptionAnnexB()) {
             // B.3.3 Block-Level Function Declarations Web Legacy Compatibility Semantics
-            FunctionNode fn = lc.getCurrentFunction();
+            FunctionNode fn = lc.requireCurrentFunction();
             if (!fn.isStrict()) {
-                Symbol symbol = lc.getCurrentScope().getExistingSymbol(varName.toJavaStringUncached());
+                Symbol symbol = lc.requireCurrentScope().requireExistingSymbol(varName.toJavaStringUncached());
                 if (symbol.isHoistedBlockFunctionDeclaration()) {
                     if (varNode.getFlag(VarNode.IS_ANNEXB_BLOCK_TO_FUNCTION_TRANSFER)) {
                         assert hasVarSymbol(fn.getVarDeclarationBlock().getScope(), varName) : varName;
                         ParseResult.Expr blockScopeValue = findScopeVar(varName, false).emitRead();
-                        assignment = environment.findVar(varName, true, false, true, false, false).withRequired(false).emitWrite(blockScopeValue);
+                        assignment = Objects.requireNonNull(currentEnvironment().findVar(varName, true, false, true, false, false)).withRequired(false).emitWrite(blockScopeValue);
                         assignment = tagExpression(assignment, varNode);
                     }
                 }
             }
         }
         if (assignment == null) {
-            ParseResult.Expr rhs = factory.createTypeHint(transform(varNode.getAssignmentSource()), varNode.getName().getTypeHint());
+            ParseResult.Expr rhs = factory.createTypeHint(transform(Objects.requireNonNull(varNode.getAssignmentSource())), varNode.getName().getTypeHint());
             assignment = findScopeVar(varName, false).emitWrite(rhs);
         }
 
@@ -2338,7 +2347,7 @@ public final class BytecodeTranslator extends com.oracle.js.parser.ir.visitor.Tr
     }
 
     private static boolean isConstantFalse(ParseResult.Expr condition) {
-        return condition.isConstant() && !JSRuntime.toBoolean(condition.constantValue());
+        return condition.isConstant() && !JSRuntime.toBoolean(Objects.requireNonNull(condition.constantValue()));
     }
 
     private ParseResult.Void createDoWhile(ParseResult.Expr condition, ParseResult.Void body) {
@@ -2359,7 +2368,7 @@ public final class BytecodeTranslator extends com.oracle.js.parser.ir.visitor.Tr
 
     private ParseResult.Expr wrapGetCompletionValue(ParseResult.Expr target) {
         if (currentFunction().returnsLastStatementResult()) {
-            VarRef returnVar = environment.findTempVar(currentFunction().getReturnSlot());
+            VarRef returnVar = currentEnvironment().findTempVar(currentFunction().getReturnSlot());
             return createExprBlock(target, returnVar.emitRead());
         }
         return target;
@@ -2370,7 +2379,7 @@ public final class BytecodeTranslator extends com.oracle.js.parser.ir.visitor.Tr
      */
     private ParseResult.Expr wrapSetCompletionValue(ParseResult.Expr statement) {
         if (currentFunction().returnsLastStatementResult()) {
-            VarRef returnVar = environment.findTempVar(currentFunction().getReturnSlot());
+            VarRef returnVar = currentEnvironment().findTempVar(currentFunction().getReturnSlot());
             return returnVar.emitWrite(statement);
         }
         return statement;
@@ -2378,7 +2387,7 @@ public final class BytecodeTranslator extends com.oracle.js.parser.ir.visitor.Tr
 
     private ParseResult.Void wrapClearCompletionValue(ParseResult.Void statement) {
         if (currentFunction().returnsLastStatementResult()) {
-            VarRef returnVar = environment.findTempVar(currentFunction().getReturnSlot());
+            VarRef returnVar = currentEnvironment().findTempVar(currentFunction().getReturnSlot());
             return returnVar.emitWrite(factory.createConstantUndefined()).andThen(statement);
         }
         return statement;
@@ -2390,7 +2399,7 @@ public final class BytecodeTranslator extends com.oracle.js.parser.ir.visitor.Tr
      */
     private ParseResult.Expr wrapClearAndGetCompletionValue(ParseResult.Void statement) {
         if (currentFunction().returnsLastStatementResult()) {
-            VarRef returnVar = environment.findTempVar(currentFunction().getReturnSlot());
+            VarRef returnVar = currentEnvironment().findTempVar(currentFunction().getReturnSlot());
             return returnVar.emitWrite(factory.createConstantUndefined()).andThen(statement).andThen(returnVar.emitRead());
         }
         return statement.asUndefinedExpr();
@@ -2398,8 +2407,8 @@ public final class BytecodeTranslator extends com.oracle.js.parser.ir.visitor.Tr
 
     private ParseResult.Void wrapSaveAndRestoreCompletionValue(ParseResult.Void statement) {
         if (currentFunction().returnsLastStatementResult()) {
-            VarRef returnVar = environment.findTempVar(currentFunction().getReturnSlot());
-            VarRef tempVar = environment.createTempVar();
+            VarRef returnVar = currentEnvironment().findTempVar(currentFunction().getReturnSlot());
+            VarRef tempVar = currentEnvironment().createTempVar();
             return createVoidBlock(tempVar.emitWrite(returnVar.emitRead()), statement, returnVar.emitWrite(tempVar.emitRead()));
         }
         return statement;
@@ -2411,7 +2420,7 @@ public final class BytecodeTranslator extends com.oracle.js.parser.ir.visitor.Tr
         ParseResult.Void finallyBlock;
         if (async) {
             currentFunction().addAwait();
-            ParseResult.Expr asyncContextNode = environment.findTempVar(currentFunction().getAsyncContextSlot()).emitRead();
+            ParseResult.Expr asyncContextNode = currentEnvironment().findTempVar(currentFunction().getAsyncContextSlot()).emitRead();
             finallyBlock = factory.createAsyncDisposeResources(capabilityVar.emitRead(), errorVar.emitRead(), asyncContextNode);
         } else {
             finallyBlock = factory.createDisposeResources(capabilityVar.emitRead(), errorVar.emitRead());
@@ -2449,12 +2458,12 @@ public final class BytecodeTranslator extends com.oracle.js.parser.ir.visitor.Tr
 
     private ParseResult.Void desugarFor(ForNode forNode, ParseResult.Expr init, ParseResult.Expr test, ParseResult.Expr modify, ParseResult.Void wrappedBody) {
         if (needsPerIterationScope(forNode)) {
-            VarRef firstTempVar = environment.createTempVar();
-            JSFrameDescriptor iterationBlockFrameDescriptor = environment.getBlockFrameDescriptor();
+            VarRef firstTempVar = currentEnvironment().createTempVar();
+            JSFrameDescriptor iterationBlockFrameDescriptor = currentEnvironment().getBlockFrameDescriptor();
             FrameDescriptor iterationFrameDescriptor = translationPass == null ? iterationBlockFrameDescriptor.toFrameDescriptor()
                             : translationPass.canonicalizeFrame(iterationBlockFrameDescriptor);
             ParseResult.Void repeatingNode = factory.createForRepeatingNode(test, wrappedBody, modify, iterationFrameDescriptor, firstTempVar.emitRead(),
-                            firstTempVar.emitWrite(factory.createConstantBoolean(false)), environment.getCurrentBlockScopeSlot());
+                            firstTempVar.emitWrite(factory.createConstantBoolean(false)), Objects.requireNonNull(currentEnvironment().getCurrentBlockScopeSlot()));
             ParseResult.Void newFor = factory.createFor(factory.createLoopNode(repeatingNode));
             newFor = ensureHasSourceSection(newFor, forNode);
             return createVoidBlock(init, firstTempVar.emitWrite(factory.createConstantBoolean(true))).andThen(newFor);
@@ -2507,7 +2516,7 @@ public final class BytecodeTranslator extends com.oracle.js.parser.ir.visitor.Tr
      */
     private ParseResult.Void desugarForInOrOfBody(ForNode forNode, ParseResult.Expr iterator, JumpTargetCloseable<ContinueTarget> jumpTarget) {
         assert forNode.isForInOrOf() || forNode.isForAwaitOf();
-        VarRef iteratorVar = environment.createTempVar();
+        VarRef iteratorVar = currentEnvironment().createTempVar();
         ParseResult.Void iteratorInit = iteratorVar.emitWrite(iterator);
 
         ParseResult.Expr iteratorNext;
@@ -2517,21 +2526,21 @@ public final class BytecodeTranslator extends com.oracle.js.parser.ir.visitor.Tr
             iteratorNext = factory.createIteratorNext(iteratorVar.emitRead());
         }
 
-        VarRef nextValueVar = environment.createTempVar();
-        ParseResult.Expr next = factory.createForOfNext(iteratorVar.emitRead(), iteratorNext, nextValueVar.getFrameSlot());
+        VarRef nextValueVar = currentEnvironment().createTempVar();
+        ParseResult.Expr next = factory.createForOfNext(iteratorVar.emitRead(), iteratorNext, nextValueVar.requireFrameSlot());
 
         ParseResult.Void wrappedBody;
         try (EnvironmentCloseable blockEnv = new EnvironmentCloseable(needsPerIterationScope(forNode) ? newPerIterationEnvironment(lc.getCurrentBlock().getScope()) : environment)) {
-            VarRef nextValueVarInner = environment.findTempVar(nextValueVar.getFrameSlot());
+            VarRef nextValueVarInner = currentEnvironment().findTempVar(nextValueVar.requireFrameSlot());
             ParseResult.Expr nextValue = nextValueVarInner.emitRead();
             ParseResult.Expr writeNext = tagStatement(desugarForHeadAssignment(forNode, nextValue), forNode);
             ParseResult.Expr body = transform(forNode.getBody());
-            ParseResult.Void clearTempSlot = factory.createClearFrameSlot(nextValueVarInner.getFrameSlot());
+            ParseResult.Void clearTempSlot = factory.createClearFrameSlot(nextValueVarInner.requireFrameSlot());
             ParseResult.Void iterationBody;
             if (forNode.isUsingDeclaration() || forNode.isAwaitUsingDeclaration()) {
                 boolean async = forNode.isAwaitUsingDeclaration();
-                VarRef capabilityVar = environment.createTempVar();
-                VarRef errorVar = environment.createTempVar();
+                VarRef capabilityVar = currentEnvironment().createTempVar();
+                VarRef errorVar = currentEnvironment().createTempVar();
                 ParseResult.Expr register = factory.createRegisterDisposableResource(capabilityVar.emitRead(), nextValueVarInner.emitRead(), async);
                 iterationBody = wrapUsingScope(createVoidBlock(writeNext, register, body).asUndefinedExpr(), async, capabilityVar, errorVar);
             } else {
@@ -2554,20 +2563,20 @@ public final class BytecodeTranslator extends com.oracle.js.parser.ir.visitor.Tr
         whileNode = ensureHasSourceSection(whileNode, forNode);
 
         ParseResult.Void wrappedWhile = jumpTarget.wrapBreakTargetNode(whileNode);
-        ParseResult.Void resetIterator = factory.createClearFrameSlot(iteratorVar.getFrameSlot());
+        ParseResult.Void resetIterator = factory.createClearFrameSlot(iteratorVar.requireFrameSlot());
         wrappedWhile = factory.createTryFinally(wrappedWhile, resetIterator);
         return iteratorInit.andThen(wrappedWhile);
     }
 
     private ParseResult.Expr awaitAsyncIteratorNext(ParseResult.Expr iterator) {
         currentFunction().addAwait();
-        ParseResult.Expr asyncContextNode = environment.findTempVar(currentFunction().getAsyncContextSlot()).emitRead();
+        ParseResult.Expr asyncContextNode = currentEnvironment().findTempVar(currentFunction().getAsyncContextSlot()).emitRead();
         return factory.createAsyncIteratorNext(iterator, asyncContextNode);
     }
 
     private ParseResult.Void wrapAsyncIteratorClose(ParseResult.Void loop, ParseResult.Expr iterator) {
         currentFunction().addAwait();
-        ParseResult.Expr asyncContextNode = environment.findTempVar(currentFunction().getAsyncContextSlot()).emitRead();
+        ParseResult.Expr asyncContextNode = currentEnvironment().findTempVar(currentFunction().getAsyncContextSlot()).emitRead();
         return factory.createAsyncIteratorCloseWrapper(context, loop, iterator, asyncContextNode);
     }
 
@@ -2577,6 +2586,7 @@ public final class BytecodeTranslator extends com.oracle.js.parser.ir.visitor.Tr
             return tagExpression(findScopeVarCheckTDZ(((IdentNode) forNode.getInit()).getNameTS(), lexicalBindingInit).emitWrite(next), forNode);
         } else {
             // transform destructuring assignment
+            assert forNode.getInit() != null;
             return tagExpression(transformAssignment(forNode.getInit(), forNode.getInit(), next, lexicalBindingInit), forNode);
         }
     }
@@ -2590,7 +2600,7 @@ public final class BytecodeTranslator extends com.oracle.js.parser.ir.visitor.Tr
         // for loop init block may contain closures, too; that's why we check the surrounding block.
         if (forNode.hasPerIterationScope()) {
             if (allowScopeOptimization()) {
-                Scope forScope = lc.getCurrentScope();
+                Scope forScope = lc.requireCurrentScope();
                 // assert forScope.hasDeclarations(); // implied by per-iteration scope flag.
                 if (!forScope.hasDeclarations()) {
                     return false;
@@ -2599,7 +2609,7 @@ public final class BytecodeTranslator extends com.oracle.js.parser.ir.visitor.Tr
                     return true;
                 }
             } else {
-                FunctionNode function = lc.getCurrentFunction();
+                FunctionNode function = lc.requireCurrentFunction();
                 if (function.hasClosures() && hasClosures(lc.getCurrentBlock())) {
                     return true;
                 } else if (function.hasEval()) {
@@ -2651,7 +2661,7 @@ public final class BytecodeTranslator extends com.oracle.js.parser.ir.visitor.Tr
     public ParseResult.Expr enterIfNode(com.oracle.js.parser.ir.IfNode ifNode) {
         ParseResult.Expr test = transform(ifNode.getTest());
         ParseResult.Expr pass = transform(ifNode.getPass());
-        ParseResult.Expr fail = transform(ifNode.getFail());
+        ParseResult.Expr fail = transformOptional(ifNode.getFail());
         ParseResult.Expr expr = factory.createIf(test, pass, fail);
         if (ifNode.isTerminal() || (ifNode.getFail() == null && ifNode.getPass().isTerminal())) {
             // Always use IfThen[Else] instead of Conditional if all branches are terminal
@@ -2714,15 +2724,15 @@ public final class BytecodeTranslator extends com.oracle.js.parser.ir.visitor.Tr
     private ParseResult.Expr createAwaitNode(ParseResult.Expr expression) {
         FunctionEnvironment currentFunction = currentFunction();
         currentFunction.addAwait();
-        var asyncContextNode = environment.findTempVar(currentFunction.getAsyncContextSlot()).emitRead();
+        var asyncContextNode = currentEnvironment().findTempVar(currentFunction.getAsyncContextSlot()).emitRead();
         return factory.createAwait(expression, asyncContextNode);
     }
 
     private ParseResult.Expr createYieldNode(UnaryNode unaryNode) {
         FunctionEnvironment currentFunction = currentFunction();
         assert currentFunction.isGeneratorFunction();
-        if (lc.getCurrentFunction().isModule()) {
-            return factory.createModuleYield(environment.getCurrentBlockScopeSlot(), currentFunction.getAsyncContextSlot());
+        if (lc.requireCurrentFunction().isModule()) {
+            return factory.createModuleYield(Objects.requireNonNull(currentEnvironment().getCurrentBlockScopeSlot()), currentFunction.getAsyncContextSlot());
         }
 
         boolean asyncGeneratorYield = currentFunction.isAsyncFunction();
@@ -2733,7 +2743,7 @@ public final class BytecodeTranslator extends com.oracle.js.parser.ir.visitor.Tr
         currentFunction.addReturn();
         if (asyncGeneratorYield) {
             currentFunction.addAwait();
-            var asyncContextNode = environment.findTempVar(currentFunction.getAsyncContextSlot()).emitRead();
+            var asyncContextNode = currentEnvironment().findTempVar(currentFunction.getAsyncContextSlot()).emitRead();
             if (yieldStar) {
                 return factory.createAsyncGeneratorYieldStar(context, expression, asyncContextNode);
             } else {
@@ -2741,7 +2751,7 @@ public final class BytecodeTranslator extends com.oracle.js.parser.ir.visitor.Tr
             }
         } else {
             currentFunction.addYield();
-            var generatorObject = environment.findTempVar(currentFunction.getYieldResultSlot()).emitRead();
+            var generatorObject = currentEnvironment().findTempVar(currentFunction.getYieldResultSlot()).emitRead();
             return yieldStar
                             ? factory.createYieldStar(expression, generatorObject)
                             : factory.createYield(expression, generatorObject);
@@ -2891,7 +2901,7 @@ public final class BytecodeTranslator extends com.oracle.js.parser.ir.visitor.Tr
         if (baseNode.isSuper()) {
             // Evaluate GetThisBinding before the computed property expression. If both complete,
             // throw a ReferenceError for the super reference without applying ToPropertyKey.
-            ParseResult.Expr receiver = checkThisBindingInitialized(environment.findThisVar().emitRead());
+            ParseResult.Expr receiver = checkThisBindingInitialized(currentEnvironment().findThisVar().emitRead());
             ParseResult.Expr throwReferenceError = factory.createThrowError(JSErrorType.ReferenceError, UNSUPPORTED_REFERENCE_TO_SUPER);
             ParseResult.Expr deleteSuper = baseNode instanceof IndexNode
                             ? receiver.andThen(key).andThen(throwReferenceError)
@@ -2903,7 +2913,7 @@ public final class BytecodeTranslator extends com.oracle.js.parser.ir.visitor.Tr
         }
 
         ParseResult.Expr target = transform(baseNode.getBase());
-        return tagExpression(factory.createDeleteProperty(target, key, environment.isStrictMode()), deleteNode);
+        return tagExpression(factory.createDeleteProperty(target, key, currentEnvironment().isStrictMode()), deleteNode);
     }
 
     private ParseResult.Expr[] transformArgs(List<Expression> argList) {
@@ -2961,13 +2971,14 @@ public final class BytecodeTranslator extends com.oracle.js.parser.ir.visitor.Tr
         } else if (callNode.isApplyArguments() && currentFunction().isDirectArgumentsAccess()) {
             assert reference != null && args.length == 2;
             call = createCallApplyArgumentsNode(reference, args[0], args[1], functionSourceIndex, functionSourceLength);
-        } else if (directSuper) {
+        } else if (directSuperReference != null) {
             call = createCallDirectSuper(directSuperReference, args, callNode.isDefaultDerivedConstructorSuperCall());
         } else if (callNode.isImport()) {
             call = createImportCallNode(args, getImportPhase(callNode));
         } else if (reference != null) {
             call = emitReferenceCall(reference, args, functionSourceIndex, functionSourceLength);
         } else {
+            assert function != null;
             call = factory.createFunctionCall(function, args, functionSourceIndex, functionSourceLength);
         }
         call = tagCallExpression(call, callNode);
@@ -2988,23 +2999,23 @@ public final class BytecodeTranslator extends com.oracle.js.parser.ir.visitor.Tr
                         !identNode.isPrivateInCheck();
     }
 
-    private ParseResult.Reference lowerReference(Expression expression) {
+    private ParseResult.@Nullable Reference lowerReference(Expression expression) {
         if (isOptionalChainSpine(expression)) {
             OptionalChainResult chain = lowerOptionalChain(expression);
             return chain.reference() == null ? null : chain.reference().asRootedOptional(Undefined.instance);
         }
         if (expression instanceof AccessNode accessNode) {
             if (accessNode.isSuper()) {
-                ParseResult.Expr receiver = checkThisBindingInitialized(environment.findThisVar().emitRead());
-                ParseResult.Expr superBase = factory.createGetPrototype(environment.findSuperVar().emitRead());
+                ParseResult.Expr receiver = checkThisBindingInitialized(currentEnvironment().findThisVar().emitRead());
+                ParseResult.Expr superBase = factory.createGetPrototype(currentEnvironment().findSuperVar().emitRead());
                 return new ParseResult.Reference(receiver,
                                 newReceiver -> tagExpression(factory.createReadPropertyWithReceiver(superBase, accessNode.getPropertyTS(), false, newReceiver), accessNode));
             }
             ParseResult.Expr receiver = transform(accessNode.getBase());
             if (accessNode.isPrivate()) {
-                VarRef privateNameVar = environment.findLocalVar(accessNode.getPrivateNameTS());
+                VarRef privateNameVar = currentEnvironment().findLocalVar(accessNode.getPrivateNameTS());
                 ParseResult.Expr privateName = privateNameVar.emitRead();
-                JSFrameSlot frameSlot = privateNameVar.getFrameSlot();
+                JSFrameSlot frameSlot = privateNameVar.requireFrameSlot();
                 ParseResult.Expr privateBrand = JSFrameUtil.needsPrivateBrandCheck(frameSlot) ? getPrivateBrandNode(frameSlot, privateNameVar) : null;
                 return new ParseResult.Reference(receiver,
                                 newReceiver -> tagExpression(createPrivateFieldGet(newReceiver, privateName, privateBrand, accessNode.getPrivateNameTS()), accessNode));
@@ -3014,9 +3025,9 @@ public final class BytecodeTranslator extends com.oracle.js.parser.ir.visitor.Tr
             ParseResult.Expr index = transform(indexNode.getIndex());
             if (indexNode.isSuper()) {
                 // For super[key], evaluate and save the computed key before GetSuperBase.
-                ParseResult.Expr receiver = checkThisBindingInitialized(environment.findThisVar().emitRead());
-                VarRef indexTemp = environment.createTempVar();
-                ParseResult.Expr superBase = indexTemp.emitWrite(index).andThen(factory.createGetPrototype(environment.findSuperVar().emitRead()));
+                ParseResult.Expr receiver = checkThisBindingInitialized(currentEnvironment().findThisVar().emitRead());
+                VarRef indexTemp = currentEnvironment().createTempVar();
+                ParseResult.Expr superBase = indexTemp.emitWrite(index).andThen(factory.createGetPrototype(currentEnvironment().findSuperVar().emitRead()));
                 return new ParseResult.Reference(receiver,
                                 newReceiver -> tagExpression(factory.createReadElementWithReceiver(superBase, indexTemp.emitRead(), newReceiver), indexNode));
             }
@@ -3054,7 +3065,7 @@ public final class BytecodeTranslator extends com.oracle.js.parser.ir.visitor.Tr
             ScopedValue receiver = ScopedValue.create("(receiver)");
             ScopedValue function = ScopedValue.create("(function value)");
             receiver.bind(b, factory.createConstantUndefined());
-            function.bind(b, b1 -> b1.emitLoadConstant(reference.shortCircuitResult()));
+            function.bind(b, b1 -> b1.emitLoadConstant(Objects.requireNonNull(reference.shortCircuitResult())));
             BytecodeLabel callLabel = b.createLabel();
             receiver.emitStore(reference.receiver(), callLabel).acceptVoid(b);
             function.emitStore(reference.readForCallWithReceiver(receiver)).acceptVoid(b);
@@ -3065,7 +3076,7 @@ public final class BytecodeTranslator extends com.oracle.js.parser.ir.visitor.Tr
     }
 
     private void emitReferenceCall(ScopedReference reference, ParseResult.Expr[] arguments, int functionSourceIndex, int functionSourceLength,
-                    JSBytecodeRootNodeGen.Builder b, BytecodeLabel shortCircuitLabel, boolean optionalCall) {
+                    JSBytecodeRootNodeGen.Builder b, @Nullable BytecodeLabel shortCircuitLabel, boolean optionalCall) {
         b.beginBlock();
         if (shortCircuitLabel == null) {
             reference.bind(b);
@@ -3073,6 +3084,7 @@ public final class BytecodeTranslator extends com.oracle.js.parser.ir.visitor.Tr
             reference.bind(b, shortCircuitLabel);
         }
         if (optionalCall) {
+            assert shortCircuitLabel != null;
             ScopedValue functionValue = ScopedValue.create("(function value)");
             functionValue.bind(b, reference.read());
             emitShortCircuitIfNullish(functionValue, b, shortCircuitLabel);
@@ -3148,13 +3160,13 @@ public final class BytecodeTranslator extends com.oracle.js.parser.ir.visitor.Tr
     private ParseResult.Reference createDirectSuperReference() {
         ParseResult.Expr activeFunction = factory.createAccessCallee(currentFunction().getThisFunctionLevel());
         ParseResult.Expr superConstructor = factory.createGetPrototype(activeFunction);
-        ParseResult.Expr target = environment.findThisVar().emitRead();
+        ParseResult.Expr target = currentEnvironment().findThisVar().emitRead();
         return new ParseResult.Reference(target, ignored -> superConstructor);
     }
 
     private ParseResult.Expr[] insertNewTargetArg(ParseResult.Expr[] args) {
         ParseResult.Expr[] result = new ParseResult.Expr[args.length + 1];
-        result[0] = environment.findNewTargetVar().emitRead();
+        result[0] = currentEnvironment().findNewTargetVar().emitRead();
         System.arraycopy(args, 0, result, 1, args.length);
         return result;
     }
@@ -3163,11 +3175,11 @@ public final class BytecodeTranslator extends com.oracle.js.parser.ir.visitor.Tr
      * Initialize derived constructor this value.
      */
     private ParseResult.Expr initializeThis(ParseResult.Expr thisValueNode) {
-        VarRef thisVar = environment.findThisVar();
+        VarRef thisVar = currentEnvironment().findThisVar();
         // (GR-2061) we don't have to do this check if super() can be called only once, provably
         // (incl. possible super calls in nested arrow functions)
         // => return factory.emitWrite (thisVarNode, thisValueNode, context);
-        VarRef tempVar = environment.createTempVar();
+        VarRef tempVar = currentEnvironment().createTempVar();
         ParseResult.Expr uninitialized = factory.createBinary(BinaryOperation.IDENTICAL, thisVar.emitRead(), factory.createConstantUndefined());
         return factory.createIf(factory.createDual(tempVar.emitWrite(thisValueNode), uninitialized),
                         initializeInstanceElements(thisVar.emitWrite(tempVar.emitRead())),
@@ -3176,6 +3188,7 @@ public final class BytecodeTranslator extends com.oracle.js.parser.ir.visitor.Tr
 
     private ParseResult.Expr initializeInstanceElements(ParseResult.Expr thisValueNode) {
         ClassNode classNode = lc.getCurrentClass();
+        assert classNode != null;
         if (!classNode.needsInitializeInstanceElements()) {
             return thisValueNode;
         }
@@ -3188,13 +3201,14 @@ public final class BytecodeTranslator extends com.oracle.js.parser.ir.visitor.Tr
         return createCallEvalNode(function, null, args);
     }
 
-    private ParseResult.Expr createCallEvalNode(ParseResult.Expr function, ParseResult.Reference reference, ParseResult.Expr[] args) {
+    private ParseResult.Expr createCallEvalNode(ParseResult.@Nullable Expr function, ParseResult.@Nullable Reference reference, ParseResult.Expr[] args) {
         assert (currentFunction().isGlobal() || currentFunction().isStrictMode() || currentFunction().isDirectEval()) || currentFunction().isDynamicallyScoped();
         currentFunction().prepareForDirectEval();
-        Object currEnv = new DirectEvalContext(lc.getCurrentScope(), environment, lc.getCurrentClass(), activeScriptOrModule);
-        JSFrameSlot blockScopeSlot = environment.getCurrentBlockScopeSlot();
+        Object currEnv = new DirectEvalContext(lc.requireCurrentScope(), currentEnvironment(), lc.getCurrentClass(), activeScriptOrModule);
+        JSFrameSlot blockScopeSlot = currentEnvironment().getCurrentBlockScopeSlot();
         ParseResult.Expr thisNode = createThisNodeUnchecked();
         if (reference == null) {
+            assert function != null;
             return factory.createDirectEvalCall(currEnv, blockScopeSlot, function, factory.createConstantUndefined(), thisNode, args);
         }
         ScopedReference scopedReference = createScopedReference(reference, "(receiver)");
@@ -3208,11 +3222,11 @@ public final class BytecodeTranslator extends com.oracle.js.parser.ir.visitor.Tr
 
     private ParseResult.Expr createCallApplyArgumentsNode(ParseResult.Reference reference, ParseResult.Expr thisArgument, ParseResult.Expr argumentsExpression,
                     int functionSourceIndex, int functionSourceLength) {
-        VarRef argumentsVar = environment.findLocalVar(Strings.ARGUMENTS);
-        JSFrameSlot argumentsSlot = argumentsVar.getFrameSlot();
+        VarRef argumentsVar = currentEnvironment().findLocalVar(Strings.ARGUMENTS);
+        JSFrameSlot argumentsSlot = argumentsVar.requireFrameSlot();
         boolean unmappedArguments = currentFunction().isStrictMode() || !currentFunction().hasSimpleParameterList();
         int leadingArgumentCount = currentFunction().getLeadingArgumentCount();
-        int parameterCount = lc.getCurrentFunction().getNumOfParams();
+        int parameterCount = lc.requireCurrentFunction().getNumOfParams();
         JSFrameSlot callArgumentsSlot = currentFunction().declareInternalSlot(APPLY_CALL_ARGUMENTS);
         ScopedReference scopedReference = createScopedReference(reference, "(apply target)");
         return b -> {
@@ -3228,7 +3242,7 @@ public final class BytecodeTranslator extends com.oracle.js.parser.ir.visitor.Tr
         ParseResult.Expr target = reference.receiver();
         ParseResult.Expr function = reference.read();
         if (inDefaultDerivedConstructor) {
-            VarRef thisVar = environment.findThisVar();
+            VarRef thisVar = currentEnvironment().findThisVar();
             return initializeInstanceElements(thisVar.emitWrite(factory.createDefaultDerivedConstructorSuperCall(function, target)));
         } else {
             return initializeThis(factory.createFunctionCallWithNewTarget(function, target, insertNewTargetArg(args)));
@@ -3362,11 +3376,11 @@ public final class BytecodeTranslator extends com.oracle.js.parser.ir.visitor.Tr
 
     private ParseResult.Expr enterBinaryTransformNode(BinaryNode binaryNode) {
         ParseResult.Expr assignedValue = transform(binaryNode.getAssignmentSource());
-        return tagExpression(transformCompoundAssignment(binaryNode, binaryNode.getAssignmentDest(), assignedValue, tokenTypeToBinaryOperation(binaryNode.tokenType()), false, false), binaryNode);
+        return tagExpression(transformCompoundAssignment(binaryNode, binaryNode.getLhs(), assignedValue, tokenTypeToBinaryOperation(binaryNode.tokenType()), false, false), binaryNode);
     }
 
     private ParseResult.Expr enterBinaryAssignNode(BinaryNode binaryNode) {
-        Expression assignmentDest = binaryNode.getAssignmentDest();
+        Expression assignmentDest = binaryNode.getLhs();
         ParseResult.Expr assignedValue = transform(binaryNode.getAssignmentSource());
         ParseResult.Expr assignment = transformAssignment(binaryNode, assignmentDest, assignedValue, binaryNode.isTokenType(TokenType.ASSIGN_INIT));
         assert assignedValue != null && (assignedValue.hasTag(StandardTags.ExpressionTag.class) || !assignedValue.isInstrumentable()) : "ExpressionTag expected but not found for: " + assignedValue;
@@ -3451,13 +3465,13 @@ public final class BytecodeTranslator extends com.oracle.js.parser.ir.visitor.Tr
         return transformAssignmentImpl(assignmentExpression, lhsExpression, assignedValue, initializationAssignment, null, false, false);
     }
 
-    private ParseResult.Expr transformCompoundAssignment(Expression assignmentExpression, Expression lhsExpression, ParseResult.Expr assignedValue,
+    private ParseResult.Expr transformCompoundAssignment(Expression assignmentExpression, Expression lhsExpression, ParseResult.@Nullable Expr assignedValue,
                     BinaryOperation binaryOp, boolean returnOldValue, boolean convertLHSToNumeric) {
         return transformAssignmentImpl(assignmentExpression, lhsExpression, assignedValue, false, binaryOp, returnOldValue, convertLHSToNumeric);
     }
 
-    private ParseResult.Expr transformAssignmentImpl(Expression assignmentExpression, Expression lhsExpression, ParseResult.Expr assignedValue, boolean initializationAssignment,
-                    BinaryOperation binaryOp, boolean returnOldValue, boolean convertLHSToNumeric) {
+    private ParseResult.Expr transformAssignmentImpl(Expression assignmentExpression, Expression lhsExpression, ParseResult.@Nullable Expr assignedValue, boolean initializationAssignment,
+                    @Nullable BinaryOperation binaryOp, boolean returnOldValue, boolean convertLHSToNumeric) {
         ParseResult.Expr assignedNode;
         if (lhsExpression instanceof IdentNode identNode) {
             assignedNode = transformAssignmentIdent(identNode, assignedValue, binaryOp, returnOldValue, convertLHSToNumeric, initializationAssignment);
@@ -3466,10 +3480,10 @@ public final class BytecodeTranslator extends com.oracle.js.parser.ir.visitor.Tr
         } else if (lhsExpression instanceof AccessNode accessNode) {
             assignedNode = transformPropertyAssignment(accessNode, assignedValue, binaryOp, returnOldValue, convertLHSToNumeric);
         } else if (lhsExpression instanceof LiteralNode.ArrayLiteralNode) {
-            assert binaryOp == null;
+            assert binaryOp == null && assignedValue != null;
             assignedNode = transformDestructuringArrayAssignment(lhsExpression, assignedValue, initializationAssignment);
         } else if (lhsExpression instanceof ObjectNode) {
-            assert binaryOp == null;
+            assert binaryOp == null && assignedValue != null;
             assignedNode = transformDestructuringObjectAssignment(lhsExpression, assignedValue, initializationAssignment);
         } else if (lhsExpression instanceof CallNode callNode) {
             assert callNode.isWebCompatAssignmentTargetType();
@@ -3484,7 +3498,7 @@ public final class BytecodeTranslator extends com.oracle.js.parser.ir.visitor.Tr
         return op == BinaryOperation.LOGICAL_AND || op == BinaryOperation.LOGICAL_OR || op == BinaryOperation.NULLISH_COALESCING;
     }
 
-    private ParseResult.Expr transformAssignmentIdent(IdentNode identNode, ParseResult.Expr assignedValue, BinaryOperation binaryOp, boolean returnOldValue, boolean convertLHSToNumeric,
+    private ParseResult.Expr transformAssignmentIdent(IdentNode identNode, ParseResult.@Nullable Expr assignedValue, @Nullable BinaryOperation binaryOp, boolean returnOldValue, boolean convertLHSToNumeric,
                     boolean initializationAssignment) {
         ParseResult.Expr rhs = assignedValue;
         TruffleString ident = identNode.getNameTS();
@@ -3495,7 +3509,7 @@ public final class BytecodeTranslator extends com.oracle.js.parser.ir.visitor.Tr
         boolean constAssignment = !initializationAssignment && scopeVar.isConst();
 
         if (binaryOp == null) {
-            assert assignedValue != null;
+            assert rhs != null;
             if (constAssignment) {
                 ParseResult.Expr tdzCheck = scopeVar.emitTDZCheck();
                 ParseResult.Expr rhsWithTDZCheck = tdzCheck != null ? rhs.andThen(tdzCheck) : rhs;
@@ -3504,7 +3518,7 @@ public final class BytecodeTranslator extends com.oracle.js.parser.ir.visitor.Tr
             return scopeVar.emitWrite(rhs);
         } else {
             if (isLogicalOp(binaryOp)) {
-                assert !convertLHSToNumeric && !returnOldValue && assignedValue != null;
+                assert !convertLHSToNumeric && !returnOldValue && rhs != null;
                 if (constAssignment) {
                     rhs = checkMutableBinding(rhs, scopeVar.getName());
                 }
@@ -3523,7 +3537,7 @@ public final class BytecodeTranslator extends com.oracle.js.parser.ir.visitor.Tr
                 }
                 VarRef prevValueTemp = null;
                 if (returnOldValue) {
-                    prevValueTemp = environment.createTempVar();
+                    prevValueTemp = currentEnvironment().createTempVar();
                     readNode = prevValueTemp.emitWrite(readNode);
                 }
                 ParseResult.Expr binOpNode = tagExpression(factory.createBinary(binaryOp, readNode, rhs), identNode);
@@ -3531,7 +3545,7 @@ public final class BytecodeTranslator extends com.oracle.js.parser.ir.visitor.Tr
                     binOpNode = checkMutableBinding(binOpNode, scopeVar.getName());
                 }
                 ParseResult.Expr writeNode = pair.getSecond().apply(binOpNode);
-                if (returnOldValue) {
+                if (prevValueTemp != null) {
                     return factory.createDual(writeNode, prevValueTemp.emitRead());
                 } else {
                     return writeNode;
@@ -3548,38 +3562,38 @@ public final class BytecodeTranslator extends com.oracle.js.parser.ir.visitor.Tr
         return factory.createWriteConstantVariable(rhsNode, true, identifier);
     }
 
-    private ParseResult.Expr transformPropertyAssignment(AccessNode accessNode, ParseResult.Expr assignedValue, BinaryOperation binaryOp, boolean returnOldValue, boolean convertToNumeric) {
+    private ParseResult.Expr transformPropertyAssignment(AccessNode accessNode, ParseResult.@Nullable Expr assignedValue, @Nullable BinaryOperation binaryOp, boolean returnOldValue, boolean convertToNumeric) {
         ParseResult.Expr assignedNode;
         boolean superProperty = accessNode.isSuper();
         ParseResult.Expr target = superProperty
-                        ? factory.createGetPrototype(environment.findSuperVar().emitRead())
+                        ? factory.createGetPrototype(currentEnvironment().findSuperVar().emitRead())
                         : transform(accessNode.getBase());
         ParseResult.Expr superReceiver = superProperty
-                        ? checkThisBindingInitialized(environment.findThisVar().emitRead())
+                        ? checkThisBindingInitialized(currentEnvironment().findThisVar().emitRead())
                         : null;
 
         if (binaryOp == null) {
             assert assignedValue != null;
-            if (superProperty) {
-                VarRef targetTemp = environment.createTempVar();
-                VarRef receiverTemp = environment.createTempVar();
+            if (superReceiver != null) {
+                VarRef targetTemp = currentEnvironment().createTempVar();
+                VarRef receiverTemp = currentEnvironment().createTempVar();
                 ParseResult.Void init = createVoidBlock(receiverTemp.emitWrite(superReceiver), targetTemp.emitWrite(target));
                 assignedNode = init.andThen(factory.createSuperWritePropertyWithReceiver(targetTemp.emitRead(), accessNode.getPropertyTS(), assignedValue,
-                                receiverTemp.emitRead(), environment.isStrictMode()));
+                                receiverTemp.emitRead(), currentEnvironment().isStrictMode()));
             } else {
                 assignedNode = createWriteProperty(accessNode, target, assignedValue);
             }
-        } else if (superProperty) {
-            VarRef targetTemp = environment.createTempVar();
-            VarRef receiverTemp = environment.createTempVar();
-            ParseResult.Expr receiverWrite = receiverTemp.emitWrite(superReceiver);
+        } else if (superReceiver != null) {
+            VarRef targetTemp = currentEnvironment().createTempVar();
+            VarRef receiverTemp = currentEnvironment().createTempVar();
+            ParseResult.Expr receiverWrite = receiverTemp.emitWrite(Objects.requireNonNull(superReceiver));
             ParseResult.Expr targetWrite = targetTemp.emitWrite(target);
             ParseResult.Expr readTarget = targetTemp.emitRead();
             ParseResult.Expr readReceiver = receiverTemp.emitRead();
             if (isLogicalOp(binaryOp)) {
                 assert !convertToNumeric && !returnOldValue && assignedValue != null;
                 ParseResult.Expr readNode = tagExpression(factory.createReadPropertyWithReceiver(readTarget, accessNode.getPropertyTS(), accessNode.isFunction(), readReceiver), accessNode);
-                ParseResult.Expr writeNode = factory.createSuperWritePropertyWithReceiver(readTarget, accessNode.getPropertyTS(), assignedValue, readReceiver, environment.isStrictMode());
+                ParseResult.Expr writeNode = factory.createSuperWritePropertyWithReceiver(readTarget, accessNode.getPropertyTS(), assignedValue, readReceiver, currentEnvironment().isStrictMode());
                 assignedNode = receiverWrite.andThen(targetWrite).andThen(factory.createBinary(binaryOp, readNode, writeNode));
             } else {
                 VarRef prevValueTemp = null;
@@ -3588,12 +3602,12 @@ public final class BytecodeTranslator extends com.oracle.js.parser.ir.visitor.Tr
                     readNode = factory.createToNumericOperand(readNode);
                 }
                 if (returnOldValue) {
-                    prevValueTemp = environment.createTempVar();
+                    prevValueTemp = currentEnvironment().createTempVar();
                     readNode = prevValueTemp.emitWrite(readNode);
                 }
                 ParseResult.Expr binOpNode = tagExpression(factory.createBinary(binaryOp, readNode, assignedValue), accessNode);
-                ParseResult.Expr writeNode = factory.createSuperWritePropertyWithReceiver(readTarget, accessNode.getPropertyTS(), binOpNode, readReceiver, environment.isStrictMode());
-                ParseResult.Expr resultNode = returnOldValue ? factory.createDual(writeNode, prevValueTemp.emitRead()) : writeNode;
+                ParseResult.Expr writeNode = factory.createSuperWritePropertyWithReceiver(readTarget, accessNode.getPropertyTS(), binOpNode, readReceiver, currentEnvironment().isStrictMode());
+                ParseResult.Expr resultNode = prevValueTemp != null ? factory.createDual(writeNode, prevValueTemp.emitRead()) : writeNode;
                 assignedNode = receiverWrite.andThen(targetWrite).andThen(resultNode);
             }
         } else {
@@ -3603,7 +3617,7 @@ public final class BytecodeTranslator extends com.oracle.js.parser.ir.visitor.Tr
                 target1 = target;
                 target2 = target;
             } else {
-                VarRef targetTemp = environment.createTempVar();
+                VarRef targetTemp = currentEnvironment().createTempVar();
                 target1 = targetTemp.emitWrite(target);
                 target2 = targetTemp.emitRead();
             }
@@ -3619,12 +3633,12 @@ public final class BytecodeTranslator extends com.oracle.js.parser.ir.visitor.Tr
                     readNode = factory.createToNumericOperand(readNode);
                 }
                 if (returnOldValue) {
-                    prevValueTemp = environment.createTempVar();
+                    prevValueTemp = currentEnvironment().createTempVar();
                     readNode = prevValueTemp.emitWrite(readNode);
                 }
                 ParseResult.Expr binOpNode = tagExpression(factory.createBinary(binaryOp, readNode, assignedValue), accessNode);
                 ParseResult.Expr writeNode = createWriteProperty(accessNode, target1, binOpNode);
-                if (returnOldValue) {
+                if (prevValueTemp != null) {
                     assignedNode = factory.createDual(writeNode, prevValueTemp.emitRead());
                 } else {
                     assignedNode = writeNode;
@@ -3634,28 +3648,28 @@ public final class BytecodeTranslator extends com.oracle.js.parser.ir.visitor.Tr
         return assignedNode;
     }
 
-    private ParseResult.Expr transformIndexAssignment(IndexNode indexNode, ParseResult.Expr assignedValue, BinaryOperation binaryOp, boolean returnOldValue, boolean convertToNumeric) {
+    private ParseResult.Expr transformIndexAssignment(IndexNode indexNode, ParseResult.@Nullable Expr assignedValue, @Nullable BinaryOperation binaryOp, boolean returnOldValue, boolean convertToNumeric) {
         ParseResult.Expr assignedNode;
         boolean superProperty = indexNode.isSuper();
         ParseResult.Expr target = superProperty
-                        ? factory.createGetPrototype(environment.findSuperVar().emitRead())
+                        ? factory.createGetPrototype(currentEnvironment().findSuperVar().emitRead())
                         : transform(indexNode.getBase());
         ParseResult.Expr superReceiver = superProperty
-                        ? checkThisBindingInitialized(environment.findThisVar().emitRead())
+                        ? checkThisBindingInitialized(currentEnvironment().findThisVar().emitRead())
                         : null;
         ParseResult.Expr elem = transform(indexNode.getIndex());
 
         if (binaryOp == null) {
             assert assignedValue != null;
-            if (superProperty) {
-                VarRef receiverTemp = environment.createTempVar();
-                VarRef targetTemp = environment.createTempVar();
-                VarRef keyTemp = environment.createTempVar();
+            if (superReceiver != null) {
+                VarRef receiverTemp = currentEnvironment().createTempVar();
+                VarRef targetTemp = currentEnvironment().createTempVar();
+                VarRef keyTemp = currentEnvironment().createTempVar();
                 ParseResult.Void init = createVoidBlock(receiverTemp.emitWrite(superReceiver), keyTemp.emitWrite(elem), targetTemp.emitWrite(target));
                 assignedNode = init.andThen(factory.createWriteElementWithReceiver(targetTemp.emitRead(), keyTemp.emitRead(), assignedValue,
-                                receiverTemp.emitRead(), environment.isStrictMode(), true));
+                                receiverTemp.emitRead(), currentEnvironment().isStrictMode(), true));
             } else {
-                assignedNode = factory.createWriteElementNode(target, elem, assignedValue, environment.isStrictMode());
+                assignedNode = factory.createWriteElementNode(target, elem, assignedValue, currentEnvironment().isStrictMode());
             }
         } else {
             // Evaluation order:
@@ -3666,13 +3680,13 @@ public final class BytecodeTranslator extends com.oracle.js.parser.ir.visitor.Tr
             // 5. lhs = target[key]
             // 6. result = lhs op rhs
             // 7. target[key] = result
-            VarRef targetTemp = environment.createTempVar();
-            VarRef keyTemp = environment.createTempVar();
-            VarRef receiverTemp = superProperty ? environment.createTempVar() : null;
+            VarRef targetTemp = currentEnvironment().createTempVar();
+            VarRef keyTemp = currentEnvironment().createTempVar();
+            VarRef receiverTemp = superProperty ? currentEnvironment().createTempVar() : null;
             ParseResult.Expr readTarget = targetTemp.emitRead();
             ParseResult.Expr readIndex = keyTemp.emitRead();
             ParseResult.Expr readReceiver = receiverTemp == null ? null : receiverTemp.emitRead();
-            ParseResult.Void initReceiver = receiverTemp == null ? ParseResult.empty() : receiverTemp.emitWrite(superReceiver);
+            ParseResult.Void initReceiver = receiverTemp == null ? ParseResult.empty() : receiverTemp.emitWrite(Objects.requireNonNull(superReceiver));
             ParseResult.Void initTarget = targetTemp.emitWrite(target);
             ParseResult.Void initKey = keyTemp.emitWrite(elem);
             ParseResult.Void prepareKey = createVoidBlock(factory.createRequireObjectCoercible(readTarget),
@@ -3687,8 +3701,8 @@ public final class BytecodeTranslator extends com.oracle.js.parser.ir.visitor.Tr
                                 ? factory.createReadElementNode(context, readTarget, readIndex)
                                 : factory.createReadElementWithReceiver(readTarget, readIndex, readReceiver), indexNode);
                 ParseResult.Expr writeNode = readReceiver == null
-                                ? factory.createWriteElementNode(readTarget, readIndex, assignedValue, environment.isStrictMode())
-                                : factory.createWriteElementWithReceiver(readTarget, readIndex, assignedValue, readReceiver, environment.isStrictMode(), true);
+                                ? factory.createWriteElementNode(readTarget, readIndex, assignedValue, currentEnvironment().isStrictMode())
+                                : factory.createWriteElementWithReceiver(readTarget, readIndex, assignedValue, readReceiver, currentEnvironment().isStrictMode(), true);
                 assignedNode = init.andThen(factory.createBinary(binaryOp, readNode, writeNode));
             } else {
                 ParseResult.Expr readNode = tagExpression(readReceiver == null
@@ -3699,14 +3713,14 @@ public final class BytecodeTranslator extends com.oracle.js.parser.ir.visitor.Tr
                 }
                 VarRef prevValueTemp = null;
                 if (returnOldValue) {
-                    prevValueTemp = environment.createTempVar();
+                    prevValueTemp = currentEnvironment().createTempVar();
                     readNode = prevValueTemp.emitWrite(readNode);
                 }
                 ParseResult.Expr binOpNode = tagExpression(factory.createBinary(binaryOp, readNode, assignedValue), indexNode);
                 ParseResult.Expr writeNode = readReceiver == null
-                                ? factory.createWriteElementNode(readTarget, readIndex, binOpNode, environment.isStrictMode())
-                                : factory.createWriteElementWithReceiver(readTarget, readIndex, binOpNode, readReceiver, environment.isStrictMode(), true);
-                ParseResult.Expr resultNode = returnOldValue ? factory.createDual(writeNode, prevValueTemp.emitRead()) : writeNode;
+                                ? factory.createWriteElementNode(readTarget, readIndex, binOpNode, currentEnvironment().isStrictMode())
+                                : factory.createWriteElementWithReceiver(readTarget, readIndex, binOpNode, readReceiver, currentEnvironment().isStrictMode(), true);
+                ParseResult.Expr resultNode = prevValueTemp != null ? factory.createDual(writeNode, prevValueTemp.emitRead()) : writeNode;
                 assignedNode = init.andThen(resultNode);
             }
         }
@@ -3715,7 +3729,7 @@ public final class BytecodeTranslator extends com.oracle.js.parser.ir.visitor.Tr
 
     private ParseResult.Expr transformDestructuringArrayAssignment(Expression lhsExpression, ParseResult.Expr assignedValue, boolean initializationAssignment) {
         LiteralNode.ArrayLiteralNode arrayLiteralNode = (LiteralNode.ArrayLiteralNode) lhsExpression;
-        List<Expression> elementExpressions = arrayLiteralNode.getElementExpressions();
+        List<@Nullable Expression> elementExpressions = arrayLiteralNode.getElementExpressions();
         ParseResult.Expr[] initElements = javaScriptNodeArray(elementExpressions.size());
         var iteratorTemp = ScopedValue.create("(array destructuring iterator)");
         var valueTemp = ScopedValue.create("(destructuring value)");
@@ -3789,26 +3803,27 @@ public final class BytecodeTranslator extends com.oracle.js.parser.ir.visitor.Tr
                 init = ((BinaryNode) property.getValue()).getRhs();
             } else if (property.isRest()) {
                 assert hasRest;
-                lhsExpr = ((UnaryNode) property.getKey()).getExpression();
+                lhsExpr = ((UnaryNode) property.requireKey()).getExpression();
             } else {
-                lhsExpr = property.getValue();
+                lhsExpr = Objects.requireNonNull(property.getValue());
             }
             ParseResult.Expr rhsNode;
             ParseResult.Expr toPropertyKey = null;
             if (property.isRest()) {
+                assert excludedKeys != null;
                 ParseResult.Expr excludedItemsArray = excludedKeys.length == 0 ? null : factory.createArrayLiteral(excludedKeys);
                 rhsNode = factory.createRestObject(valueTemp, excludedItemsArray);
             } else if (property.getKey() instanceof IdentNode && !property.isComputed()) {
-                TruffleString keyName = property.getKeyNameTS();
-                if (hasRest) {
+                TruffleString keyName = property.requireKeyNameTS();
+                if (excludedKeys != null) {
                     excludedKeys[i] = factory.createConstantString(keyName);
                 }
                 rhsNode = factory.createReadProperty(context, valueTemp, keyName);
             } else {
-                ParseResult.Expr key = transform(property.getKey());
+                ParseResult.Expr key = transform(property.requireKey());
                 var keyTemp = ScopedValue.create("(object destructuring key)");
                 keyTemps.add(keyTemp);
-                if (hasRest) {
+                if (excludedKeys != null) {
                     excludedKeys[i] = keyTemp;
                 }
                 toPropertyKey = keyTemp.emitWrite(toPropertyKey(key));
@@ -3839,7 +3854,7 @@ public final class BytecodeTranslator extends com.oracle.js.parser.ir.visitor.Tr
             return tagExpression(emitOptionalChainRoot(lowerOptionalAccess(accessNode), Undefined.instance), accessNode);
         }
         ParseResult.Reference reference = lowerReference(accessNode);
-        return emitReferenceRead(reference, accessNode.isSuper());
+        return emitReferenceRead(Objects.requireNonNull(reference), accessNode.isSuper());
     }
 
     private ParseResult.Expr createReadProperty(AccessNode accessNode, ParseResult.Expr base) {
@@ -3854,11 +3869,11 @@ public final class BytecodeTranslator extends com.oracle.js.parser.ir.visitor.Tr
         if (accessNode.isPrivate()) {
             return createPrivateFieldSet(accessNode, base, rhs);
         } else {
-            return factory.createWriteProperty(base, accessNode.getPropertyTS(), rhs, environment.isStrictMode());
+            return factory.createWriteProperty(base, accessNode.getPropertyTS(), rhs, currentEnvironment().isStrictMode());
         }
     }
 
-    private ParseResult.Expr createPrivateFieldGet(ParseResult.Expr base, ParseResult.Expr privateName, ParseResult.Expr privateBrand, TruffleString keyName) {
+    private ParseResult.Expr createPrivateFieldGet(ParseResult.Expr base, ParseResult.Expr privateName, ParseResult.@Nullable Expr privateBrand, TruffleString keyName) {
         return factory.createPrivateFieldGet(insertPrivateBrandCheck(base, privateBrand), privateName, keyName);
     }
 
@@ -3868,18 +3883,18 @@ public final class BytecodeTranslator extends com.oracle.js.parser.ir.visitor.Tr
     }
 
     private ParseResult.Expr createPrivateFieldGet(AccessNode accessNode, ParseResult.Expr base) {
-        VarRef privateNameVar = environment.findLocalVar(accessNode.getPrivateNameTS());
+        VarRef privateNameVar = currentEnvironment().findLocalVar(accessNode.getPrivateNameTS());
         return createPrivateFieldGet(base, privateNameVar, accessNode.getPrivateNameTS());
     }
 
     private ParseResult.Expr createPrivateFieldSet(AccessNode accessNode, ParseResult.Expr base, ParseResult.Expr rhs) {
-        VarRef privateNameVar = environment.findLocalVar(accessNode.getPrivateNameTS());
+        VarRef privateNameVar = currentEnvironment().findLocalVar(accessNode.getPrivateNameTS());
         ParseResult.Expr privateName = privateNameVar.emitRead();
         ParseResult.Expr brand = getPrivateBrandNode(privateNameVar);
         return factory.createPrivateFieldSet(base, privateName, rhs, brand, accessNode.getPrivateNameTS());
     }
 
-    private ParseResult.Expr insertPrivateBrandCheck(ParseResult.Expr base, ParseResult.Expr privateBrand) {
+    private ParseResult.Expr insertPrivateBrandCheck(ParseResult.Expr base, ParseResult.@Nullable Expr privateBrand) {
         if (privateBrand != null) {
             return factory.createPrivateBrandCheck(base, privateBrand);
         } else {
@@ -3891,17 +3906,19 @@ public final class BytecodeTranslator extends com.oracle.js.parser.ir.visitor.Tr
         return insertPrivateBrandCheck(base, getPrivateBrandNode(privateNameVar));
     }
 
-    private ParseResult.Expr getPrivateBrandNode(VarRef privateNameVar) {
-        JSFrameSlot frameSlot = privateNameVar.getFrameSlot();
+    private ParseResult.@Nullable Expr getPrivateBrandNode(VarRef privateNameVar) {
+        JSFrameSlot frameSlot = privateNameVar.requireFrameSlot();
         return JSFrameUtil.needsPrivateBrandCheck(frameSlot) ? getPrivateBrandNode(frameSlot, privateNameVar) : null;
     }
 
     private ParseResult.Expr getPrivateBrandNode(JSFrameSlot frameSlot, VarRef privateNameVar) {
         int frameLevel = ((AbstractFrameVarRef) privateNameVar).getFrameLevel();
         int scopeLevel = ((AbstractFrameVarRef) privateNameVar).getScopeLevel();
-        Environment memberEnv = environment.getParentAt(frameLevel, scopeLevel);
+        Environment memberEnv = currentEnvironment().getParentAt(frameLevel, scopeLevel);
+        assert memberEnv != null;
         JSFrameSlot constructorSlot = memberEnv.findBlockFrameSlot(ClassNode.PRIVATE_CONSTRUCTOR_BINDING_NAME);
-        ParseResult.Expr constructor = environment.emitLoadLocal(constructorSlot, frameLevel, scopeLevel);
+        assert constructorSlot != null;
+        ParseResult.Expr constructor = currentEnvironment().emitLoadLocal(constructorSlot, frameLevel, scopeLevel);
         if (JSFrameUtil.isPrivateNameStatic(frameSlot)) {
             return constructor;
         } else {
@@ -3915,7 +3932,7 @@ public final class BytecodeTranslator extends com.oracle.js.parser.ir.visitor.Tr
             return tagExpression(emitOptionalChainRoot(lowerOptionalIndex(indexNode), Undefined.instance), indexNode);
         }
         ParseResult.Reference reference = lowerReference(indexNode);
-        return emitReferenceRead(reference, indexNode.isSuper());
+        return emitReferenceRead(Objects.requireNonNull(reference), indexNode.isSuper());
     }
 
     @Override
@@ -3926,7 +3943,7 @@ public final class BytecodeTranslator extends com.oracle.js.parser.ir.visitor.Tr
         boolean dictionary = !leadingProto && JSConfig.DictionaryObject && elements.size() > JSConfig.DictionaryObjectThreshold &&
                         isTopLevelOutsideLoop() && onlyPlainDataProperties(elements);
         ParseResult.Expr object = leadingProto
-                        ? factory.createObjectWithPrototype(transform(elements.get(0).getValue()))
+                        ? factory.createObjectWithPrototype(transform(Objects.requireNonNull(elements.get(0).getValue())))
                         : dictionary ? factory.createDictionaryObject() : factory.createObject();
         List<PropertyNode> remainingElements = leadingProto ? elements.subList(1, elements.size()) : elements;
         if (!remainingElements.isEmpty()) {
@@ -3958,8 +3975,8 @@ public final class BytecodeTranslator extends com.oracle.js.parser.ir.visitor.Tr
     }
 
     private ParseResult.Expr transformClassElementDefinitionList(ClassNode classNode, List<? extends ClassElement> properties, ParseResult.Expr proto, ParseResult.Expr constructor,
-                    Symbol classNameSymbol, ParseResult.Expr instanceFields, ParseResult.Expr staticElements, ParseResult.Expr staticExtraInitializers, ParseResult.Expr instanceExtraInitializers,
-                    ParseResult.Void initMetadata, ParseResult.Expr metadata) {
+                    @Nullable Symbol classNameSymbol, ParseResult.Expr instanceFields, ParseResult.Expr staticElements, ParseResult.@Nullable Expr staticExtraInitializers, ParseResult.@Nullable Expr instanceExtraInitializers,
+                    ParseResult.Void initMetadata, ParseResult.@Nullable Expr metadata) {
         if (properties.isEmpty()) {
             return initMetadata.andThen(constructor);
         }
@@ -3986,10 +4003,10 @@ public final class BytecodeTranslator extends com.oracle.js.parser.ir.visitor.Tr
             // contexts additionally retain the lexical scope and private-member metadata needed
             // by context.access closures.
             final boolean hasDecorators = property.getDecorators() != null;
-            final ParseResult.Expr decorators = hasDecorators
+            final ParseResult.Expr decorators = property.getDecorators() != null
                             ? factory.createDecoratorListEvaluation(transformClassDecorators(property.getDecorators()))
                             : factory.createConstantNull();
-            VarRef privateVar = property.isPrivate() ? environment.findLocalVar(property.getPrivateNameTS()) : null;
+            VarRef privateVar = property.isPrivate() ? currentEnvironment().findLocalVar(property.getPrivateNameTS()) : null;
             ParseResult.Void applyElementDecorators = createApplyElementDecorators(property, currentElementIndex, instanceFields, staticElements, metadata, constructor,
                             instanceExtraInitializers, staticExtraInitializers);
 
@@ -3998,6 +4015,7 @@ public final class BytecodeTranslator extends com.oracle.js.parser.ir.visitor.Tr
                 ParseResult.Expr value = transformPropertyValue(property.getValue(), classNameSymbol, null);
 
                 if (property.isPrivate()) {
+                    assert privateVar != null;
                     if (property.isClassField()) {
                         ScopedValue privateKey = ScopedValue.create("(private key)");
                         result = b -> {
@@ -4071,7 +4089,7 @@ public final class BytecodeTranslator extends com.oracle.js.parser.ir.visitor.Tr
                         };
                     }
                 } else if (property.isAutoAccessor()) {
-                    ParseResult.Expr computedKey = property.isComputed() ? factory.createToPropertyKey(transform(property.getKey())) : null;
+                    ParseResult.Expr computedKey = property.isComputed() ? factory.createToPropertyKey(transform(property.requireKey())) : null;
                     ParseResult.Expr initializer = value;
                     if (property.getValue() instanceof FunctionNode functionNode && functionNode.needsSuper()) {
                         initializer = makeMethod(initializer, property.isStatic() ? constructor : proto);
@@ -4085,10 +4103,10 @@ public final class BytecodeTranslator extends com.oracle.js.parser.ir.visitor.Tr
                             instanceFields.accept(b);
                         }
                         decorators.accept(b);
-                        if (property.isComputed()) {
+                        if (computedKey != null) {
                             computedKey.accept(b);
                         } else {
-                            b.emitLoadConstant(property.getKeyNameTS());
+                            b.emitLoadConstant(property.requireKeyNameTS());
                         }
                         finalInitializer.accept(b);
                         b.endClassAutoAccessor();
@@ -4108,7 +4126,7 @@ public final class BytecodeTranslator extends com.oracle.js.parser.ir.visitor.Tr
                     };
                 } else {
                     assert property.getKey() != null;
-                    ParseResult.Expr computedKey = property.isComputed() ? factory.createToPropertyKey(transform(property.getKey())) : null;
+                    ParseResult.Expr computedKey = property.isComputed() ? factory.createToPropertyKey(transform(property.requireKey())) : null;
                     boolean setMethodFunctionName = property.isComputed() && property.getValue() instanceof FunctionNode functionNode && functionNode.isAnonymous();
                     result = (b) -> {
                         if (property.isClassField()) {
@@ -4124,10 +4142,10 @@ public final class BytecodeTranslator extends com.oracle.js.parser.ir.visitor.Tr
                             // proto.accept(b);
                         }
                         decorators.accept(b);
-                        if (property.isComputed()) {
+                        if (computedKey != null) {
                             computedKey.accept(b);
                         } else {
-                            b.emitLoadConstant(property.getKeyNameTS());
+                            b.emitLoadConstant(property.requireKeyNameTS());
                         }
                         if (property.getValue() instanceof FunctionNode functionNode && functionNode.needsSuper()) {
                             b.beginMakeMethod();
@@ -4155,6 +4173,7 @@ public final class BytecodeTranslator extends com.oracle.js.parser.ir.visitor.Tr
                     definitions.add(b -> {
                         applyElementDecorators.acceptVoid(b);
                         if (property.isPrivate()) {
+                            assert privateVar != null;
                             definePrivateClassElement(privateVar, property, currentElementIndex, property.isStatic() ? staticElements : instanceFields).acceptVoid(b);
                         } else {
                             b.beginDefineClassElement(currentElementIndex);
@@ -4178,9 +4197,10 @@ public final class BytecodeTranslator extends com.oracle.js.parser.ir.visitor.Tr
                 assert property.isAccessor() : property;
                 ParseResult.Void result;
                 assert property.getGetter() != null || property.getSetter() != null;
-                ParseResult.Expr getter = transform(property.getGetter());
-                ParseResult.Expr setter = transform(property.getSetter());
+                ParseResult.Expr getter = transformOptional(property.getGetter());
+                ParseResult.Expr setter = transformOptional(property.getSetter());
                 if (property.isPrivate()) {
+                    assert privateVar != null;
                     ParseResult.Expr getterValue = getAccessor(property.getGetter(), property.isStatic() ? constructor : proto);
                     ParseResult.Expr setterValue = getAccessor(property.getSetter(), property.isStatic() ? constructor : proto);
                     result = (b) -> privateVar.emitWrite(b2 -> {
@@ -4208,7 +4228,7 @@ public final class BytecodeTranslator extends com.oracle.js.parser.ir.visitor.Tr
                 } else {
                     // result = factory.createComputedAccessorMember(keyWrapper,
                     // property.isStatic(), enumerable, getter, setter);
-                    ParseResult.Expr computedKey = property.isComputed() ? factory.createToPropertyKey(transform(property.getKey())) : null;
+                    ParseResult.Expr computedKey = property.isComputed() ? factory.createToPropertyKey(transform(property.requireKey())) : null;
                     boolean setGetterFunctionName = property.isComputed() && property.getGetter() != null && property.getGetter().isAnonymous();
                     boolean setSetterFunctionName = property.isComputed() && property.getSetter() != null && property.getSetter().isAnonymous();
                     result = (b) -> {
@@ -4219,12 +4239,12 @@ public final class BytecodeTranslator extends com.oracle.js.parser.ir.visitor.Tr
                             instanceFields.accept(b);
                         }
                         decorators.accept(b);
-                        if (property.isComputed()) {
+                        if (computedKey != null) {
                             computedKey.accept(b);
                         } else {
-                            b.emitLoadConstant(property.getKeyNameTS());
+                            b.emitLoadConstant(property.requireKeyNameTS());
                         }
-                        if (property.getGetter() != null) {
+                        if (getter != null && property.getGetter() != null) {
                             if (property.getGetter().needsSuper()) {
                                 b.beginMakeMethod();
                             }
@@ -4240,7 +4260,7 @@ public final class BytecodeTranslator extends com.oracle.js.parser.ir.visitor.Tr
                         } else {
                             factory.createConstantUndefined().accept(b);
                         }
-                        if (property.getSetter() != null) {
+                        if (setter != null && property.getSetter() != null) {
                             if (property.getSetter().needsSuper()) {
                                 b.beginMakeMethod();
                             }
@@ -4263,6 +4283,7 @@ public final class BytecodeTranslator extends com.oracle.js.parser.ir.visitor.Tr
                 definitions.add(b -> {
                     applyElementDecorators.acceptVoid(b);
                     if (property.isPrivate()) {
+                        assert privateVar != null;
                         definePrivateClassElement(privateVar, property, currentElementIndex, property.isStatic() ? staticElements : instanceFields).acceptVoid(b);
                     } else {
                         b.beginDefineClassElement(currentElementIndex);
@@ -4309,12 +4330,13 @@ public final class BytecodeTranslator extends com.oracle.js.parser.ir.visitor.Tr
     }
 
     private ParseResult.Void createApplyElementDecorators(ClassElement property, int index, ParseResult.Expr instanceElements, ParseResult.Expr staticElements,
-                    ParseResult.Expr metadata, ParseResult.Expr constructor, ParseResult.Expr instanceExtraInitializers, ParseResult.Expr staticExtraInitializers) {
+                    ParseResult.@Nullable Expr metadata, ParseResult.Expr constructor, ParseResult.@Nullable Expr instanceExtraInitializers, ParseResult.@Nullable Expr staticExtraInitializers) {
         if (property.getDecorators() == null) {
             return ParseResult.empty();
         }
         ParseResult.Expr elements = property.isStatic() ? staticElements : instanceElements;
         ParseResult.Expr extraInitializers = property.isStatic() ? staticExtraInitializers : instanceExtraInitializers;
+        assert metadata != null && extraInitializers != null;
         if (!property.isPrivate()) {
             return factory.createApplyElementDecorators(index, property.isStatic(), elements, metadata, extraInitializers);
         }
@@ -4344,7 +4366,7 @@ public final class BytecodeTranslator extends com.oracle.js.parser.ir.visitor.Tr
             if (property.getValue() != null) {
                 members.add(enterObjectPropertyNode(property, readObject, dictionary));
             } else if (property.isRest()) {
-                ParseResult.Expr from = transform(((UnaryNode) property.getKey()).getExpression());
+                ParseResult.Expr from = transform(((UnaryNode) property.requireKey()).getExpression());
                 members.add(factory.createCopyDataProperties(readObject, from));
             } else {
                 members.add(enterObjectAccessorNode(property, readObject));
@@ -4371,7 +4393,7 @@ public final class BytecodeTranslator extends com.oracle.js.parser.ir.visitor.Tr
         boolean setGetterFunctionName = property.getGetter() != null && property.getGetter().isAnonymous();
         boolean setSetterFunctionName = property.getSetter() != null && property.getSetter().isAnonymous();
         if (property.isComputed()) {
-            ParseResult.Expr key = factory.createToPropertyKey(transform(property.getKey()));
+            ParseResult.Expr key = factory.createToPropertyKey(transform(property.requireKey()));
             return (b) -> {
                 b.beginCreateAccessorPropertyComputedKey(attributes, setGetterFunctionName, setSetterFunctionName);
                 object.accept(b);
@@ -4390,7 +4412,7 @@ public final class BytecodeTranslator extends com.oracle.js.parser.ir.visitor.Tr
             };
         } else {
             return (b) -> {
-                b.beginCreateAccessorProperty(property.getKeyNameTS(), attributes, setGetterFunctionName, setSetterFunctionName);
+                b.beginCreateAccessorProperty(property.requireKeyNameTS(), attributes, setGetterFunctionName, setSetterFunctionName);
                 object.accept(b);
                 if (getter != null) {
                     getter.accept(b);
@@ -4407,7 +4429,7 @@ public final class BytecodeTranslator extends com.oracle.js.parser.ir.visitor.Tr
         }
     }
 
-    private ParseResult.Expr getAccessor(FunctionNode accessorFunction, ParseResult.Expr homeObject) {
+    private ParseResult.@Nullable Expr getAccessor(@Nullable FunctionNode accessorFunction, ParseResult.Expr homeObject) {
         if (accessorFunction == null) {
             return null;
         }
@@ -4419,11 +4441,11 @@ public final class BytecodeTranslator extends com.oracle.js.parser.ir.visitor.Tr
         return function;
     }
 
-    private ParseResult.Expr transformPropertyValue(Expression propertyValue, Symbol classNameSymbol, ParseResult.Expr homeObject) {
+    private ParseResult.Expr transformPropertyValue(@Nullable Expression propertyValue, @Nullable Symbol classNameSymbol, ParseResult.@Nullable Expr homeObject) {
         return transformPropertyValue(propertyValue, classNameSymbol, homeObject, null);
     }
 
-    private ParseResult.Expr transformPropertyValue(Expression propertyValue, Symbol classNameSymbol, ParseResult.Expr homeObject, ParseResult.Expr inferredClassName) {
+    private ParseResult.Expr transformPropertyValue(@Nullable Expression propertyValue, @Nullable Symbol classNameSymbol, ParseResult.@Nullable Expr homeObject, ParseResult.@Nullable Expr inferredClassName) {
         if (propertyValue == null) {
             // class field without an initializer
             return loadUndefined();
@@ -4438,7 +4460,7 @@ public final class BytecodeTranslator extends com.oracle.js.parser.ir.visitor.Tr
             classNameVarRef.setHasBeenDeclared(true);
         }
         ParseResult.Expr value = propertyValue instanceof ClassNode classNode && inferredClassName != null ? transformClassWithInferredName(classNode, inferredClassName) : transform(propertyValue);
-        if (classNameSymbol != null) {
+        if (classNameVarRef != null) {
             classNameVarRef.setHasBeenDeclared(false);
         }
 
@@ -4467,31 +4489,31 @@ public final class BytecodeTranslator extends com.oracle.js.parser.ir.visitor.Tr
     }
 
     private ParseResult.Void enterObjectPropertyNode(PropertyNode property, ParseResult.Expr object, boolean dictionary) {
-        boolean needsInferredClassName = property.isComputed() && property.isAnonymousFunctionDefinition() && property.getValue() instanceof ClassNode;
-        ParseResult.Expr value = needsInferredClassName ? null : transformPropertyValue(property.getValue(), null, object);
+        if (property.isComputed() && property.isAnonymousFunctionDefinition() && property.getValue() instanceof ClassNode) {
+            ParseResult.Expr computedKey = factory.createToPropertyKey(transform(property.requireKey()));
+            /*
+             * The inferred name must be installed before evaluating an anonymous class's static
+             * elements. Cache the object and key so the class definition can use the key
+             * without changing property evaluation order.
+             */
+            ScopedValue keyTemp = ScopedValue.create("(computed property key)");
+            ParseResult.Expr namedClass = transformPropertyValue(property.getValue(), null, object, keyTemp);
+            return (b) -> {
+                b.beginBlock();
+                keyTemp.bind(b, computedKey);
+                b.beginCreateDataPropertyComputedKey(false);
+                object.accept(b);
+                keyTemp.accept(b);
+                namedClass.accept(b);
+                b.endCreateDataPropertyComputedKey();
+                b.endBlock();
+            };
+        }
+        ParseResult.Expr value = transformPropertyValue(property.getValue(), null, object);
 
         if (property.isComputed()) {
-            ParseResult.Expr computedKey = factory.createToPropertyKey(transform(property.getKey()));
+            ParseResult.Expr computedKey = factory.createToPropertyKey(transform(property.requireKey()));
             boolean setFunctionName = property.isAnonymousFunctionDefinition() || property.getValue() instanceof FunctionNode functionNode && functionNode.isAnonymous();
-            if (needsInferredClassName) {
-                /*
-                 * The inferred name must be installed before evaluating an anonymous class's static
-                 * elements. Cache the object and key so the class definition can use the key
-                 * without changing property evaluation order.
-                 */
-                ScopedValue keyTemp = ScopedValue.create("(computed property key)");
-                ParseResult.Expr namedClass = transformPropertyValue(property.getValue(), null, object, keyTemp);
-                return (b) -> {
-                    b.beginBlock();
-                    keyTemp.bind(b, computedKey);
-                    b.beginCreateDataPropertyComputedKey(false);
-                    object.accept(b);
-                    keyTemp.accept(b);
-                    namedClass.accept(b);
-                    b.endCreateDataPropertyComputedKey();
-                    b.endBlock();
-                };
-            }
             return (b) -> {
                 b.beginCreateDataPropertyComputedKey(setFunctionName);
                 object.accept(b);
@@ -4511,14 +4533,14 @@ public final class BytecodeTranslator extends com.oracle.js.parser.ir.visitor.Tr
             boolean setFunctionName = property.isAnonymousFunctionDefinition();
             if (dictionary && !setFunctionName) {
                 return (b) -> {
-                    b.beginCreateDictionaryDataProperty(property.getKeyNameTS());
+                    b.beginCreateDictionaryDataProperty(property.requireKeyNameTS());
                     object.accept(b);
                     value.accept(b);
                     b.endCreateDictionaryDataProperty();
                 };
             }
             return (b) -> {
-                b.beginCreateDataProperty(property.getKeyNameTS(), setFunctionName);
+                b.beginCreateDataProperty(property.requireKeyNameTS(), setFunctionName);
                 object.accept(b);
                 value.accept(b);
                 b.endCreateDataProperty();
@@ -4532,7 +4554,7 @@ public final class BytecodeTranslator extends com.oracle.js.parser.ir.visitor.Tr
         ParseResult.Void result = tryBlock;
         if (!tryNode.getCatchBlocks().isEmpty()) {
             for (Block catchParamBlock : tryNode.getCatchBlocks()) {
-                CatchNode catchClause = (CatchNode) catchParamBlock.getLastStatement();
+                CatchNode catchClause = (CatchNode) Objects.requireNonNull(catchParamBlock.getLastStatement());
                 Expression catchParameter = catchClause.getException();
                 Block catchBody = catchClause.getBody();
                 Expression pattern = catchClause.getDestructuringPattern();
@@ -4553,7 +4575,7 @@ public final class BytecodeTranslator extends com.oracle.js.parser.ir.visitor.Tr
                         ParseResult.Void destructuring = null;
                         if (catchParameter != null) {
                             TruffleString errorVarName = ((IdentNode) catchParameter).getNameTS();
-                            VarRef errorVar = environment.findLocalVar(errorVarName);
+                            VarRef errorVar = currentEnvironment().findLocalVar(errorVarName);
                             writeErrorVar = errorVar.emitWrite(factory.emitLoadExceptionAsErrorObject());
                             if (pattern != null) {
                                 // exception is being destructured
@@ -4566,7 +4588,7 @@ public final class BytecodeTranslator extends com.oracle.js.parser.ir.visitor.Tr
 
                         ParseResult.Expr conditionExpression;
                         if (catchClause.getExceptionCondition() != null) {
-                            conditionExpression = transform(catchClause.getExceptionCondition());
+                            conditionExpression = transformOptional(catchClause.getExceptionCondition());
                         } else {
                             conditionExpression = null; // equivalent to constant true
                         }
@@ -4598,7 +4620,7 @@ public final class BytecodeTranslator extends com.oracle.js.parser.ir.visitor.Tr
         assert switchBlock.isSwitchBlock();
 
         InternalSlotId switchVarName = makeUniqueTempVarNameForStatement("switch", switchNode.getLineNumber());
-        environment.declareLocalVar(switchVarName);
+        currentEnvironment().declareLocalVar(switchVarName);
 
         boolean isSwitchTypeofString = isSwitchTypeofStringConstant(switchNode);
         ParseResult.Expr switchExpression;
@@ -4608,7 +4630,7 @@ public final class BytecodeTranslator extends com.oracle.js.parser.ir.visitor.Tr
             switchExpression = transform(switchNode.getExpression());
         }
 
-        VarRef switchVar = environment.findInternalSlot(switchVarName);
+        VarRef switchVar = currentEnvironment().findInternalSlot(switchVarName);
         ParseResult.Expr writeSwitchNode = switchVar.emitWrite(switchExpression);
 
         ParseResult.Expr switchExpr;
@@ -4674,6 +4696,7 @@ public final class BytecodeTranslator extends com.oracle.js.parser.ir.visitor.Tr
     }
 
     private ParseResult.Expr createSwitchCaseExpr(boolean isSwitchTypeofString, CaseNode switchCase, ParseResult.Expr readSwitchVarNode) {
+        assert switchCase.getTest() != null;
         ParseResult.Expr comparison;
         if (isSwitchTypeofString) {
             TruffleString typeString = (TruffleString) ((LiteralNode<?>) switchCase.getTest()).getValue();
@@ -4719,14 +4742,14 @@ public final class BytecodeTranslator extends com.oracle.js.parser.ir.visitor.Tr
             throw Errors.createSyntaxError("with statement is disabled.");
         }
         // Store with object in synthetic block environment that can be captured by closures/eval.
-        FunctionNode function = lc.getCurrentFunction();
-        Environment withParentEnv = (function.hasClosures() || function.hasEval()) ? new BlockEnvironment(environment, nodeFactory, context) : environment;
+        FunctionNode function = lc.requireCurrentFunction();
+        Environment withParentEnv = (function.hasClosures() || function.hasEval()) ? new BlockEnvironment(currentEnvironment(), nodeFactory, context) : environment;
         try (EnvironmentCloseable withParent = new EnvironmentCloseable(withParentEnv)) {
             ParseResult.Expr withExpression = transform(withNode.getExpression());
             ParseResult.Expr toObject = factory.createToObjectForWithStatement(context, withExpression);
             InternalSlotId withVarName = makeUniqueTempVarNameForStatement("with", withNode.getLineNumber());
-            environment.declareInternalSlot(withVarName);
-            ParseResult.Expr writeWith = environment.findInternalSlot(withVarName).emitWrite(toObject);
+            currentEnvironment().declareInternalSlot(withVarName);
+            ParseResult.Expr writeWith = currentEnvironment().findInternalSlot(withVarName).emitWrite(toObject);
             ParseResult.Expr withStatement;
             try (EnvironmentCloseable withEnv = enterWithEnvironment(withVarName)) {
                 ParseResult.Void withBody = transform(withNode.getBody());
@@ -4737,7 +4760,7 @@ public final class BytecodeTranslator extends com.oracle.js.parser.ir.visitor.Tr
     }
 
     private EnvironmentCloseable enterWithEnvironment(Object withVarName) {
-        return new EnvironmentCloseable(new WithEnvironment(environment, nodeFactory, context, withVarName));
+        return new EnvironmentCloseable(new WithEnvironment(currentEnvironment(), nodeFactory, context, withVarName));
     }
 
     private static Object[] getTemplateStrings(List<Expression> expressions) {
@@ -4774,6 +4797,7 @@ public final class BytecodeTranslator extends com.oracle.js.parser.ir.visitor.Tr
                 result = result == null ? expr : factory.createBinary(BinaryOperation.ADD, result, expr);
             }
         }
+        assert result != null;
         return tagExpression(result, templateLiteralNode);
     }
 
@@ -4790,6 +4814,7 @@ public final class BytecodeTranslator extends com.oracle.js.parser.ir.visitor.Tr
 
     @Override
     public ParseResult.Expr enterJoinPredecessorExpression(JoinPredecessorExpression expr) {
+        assert expr.getExpression() != null;
         return tagExpression(transform(expr.getExpression()), expr);
     }
 
@@ -4807,11 +4832,11 @@ public final class BytecodeTranslator extends com.oracle.js.parser.ir.visitor.Tr
         return translateClassNode(classNode, null);
     }
 
-    private ParseResult.Expr translateClassNode(ClassNode classNode, ParseResult.Expr inferredClassName) {
+    private ParseResult.Expr translateClassNode(ClassNode classNode, ParseResult.@Nullable Expr inferredClassName) {
         Scope classHeadScope = classNode.getClassHeadScope();
         Scope classBodyScope = classNode.getScope();
         boolean needsScope = classHeadScope.hasDeclarations() || classBodyScope.hasDeclarations();
-        try (EnvironmentCloseable strictEnv = new EnvironmentCloseable(new StrictEnvironment(environment, nodeFactory, context));
+        try (EnvironmentCloseable strictEnv = new EnvironmentCloseable(new StrictEnvironment(currentEnvironment(), nodeFactory, context));
                         EnvironmentCloseable blockEnv = new EnvironmentCloseable(needsScope ? newClassEnvironment(classHeadScope) : environment)) {
             TruffleString className = null;
             Symbol classNameSymbol = null;
@@ -4821,11 +4846,11 @@ public final class BytecodeTranslator extends com.oracle.js.parser.ir.visitor.Tr
                 classNameSymbol = classHeadScope.getExistingSymbol(ident.getName());
             }
 
-            ParseResult.Expr classHeritage = transform(classNode.getClassHeritage());
+            ParseResult.Expr classHeritage = transformOptional(classNode.getClassHeritage());
 
-            VarRef classProtoVar = environment.createTempVar("proto");
-            VarRef ctorVar = environment.createTempVar("ctor");
-            VarRef ctorParentVar = environment.createTempVar("ctorParent");
+            VarRef classProtoVar = currentEnvironment().createTempVar("proto");
+            VarRef ctorVar = currentEnvironment().createTempVar("ctor");
+            VarRef ctorParentVar = currentEnvironment().createTempVar("ctorParent");
             ParseResult.Expr classProto = classProtoVar.emitRead();
             ParseResult.Expr classFunction = ctorVar.emitRead();
             ParseResult.Void classDefinition;
@@ -4879,11 +4904,11 @@ public final class BytecodeTranslator extends com.oracle.js.parser.ir.visitor.Tr
                 };
 
                 ParseResult.Expr ctorParent = ctorParentVar.emitRead();
-                FunctionParseResult ctorFunctionParseResult = (FunctionParseResult) transform(classNode.getConstructor().getValue()).stripTags();
-                FunctionNode constructorNode = (FunctionNode) classNode.getConstructor().getValue();
+                FunctionNode constructorNode = (FunctionNode) Objects.requireNonNull(classNode.getConstructor().getValue());
+                FunctionParseResult ctorFunctionParseResult = (FunctionParseResult) transform(constructorNode).stripTags();
                 ctorFunctionParseResult.init();
                 ParseResult.Expr ctorFunctionExpr = factory.createFunctionCreate(ctorFunctionParseResult.functionData(), ctorParent,
-                                environment.getCurrentBlockScopeSlot() != null ? factory.createScopeFrame(0, 0, environment.getCurrentBlockScopeSlot()) : null);
+                                currentEnvironment().getCurrentBlockScopeSlot() != null ? factory.createScopeFrame(0, 0, currentEnvironment().getCurrentBlockScopeSlot()) : null);
                 if (constructorNode.needsSuper()) {
                     ctorFunctionExpr = makeMethod(ctorFunctionExpr, classProto);
                 }
@@ -4902,39 +4927,39 @@ public final class BytecodeTranslator extends com.oracle.js.parser.ir.visitor.Tr
                 boolean hasClassDecorators = classNode.getDecorators() != null && !classNode.getDecorators().isEmpty();
                 boolean hasStaticElementDecorators = classNode.getClassElements().stream().anyMatch(element -> element.isStatic() && element.getDecorators() != null);
                 boolean hasInstanceElementDecorators = classNode.getClassElements().stream().anyMatch(element -> !element.isStatic() && element.getDecorators() != null);
-                VarRef classDecoratorsVar = hasClassDecorators ? environment.createTempVar("classDecorators") : null;
-                ParseResult.Expr classDecorators = hasClassDecorators ? classDecoratorsVar.emitRead() : null;
+                VarRef classDecoratorsVar = hasClassDecorators ? currentEnvironment().createTempVar("classDecorators") : null;
+                ParseResult.Expr classDecorators = classDecoratorsVar != null ? classDecoratorsVar.emitRead() : null;
                 // Evaluate the class decorator expressions before the heritage expression.
-                ParseResult.Void initClassDecorators = hasClassDecorators
+                ParseResult.Void initClassDecorators = classDecoratorsVar != null
                                 ? classDecoratorsVar.emitWrite(factory.createDecoratorListEvaluation(transformClassDecorators(classNode.getDecorators())))
                                 : ParseResult.empty();
 
-                VarRef instanceFieldsVar = environment.createTempVar("instanceFields");
-                VarRef staticElementsVar = environment.createTempVar("staticElements");
-                VarRef staticExtraInitializersVar = hasStaticElementDecorators ? environment.createTempVar("staticExtraInitializers") : null;
-                VarRef instanceExtraInitializersVar = hasInstanceElementDecorators ? environment.createTempVar("instanceExtraInitializers") : null;
-                VarRef classExtraInitializersVar = hasClassDecorators ? environment.createTempVar("classExtraInitializers") : null;
+                VarRef instanceFieldsVar = currentEnvironment().createTempVar("instanceFields");
+                VarRef staticElementsVar = currentEnvironment().createTempVar("staticElements");
+                VarRef staticExtraInitializersVar = hasStaticElementDecorators ? currentEnvironment().createTempVar("staticExtraInitializers") : null;
+                VarRef instanceExtraInitializersVar = hasInstanceElementDecorators ? currentEnvironment().createTempVar("instanceExtraInitializers") : null;
+                VarRef classExtraInitializersVar = hasClassDecorators ? currentEnvironment().createTempVar("classExtraInitializers") : null;
                 ParseResult.Void initInstanceFields = instanceFieldsVar.emitWrite(b -> b.emitNewClassElementList(classNode.getInstanceElementCount()));
                 ParseResult.Void initStaticElements = staticElementsVar.emitWrite(b -> b.emitNewClassElementList(classNode.getStaticElementCount()));
-                ParseResult.Void initStaticExtraInitializers = hasStaticElementDecorators
+                ParseResult.Void initStaticExtraInitializers = staticExtraInitializersVar != null
                                 ? staticExtraInitializersVar.emitWrite(factory.createSimpleArrayList())
                                 : ParseResult.empty();
-                ParseResult.Void initInstanceExtraInitializers = hasInstanceElementDecorators
+                ParseResult.Void initInstanceExtraInitializers = instanceExtraInitializersVar != null
                                 ? instanceExtraInitializersVar.emitWrite(factory.createSimpleArrayList())
                                 : ParseResult.empty();
-                ParseResult.Void initClassExtraInitializers = hasClassDecorators
+                ParseResult.Void initClassExtraInitializers = classExtraInitializersVar != null
                                 ? classExtraInitializersVar.emitWrite(factory.createSimpleArrayList())
                                 : ParseResult.empty();
                 ParseResult.Expr instanceFields = instanceFieldsVar.emitRead();
                 ParseResult.Expr staticElements = staticElementsVar.emitRead();
-                ParseResult.Expr staticExtraInitializers = hasStaticElementDecorators ? staticExtraInitializersVar.emitRead() : null;
-                ParseResult.Expr instanceExtraInitializers = hasInstanceElementDecorators ? instanceExtraInitializersVar.emitRead() : null;
-                ParseResult.Expr classExtraInitializers = hasClassDecorators ? classExtraInitializersVar.emitRead() : null;
+                ParseResult.Expr staticExtraInitializers = staticExtraInitializersVar != null ? staticExtraInitializersVar.emitRead() : null;
+                ParseResult.Expr instanceExtraInitializers = instanceExtraInitializersVar != null ? instanceExtraInitializersVar.emitRead() : null;
+                ParseResult.Expr classExtraInitializers = classExtraInitializersVar != null ? classExtraInitializersVar.emitRead() : null;
 
                 boolean hasDecorators = hasClassDecorators || hasStaticElementDecorators || hasInstanceElementDecorators;
-                VarRef metadataVar = hasDecorators ? environment.createTempVar("decoratorMetadata") : null;
-                ParseResult.Expr metadata = hasDecorators ? metadataVar.emitRead() : null;
-                ParseResult.Void initMetadata = hasDecorators
+                VarRef metadataVar = hasDecorators ? currentEnvironment().createTempVar("decoratorMetadata") : null;
+                ParseResult.Expr metadata = metadataVar != null ? metadataVar.emitRead() : null;
+                ParseResult.Void initMetadata = metadataVar != null
                                 ? metadataVar.emitWrite(factory.createDecoratorMetadata(classHeritage == null ? factory.createConstantNull() : ctorParent))
                                 : ParseResult.empty();
                 ParseResult.Expr classElements = transformClassElementDefinitionList(classNode, classNode.getClassElements(), classProto, classFunction,
@@ -4943,7 +4968,7 @@ public final class BytecodeTranslator extends com.oracle.js.parser.ir.visitor.Tr
                 ParseResult.Void setElements = classNode.hasInstanceFieldsOrAccessors()
                                 ? factory.createSetHiddenProperty(classFunction, JSFunction.CLASS_ELEMENTS_ID, instanceFields)
                                 : ParseResult.empty();
-                ParseResult.Expr instanceInitializers = hasInstanceElementDecorators
+                ParseResult.Expr instanceInitializers = instanceExtraInitializers != null
                                 ? factory.createSimpleArrayListToArray(instanceExtraInitializers)
                                 : factory.createConstant(ScriptArray.EMPTY_OBJECT_ARRAY);
                 ParseResult.Void setInitializersNode = factory.createSetHiddenProperty(classFunction, JSFunction.CLASS_INITIALIZERS_ID, instanceInitializers);
@@ -4957,7 +4982,7 @@ public final class BytecodeTranslator extends com.oracle.js.parser.ir.visitor.Tr
 
                 // internal constructor binding used for private brand checks.
                 var writeInternalConstructorBrand = classNode.hasPrivateMethods()
-                                ? environment.findLocalVar(ClassNode.PRIVATE_CONSTRUCTOR_BINDING_NAME).emitWrite(classFunction)
+                                ? currentEnvironment().findLocalVar(ClassNode.PRIVATE_CONSTRUCTOR_BINDING_NAME).emitWrite(classFunction)
                                 : ParseResult.empty();
 
                 ParseResult.Void initializeStaticElements = classNode.hasStaticElements()
@@ -4966,14 +4991,18 @@ public final class BytecodeTranslator extends com.oracle.js.parser.ir.visitor.Tr
                 ParseResult.Void setPrivateBrand = classNode.hasPrivateInstanceMethods()
                                 ? factory.createSetHiddenProperty(classFunction, JSFunction.PRIVATE_BRAND_ID, factory.createNewPrivateName(Strings.constant("Brand")))
                                 : ParseResult.empty();
-                ParseResult.Void applyClassDecorators = hasClassDecorators
-                                ? ctorVar.emitWrite(factory.createApplyClassDecorators(className, classFunction, classDecorators, classExtraInitializers, metadata))
-                                : ParseResult.empty();
-                ParseResult.Void defineMetadata = hasDecorators ? factory.createDefineDecoratorMetadata(classFunction, metadata) : ParseResult.empty();
-                ParseResult.Void runStaticExtraInitializers = hasStaticElementDecorators
+                ParseResult.Void applyClassDecorators;
+                if (classDecorators != null) {
+                    assert classExtraInitializers != null && metadata != null;
+                    applyClassDecorators = ctorVar.emitWrite(factory.createApplyClassDecorators(className, classFunction, classDecorators, classExtraInitializers, metadata));
+                } else {
+                    applyClassDecorators = ParseResult.empty();
+                }
+                ParseResult.Void defineMetadata = metadata != null ? factory.createDefineDecoratorMetadata(classFunction, metadata) : ParseResult.empty();
+                ParseResult.Void runStaticExtraInitializers = staticExtraInitializers != null
                                 ? factory.createRunInitializers(classFunction, staticExtraInitializers)
                                 : ParseResult.empty();
-                ParseResult.Void runClassExtraInitializers = hasClassDecorators
+                ParseResult.Void runClassExtraInitializers = classExtraInitializers != null
                                 ? factory.createRunInitializers(classFunction, classExtraInitializers)
                                 : ParseResult.empty();
                 ParseResult.Void setInferredClassName = inferredClassName == null ? ParseResult.empty() : factory.createNamedEvaluation(classFunction, inferredClassName);
@@ -4993,7 +5022,7 @@ public final class BytecodeTranslator extends com.oracle.js.parser.ir.visitor.Tr
         }
     }
 
-    private ParseResult.Expr[] transformClassDecorators(List<Expression> decorators) {
+    private ParseResult.Expr[] transformClassDecorators(@Nullable List<Expression> decorators) {
         if (decorators == null) {
             return EMPTY_EXPR_ARRAY;
         }
@@ -5007,7 +5036,7 @@ public final class BytecodeTranslator extends com.oracle.js.parser.ir.visitor.Tr
 
     private Environment newClassEnvironment(Scope scope) {
         assert scope.isClassHeadScope();
-        BlockEnvironment classEnv = new BlockEnvironment(environment, nodeFactory, context, scope);
+        BlockEnvironment classEnv = new BlockEnvironment(currentEnvironment(), nodeFactory, context, scope);
         classEnv.addFrameSlotsFromSymbols(scope.getSymbols());
         return classEnv;
     }
@@ -5015,11 +5044,11 @@ public final class BytecodeTranslator extends com.oracle.js.parser.ir.visitor.Tr
     private Environment newPrivateEnvironment(Scope scope) {
         assert scope.isClassBodyScope();
         if (scope.hasPrivateNames()) {
-            PrivateEnvironment privateEnv = new PrivateEnvironment(environment, nodeFactory, context, scope);
+            PrivateEnvironment privateEnv = new PrivateEnvironment(currentEnvironment(), nodeFactory, context, scope);
             privateEnv.addFrameSlotsFromSymbols(scope.getSymbols());
             return privateEnv;
         }
-        return environment;
+        return currentEnvironment();
     }
 
     @Override
@@ -5114,16 +5143,16 @@ public final class BytecodeTranslator extends com.oracle.js.parser.ir.visitor.Tr
 
     private InternalSlotId makeUniqueTempVarNameForStatement(String prefix, int lineNumber) {
         InternalSlotId name = factory.createInternalSlotId(prefix, lineNumber);
-        assert !environment.hasLocalVar(name);
+        assert !currentEnvironment().hasLocalVar(name);
         return name;
     }
 
     private final class EnvironmentCloseable implements AutoCloseable {
-        private final Environment prevEnv = environment;
-        private final Environment newEnv;
+        private final @Nullable Environment prevEnv = environment;
+        private final @Nullable Environment newEnv;
         private int wrappedInBlockScopeNode;
 
-        EnvironmentCloseable(Environment newEnv) {
+        EnvironmentCloseable(@Nullable Environment newEnv) {
             this.newEnv = newEnv;
             environment = newEnv;
         }
@@ -5147,7 +5176,7 @@ public final class BytecodeTranslator extends com.oracle.js.parser.ir.visitor.Tr
                     JSFrameSlot[] bytecodeSlots = blockEnv.getBytecodeSlots();
                     if (blockEnv.hasScopeFrame()) {
                         FrameDescriptor blockFrameDescriptor = finalizeBlockFrameDescriptor(blockEnv);
-                        return factory.createBlockScope(block, blockEnv.getCurrentBlockScopeSlot(), blockFrameDescriptor, blockEnv.getParentSlot(), blockEnv.isFunctionBlock(),
+                        return factory.createBlockScope(block, Objects.requireNonNull(blockEnv.getCurrentBlockScopeSlot()), blockFrameDescriptor, Objects.requireNonNull(blockEnv.getParentSlot()), blockEnv.isFunctionBlock(),
                                         blockEnv.capturesFunctionFrame(), blockEnv.getScopeLevel() > 1, bytecodeSlots);
                     } else if (bytecodeSlots.length != 0 && !blockEnv.isFunctionBlock()) {
                         return factory.createVirtualBlockScope(block, bytecodeSlots);

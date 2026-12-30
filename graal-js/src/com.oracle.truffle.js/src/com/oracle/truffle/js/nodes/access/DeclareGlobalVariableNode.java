@@ -42,6 +42,8 @@ package com.oracle.truffle.js.nodes.access;
 
 import java.util.Set;
 
+import org.jspecify.annotations.Nullable;
+
 import com.oracle.truffle.api.CompilerDirectives;
 import com.oracle.truffle.api.dsl.Cached;
 import com.oracle.truffle.api.dsl.Fallback;
@@ -62,7 +64,7 @@ import com.oracle.truffle.js.runtime.objects.Undefined;
 
 public abstract class DeclareGlobalVariableNode extends DeclareGlobalNode {
     private final boolean configurable;
-    @Child private HasPropertyCacheNode hasOwnPropertyNode;
+    @Child private @Nullable HasPropertyCacheNode hasOwnPropertyNode;
     @Child private IsExtensibleNode isExtensibleNode = IsExtensibleNode.create();
 
     protected DeclareGlobalVariableNode(TruffleString varName, boolean configurable) {
@@ -97,6 +99,7 @@ public abstract class DeclareGlobalVariableNode extends DeclareGlobalNode {
 
     @Override
     public final void executeVoid(JSContext context, JSRealm realm) {
+        assert hasOwnPropertyNode != null;
         JSDynamicObject globalObject = realm.getGlobalObject();
         if (!hasOwnPropertyNode.hasProperty(globalObject)) {
             assert JSObject.isExtensible(globalObject);

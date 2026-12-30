@@ -43,6 +43,8 @@ package com.oracle.truffle.js.nodes.control;
 import java.util.ArrayList;
 import java.util.List;
 
+import org.jspecify.annotations.Nullable;
+
 import com.oracle.truffle.api.CallTarget;
 import com.oracle.truffle.api.CompilerDirectives;
 import com.oracle.truffle.api.CompilerDirectives.TruffleBoundary;
@@ -100,15 +102,19 @@ import com.oracle.truffle.js.runtime.objects.Undefined;
 public abstract class AbstractAwaitNode extends JavaScriptNode implements ResumableNode, SuspendNode {
 
     protected final int stateSlot;
-    @Child protected JavaScriptNode expression;
-    @Child protected JSReadFrameSlotNode readAsyncResultNode;
-    @Child protected JSReadFrameSlotNode readAsyncContextNode;
-    @Child private NewPromiseCapabilityNode newPromiseCapabilityNode;
+    @Child protected @Nullable JavaScriptNode expression;
+    @Child protected @Nullable JSReadFrameSlotNode readAsyncResultNode;
+    @Child protected @Nullable JSReadFrameSlotNode readAsyncContextNode;
+    @Child private @Nullable NewPromiseCapabilityNode newPromiseCapabilityNode;
     @Child private PerformPromiseThenNode performPromiseThenNode;
-    @Child private PromiseResolveNode promiseResolveNode;
-    @Child private JSFunctionCallNode callPromiseResolveNode;
-    private volatile JSFunctionData fulfilledAwaitJobData;
-    private volatile TruffleWeakReference<JSFunctionObject> fulfilledAwaitJob;
+    @Child private @Nullable PromiseResolveNode promiseResolveNode;
+    @Child private @Nullable JSFunctionCallNode callPromiseResolveNode;
+    // The weakly held job cache may change between executions.
+    @SuppressWarnings("TruffleMutableNodeField")
+    private volatile @Nullable JSFunctionData fulfilledAwaitJobData;
+    // The weakly held job cache may change between executions.
+    @SuppressWarnings("TruffleMutableNodeField")
+    private volatile @Nullable TruffleWeakReference<JSFunctionObject> fulfilledAwaitJob;
     private final boolean captureAsyncCallNode;
     protected final JSContext context;
     private final ConditionProfile asyncTypeProf = ConditionProfile.create();
@@ -121,7 +127,7 @@ public abstract class AbstractAwaitNode extends JavaScriptNode implements Resuma
     public static final HiddenKey ASYNC_GENERATOR = new HiddenKey("AsyncGenerator");
     public static final HiddenKey ASYNC_CALL_NODE = new HiddenKey("AsyncCallNode");
 
-    protected AbstractAwaitNode(JSContext context, int stateSlot, JavaScriptNode expression, JSReadFrameSlotNode readAsyncContextNode, JSReadFrameSlotNode readAsyncResultNode) {
+    protected AbstractAwaitNode(JSContext context, int stateSlot, @Nullable JavaScriptNode expression, @Nullable JSReadFrameSlotNode readAsyncContextNode, @Nullable JSReadFrameSlotNode readAsyncResultNode) {
         this.stateSlot = stateSlot;
         this.context = context;
         this.expression = expression;
@@ -146,13 +152,28 @@ public abstract class AbstractAwaitNode extends JavaScriptNode implements Resuma
         return super.hasTag(tag);
     }
 
+    protected final JSReadFrameSlotNode getAsyncContextNode() {
+        assert readAsyncContextNode != null;
+        return readAsyncContextNode;
+    }
+
+    protected final JSReadFrameSlotNode getAsyncResultNode() {
+        assert readAsyncResultNode != null;
+        return readAsyncResultNode;
+    }
+
+    protected final JavaScriptNode getAwaitExpression() {
+        assert expression != null;
+        return expression;
+    }
+
     protected final Object suspendAwait(VirtualFrame frame, Object value) {
-        Object[] initialState = (Object[]) readAsyncContextNode.execute(frame);
+        Object[] initialState = (Object[]) getAsyncContextNode().execute(frame);
         prepareAwait(frame, initialState, value);
         throw YieldException.AWAIT_NULL; // value is ignored
     }
 
-    protected final Object prepareAwait(VirtualFrame frame, Object[] initialState, Object value) {
+    protected final Object prepareAwait(@Nullable VirtualFrame frame, Object[] initialState, Object value) {
         CallTarget resumeTarget = (CallTarget) initialState[AsyncRootNode.CALL_TARGET_INDEX];
         Object generatorOrCapability = initialState[AsyncRootNode.GENERATOR_OBJECT_OR_PROMISE_CAPABILITY_INDEX];
         MaterializedFrame asyncContext = (MaterializedFrame) initialState[AsyncRootNode.ASYNC_FRAME_INDEX];
@@ -173,6 +194,7 @@ public abstract class AbstractAwaitNode extends JavaScriptNode implements Resuma
         if (ordinaryAwait && JSPromise.isFulfilled(promise) && context.canEnqueueFulfilledAwait(getRealm())) {
             // The reaction can never be observed on a settled promise. Keep one job in the FIFO,
             // but give each await site its own resume dispatch instead of sharing a target cache.
+            assert promise.getPromiseResult() != null;
             context.enqueueFulfilledAwait(getRealm(), getFulfilledAwaitJob(), resumeTarget, asyncContext, (PromiseCapabilityRecord) generatorOrCapability, promise.getPromiseResult());
             promise.setIsHandled(true);
         } else {
@@ -216,6 +238,7 @@ public abstract class AbstractAwaitNode extends JavaScriptNode implements Resuma
                 }
             });
         }
+        assert fulfilledAwaitJobData != null;
         JSFunctionObject job = JSFunction.create(realm, fulfilledAwaitJobData);
         fulfilledAwaitJob = new TruffleWeakReference<>(job);
         return job;
@@ -261,16 +284,18 @@ public abstract class AbstractAwaitNode extends JavaScriptNode implements Resuma
 
     private JSPromiseObject promiseResolve(Object value) {
         if (context.usePromiseResolve()) {
+            assert promiseResolveNode != null;
             return (JSPromiseObject) promiseResolveNode.execute(getRealm().getPromiseConstructor(), value);
         } else {
             PromiseCapabilityRecord promiseCapability = newPromiseCapability();
             Object resolve = promiseCapability.getResolve();
+            assert callPromiseResolveNode != null;
             callPromiseResolveNode.executeCall(JSArguments.createOneArg(Undefined.instance, resolve, value));
             return (JSPromiseObject) promiseCapability.getPromise();
         }
     }
 
-    private PromiseCapabilityRecord newThrowawayCapability() {
+    private @Nullable PromiseCapabilityRecord newThrowawayCapability() {
         if (context.getEcmaScriptVersion() >= JSConfig.ECMAScript2019 && !context.hasPromiseHook()) {
             return null;
         }
@@ -286,7 +311,7 @@ public abstract class AbstractAwaitNode extends JavaScriptNode implements Resuma
     }
 
     protected final Completion resumeAwaitCompletion(VirtualFrame frame) {
-        Object result = readAsyncResultNode.execute(frame);
+        Object result = getAsyncResultNode().execute(frame);
         Completion completion = result instanceof Completion c ? c : Completion.forNormal(result);
         echoInput(frame, completion.getValue());
         return completion;
@@ -294,7 +319,7 @@ public abstract class AbstractAwaitNode extends JavaScriptNode implements Resuma
 
     protected final Object resumeAwait(VirtualFrame frame) {
         // Async generators and modules still provide records for normal completions.
-        Object result = readAsyncResultNode.execute(frame);
+        Object result = getAsyncResultNode().execute(frame);
         if (result instanceof Completion completion) {
             Object value = completion.getValue();
             echoInput(frame, value);
@@ -318,13 +343,14 @@ public abstract class AbstractAwaitNode extends JavaScriptNode implements Resuma
 
     // These are call-only functions. Their lexical-this slot can hold the continuation
     // without additional per-handler property storage.
-    public record AwaitState(CallTarget target, MaterializedFrame frame, Object generator, Node callNode, JSFunctionObject job) {
+    public record AwaitState(CallTarget target, MaterializedFrame frame, Object generator, @Nullable Node callNode, @Nullable JSFunctionObject job) {
         /**
          * Only ordinary awaits registered without async context or embedder data can occupy
          * the pending promise slots. Materialize the requested side in its original realm.
          */
         @TruffleBoundary
         public PromiseReactionRecord materializeReaction(boolean fulfill) {
+            assert job != null;
             JSRealm realm = job.getRealm();
             JSContext context = realm.getContext();
             JSFunctionObject callback = fulfill ? createAwaitFulfilledFunction(context, realm, this) : createAwaitRejectedFunction(context, realm, this);
@@ -332,7 +358,7 @@ public abstract class AbstractAwaitNode extends JavaScriptNode implements Resuma
         }
 
         public void enqueueFulfilled(JSRealm realm, Object value) {
-            assert job.getRealm() == realm;
+            assert job != null && job.getRealm() == realm;
             realm.getContext().enqueueFulfilledAwait(realm, job, target, frame, (PromiseCapabilityRecord) generator, value);
         }
     }
@@ -341,7 +367,7 @@ public abstract class AbstractAwaitNode extends JavaScriptNode implements Resuma
      * A pending promise keeps its handlers for rejection, async stacks and host routing. Once it
      * fulfills on the ordinary queue, it can use the same job as an already fulfilled await.
      */
-    public static boolean tryEnqueueFulfilledAwait(JSRealm realm, Object callback, Object value) {
+    public static boolean tryEnqueueFulfilledAwait(JSRealm realm, @Nullable Object callback, Object value) {
         if (callback instanceof JSFunctionObject function && function.getLexicalThis() instanceof AwaitState state && state.job() != null && function.getRealm() == realm) {
             JSContext context = realm.getContext();
             if (JSFunction.getFunctionData(function) == context.getOrCreateBuiltinFunctionData(JSContext.BuiltinFunctionKey.AwaitFulfilled, AbstractAwaitNode::createAwaitFulfilledImpl)) {
@@ -445,7 +471,7 @@ public abstract class AbstractAwaitNode extends JavaScriptNode implements Resuma
     }
 
     @SuppressWarnings("unused")
-    protected void echoInput(VirtualFrame frame, Object value) {
+    protected void echoInput(@Nullable VirtualFrame frame, Object value) {
     }
 
     public static List<TruffleStackTraceElement> findAsyncStackFramesFromPromise(JSDynamicObject promise) {

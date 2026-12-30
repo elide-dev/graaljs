@@ -40,6 +40,8 @@
  */
 package com.oracle.truffle.js.parser.env;
 
+import org.jspecify.annotations.Nullable;
+
 import com.oracle.js.parser.ir.Scope;
 import com.oracle.js.parser.ir.Symbol;
 import com.oracle.truffle.api.frame.FrameSlotKind;
@@ -62,7 +64,7 @@ public final class PrivateEnvironment extends DerivedEnvironment {
     }
 
     @Override
-    public JSFrameSlot findBlockFrameSlot(Object name) {
+    public @Nullable JSFrameSlot findBlockFrameSlot(Object name) {
         JSFrameSlot slot = getBlockFrameDescriptor().findFrameSlot(JSFrameDescriptor.scopedIdentifier(name, scope));
         if (slot != null && JSFrameUtil.isPrivateName(slot)) {
             // Only private names are visible in this environment.

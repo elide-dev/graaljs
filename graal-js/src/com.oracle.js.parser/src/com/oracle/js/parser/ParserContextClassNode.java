@@ -44,6 +44,7 @@ import java.util.Iterator;
 
 import org.graalvm.collections.EconomicMap;
 import org.graalvm.collections.MapCursor;
+import org.jspecify.annotations.Nullable;
 
 import com.oracle.js.parser.ir.IdentNode;
 import com.oracle.js.parser.ir.Scope;
@@ -54,7 +55,7 @@ import com.oracle.js.parser.ir.Scope;
 class ParserContextClassNode extends ParserContextBaseNode implements ParserContextScopableNode {
 
     private Scope scope;
-    protected EconomicMap<String, IdentNode> unresolvedPrivateIdentifiers;
+    protected @Nullable EconomicMap<String, IdentNode> unresolvedPrivateIdentifiers;
 
     /**
      * Constructs a ParserContextClassNode.
@@ -95,7 +96,7 @@ class ParserContextClassNode extends ParserContextBaseNode implements ParserCont
         }
     }
 
-    IdentNode verifyAllPrivateIdentifiersValid(ParserContext lc) {
+    @Nullable IdentNode verifyAllPrivateIdentifiersValid(ParserContext lc) {
         if (unresolvedPrivateIdentifiers != null) {
             MapCursor<String, IdentNode> entries = unresolvedPrivateIdentifiers.getEntries();
             next: while (entries.advance()) {

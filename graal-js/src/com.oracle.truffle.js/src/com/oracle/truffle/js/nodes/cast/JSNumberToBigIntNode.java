@@ -40,6 +40,8 @@
  */
 package com.oracle.truffle.js.nodes.cast;
 
+import org.jspecify.annotations.Nullable;
+
 import com.oracle.truffle.api.CompilerDirectives;
 import com.oracle.truffle.api.CompilerDirectives.TruffleBoundary;
 import com.oracle.truffle.api.dsl.Fallback;
@@ -101,7 +103,7 @@ public abstract class JSNumberToBigIntNode extends JavaScriptBaseNode {
     }
 
     @Fallback
-    protected static BigInt doOtherType(@SuppressWarnings("unused") Object value) {
+    protected static @Nullable BigInt doOtherType(@SuppressWarnings("unused") Object value) {
         return null;
     }
 }

@@ -40,6 +40,8 @@
  */
 package com.oracle.truffle.js.runtime.builtins.temporal;
 
+import org.jspecify.annotations.Nullable;
+
 import com.oracle.truffle.api.strings.TruffleString;
 
 /**
@@ -54,22 +56,22 @@ public final class JSTemporalParserRecord {
     private final long hour;
     private final long minute;
     private final long second;
-    private final TruffleString fraction;
+    private final @Nullable TruffleString fraction;
 
-    private final TruffleString calendar;
-    private final TruffleString timeZoneIANAName;
-    private final TruffleString timeZoneUTCOffsetName;
-    private final TruffleString timeZoneNumericUTCOffset;
+    private final @Nullable TruffleString calendar;
+    private final @Nullable TruffleString timeZoneIANAName;
+    private final @Nullable TruffleString timeZoneUTCOffsetName;
+    private final @Nullable TruffleString timeZoneNumericUTCOffset;
 
-    private final TruffleString offsetSign;
+    private final @Nullable TruffleString offsetSign;
     private final long offsetHour;
     private final long offsetMinute;
     private final long offsetSecond;
-    private final TruffleString offsetFraction;
+    private final @Nullable TruffleString offsetFraction;
 
-    public JSTemporalParserRecord(boolean z, long year, long month, long day, long hour, long minute, long second, TruffleString fraction, TruffleString offsetSign, long offsetHour,
-                    long offsetMinute, long offsetSecond, TruffleString offsetFraction, TruffleString timeZoneIANAName, TruffleString timeZoneUTCOffsetName, TruffleString calendar,
-                    TruffleString timeZoneNumericUTCOffset) {
+    public JSTemporalParserRecord(boolean z, long year, long month, long day, long hour, long minute, long second, @Nullable TruffleString fraction, @Nullable TruffleString offsetSign, long offsetHour,
+                    long offsetMinute, long offsetSecond, @Nullable TruffleString offsetFraction, @Nullable TruffleString timeZoneIANAName, @Nullable TruffleString timeZoneUTCOffsetName, @Nullable TruffleString calendar,
+                    @Nullable TruffleString timeZoneNumericUTCOffset) {
         this.z = z;
 
         this.year = year;
@@ -96,7 +98,7 @@ public final class JSTemporalParserRecord {
         return z;
     }
 
-    public TruffleString getOffsetSign() {
+    public @Nullable TruffleString getOffsetSign() {
         return offsetSign;
     }
 
@@ -112,19 +114,19 @@ public final class JSTemporalParserRecord {
         return second;
     }
 
-    public TruffleString getFraction() {
+    public @Nullable TruffleString getFraction() {
         return fraction;
     }
 
-    public TruffleString getTimeZoneIANAName() {
+    public @Nullable TruffleString getTimeZoneIANAName() {
         return timeZoneIANAName;
     }
 
-    public TruffleString getTimeZoneUTCOffsetName() {
+    public @Nullable TruffleString getTimeZoneUTCOffsetName() {
         return timeZoneUTCOffsetName;
     }
 
-    public TruffleString getTimeZoneAnnotation() {
+    public @Nullable TruffleString getTimeZoneAnnotation() {
         if (timeZoneIANAName != null) {
             return timeZoneIANAName;
         }
@@ -146,7 +148,7 @@ public final class JSTemporalParserRecord {
         return day;
     }
 
-    public TruffleString getCalendar() {
+    public @Nullable TruffleString getCalendar() {
         return calendar;
     }
 
@@ -174,11 +176,11 @@ public final class JSTemporalParserRecord {
         return (offsetSecond != Long.MIN_VALUE);
     }
 
-    public TruffleString getOffsetFraction() {
+    public @Nullable TruffleString getOffsetFraction() {
         return offsetFraction;
     }
 
-    public TruffleString getTimeZoneNumericUTCOffset() {
+    public @Nullable TruffleString getTimeZoneNumericUTCOffset() {
         return timeZoneNumericUTCOffset;
     }
 

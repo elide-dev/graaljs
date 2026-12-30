@@ -42,6 +42,8 @@ package com.oracle.truffle.js.nodes.access;
 
 import java.util.Set;
 
+import org.jspecify.annotations.Nullable;
+
 import com.oracle.truffle.api.CompilerDirectives.TruffleBoundary;
 import com.oracle.truffle.api.dsl.Bind;
 import com.oracle.truffle.api.dsl.Cached;
@@ -84,7 +86,7 @@ public abstract class PrivateFieldSetNode extends JavaScriptNode {
     }
 
     @NeverDefault
-    public static PrivateFieldSetNode create(JavaScriptNode targetNode, JavaScriptNode keyNode, JavaScriptNode valueNode, JavaScriptNode brandNode, JSContext context, TruffleString keyName) {
+    public static PrivateFieldSetNode create(@Nullable JavaScriptNode targetNode, @Nullable JavaScriptNode keyNode, @Nullable JavaScriptNode valueNode, @Nullable JavaScriptNode brandNode, JSContext context, TruffleString keyName) {
         return PrivateFieldSetNodeGen.create(targetNode, keyNode, valueNode, brandNode, context, keyName);
     }
 
@@ -126,7 +128,7 @@ public abstract class PrivateFieldSetNode extends JavaScriptNode {
         super.executeVoid(frame);
     }
 
-    public abstract Object executeEvaluated(Object target, Object key, Object value, Object brand);
+    public abstract Object executeEvaluated(Object target, Object key, Object value, @Nullable Object brand);
 
     @SuppressWarnings("truffle-static-method")
     @Specialization
@@ -145,14 +147,15 @@ public abstract class PrivateFieldSetNode extends JavaScriptNode {
     Object doAccessor(JSObject target, Accessor accessor, Object value, Object brand,
                     @Cached PrivateBrandCheckNode brandCheck,
                     @Cached("createCall()") JSFunctionCallNode callNode,
-                    @Cached @Shared InlinedBranchProfile errorBranch) {
+                    @Cached @Shared InlinedBranchProfile errorBranch,
+                    @Bind Node profileTarget) {
         if (brandCheck.executeEvaluated(target, brand) == Undefined.instance) {
-            errorBranch.enter(this);
+            errorBranch.enter(profileTarget);
             return missing(target, accessor, value, brand);
         }
         Object setter = accessor.getSetter();
         if (setter == Undefined.instance) {
-            errorBranch.enter(this);
+            errorBranch.enter(profileTarget);
             throw Errors.createTypeErrorCannotSetAccessorProperty(keyName, target, this);
         }
         callNode.executeCall(JSArguments.createOneArg(target, setter, value));

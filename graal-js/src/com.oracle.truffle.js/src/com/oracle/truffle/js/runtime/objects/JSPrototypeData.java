@@ -44,6 +44,8 @@ import java.lang.invoke.MethodHandles;
 import java.lang.invoke.VarHandle;
 import java.util.Arrays;
 
+import org.jspecify.annotations.Nullable;
+
 import com.oracle.truffle.api.CompilerAsserts;
 import com.oracle.truffle.api.object.Shape;
 import com.oracle.truffle.js.runtime.Errors;
@@ -71,7 +73,7 @@ public final class JSPrototypeData {
     public JSPrototypeData() {
     }
 
-    private static Shape lookupShapeByType(Shape[] shapes, JSClass jsclass) {
+    private static @Nullable Shape lookupShapeByType(Shape[] shapes, JSClass jsclass) {
         for (Shape shape : shapes) {
             if (JSShape.getJSClassNoCast(shape) == jsclass) {
                 return shape;
@@ -80,7 +82,7 @@ public final class JSPrototypeData {
         return null;
     }
 
-    public Shape getProtoChildTree(JSClass jsclass) {
+    public @Nullable Shape getProtoChildTree(JSClass jsclass) {
         return lookupShapeByType(getProtoChildTrees(), jsclass);
     }
 

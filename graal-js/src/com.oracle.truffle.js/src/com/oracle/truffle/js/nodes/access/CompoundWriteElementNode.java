@@ -42,6 +42,8 @@ package com.oracle.truffle.js.nodes.access;
 
 import java.util.Set;
 
+import org.jspecify.annotations.Nullable;
+
 import com.oracle.truffle.api.CompilerDirectives;
 import com.oracle.truffle.api.frame.VirtualFrame;
 import com.oracle.truffle.api.instrumentation.Tag;
@@ -53,21 +55,21 @@ import com.oracle.truffle.js.runtime.JSContext;
 import com.oracle.truffle.js.runtime.JSException;
 
 public class CompoundWriteElementNode extends WriteElementNode {
-    @Child private JSWriteFrameSlotNode writeIndexNode;
+    @Child private @Nullable JSWriteFrameSlotNode writeIndexNode;
     @Child private RequireObjectCoercibleNode requireObjectCoercibleNode;
-    @Child private ToArrayIndexNode toArrayIndexNode;
+    @Child private @Nullable ToArrayIndexNode toArrayIndexNode;
 
-    public static CompoundWriteElementNode create(JavaScriptNode targetNode, JavaScriptNode indexNode, JavaScriptNode valueNode, JSWriteFrameSlotNode writeIndexNode, JSContext context,
+    public static CompoundWriteElementNode create(@Nullable JavaScriptNode targetNode, @Nullable JavaScriptNode indexNode, @Nullable JavaScriptNode valueNode, @Nullable JSWriteFrameSlotNode writeIndexNode, JSContext context,
                     boolean isStrict) {
         return create(targetNode, indexNode, valueNode, writeIndexNode, context, isStrict, false);
     }
 
-    private static CompoundWriteElementNode create(JavaScriptNode targetNode, JavaScriptNode indexNode, JavaScriptNode valueNode, JSWriteFrameSlotNode writeIndexNode, JSContext context,
+    private static CompoundWriteElementNode create(@Nullable JavaScriptNode targetNode, @Nullable JavaScriptNode indexNode, @Nullable JavaScriptNode valueNode, @Nullable JSWriteFrameSlotNode writeIndexNode, JSContext context,
                     boolean isStrict, boolean writeOwn) {
         return new CompoundWriteElementNode(targetNode, indexNode, valueNode, writeIndexNode, context, isStrict, writeOwn);
     }
 
-    protected CompoundWriteElementNode(JavaScriptNode targetNode, JavaScriptNode indexNode, JavaScriptNode valueNode, JSWriteFrameSlotNode writeIndexNode, JSContext context, boolean isStrict,
+    protected CompoundWriteElementNode(@Nullable JavaScriptNode targetNode, @Nullable JavaScriptNode indexNode, @Nullable JavaScriptNode valueNode, @Nullable JSWriteFrameSlotNode writeIndexNode, JSContext context, boolean isStrict,
                     boolean writeOwn) {
         super(targetNode, indexNode, valueNode, context, isStrict, writeOwn, false);
         this.writeIndexNode = writeIndexNode;
@@ -157,15 +159,15 @@ public class CompoundWriteElementNode extends WriteElementNode {
 
     @Override
     protected JavaScriptNode copyUninitialized(Set<Class<? extends Tag>> materializedTags) {
-        return create(cloneUninitialized(targetNode, materializedTags),
-                        cloneUninitialized(indexNode, materializedTags),
-                        cloneUninitialized(valueNode, materializedTags),
+        return create(cloneUninitializedOptional(targetNode, materializedTags),
+                        cloneUninitializedOptional(indexNode, materializedTags),
+                        cloneUninitializedOptional(valueNode, materializedTags),
                         cloneUninitialized(writeIndexNode, materializedTags),
                         getContext(), isStrict(), writeOwn());
     }
 
     @Override
-    protected WriteElementNode createMaterialized(JavaScriptNode newTarget, JavaScriptNode newIndex, JavaScriptNode newValue) {
+    protected WriteElementNode createMaterialized(@Nullable JavaScriptNode newTarget, @Nullable JavaScriptNode newIndex, @Nullable JavaScriptNode newValue) {
         return CompoundWriteElementNode.create(newTarget, newIndex, newValue, writeIndexNode, getContext(), isStrict(), writeOwn());
     }
 }

@@ -42,6 +42,8 @@ package com.oracle.truffle.trufflenode.node;
 
 import java.nio.ByteBuffer;
 
+import org.jspecify.annotations.Nullable;
+
 import com.oracle.truffle.api.dsl.Cached;
 import com.oracle.truffle.api.dsl.GenerateInline;
 import com.oracle.truffle.api.dsl.ImportStatic;
@@ -74,22 +76,28 @@ public abstract class ArrayBufferGetContentsNode extends JavaScriptBaseNode {
         return ArrayBufferGetContentsNodeGen.create();
     }
 
-    public abstract ByteBuffer execute(Node node, Object buffer);
+    public abstract ByteBuffer execute(@Nullable Node node, Object buffer);
 
     @Specialization(limit = "InteropLibraryLimit")
     protected static ByteBuffer doInteropBuffer(Node node, Object buffer,
                     @CachedLibrary("buffer") InteropLibrary interop,
                     @Cached InlinedBranchProfile errorBranch) {
         try {
-            final int bufferSize = (int) interop.getBufferSize(buffer);
+            long size = interop.getBufferSize(buffer);
+            if (size < 0 || size > Integer.MAX_VALUE) {
+                errorBranch.enter(node);
+                throw Errors.createRangeErrorInvalidBufferOffset();
+            }
+            final int bufferSize = (int) size;
             final int copyBufferSize = Math.min(bufferSize, BULK_COPY_MAX_BUFFER_SIZE);
             ByteBuffer byteBuffer = DirectByteBufferHelper.allocateDirect(bufferSize);
             byte[] copyBuffer = new byte[copyBufferSize];
-            for (int i = 0; i < bufferSize; i += copyBufferSize) {
+            for (int i = 0; i < bufferSize;) {
                 int remaining = bufferSize - i;
                 int copyLength = Math.min(copyBufferSize, remaining);
                 interop.readBuffer(buffer, i, copyBuffer, 0, copyLength);
                 Boundaries.byteBufferPutArray(byteBuffer, i, copyBuffer, 0, copyLength);
+                i += copyLength;
             }
             LoopNode.reportLoopCount(node, bufferSize);
             return byteBuffer;

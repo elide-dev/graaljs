@@ -49,6 +49,7 @@ import static org.junit.Assert.fail;
 
 import java.io.File;
 import java.nio.file.Files;
+import java.util.Objects;
 
 import org.graalvm.polyglot.Context;
 import org.graalvm.polyglot.PolyglotAccess;
@@ -57,6 +58,7 @@ import org.graalvm.polyglot.Source;
 import org.graalvm.polyglot.Value;
 import org.graalvm.polyglot.io.IOAccess;
 import org.graalvm.polyglot.proxy.ProxyExecutable;
+import org.jspecify.annotations.Nullable;
 import org.junit.Test;
 
 import com.oracle.truffle.api.CallTarget;
@@ -80,11 +82,11 @@ public class PolyglotBuiltinTest extends JSTest {
         return test(sourceCode, failedMessage, true, null);
     }
 
-    private static String test(String sourceCode, String failedMessage, boolean allowAllAccess, Object arg) {
+    private static String test(String sourceCode, @Nullable String failedMessage, boolean allowAllAccess, @Nullable Object arg) {
         return test(sourceCode, failedMessage, allowAllAccess, arg, false);
     }
 
-    private static String test(String sourceCode, String failedMessage, boolean allowAllAccess, Object arg, boolean nashornCompat) {
+    private static String test(String sourceCode, @Nullable String failedMessage, boolean allowAllAccess, @Nullable Object arg, boolean nashornCompat) {
         try (Context context = JSTest.newContextBuilder().allowAllAccess(allowAllAccess).option(JSContextOptions.DEBUG_BUILTIN_NAME, "true").option(
                         JSContextOptions.NASHORN_COMPATIBILITY_MODE_NAME,
                         String.valueOf(nashornCompat)).build()) {
@@ -97,7 +99,7 @@ public class PolyglotBuiltinTest extends JSTest {
             return result.asString();
         } catch (Exception ex) {
             assertNotNull(failedMessage);
-            assertTrue(ex.getMessage().contains(failedMessage));
+            assertTrue(Objects.requireNonNull(ex.getMessage()).contains(failedMessage));
             return "FAILED_AS_EXPECTED";
         }
     }

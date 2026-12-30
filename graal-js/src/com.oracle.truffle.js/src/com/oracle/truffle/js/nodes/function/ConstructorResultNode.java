@@ -42,11 +42,13 @@ package com.oracle.truffle.js.nodes.function;
 
 import java.util.Set;
 
+import com.oracle.truffle.api.dsl.Bind;
 import com.oracle.truffle.api.dsl.Cached;
 import com.oracle.truffle.api.dsl.Executed;
 import com.oracle.truffle.api.dsl.Specialization;
 import com.oracle.truffle.api.frame.VirtualFrame;
 import com.oracle.truffle.api.instrumentation.Tag;
+import com.oracle.truffle.api.nodes.Node;
 import com.oracle.truffle.api.profiles.InlinedConditionProfile;
 import com.oracle.truffle.js.nodes.JavaScriptNode;
 import com.oracle.truffle.js.nodes.access.IsObjectNode;
@@ -76,13 +78,14 @@ public abstract class ConstructorResultNode extends JavaScriptNode {
     protected final Object constructorBodyReturnValue(VirtualFrame frame, Object result,
                     @Cached IsObjectNode isObjectNode,
                     @Cached InlinedConditionProfile isObject,
-                    @Cached InlinedConditionProfile isNotUndefined) {
-        if (isObject.profile(this, isObjectNode.executeBoolean(result))) {
+                    @Cached InlinedConditionProfile isNotUndefined,
+                    @Bind Node profileTarget) {
+        if (isObject.profile(profileTarget, isObjectNode.executeBoolean(result))) {
             return result;
         }
 
         // If [[ConstructorKind]] == "base" or result is undefined return this, otherwise throw
-        if (derived && isNotUndefined.profile(this, result != Undefined.instance)) {
+        if (derived && isNotUndefined.profile(profileTarget, result != Undefined.instance)) {
             // Constructor result is not as expected, i.e. neither object nor undefined.
             // By returning null, we let the caller know that it should throw a TypeError.
             // The TypeError needs to be of the caller realm, so we do not throw it here.

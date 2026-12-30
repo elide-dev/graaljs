@@ -43,6 +43,7 @@ package com.oracle.js.parser;
 import java.util.ArrayList;
 import java.util.LinkedHashSet;
 import java.util.List;
+import java.util.Objects;
 import java.util.Set;
 
 import com.oracle.truffle.api.strings.TruffleString;
@@ -123,8 +124,9 @@ class ParserContextModuleNode extends ParserContextBaseNode {
     public void addLocalExportEntry(long exportToken, ExportEntry exportEntry) {
         localExportEntries.add(exportEntry);
         addExportedName(exportToken, exportEntry);
-        if (!moduleScope.hasSymbol(exportEntry.getLocalName().toJavaStringUncached())) {
-            throw parser.error(AbstractParser.message(MSG_EXPORT_NOT_DEFINED, exportEntry.getLocalName().toJavaStringUncached()), exportToken);
+        String localName = Objects.requireNonNull(exportEntry.getLocalName()).toJavaStringUncached();
+        if (!moduleScope.hasSymbol(localName)) {
+            throw parser.error(AbstractParser.message(MSG_EXPORT_NOT_DEFINED, localName), exportToken);
         }
     }
 
@@ -138,8 +140,9 @@ class ParserContextModuleNode extends ParserContextBaseNode {
     }
 
     private void addExportedName(long exportToken, ExportEntry exportEntry) {
-        if (!exportedNames.add(exportEntry.getExportName().toJavaStringUncached())) {
-            throw parser.error(AbstractParser.message(MSG_DUPLICATE_EXPORT, exportEntry.getExportName().toJavaStringUncached()), exportToken);
+        String exportName = Objects.requireNonNull(exportEntry.getExportName()).toJavaStringUncached();
+        if (!exportedNames.add(exportName)) {
+            throw parser.error(AbstractParser.message(MSG_DUPLICATE_EXPORT, exportName), exportToken);
         }
     }
 
@@ -160,12 +163,9 @@ class ParserContextModuleNode extends ParserContextBaseNode {
                         ImportEntry ie = importedLocalNames.get(localName.toJavaStringUncached());
                         if (ie == null) {
                             addLocalExportEntry(exportToken, ee);
-                        } else if (ie.getImportName().equals(Module.STAR_NAME)) {
-                            // This is a re-export of an imported module namespace object.
-                            addIndirectExportEntry(exportToken, ExportEntry.exportIndirect(ee.getExportName(), ie.getModuleRequest(), ie.getImportName()));
                         } else {
-                            // This is a re-export of a single name.
-                            addIndirectExportEntry(exportToken, ExportEntry.exportIndirect(ee.getExportName(), ie.getModuleRequest(), ie.getImportName()));
+                            // Re-export an imported binding or module namespace.
+                            addIndirectExportEntry(exportToken, ExportEntry.exportIndirect(Objects.requireNonNull(ee.getExportName()), Objects.requireNonNull(ie.getModuleRequest()), ie.getImportName()));
                         }
                     } else {
                         addIndirectExportEntry(exportToken, ee.withFrom(ModuleRequest.create(export.getModuleSpecifier().getValue(), export.getAttributes())));
@@ -180,9 +180,9 @@ class ParserContextModuleNode extends ParserContextBaseNode {
                     addIndirectExportEntry(exportToken, ExportEntry.exportStarAsNamespaceFrom(export.getExportIdentifier().getPropertyNameTS(), moduleRequest));
                 }
             } else if (export.isDefault()) {
-                addLocalExportEntry(exportToken, ExportEntry.exportDefault(export.getExportIdentifier().getPropertyNameTS()));
+                addLocalExportEntry(exportToken, ExportEntry.exportDefault(Objects.requireNonNull(export.getExportIdentifier()).getPropertyNameTS()));
             } else {
-                addLocalExportEntry(exportToken, ExportEntry.exportSpecifier(export.getExportIdentifier().getPropertyNameTS()));
+                addLocalExportEntry(exportToken, ExportEntry.exportSpecifier(Objects.requireNonNull(export.getExportIdentifier()).getPropertyNameTS()));
             }
         }
     }

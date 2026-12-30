@@ -42,6 +42,8 @@ package com.oracle.truffle.js.nodes.unary;
 
 import java.util.Set;
 
+import org.jspecify.annotations.Nullable;
+
 import com.oracle.truffle.api.dsl.Cached;
 import com.oracle.truffle.api.dsl.Cached.Shared;
 import com.oracle.truffle.api.dsl.ImportStatic;
@@ -90,13 +92,13 @@ public abstract class IsIdenticalStringNode extends IsIdenticalBaseNode {
         return false;
     }
 
-    public static IsIdenticalStringNode create(TruffleString string, JavaScriptNode operand, boolean leftConstant) {
+    public static IsIdenticalStringNode create(@Nullable TruffleString string, JavaScriptNode operand, boolean leftConstant) {
         return IsIdenticalStringNodeGen.create(string, operand, leftConstant);
     }
 
     @Override
     protected JavaScriptNode copyUninitialized(Set<Class<? extends Tag>> materializedTags) {
-        return create(string, cloneUninitialized(getOperand(), materializedTags), leftConstant);
+        return create(string, cloneUninitialized(getRequiredOperand(), materializedTags), leftConstant);
     }
 
     @Override

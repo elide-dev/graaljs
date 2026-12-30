@@ -47,7 +47,7 @@ final class OxcEnums {
         final Map<String, Kind> kinds = new LinkedHashMap<>();
     }
 
-    private final Map<Scope, Map<String, Members>> declarations = new IdentityHashMap<>();
+    private final IdentityHashMap<Scope, Map<String, Members>> declarations = new IdentityHashMap<>();
 
     static void declaration(OxcScript script, Scope scope, long node, int depth, OxcScript.Statements body) {
         script.memory.check(node, TSEnumDeclaration.SIZE, TSEnumDeclaration.ALIGN);
@@ -67,7 +67,7 @@ final class OxcEnums {
         int start = script.start(node + TSEnumDeclaration.body);
         int end = script.end(node);
         long token = Token.toDesc(TokenType.LBRACE, start, 1);
-        var local = declarations.computeIfAbsent(parent, unused -> new HashMap<>());
+        var local = declarations.computeIfAbsent(parent, _ -> new HashMap<>());
         var members = local.get(name.getName());
         // Bun materializes even const enums. A merged declaration reuses the object
         // but starts its implicit numbering at zero.
@@ -156,7 +156,7 @@ final class OxcEnums {
         // A prior member can have been replaced with a getter between declarations.
         // Only read it if the new initializer list actually references it.
         if (previousCount > 0) {
-            statements.subList(0, previousCount).removeIf(stmt -> !scope.getExistingSymbol(((VarNode) stmt).getName().getName()).isUsed());
+            statements.subList(0, previousCount).removeIf(stmt -> !scope.requireExistingSymbol(((VarNode) stmt).getName().getName()).isUsed());
         }
         var inner = new Block(token, end, Block.IS_SYNTHETIC, scope, statements);
         var block = new Block(token, end, Block.IS_SYNTHETIC, outer, List.of(save, new BlockStatement(line, inner)));

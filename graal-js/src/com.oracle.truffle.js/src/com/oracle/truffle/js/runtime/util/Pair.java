@@ -42,9 +42,11 @@ package com.oracle.truffle.js.runtime.util;
 
 import java.util.Objects;
 
+import org.jspecify.annotations.Nullable;
+
 import com.oracle.truffle.api.CompilerDirectives.TruffleBoundary;
 
-public final class Pair<T, U> {
+public final class Pair<T extends @Nullable Object, U extends @Nullable Object> {
 
     private final T first;
     private final U second;
@@ -72,7 +74,7 @@ public final class Pair<T, U> {
     }
 
     @Override
-    public boolean equals(Object obj) {
+    public boolean equals(@Nullable Object obj) {
         if (this == obj) {
             return true;
         }

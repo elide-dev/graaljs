@@ -43,33 +43,35 @@ package com.oracle.js.parser.ir;
 
 import java.util.Map;
 
+import org.jspecify.annotations.Nullable;
+
 import com.oracle.js.parser.ir.visitor.NodeVisitor;
 import com.oracle.js.parser.ir.visitor.TranslatorNodeVisitor;
 import com.oracle.truffle.api.strings.TruffleString;
 
 public class ExportNode extends Node {
 
-    private final NamedExportsNode namedExports;
+    private final @Nullable NamedExportsNode namedExports;
 
-    private final LiteralNode<TruffleString> moduleSpecifier;
+    private final @Nullable LiteralNode<TruffleString> moduleSpecifier;
 
-    private final PropertyKey exportIdent;
+    private final @Nullable PropertyKey exportIdent;
 
-    private final VarNode var;
+    private final @Nullable VarNode var;
 
-    private final Expression expression;
+    private final @Nullable Expression expression;
 
     private final boolean isDefault;
 
     private final Map<TruffleString, TruffleString> attributes;
 
-    public ExportNode(long token, int start, int finish, PropertyKey ident,
+    public ExportNode(long token, int start, int finish, @Nullable PropertyKey ident,
                     LiteralNode<TruffleString> moduleSpecifier, Map<TruffleString, TruffleString> attributes) {
         this(token, start, finish, null, moduleSpecifier, ident, null, null, false, attributes);
     }
 
     public ExportNode(long token, int start, int finish, NamedExportsNode exportClause,
-                    LiteralNode<TruffleString> moduleSpecifier, Map<TruffleString, TruffleString> attributes) {
+                    @Nullable LiteralNode<TruffleString> moduleSpecifier, Map<TruffleString, TruffleString> attributes) {
         this(token, start, finish, exportClause, moduleSpecifier, null, null, null, false, attributes);
     }
 
@@ -81,8 +83,8 @@ public class ExportNode extends Node {
         this(token, start, finish, null, null, ident, var, null, false, Map.of());
     }
 
-    private ExportNode(long token, int start, int finish, NamedExportsNode namedExports,
-                    LiteralNode<TruffleString> moduleSpecifier, PropertyKey exportIdent, VarNode var, Expression expression, boolean isDefault,
+    private ExportNode(long token, int start, int finish, @Nullable NamedExportsNode namedExports,
+                    @Nullable LiteralNode<TruffleString> moduleSpecifier, @Nullable PropertyKey exportIdent, @Nullable VarNode var, @Nullable Expression expression, boolean isDefault,
                     Map<TruffleString, TruffleString> attributes) {
         super(token, start, finish);
         this.namedExports = namedExports;
@@ -97,8 +99,8 @@ public class ExportNode extends Node {
         assert (var == null && expression == null) || isDefault || (exportIdent != null && exportIdent == getIdent(var, expression));
     }
 
-    private ExportNode(ExportNode node, NamedExportsNode namedExports,
-                    LiteralNode<TruffleString> moduleSpecifier, PropertyKey exportIdent, VarNode var, Expression expression, Map<TruffleString, TruffleString> attributes) {
+    private ExportNode(ExportNode node, @Nullable NamedExportsNode namedExports,
+                    @Nullable LiteralNode<TruffleString> moduleSpecifier, @Nullable PropertyKey exportIdent, @Nullable VarNode var, @Nullable Expression expression, Map<TruffleString, TruffleString> attributes) {
         super(node);
         this.isDefault = node.isDefault;
 
@@ -110,23 +112,23 @@ public class ExportNode extends Node {
         this.attributes = Map.copyOf(attributes);
     }
 
-    public NamedExportsNode getNamedExports() {
+    public @Nullable NamedExportsNode getNamedExports() {
         return namedExports;
     }
 
-    public LiteralNode<TruffleString> getModuleSpecifier() {
+    public @Nullable LiteralNode<TruffleString> getModuleSpecifier() {
         return moduleSpecifier;
     }
 
-    public PropertyKey getExportIdentifier() {
+    public @Nullable PropertyKey getExportIdentifier() {
         return exportIdent;
     }
 
-    public VarNode getVar() {
+    public @Nullable VarNode getVar() {
         return var;
     }
 
-    public Expression getExpression() {
+    public @Nullable Expression getExpression() {
         return expression;
     }
 
@@ -172,7 +174,7 @@ public class ExportNode extends Node {
         return this;
     }
 
-    private static IdentNode getIdent(VarNode newVar, Expression newExpression) {
+    private static @Nullable IdentNode getIdent(@Nullable VarNode newVar, @Nullable Expression newExpression) {
         if (newVar != null) {
             return newVar.getName();
         } else if (newExpression instanceof FunctionNode) {

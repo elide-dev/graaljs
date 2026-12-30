@@ -45,6 +45,8 @@ import static java.util.Map.entry;
 import java.util.List;
 import java.util.Map;
 
+import org.jspecify.annotations.Nullable;
+
 import com.oracle.truffle.api.dsl.Cached;
 import com.oracle.truffle.api.dsl.Specialization;
 import com.oracle.truffle.api.strings.TruffleString;
@@ -108,19 +110,21 @@ public abstract class GetTemporalUnitValuedOptionNode extends JavaScriptBaseNode
     protected GetTemporalUnitValuedOptionNode() {
     }
 
-    public abstract Unit execute(JSDynamicObject options, TruffleString key, TemporalUtil.Unit defaultValue);
+    public abstract Unit execute(JSDynamicObject options, TruffleString key, TemporalUtil.@Nullable Unit defaultValue);
 
     @Specialization
-    final TemporalUtil.Unit getUnit(JSDynamicObject options, TruffleString key, Unit defaultValue,
+    final TemporalUtil.Unit getUnit(JSDynamicObject options, TruffleString key, @Nullable Unit defaultValue,
                     @Cached TemporalGetOptionNode getOptionNode) {
-        Object value = getOptionNode.execute(options, key, TemporalUtil.OptionType.STRING, ALLOWED_STRINGS, defaultValue);
-        if (value == Unit.REQUIRED) { // part of GetOption()
+        Object value = getOptionNode.execute(options, key, TemporalUtil.OptionType.STRING, ALLOWED_STRINGS, defaultValue == null ? Unit.UNSET : defaultValue);
+        if (value == Unit.UNSET && defaultValue == Unit.REQUIRED) { // part of GetOption()
             throw Errors.createRangeErrorFormat("Property %s is required", this, key);
         }
         if (value == Unit.UNSET) {
             return Unit.UNSET;
         }
-        return Boundaries.mapGet(NAME_TO_UNIT, (TruffleString) value);
+        Unit unit = Boundaries.mapGet(NAME_TO_UNIT, (TruffleString) value);
+        assert unit != null;
+        return unit;
     }
 
 }

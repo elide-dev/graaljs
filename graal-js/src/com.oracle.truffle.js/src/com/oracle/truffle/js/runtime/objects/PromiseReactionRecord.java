@@ -40,19 +40,21 @@
  */
 package com.oracle.truffle.js.runtime.objects;
 
+import org.jspecify.annotations.Nullable;
+
 import com.oracle.truffle.js.nodes.control.AbstractAwaitNode;
 import com.oracle.truffle.js.runtime.JobCallback;
 import com.oracle.truffle.js.runtime.builtins.JSFunctionObject;
 
 public sealed class PromiseReactionRecord {
-    private final PromiseCapabilityRecord capability;
+    private final @Nullable PromiseCapabilityRecord capability;
     private final boolean fulfill;
     // JobCallback, null, or a JS function with the registration context and no host data.
-    private Object handler;
+    private @Nullable Object handler;
     private final AsyncContext asyncContextMapping;
     private final Object continuationPreservedEmbedderData;
 
-    private PromiseReactionRecord(PromiseCapabilityRecord capability, Object handler, boolean fulfill, AsyncContext asyncContextMapping, Object continuationPreservedEmbedderData) {
+    private PromiseReactionRecord(@Nullable PromiseCapabilityRecord capability, @Nullable Object handler, boolean fulfill, AsyncContext asyncContextMapping, Object continuationPreservedEmbedderData) {
         this.capability = capability;
         this.handler = handler;
         this.fulfill = fulfill;
@@ -64,7 +66,7 @@ public sealed class PromiseReactionRecord {
      * The optional host queue token for forwarding a value or reason without a handler.
      * This never changes the handler or the async context in which the job runs.
      */
-    public Object getFallbackQueue() {
+    public @Nullable Object getFallbackQueue() {
         return null;
     }
 
@@ -88,11 +90,11 @@ public sealed class PromiseReactionRecord {
         return new WithFallbackQueue(capability, fulfill, asyncContextMapping, embedderData, fallbackQueue);
     }
 
-    public PromiseCapabilityRecord getCapability() {
+    public @Nullable PromiseCapabilityRecord getCapability() {
         return capability;
     }
 
-    public JobCallback getHandler() {
+    public @Nullable JobCallback getHandler() {
         if (handler instanceof JSFunctionObject callback) {
             handler = new JobCallback(callback, asyncContextMapping);
         }
@@ -104,7 +106,7 @@ public sealed class PromiseReactionRecord {
     }
 
     /** Internal dispatch and stack inspection do not require host-visible handler metadata. */
-    public Object getHandlerCallback() {
+    public @Nullable Object getHandlerCallback() {
         return handler instanceof JobCallback job ? job.callback() : handler;
     }
 
@@ -128,14 +130,14 @@ public sealed class PromiseReactionRecord {
      * The freshly registered job has not escaped. Store just the function when its context is
      * already captured by this reaction. Materialize the wrapper once if a host requests it.
      */
-    public static PromiseReactionRecord createForRegistration(PromiseCapabilityRecord capability, JobCallback handler, boolean fulfill, AsyncContext mapping, Object embedderData) {
+    public static PromiseReactionRecord createForRegistration(@Nullable PromiseCapabilityRecord capability, @Nullable JobCallback handler, boolean fulfill, AsyncContext mapping, Object embedderData) {
         if (handler != null && handler.callback() instanceof JSFunctionObject callback && handler.asyncContextSnapshot() == mapping && handler.hostDefined() == null) {
             return new PromiseReactionRecord(capability, callback, fulfill, mapping, embedderData);
         }
         return create(capability, handler, fulfill, mapping, embedderData);
     }
 
-    public static PromiseReactionRecord create(PromiseCapabilityRecord capability, JobCallback handler, boolean fulfill, AsyncContext asyncContextMapping, Object continuationPreservedEmbedderData) {
+    public static PromiseReactionRecord create(@Nullable PromiseCapabilityRecord capability, @Nullable JobCallback handler, boolean fulfill, AsyncContext asyncContextMapping, Object continuationPreservedEmbedderData) {
         return new PromiseReactionRecord(capability, handler, fulfill, asyncContextMapping, continuationPreservedEmbedderData);
     }
 }

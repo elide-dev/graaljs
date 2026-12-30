@@ -40,6 +40,8 @@
  */
 package com.oracle.truffle.js.runtime;
 
+import org.jspecify.annotations.Nullable;
+
 import com.oracle.js.parser.ir.Module.ModuleRequest;
 import com.oracle.truffle.js.runtime.objects.JSDynamicObject;
 import com.oracle.truffle.js.runtime.objects.ScriptOrModule;
@@ -58,5 +60,5 @@ public interface ImportModuleDynamicallyCallback {
      * @return a promise from the module loader that will be resolved with the module namespace
      *         object when the module is loaded successfully or rejected on error.
      */
-    JSDynamicObject importModuleDynamically(JSRealm realm, ScriptOrModule referrer, ModuleRequest moduleRequest);
+    JSDynamicObject importModuleDynamically(JSRealm realm, @Nullable ScriptOrModule referrer, ModuleRequest moduleRequest);
 }

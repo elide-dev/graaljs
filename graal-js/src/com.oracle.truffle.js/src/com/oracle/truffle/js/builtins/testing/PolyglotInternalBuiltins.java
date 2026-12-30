@@ -40,6 +40,10 @@
  */
 package com.oracle.truffle.js.builtins.testing;
 
+import org.jspecify.annotations.Nullable;
+
+import java.util.Objects;
+
 import com.oracle.truffle.api.CompilerDirectives.TruffleBoundary;
 import com.oracle.truffle.api.HostCompilerDirectives.InliningCutoff;
 import com.oracle.truffle.api.dsl.Cached;
@@ -91,6 +95,8 @@ import com.oracle.truffle.js.runtime.objects.Null;
 /**
  * Extra builtins injected into {@code Polyglot} object for Interop testing purposes.
  */
+// These test intrinsics distinguish TruffleObject inputs from Java primitives and invalid host values.
+@SuppressWarnings("TruffleDeclaredType")
 public final class PolyglotInternalBuiltins extends JSBuiltinsContainer.SwitchEnum<PolyglotInternalBuiltins.PolyglotInternal> {
 
     public static final JSBuiltinsContainer BUILTINS = new PolyglotInternalBuiltins();
@@ -130,7 +136,7 @@ public final class PolyglotInternalBuiltins extends JSBuiltinsContainer.SwitchEn
     }
 
     @Override
-    protected Object createNode(JSContext context, JSBuiltin builtin, boolean construct, boolean newTarget, PolyglotInternalBuiltins.PolyglotInternal builtinEnum) {
+    protected @Nullable Object createNode(JSContext context, JSBuiltin builtin, boolean construct, boolean newTarget, PolyglotInternalBuiltins.PolyglotInternal builtinEnum) {
         switch (builtinEnum) {
             case isExecutable:
                 return PolyglotIsExecutableNodeGen.create(context, builtin, args().fixedArgs(1).createArgumentNodes(context));
@@ -280,7 +286,7 @@ public final class PolyglotInternalBuiltins extends JSBuiltinsContainer.SwitchEn
                         @Shared @Cached ImportValueNode foreignConvert,
                         @Shared @CachedLibrary(limit = "InteropLibraryLimit") InteropLibrary interop,
                         @Shared @Cached TruffleString.ToJavaStringNode toJavaString) {
-            return JSInteropUtil.readMemberOrDefault(obj, name, Null.instance, interop, foreignConvert, toJavaString);
+            return Objects.requireNonNull(JSInteropUtil.readMemberOrDefault(obj, name, Null.instance, interop, foreignConvert, toJavaString));
         }
 
         @Specialization

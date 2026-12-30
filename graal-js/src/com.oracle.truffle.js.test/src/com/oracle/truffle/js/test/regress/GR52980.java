@@ -51,6 +51,7 @@ import org.graalvm.polyglot.proxy.ProxyArray;
 import org.graalvm.polyglot.proxy.ProxyExecutable;
 import org.graalvm.polyglot.proxy.ProxyHashMap;
 import org.graalvm.polyglot.proxy.ProxyObject;
+import org.jspecify.annotations.Nullable;
 import org.junit.Assert;
 import org.junit.Test;
 
@@ -148,7 +149,7 @@ public class GR52980 {
         }
 
         @Override
-        public Object getMember(String member) {
+        public @Nullable Object getMember(String member) {
             switch (member) {
                 case "forEach":
                     return (ProxyExecutable) (args) -> {

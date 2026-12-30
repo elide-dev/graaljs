@@ -40,6 +40,8 @@
  */
 package com.oracle.truffle.js.runtime.objects;
 
+import org.jspecify.annotations.Nullable;
+
 import com.oracle.truffle.api.CompilerDirectives.TruffleBoundary;
 import com.oracle.truffle.api.interop.InteropLibrary;
 import com.oracle.truffle.api.interop.UnsupportedMessageException;
@@ -82,7 +84,7 @@ public abstract class JSNonProxyObject extends JSClassObject {
     }
 
     @TruffleBoundary
-    public final Object getMetaObjectImpl() {
+    public final @Nullable Object getMetaObjectImpl() {
         assert !JSGuards.isJSProxy(this);
         Object metaObject = JSRuntime.getDataProperty(this, JSObject.CONSTRUCTOR);
         if (metaObject != null && metaObject instanceof JSFunctionObject && ((JSFunctionObject) metaObject).isMetaInstance(this)) {

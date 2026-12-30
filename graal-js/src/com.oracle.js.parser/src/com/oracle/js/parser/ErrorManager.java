@@ -41,6 +41,8 @@
 
 package com.oracle.js.parser;
 
+import org.jspecify.annotations.Nullable;
+
 /**
  * Handles JavaScript error reporting.
  */
@@ -60,7 +62,7 @@ public abstract class ErrorManager {
     private boolean warningsAsErrors;
 
     /** First thrown ParserException. */
-    private ParserException parserException;
+    private @Nullable ParserException parserException;
 
     /**
      * Constructor
@@ -96,7 +98,7 @@ public abstract class ErrorManager {
      * @param token Offending token descriptor.
      * @return formatted string
      */
-    public static String format(final String message, final Source source, final int line, final int column, final long token) {
+    public static String format(final @Nullable String message, final Source source, final int line, final int column, final long token) {
         final String eoln = System.lineSeparator();
         final int position = Token.descPosition(token);
         final StringBuilder sb = new StringBuilder();
@@ -239,7 +241,7 @@ public abstract class ErrorManager {
         return warnings;
     }
 
-    public ParserException getParserException() {
+    public @Nullable ParserException getParserException() {
         return parserException;
     }
 
@@ -277,6 +279,7 @@ public abstract class ErrorManager {
         }
 
         @Override
+        @SuppressWarnings("TruffleRestrictedApi") // Standalone parser warnings only. GraalJS uses ACCEPT or ERROR.
         protected void message(String message) {
             System.err.println(message);
         }

@@ -1,13 +1,16 @@
 package com.oracle.truffle.js.typescript;
 
 import java.util.List;
+import java.util.Objects;
+
+import org.jspecify.annotations.Nullable;
 
 import com.oracle.js.parser.ParserException;
 import com.oracle.js.parser.ir.Module;
 import com.oracle.js.parser.ir.Module.ModuleRequest;
 import com.oracle.truffle.api.TruffleFile;
 import com.oracle.truffle.api.source.Source;
-import com.oracle.truffle.js.builtins.commonjs.CommonJSRequireBuiltin;
+import com.oracle.truffle.js.builtins.commonjs.CommonJSRequireBuiltin.ModuleParser;
 import com.oracle.truffle.js.builtins.commonjs.NpmCompatibleESModuleLoader;
 import com.oracle.truffle.js.nodes.NodeFactory;
 import com.oracle.truffle.js.parser.GraalJSParserHelper;
@@ -40,18 +43,18 @@ interface TypeScriptResolver extends NpmCompatibleESModuleLoader.ModuleFormatRes
     JSContext getContext();
 
     @Override
-    default CommonJSRequireBuiltin.ModuleParser requireParser() {
+    default ModuleParser requireParser() {
         return TypeScriptCommonJS.INSTANCE;
     }
 
     @Override
-    default CommonJSRequireBuiltin.ModuleParser commonJSParser(TruffleFile file) {
+    default @Nullable ModuleParser commonJSParser(TruffleFile file) {
         String name = file.getName();
         return name != null && (name.endsWith(".cts") || name.endsWith(".cjs")) ? TypeScriptCommonJS.INSTANCE : null;
     }
 
     @Override
-    default TruffleFile resolveBareSpecifier(String specifier) {
+    default @Nullable TruffleFile resolveBareSpecifier(String specifier) {
         return TypeScriptLanguage.paths().mapped(specifier, getContext().getLanguageOptions().commonJSRequire());
     }
 
@@ -66,7 +69,7 @@ interface TypeScriptResolver extends NpmCompatibleESModuleLoader.ModuleFormatRes
     }
 
     @Override
-    default JSModuleRecord createImportedModule(JSRealm realm, JSModuleLoader loader, Source source, String url) {
+    default JSModuleRecord createImportedModule(JSRealm realm, JSModuleLoader loader, Source source, @Nullable String url) {
         var context = realm.getContext();
         String path = OxcProgram.fileName(source);
         if (path.endsWith(".ts") || OxcProgram.isJSX(source) || path.endsWith(".mts") || path.endsWith(".cts")) {
@@ -85,10 +88,10 @@ interface TypeScriptResolver extends NpmCompatibleESModuleLoader.ModuleFormatRes
         return javaScriptModule(context, source, loader, url);
     }
 
-    static JSModuleRecord javaScriptModule(JSContext context, Source source, JSModuleLoader loader, String url) {
+    static JSModuleRecord javaScriptModule(JSContext context, Source source, JSModuleLoader loader, @Nullable String url) {
         try {
             var tree = GraalJSParserHelper.parseModule(context, source, context.getParserOptions().withStrict(true));
-            var data = new ModuleData(tree.getModule(), context, source);
+            var data = new ModuleData(Objects.requireNonNull(tree.getModule()), context, source);
             JavaScriptTranslator.translateParsedModule(NodeFactory.getInstance(context), data, tree, null);
             return new TypeScriptModuleRecord(data, loader, url, List.of());
         } catch (ParserException error) {

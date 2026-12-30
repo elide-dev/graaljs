@@ -40,6 +40,8 @@
  */
 package com.oracle.truffle.js.nodes.wasm;
 
+import org.jspecify.annotations.Nullable;
+
 import com.oracle.truffle.api.CompilerDirectives;
 import com.oracle.truffle.api.dsl.NeverDefault;
 import com.oracle.truffle.api.exception.AbstractTruffleException;
@@ -58,7 +60,7 @@ import com.oracle.truffle.js.runtime.builtins.wasm.JSWebAssemblyModule;
  */
 public final class WebAssemblyModuleDecodeNode extends JavaScriptBaseNode {
 
-    @Child private InteropLibrary exceptionInterop;
+    @Child private @Nullable InteropLibrary exceptionInterop;
 
     private WebAssemblyModuleDecodeNode() {
     }

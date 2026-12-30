@@ -113,7 +113,6 @@ import com.oracle.truffle.api.dsl.Fallback;
 import com.oracle.truffle.api.dsl.ImportStatic;
 import com.oracle.truffle.api.dsl.Specialization;
 import com.oracle.truffle.api.interop.InteropLibrary;
-import com.oracle.truffle.api.interop.TruffleObject;
 import com.oracle.truffle.api.interop.UnsupportedMessageException;
 import com.oracle.truffle.api.library.CachedLibrary;
 import com.oracle.truffle.api.nodes.Node;
@@ -406,7 +405,7 @@ abstract class ValueTypeNode extends JavaScriptBaseNode {
     }
 
     @Specialization(guards = "isForeignObject(value)", limit = "5")
-    protected final int doForeignObject(TruffleObject value,
+    protected final int doForeignObject(Object value,
                     @CachedLibrary("value") InteropLibrary interop) {
         if (interop.isExecutable(value) || interop.isInstantiable(value)) {
             return FUNCTION_OBJECT;

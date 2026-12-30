@@ -41,6 +41,10 @@
 
 package com.oracle.js.parser.ir;
 
+import java.util.Objects;
+
+import org.jspecify.annotations.Nullable;
+
 import com.oracle.js.parser.TokenType;
 import com.oracle.js.parser.ir.visitor.NodeVisitor;
 import com.oracle.js.parser.ir.visitor.TranslatorNodeVisitor;
@@ -52,16 +56,16 @@ import com.oracle.truffle.api.strings.TruffleString;
 public class PropertyNode extends Node {
 
     /** Property key. */
-    protected final Expression key;
+    protected final @Nullable Expression key;
 
     /** Property value. */
-    protected final Expression value;
+    protected final @Nullable Expression value;
 
     /** Property getter. */
-    protected final FunctionNode getter;
+    protected final @Nullable FunctionNode getter;
 
     /** Property setter. */
-    protected final FunctionNode setter;
+    protected final @Nullable FunctionNode setter;
 
     protected final boolean isStatic;
 
@@ -77,17 +81,17 @@ public class PropertyNode extends Node {
 
     protected PropertyNode(long token,
                     int finish,
-                    Expression key,
-                    Expression value,
-                    FunctionNode getter,
-                    FunctionNode setter,
+                    @Nullable Expression key,
+                    @Nullable Expression value,
+                    @Nullable FunctionNode getter,
+                    @Nullable FunctionNode setter,
                     boolean isStatic,
                     boolean computed,
                     boolean isAnonymousFunctionDefinition) {
         this(token, finish, key, value, getter, setter, isStatic, computed, false, false, false, isAnonymousFunctionDefinition);
     }
 
-    public PropertyNode(long token, int finish, Expression key, Expression value, FunctionNode getter, FunctionNode setter,
+    public PropertyNode(long token, int finish, Expression key, @Nullable Expression value, @Nullable FunctionNode getter, @Nullable FunctionNode setter,
                     boolean isStatic, boolean computed, boolean coverInitializedName, boolean proto) {
         this(token, finish, key, value, getter, setter, isStatic, computed, coverInitializedName, proto, false, false);
     }
@@ -102,7 +106,7 @@ public class PropertyNode extends Node {
      * @param getter getter function body
      * @param setter setter function body
      */
-    public PropertyNode(long token, int finish, Expression key, Expression value, FunctionNode getter, FunctionNode setter,
+    public PropertyNode(long token, int finish, @Nullable Expression key, @Nullable Expression value, @Nullable FunctionNode getter, @Nullable FunctionNode setter,
                     boolean isStatic, boolean computed, boolean coverInitializedName, boolean proto, boolean classField, boolean isAnonymousFunctionDefinition) {
         super(token, finish);
         this.key = key;
@@ -117,7 +121,7 @@ public class PropertyNode extends Node {
         this.isAnonymousFunctionDefinition = isAnonymousFunctionDefinition;
     }
 
-    private PropertyNode(PropertyNode propertyNode, Expression key, Expression value, FunctionNode getter, FunctionNode setter,
+    private PropertyNode(PropertyNode propertyNode, @Nullable Expression key, @Nullable Expression value, @Nullable FunctionNode getter, @Nullable FunctionNode setter,
                     boolean isStatic, boolean computed, boolean coverInitializedName, boolean proto) {
         super(propertyNode);
         this.key = key;
@@ -137,11 +141,16 @@ public class PropertyNode extends Node {
      *
      * @return key name
      */
-    public String getKeyName() {
+    public @Nullable String getKeyName() {
         return key instanceof PropertyKey ? ((PropertyKey) key).getPropertyName() : null;
     }
 
-    public TruffleString getKeyNameTS() {
+    /** Get the name of a non-computed property key. */
+    public TruffleString requireKeyNameTS() {
+        return Objects.requireNonNull(getKeyNameTS());
+    }
+
+    public @Nullable TruffleString getKeyNameTS() {
         return key instanceof PropertyKey ? ((PropertyKey) key).getPropertyNameTS() : null;
     }
 
@@ -209,6 +218,7 @@ public class PropertyNode extends Node {
         if (computed) {
             sb.append('[');
         }
+        assert key != null;
         key.toString(sb, printType);
         if (computed) {
             sb.append(']');
@@ -220,7 +230,7 @@ public class PropertyNode extends Node {
      *
      * @return getter or null if none exists
      */
-    public FunctionNode getGetter() {
+    public @Nullable FunctionNode getGetter() {
         return getter;
     }
 
@@ -230,7 +240,7 @@ public class PropertyNode extends Node {
      * @param getter getter
      * @return same node or new node if state changed
      */
-    public PropertyNode setGetter(final FunctionNode getter) {
+    public PropertyNode setGetter(final @Nullable FunctionNode getter) {
         if (this.getter == getter) {
             return this;
         }
@@ -242,11 +252,16 @@ public class PropertyNode extends Node {
      *
      * @return the key
      */
-    public Expression getKey() {
+    public @Nullable Expression getKey() {
         return key;
     }
 
-    private PropertyNode setKey(final Expression key) {
+    /** Class static initialization blocks are the only elements without a key. */
+    public Expression requireKey() {
+        return Objects.requireNonNull(key);
+    }
+
+    private PropertyNode setKey(final @Nullable Expression key) {
         if (this.key == key) {
             return this;
         }
@@ -258,7 +273,7 @@ public class PropertyNode extends Node {
      *
      * @return setter or null if none exists
      */
-    public FunctionNode getSetter() {
+    public @Nullable FunctionNode getSetter() {
         return setter;
     }
 
@@ -268,7 +283,7 @@ public class PropertyNode extends Node {
      * @param setter setter
      * @return same node or new node if state changed
      */
-    public PropertyNode setSetter(final FunctionNode setter) {
+    public PropertyNode setSetter(final @Nullable FunctionNode setter) {
         if (this.setter == setter) {
             return this;
         }
@@ -280,7 +295,7 @@ public class PropertyNode extends Node {
      *
      * @return property value
      */
-    public Expression getValue() {
+    public @Nullable Expression getValue() {
         return value;
     }
 
@@ -290,7 +305,7 @@ public class PropertyNode extends Node {
      * @param value new value
      * @return same node or new node if state changed
      */
-    public PropertyNode setValue(final Expression value) {
+    public PropertyNode setValue(final @Nullable Expression value) {
         if (this.value == value) {
             return this;
         }
@@ -330,12 +345,12 @@ public class PropertyNode extends Node {
     }
 
     public String getPrivateName() {
-        assert isPrivate();
+        assert isPrivate() && key != null;
         return ((IdentNode) key).getName();
     }
 
     public TruffleString getPrivateNameTS() {
-        assert isPrivate();
+        assert isPrivate() && key != null;
         return ((IdentNode) key).getNameTS();
     }
 

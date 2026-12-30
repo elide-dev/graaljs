@@ -40,6 +40,9 @@
  */
 package com.oracle.truffle.js.test.builtins;
 
+import static org.hamcrest.CoreMatchers.containsString;
+import static org.hamcrest.MatcherAssert.assertThat;
+
 import org.graalvm.polyglot.Context;
 import org.graalvm.polyglot.Source;
 import org.graalvm.polyglot.Value;
@@ -67,7 +70,7 @@ public class BigIntBuiltinTest {
             context.eval(Source.newBuilder(JavaScriptLanguage.ID, sourceText, "bigint-test").buildLiteral());
             Assert.fail("should have thrown");
         } catch (Exception ex) {
-            Assert.assertTrue(ex.getMessage().contains(expectedMessage));
+            assertThat(ex.getMessage(), containsString(expectedMessage));
         }
     }
 

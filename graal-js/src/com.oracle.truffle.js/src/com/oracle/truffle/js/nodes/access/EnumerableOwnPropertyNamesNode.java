@@ -42,6 +42,8 @@ package com.oracle.truffle.js.nodes.access;
 
 import java.util.List;
 
+import org.jspecify.annotations.Nullable;
+
 import com.oracle.truffle.api.CompilerDirectives;
 import com.oracle.truffle.api.HostCompilerDirectives.InliningCutoff;
 import com.oracle.truffle.api.TruffleSafepoint;
@@ -57,8 +59,8 @@ import com.oracle.truffle.api.interop.UnknownIdentifierException;
 import com.oracle.truffle.api.interop.UnsupportedMessageException;
 import com.oracle.truffle.api.library.CachedLibrary;
 import com.oracle.truffle.api.nodes.Node;
-import com.oracle.truffle.api.profiles.ConditionProfile;
 import com.oracle.truffle.api.profiles.InlinedBranchProfile;
+import com.oracle.truffle.api.profiles.InlinedConditionProfile;
 import com.oracle.truffle.api.strings.TruffleString;
 import com.oracle.truffle.js.builtins.helper.ListGetNode;
 import com.oracle.truffle.js.builtins.helper.ListSizeNode;
@@ -88,8 +90,7 @@ public abstract class EnumerableOwnPropertyNamesNode extends JavaScriptBaseNode 
     private final boolean keys;
     private final boolean values;
     private final JSContext context;
-    @Child private JSGetOwnPropertyNode getOwnPropertyNode;
-    private final ConditionProfile hasFastShapesProfile = ConditionProfile.create();
+    @Child private @Nullable JSGetOwnPropertyNode getOwnPropertyNode;
 
     protected EnumerableOwnPropertyNamesNode(JSContext context, boolean keys, boolean values) {
         this.context = context;
@@ -116,13 +117,15 @@ public abstract class EnumerableOwnPropertyNamesNode extends JavaScriptBaseNode 
 
     @Specialization
     protected UnmodifiableArrayList<? extends Object> enumerableOwnPropertyNames(JSDynamicObject thisObj,
+                    @Bind Node node,
+                    @Cached InlinedConditionProfile hasFastShapesProfile,
                     @Cached JSClassProfile jsclassProfile,
                     @Cached ListSizeNode listSize,
                     @Cached ListGetNode listGet,
                     @Cached HasOnlyShapePropertiesNode hasOnlyShapeProperties,
                     @Cached @Exclusive InlinedBranchProfile growProfile) {
         JSClass jsclass = jsclassProfile.getJSClass(thisObj);
-        if (hasFastShapesProfile.profile(keys && !values && JSConfig.FastOwnKeys && hasOnlyShapeProperties.execute(thisObj, jsclass))) {
+        if (hasFastShapesProfile.profile(node, keys && !values && JSConfig.FastOwnKeys && hasOnlyShapeProperties.execute(thisObj, jsclass))) {
             return JSShape.getEnumerablePropertyNames(thisObj.getShape());
         } else {
             boolean isProxy = JSProxy.isJSProxy(thisObj);
@@ -138,7 +141,7 @@ public abstract class EnumerableOwnPropertyNamesNode extends JavaScriptBaseNode 
                         if (keys && !values) {
                             element = name;
                         } else {
-                            Object value = (desc.isAccessorDescriptor() || isProxy) ? jsclass.get(thisObj, name) : desc.getValue();
+                            Object value = (desc.isAccessorDescriptor() || isProxy) ? jsclass.get(thisObj, name) : desc.getValueRequired();
                             if (!keys && values) {
                                 element = value;
                             } else {
@@ -146,7 +149,7 @@ public abstract class EnumerableOwnPropertyNamesNode extends JavaScriptBaseNode 
                                 element = createKeyValuePair(name, value);
                             }
                         }
-                        properties.add(element, this, growProfile);
+                        properties.add(element, node, growProfile);
                     }
                 }
                 TruffleSafepoint.poll(this);
@@ -160,7 +163,7 @@ public abstract class EnumerableOwnPropertyNamesNode extends JavaScriptBaseNode 
         return JSArray.createConstant(context, getRealm(), new Object[]{key, value});
     }
 
-    protected PropertyDescriptor getOwnProperty(JSDynamicObject thisObj, Object key) {
+    protected @Nullable PropertyDescriptor getOwnProperty(JSDynamicObject thisObj, Object key) {
         if (getOwnPropertyNode == null) {
             CompilerDirectives.transferToInterpreterAndInvalidate();
             getOwnPropertyNode = insert(JSGetOwnPropertyNode.create(values, true, false, false, false));
@@ -168,7 +171,8 @@ public abstract class EnumerableOwnPropertyNamesNode extends JavaScriptBaseNode 
         return getOwnPropertyNode.execute(thisObj, key);
     }
 
-    @SuppressWarnings("truffle-static-method")
+    // This uncached check runs only with assertions enabled.
+    @SuppressWarnings({"truffle-static-method", "TruffleUncachedOnFastPath"})
     @InliningCutoff
     @Specialization(guards = "isForeignObject(obj)", limit = "InteropLibraryLimit")
     protected UnmodifiableArrayList<? extends Object> enumerableOwnPropertyNamesForeign(Object obj,

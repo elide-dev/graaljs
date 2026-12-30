@@ -47,6 +47,8 @@ import java.math.BigDecimal;
 import java.util.regex.Matcher;
 import java.util.regex.Pattern;
 
+import org.jspecify.annotations.Nullable;
+
 import com.oracle.truffle.api.CompilerDirectives.TruffleBoundary;
 import com.oracle.truffle.api.HostCompilerDirectives.InliningCutoff;
 import com.oracle.truffle.api.nodes.Node;
@@ -148,7 +150,7 @@ public final class JSTemporalDuration extends JSNonProxy implements JSConstructo
     }
 
     @Override
-    public Shape makeInitialShape(JSContext context, JSDynamicObject prototype) {
+    public Shape makeInitialShape(JSContext context, @Nullable JSDynamicObject prototype) {
         return JSObjectUtil.getProtoChildShape(prototype, JSTemporalDuration.INSTANCE, context);
     }
 
@@ -258,7 +260,7 @@ public final class JSTemporalDuration extends JSNonProxy implements JSConstructo
             microsecondsMV = millisecondsMV.remainder(BigDecimal.ONE, TemporalUtil.mc_20_floor).multiply(TemporalUtil.BD_1000);
             nanosecondsMV = microsecondsMV.remainder(BigDecimal.ONE, TemporalUtil.mc_20_floor).multiply(TemporalUtil.BD_1000);
 
-            int factor = sign.equals(Strings.SYMBOL_MINUS) ? -1 : 1;
+            int factor = Strings.SYMBOL_MINUS.equals(sign) ? -1 : 1;
 
             return JSTemporalDurationRecord.createWeeks(yearsMV * factor, monthsMV * factor, weeksMV * factor, daysMV * factor, hoursMV * factor,
                             minutesMV.longValue() * factor, secondsMV.longValue() * factor,
@@ -267,7 +269,7 @@ public final class JSTemporalDuration extends JSNonProxy implements JSConstructo
         throw TemporalErrors.createRangeErrorTemporalMalformedDuration();
     }
 
-    private static TruffleString group(TruffleString string, Matcher matcher, int groupNumber) {
+    private static @Nullable TruffleString group(TruffleString string, Matcher matcher, int groupNumber) {
         int start = matcher.start(groupNumber);
         // lazy string never escapes in only caller parseTemporalDurationString
         return start < 0 ? null : Strings.lazySubstring(string, start, matcher.end(groupNumber) - start);
@@ -354,7 +356,7 @@ public final class JSTemporalDuration extends JSNonProxy implements JSConstructo
     }
 
     @TruffleBoundary
-    private static TruffleString temporalDurationToStringIntl(BigInt yearsP, BigInt monthsP, BigInt weeksP, BigInt daysP, BigInt hoursP, BigInt minutesP, BigInt secondsP,
+    private static TruffleString temporalDurationToStringIntl(@Nullable BigInt yearsP, @Nullable BigInt monthsP, @Nullable BigInt weeksP, @Nullable BigInt daysP, @Nullable BigInt hoursP, @Nullable BigInt minutesP, BigInt secondsP,
                     BigInt millisecondsP, BigInt microsecondsP, BigInt nanosecondsP, Object precision, int sign, boolean condition) {
         BigInt[] res = nanosecondsP.divideAndRemainder(TemporalUtil.BI_1000);
         BigInt microseconds = microsecondsP.add(res[0]);
@@ -433,7 +435,7 @@ public final class JSTemporalDuration extends JSNonProxy implements JSConstructo
         return Strings.builderToString(result);
     }
 
-    private static BigInt toBigIntegerOrNull(double value, JSNumberToBigIntNode toBigIntNode) {
+    private static @Nullable BigInt toBigIntegerOrNull(double value, JSNumberToBigIntNode toBigIntNode) {
         return (value != 0) ? toBigIntNode.executeBigInt(value) : null;
     }
 

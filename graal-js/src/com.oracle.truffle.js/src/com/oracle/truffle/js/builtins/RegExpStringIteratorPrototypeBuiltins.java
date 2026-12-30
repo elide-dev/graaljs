@@ -40,10 +40,14 @@
  */
 package com.oracle.truffle.js.builtins;
 
+import org.jspecify.annotations.Nullable;
+
 import com.oracle.truffle.api.CompilerDirectives;
+import com.oracle.truffle.api.dsl.Bind;
 import com.oracle.truffle.api.dsl.Cached;
 import com.oracle.truffle.api.dsl.Fallback;
 import com.oracle.truffle.api.dsl.Specialization;
+import com.oracle.truffle.api.nodes.Node;
 import com.oracle.truffle.api.nodes.UnexpectedResultException;
 import com.oracle.truffle.api.profiles.InlinedBranchProfile;
 import com.oracle.truffle.api.profiles.InlinedConditionProfile;
@@ -95,7 +99,7 @@ public final class RegExpStringIteratorPrototypeBuiltins extends JSBuiltinsConta
     }
 
     @Override
-    protected Object createNode(JSContext context, JSBuiltin builtin, boolean construct, boolean newTarget, RegExpStringIteratorPrototype builtinEnum) {
+    protected @Nullable Object createNode(JSContext context, JSBuiltin builtin, boolean construct, boolean newTarget, RegExpStringIteratorPrototype builtinEnum) {
         switch (builtinEnum) {
             case next:
                 return RegExpStringIteratorNextNodeGen.create(context, builtin, args().withThis().createArgumentNodes(context));
@@ -107,18 +111,18 @@ public final class RegExpStringIteratorPrototypeBuiltins extends JSBuiltinsConta
 
         @Child private HasHiddenKeyCacheNode isRegExpStringIteratorNode;
 
-        @Child private PropertyGetNode getIteratingRegExpNode;
-        @Child private PropertyGetNode getIteratedStringNode;
-        @Child private PropertyGetNode getGlobalNode;
-        @Child private PropertyGetNode getUnicodeNode;
-        @Child private PropertyGetNode getDoneNode;
+        @Child private @Nullable PropertyGetNode getIteratingRegExpNode;
+        @Child private @Nullable PropertyGetNode getIteratedStringNode;
+        @Child private @Nullable PropertyGetNode getGlobalNode;
+        @Child private @Nullable PropertyGetNode getUnicodeNode;
+        @Child private @Nullable PropertyGetNode getDoneNode;
 
-        @Child private PropertySetNode setDoneNode;
+        @Child private @Nullable PropertySetNode setDoneNode;
 
-        @Child private JSToStringNode toStringNode;
-        @Child private JSToLengthNode toLengthNode;
+        @Child private @Nullable JSToStringNode toStringNode;
+        @Child private @Nullable JSToLengthNode toLengthNode;
 
-        @Child private CreateIterResultObjectNode createIterResultObjectNode;
+        @Child private @Nullable CreateIterResultObjectNode createIterResultObjectNode;
 
         public RegExpStringIteratorNextNode(JSContext context, JSBuiltin builtin) {
             super(context, builtin);
@@ -130,7 +134,8 @@ public final class RegExpStringIteratorPrototypeBuiltins extends JSBuiltinsConta
                         @Cached InlinedCountingConditionProfile noMatchProfile,
                         @Cached InlinedConditionProfile globalProfile,
                         @Cached AdvanceStringIndexNode advanceStringIndex,
-                        @Cached InlinedBranchProfile lastIndexNotIntBranch) {
+                        @Cached InlinedBranchProfile lastIndexNotIntBranch,
+                        @Bind Node profileTarget) {
             boolean done;
             try {
                 done = getGetDoneNode().getValueBoolean(iterator);
@@ -154,11 +159,11 @@ public final class RegExpStringIteratorPrototypeBuiltins extends JSBuiltinsConta
 
             Object match = regexExecIntl(regex, string);
 
-            if (noMatchProfile.profile(this, match == Null.instance)) {
+            if (noMatchProfile.profile(profileTarget, match == Null.instance)) {
                 getSetDoneNode().setValueBoolean(iterator, true);
                 return getCreateIterResultObjectNode().execute(Undefined.instance, true);
             } else {
-                if (globalProfile.profile(this, global)) {
+                if (globalProfile.profile(profileTarget, global)) {
                     TruffleString matchStr = getToStringNode().executeString(read(match, 0));
                     if (Strings.isEmpty(matchStr)) {
                         advanceLastIndexAfterEmptyMatch(regex, string, fullUnicode, this, getToLengthNode(), advanceStringIndex, lastIndexNotIntBranch);

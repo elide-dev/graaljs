@@ -40,6 +40,8 @@
  */
 package com.oracle.truffle.js.builtins;
 
+import org.jspecify.annotations.Nullable;
+
 import com.oracle.truffle.api.CompilerDirectives.TruffleBoundary;
 import com.oracle.truffle.api.dsl.Fallback;
 import com.oracle.truffle.api.dsl.Specialization;
@@ -110,7 +112,7 @@ public final class CallSitePrototypeBuiltins extends JSBuiltinsContainer.SwitchE
     }
 
     @Override
-    protected Object createNode(JSContext context, JSBuiltin builtin, boolean construct, boolean newTarget, CallSitePrototype builtinEnum) {
+    protected @Nullable Object createNode(JSContext context, JSBuiltin builtin, boolean construct, boolean newTarget, CallSitePrototype builtinEnum) {
         switch (builtinEnum) {
             case getColumnNumber:
             case getLineNumber:
@@ -140,6 +142,8 @@ public final class CallSitePrototypeBuiltins extends JSBuiltinsContainer.SwitchE
 
     protected abstract static class CallSiteOperation extends JSBuiltinNode {
         @Child private PropertyGetNode getStackTraceElementNode;
+        // Shared receiver check for the call site operations.
+        @SuppressWarnings("TruffleLegacyProfile")
         private final BranchProfile errorBranch = BranchProfile.create();
 
         protected CallSiteOperation(JSContext context, JSBuiltin builtin) {
@@ -274,9 +278,10 @@ public final class CallSitePrototypeBuiltins extends JSBuiltinsContainer.SwitchE
                 case isEval:
                     return stackTraceElement.isEval();
                 case isNative:
-                    return JSFunction.isJSFunction(stackTraceElement.getFunction()) && JSFunction.isBuiltin((JSFunctionObject) stackTraceElement.getFunction());
+                    return stackTraceElement.getFunction() instanceof JSFunctionObject function && JSFunction.isBuiltin(function);
                 case isToplevel:
-                    return JSRuntime.isNullOrUndefined(stackTraceElement.getThis()) || JSGlobal.isJSGlobalObject(stackTraceElement.getThis()) || stackTraceElement.isEval();
+                    Object receiver = stackTraceElement.getThis();
+                    return receiver == null || JSRuntime.isNullOrUndefined(receiver) || JSGlobal.isJSGlobalObject(receiver) || stackTraceElement.isEval();
                 case isAsync:
                     return stackTraceElement.isAsync();
                 case isPromiseAll:

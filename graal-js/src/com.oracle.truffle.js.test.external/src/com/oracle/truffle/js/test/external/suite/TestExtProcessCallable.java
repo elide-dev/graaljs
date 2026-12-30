@@ -48,11 +48,14 @@ import java.util.Arrays;
 import java.util.Collections;
 import java.util.List;
 import java.util.Map;
+import java.util.Objects;
 import java.util.concurrent.ExecutionException;
 import java.util.concurrent.Future;
 import java.util.concurrent.TimeUnit;
 import java.util.concurrent.TimeoutException;
 import java.util.stream.Collectors;
+
+import org.jspecify.annotations.Nullable;
 
 import com.oracle.truffle.js.runtime.JSContextOptions;
 
@@ -67,8 +70,8 @@ public class TestExtProcessCallable extends AbstractTestCallable {
     private static final List<String> CONSTANT_OPTIONS = Arrays.asList("--experimental-options");
 
     private final List<String> cmd;
-    private OutputStream stdout;
-    private OutputStream stderr;
+    private @Nullable OutputStream stdout;
+    private @Nullable OutputStream stderr;
 
     public TestExtProcessCallable(TestSuite suite, int ecmaScriptVersion, List<String> args) {
         this(suite, ecmaScriptVersion, args, Collections.emptyMap());
@@ -81,7 +84,7 @@ public class TestExtProcessCallable extends AbstractTestCallable {
 
     private static List<String> createCommand(TestSuite suite, int ecmaScriptVersion, Map<String, String> extraOptions, List<String> args) {
         List<String> ret = new ArrayList<>(1 + CONSTANT_OPTIONS.size() + suite.getCommonExtLauncherOptions().size() + extraOptions.size() + args.size());
-        ret.add(suite.getConfig().getExtLauncher());
+        ret.add(Objects.requireNonNull(suite.getConfig().getExtLauncher()));
         ret.addAll(CONSTANT_OPTIONS);
         ret.addAll(suite.getCommonExtLauncherOptions());
         ret.add(optionToString(JSContextOptions.ECMASCRIPT_VERSION_NAME, ecmaScriptVersionToOptionString(ecmaScriptVersion)));
@@ -136,13 +139,13 @@ public class TestExtProcessCallable extends AbstractTestCallable {
         return p.exitValue() == 0 ? TestShellCallableResult.SUCCESS : TestShellCallableResult.FAILURE;
     }
 
-    private static void killPipe(Future<?> pipe) {
+    private static void killPipe(@Nullable Future<?> pipe) {
         if (pipe != null) {
             pipe.cancel(true);
         }
     }
 
-    private void waitForPipe(Future<?> pipe) throws InterruptedException, ExecutionException, TimeoutException {
+    private void waitForPipe(@Nullable Future<?> pipe) throws InterruptedException, ExecutionException, TimeoutException {
         if (pipe == null) {
             return;
         }

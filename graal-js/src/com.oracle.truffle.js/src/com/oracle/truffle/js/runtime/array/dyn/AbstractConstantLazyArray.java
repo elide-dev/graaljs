@@ -43,6 +43,8 @@ package com.oracle.truffle.js.runtime.array.dyn;
 
 import static com.oracle.truffle.js.runtime.builtins.JSAbstractArray.arrayGetLength;
 
+import org.jspecify.annotations.Nullable;
+
 import com.oracle.truffle.api.nodes.Node;
 import com.oracle.truffle.js.runtime.array.ScriptArray;
 import com.oracle.truffle.js.runtime.objects.JSDynamicObject;
@@ -72,17 +74,17 @@ public abstract class AbstractConstantLazyArray extends AbstractConstantArray {
     }
 
     @Override
-    public final AbstractWritableArray createWriteableDouble(JSDynamicObject object, long index, double value, Node node, CreateWritableProfileAccess profile) {
+    public final AbstractWritableArray createWriteableDouble(JSDynamicObject object, long index, double value, @Nullable Node node, CreateWritableProfileAccess profile) {
         return createWriteableObject(object, index, value, node, profile);
     }
 
     @Override
-    public final AbstractWritableArray createWriteableInt(JSDynamicObject object, long index, int value, Node node, CreateWritableProfileAccess profile) {
+    public final AbstractWritableArray createWriteableInt(JSDynamicObject object, long index, int value, @Nullable Node node, CreateWritableProfileAccess profile) {
         return createWriteableObject(object, index, value, node, profile);
     }
 
     @Override
-    public final AbstractWritableArray createWriteableJSObject(JSDynamicObject object, long index, JSDynamicObject value, Node node, CreateWritableProfileAccess profile) {
+    public final AbstractWritableArray createWriteableJSObject(JSDynamicObject object, long index, JSDynamicObject value, @Nullable Node node, CreateWritableProfileAccess profile) {
         return createWriteableObject(object, index, value, node, profile);
     }
 
@@ -92,7 +94,7 @@ public abstract class AbstractConstantLazyArray extends AbstractConstantArray {
     }
 
     @Override
-    public final ScriptArray setLengthImpl(JSDynamicObject object, long len, Node node, SetLengthProfileAccess profile) {
+    public final ScriptArray setLengthImpl(JSDynamicObject object, long len, @Nullable Node node, SetLengthProfileAccess profile) {
         return createWriteableObject(object, len - 1, null, node, profile).setLengthImpl(object, len, node, profile);
     }
 

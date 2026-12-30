@@ -40,6 +40,8 @@
  */
 package com.oracle.truffle.js.nodes.access;
 
+import org.jspecify.annotations.Nullable;
+
 import com.oracle.truffle.api.CompilerDirectives;
 import com.oracle.truffle.api.frame.VirtualFrame;
 import com.oracle.truffle.api.instrumentation.GenerateWrapper;
@@ -66,6 +68,8 @@ public abstract class JSTargetableNode extends JavaScriptNode {
         return getTarget().execute(frame);
     }
 
+    // UnexpectedResultException rewrites the caller to a more general result type.
+    @SuppressWarnings("TruffleDeoptLoop")
     public int executeIntWithTarget(VirtualFrame frame, Object target) throws UnexpectedResultException {
         Object o = executeWithTarget(frame, target);
         if (o instanceof Integer) {
@@ -76,6 +80,8 @@ public abstract class JSTargetableNode extends JavaScriptNode {
         }
     }
 
+    // UnexpectedResultException rewrites the caller to a more general result type.
+    @SuppressWarnings("TruffleDeoptLoop")
     public double executeDoubleWithTarget(VirtualFrame frame, Object target) throws UnexpectedResultException {
         Object o = executeWithTarget(frame, target);
         if (o instanceof Double) {
@@ -95,7 +101,7 @@ public abstract class JSTargetableNode extends JavaScriptNode {
         throw Errors.notImplemented("getTarget");
     }
 
-    public static Object evaluateReceiver(JavaScriptNode targetNode, VirtualFrame frame, Object targetValue) {
+    public static Object evaluateReceiver(@Nullable JavaScriptNode targetNode, VirtualFrame frame, Object targetValue) {
         if (!(targetNode instanceof SuperPropertyReferenceNode)) {
             return targetValue;
         } else {

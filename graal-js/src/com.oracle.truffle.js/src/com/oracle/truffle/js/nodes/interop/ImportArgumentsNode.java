@@ -40,6 +40,7 @@
  */
 package com.oracle.truffle.js.nodes.interop;
 
+import com.oracle.truffle.api.CompilerAsserts;
 import com.oracle.truffle.api.dsl.Cached;
 import com.oracle.truffle.api.dsl.GenerateUncached;
 import com.oracle.truffle.api.dsl.NeverDefault;
@@ -58,6 +59,8 @@ public abstract class ImportArgumentsNode extends JavaScriptBaseNode {
         return ImportArgumentsNodeGen.create();
     }
 
+    // Factory for explicit uncached use by callers without an AST.
+    @SuppressWarnings("TruffleUncachedOnFastPath")
     public static ImportArgumentsNode getUncached() {
         return ImportArgumentsNodeGen.getUncached();
     }
@@ -74,6 +77,7 @@ public abstract class ImportArgumentsNode extends JavaScriptBaseNode {
                     @Cached("createImportNodes(cachedArgumentCount)") ImportValueNode[] importNodes) {
         Object[] importedArguments = arguments;
         boolean copy = false;
+        CompilerAsserts.partialEvaluationConstant(cachedArgumentCount);
         for (int i = 0; i < cachedArgumentCount; i++) {
             Object argument = arguments[i];
             Object importedArgument = importNodes[i].executeWithTarget(argument);

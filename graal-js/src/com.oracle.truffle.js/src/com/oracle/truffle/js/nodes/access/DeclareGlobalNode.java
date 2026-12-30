@@ -42,6 +42,8 @@ package com.oracle.truffle.js.nodes.access;
 
 import java.util.Set;
 
+import org.jspecify.annotations.Nullable;
+
 import com.oracle.truffle.api.CompilerDirectives;
 import com.oracle.truffle.api.dsl.ImportStatic;
 import com.oracle.truffle.api.instrumentation.Tag;
@@ -56,7 +58,7 @@ import com.oracle.truffle.js.runtime.builtins.JSGlobal;
 @ImportStatic({JSGlobal.class})
 public abstract class DeclareGlobalNode extends JavaScriptBaseNode {
     protected final TruffleString varName;
-    @Child private HasPropertyCacheNode hasLexicalBindingNode;
+    @Child private @Nullable HasPropertyCacheNode hasLexicalBindingNode;
     protected final BranchProfile errorProfile = BranchProfile.create();
 
     protected DeclareGlobalNode(TruffleString varName) {

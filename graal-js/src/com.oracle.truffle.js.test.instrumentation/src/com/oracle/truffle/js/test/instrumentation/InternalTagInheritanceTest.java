@@ -44,6 +44,7 @@ import java.io.IOException;
 import java.util.ArrayList;
 import java.util.List;
 import java.util.Locale;
+import java.util.Objects;
 
 import org.graalvm.polyglot.Context;
 import org.graalvm.polyglot.Source;
@@ -68,8 +69,8 @@ public class InternalTagInheritanceTest {
     @Test
     public void testEval() throws IOException {
         try (Context ctx = Context.create("js")) {
-            TestingExecutionInstrument instrument = ctx.getEngine().getInstruments().get(TestingExecutionInstrument.ID).lookup(TestingExecutionInstrument.class);
-            Instrumenter instrumenter = instrument.getEnvironment().getInstrumenter();
+            TestingExecutionInstrument instrument = Objects.requireNonNull(ctx.getEngine().getInstruments().get(TestingExecutionInstrument.ID)).lookup(TestingExecutionInstrument.class);
+            Instrumenter instrumenter = Objects.requireNonNull(instrument.getEnvironment()).getInstrumenter();
             List<com.oracle.truffle.api.source.Source> sources = new ArrayList<>();
 
             instrumenter.attachExecuteSourceListener(SourceFilter.ANY, event -> {

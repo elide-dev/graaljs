@@ -50,6 +50,7 @@ import java.util.List;
 import org.graalvm.polyglot.Context;
 import org.graalvm.polyglot.Engine;
 import org.graalvm.polyglot.Source;
+import org.jspecify.annotations.Nullable;
 import org.junit.Test;
 import org.junit.runner.RunWith;
 import org.junit.runners.Parameterized;
@@ -365,7 +366,7 @@ public class GlobalPropertyCacheTest {
         }
     }
 
-    private static Context.Builder newContextBuilder(Engine engine) {
+    private static Context.Builder newContextBuilder(@Nullable Engine engine) {
         Context.Builder builder = JSTest.newContextBuilder();
         if (engine != null) {
             builder.engine(engine);

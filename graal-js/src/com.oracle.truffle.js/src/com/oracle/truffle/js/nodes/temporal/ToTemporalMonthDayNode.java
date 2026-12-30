@@ -40,8 +40,10 @@
  */
 package com.oracle.truffle.js.nodes.temporal;
 
+import com.oracle.truffle.api.dsl.Bind;
 import com.oracle.truffle.api.dsl.Cached;
 import com.oracle.truffle.api.dsl.Specialization;
+import com.oracle.truffle.api.nodes.Node;
 import com.oracle.truffle.api.profiles.InlinedBranchProfile;
 import com.oracle.truffle.api.profiles.InlinedConditionProfile;
 import com.oracle.truffle.api.strings.TruffleString;
@@ -84,10 +86,11 @@ public abstract class ToTemporalMonthDayNode extends JavaScriptBaseNode {
                     @Cached TemporalMonthDayFromFieldsNode monthDayFromFieldsNode,
                     @Cached TruffleString.ToJavaStringNode toJavaString,
                     @Cached TruffleString.FromJavaStringNode fromJavaString,
-                    @Cached TruffleString.EqualNode stringEqual) {
+                    @Cached TruffleString.EqualNode stringEqual,
+                    @Bind Node profileTarget) {
         JSContext ctx = getLanguage().getJSContext();
         JSRealm realm = getRealm();
-        if (isObjectProfile.profile(this, isObjectNode.executeBoolean(item))) {
+        if (isObjectProfile.profile(profileTarget, isObjectNode.executeBoolean(item))) {
             if (JSTemporalPlainMonthDay.isJSTemporalPlainMonthDay(item)) {
                 Object resolvedOptions = getOptionsObject.execute(options);
                 TemporalUtil.getTemporalOverflowOption(resolvedOptions, temporalGetOptionNode);
@@ -111,19 +114,19 @@ public abstract class ToTemporalMonthDayNode extends JavaScriptBaseNode {
             }
             Object resolvedOptions = getOptionsObject.execute(options);
             TemporalUtil.getTemporalOverflowOption(resolvedOptions, temporalGetOptionNode);
-            if (iso8601CalendarProfile.profile(this, Strings.equals(stringEqual, calendar, TemporalConstants.ISO8601))) {
+            if (iso8601CalendarProfile.profile(profileTarget, Strings.equals(stringEqual, calendar, TemporalConstants.ISO8601))) {
                 int referenceISOYear = 1972;
                 return JSTemporalPlainMonthDay.create(ctx, realm, result.getMonth(), result.getDay(), calendar, referenceISOYear, this, errorBranch);
             }
             ISODateRecord isoDate = TemporalUtil.createISODateRecord(result.getYear(), result.getMonth(), result.getDay());
             if (!TemporalUtil.isoDateWithinLimits(isoDate.year(), isoDate.month(), isoDate.day())) {
-                errorBranch.enter(this);
+                errorBranch.enter(profileTarget);
                 throw TemporalErrors.createRangeErrorMonthDayOutsideRange();
             }
             JSDynamicObject result2 = TemporalUtil.isoDateToFields(ctx, calendar, isoDate, TemporalUtil.FieldsType.MONTH_DAY);
             return monthDayFromFieldsNode.execute(calendar, result2, TemporalUtil.Overflow.CONSTRAIN);
         } else {
-            errorBranch.enter(this);
+            errorBranch.enter(profileTarget);
             throw Errors.createTypeErrorNotAString(item);
         }
     }

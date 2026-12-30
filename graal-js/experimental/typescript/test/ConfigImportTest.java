@@ -4,6 +4,7 @@ import java.io.IOException;
 import java.nio.file.Files;
 import java.nio.file.Path;
 import java.util.Comparator;
+import java.util.Objects;
 
 import org.graalvm.polyglot.Context;
 import org.graalvm.polyglot.Engine;
@@ -44,7 +45,7 @@ final class ConfigImportTest {
             ts.eval(input);
             throw new AssertionError("Expected " + detail + " for " + input.getName());
         } catch (PolyglotException error) {
-            check(error.isGuestException() && !error.isInternalError() && error.getMessage().contains(detail), error);
+            check(error.isGuestException() && !error.isInternalError() && Objects.requireNonNull(error.getMessage()).contains(detail), error);
         }
     }
 

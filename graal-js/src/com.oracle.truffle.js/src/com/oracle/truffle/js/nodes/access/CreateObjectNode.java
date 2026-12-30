@@ -40,6 +40,8 @@
  */
 package com.oracle.truffle.js.nodes.access;
 
+import org.jspecify.annotations.Nullable;
+
 import com.oracle.truffle.api.CompilerDirectives;
 import com.oracle.truffle.api.CompilerDirectives.CompilationFinal;
 import com.oracle.truffle.api.dsl.Cached;
@@ -127,8 +129,8 @@ public abstract class CreateObjectNode extends JavaScriptBaseNode {
     public abstract static class CreateObjectWithPrototypeNode extends CreateObjectNode {
         protected final JSClass jsclass;
 
-        @Child private DynamicObject.GetShapeFlagsNode getShapeFlagsNode;
-        @Child private DynamicObject.SetShapeFlagsNode setShapeFlagsNode;
+        @Child private DynamicObject.@Nullable GetShapeFlagsNode getShapeFlagsNode;
+        @Child private DynamicObject.@Nullable SetShapeFlagsNode setShapeFlagsNode;
         @CompilationFinal private boolean seenArrayPrototype;
 
         protected CreateObjectWithPrototypeNode(JSContext context, JSClass jsclass) {
@@ -195,7 +197,10 @@ public abstract class CreateObjectNode extends JavaScriptBaseNode {
             } else {
                 Shape derivedShape = JSObjectUtil.getProtoChildShape(prototype, jsclass, context);
                 if (isOrdinaryObject() && JSShape.isArrayPrototypeOrDerivative(prototype)) {
-                    seenArrayPrototype = true;
+                    if (!seenArrayPrototype) {
+                        CompilerDirectives.transferToInterpreterAndInvalidate();
+                        seenArrayPrototype = true;
+                    }
                     derivedShape = Shape.newBuilder(derivedShape).shapeFlags(derivedShape.getFlags() | JSShape.ARRAY_PROTOTYPE_FLAG).build();
                 }
                 return derivedShape;

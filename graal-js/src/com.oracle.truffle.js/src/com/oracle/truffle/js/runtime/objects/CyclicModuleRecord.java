@@ -47,6 +47,7 @@ import java.util.Map;
 import java.util.Set;
 
 import org.graalvm.collections.EconomicMap;
+import org.jspecify.annotations.Nullable;
 
 import com.oracle.js.parser.ir.Module.ModuleRequest;
 import com.oracle.truffle.api.CompilerAsserts;
@@ -104,22 +105,22 @@ public abstract class CyclicModuleRecord extends AbstractModuleRecord {
     // Order in which [[AsyncEvaluation]] was set (if > 0)
     private long asyncEvaluationOrder;
     // [[TopLevelCapability]]
-    private PromiseCapabilityRecord topLevelPromiseCapability = null;
+    private @Nullable PromiseCapabilityRecord topLevelPromiseCapability;
     // [[AsyncParentModules]]
-    private List<CyclicModuleRecord> asyncParentModules = null;
+    private @Nullable List<CyclicModuleRecord> asyncParentModules;
     // [[PendingAsyncDependencies]]
     private int pendingAsyncDependencies = 0;
 
     /** Exception that occurred during evaluation. */
-    private Throwable evaluationError;
+    private @Nullable Throwable evaluationError;
     /** Implementation-specific: The result of ModuleExecution if no exception occurred. */
-    private Object executionResult;
+    private @Nullable Object executionResult;
 
-    protected CyclicModuleRecord(JSContext context, Source source, Object hostDefined, FrameDescriptor frameDescriptor) {
+    protected CyclicModuleRecord(JSContext context, Source source, @Nullable Object hostDefined, @Nullable FrameDescriptor frameDescriptor) {
         this(context, source, hostDefined, frameDescriptor, false);
     }
 
-    protected CyclicModuleRecord(JSContext context, Source source, Object hostDefined, FrameDescriptor frameDescriptor, boolean hasTLA) {
+    protected CyclicModuleRecord(JSContext context, Source source, @Nullable Object hostDefined, @Nullable FrameDescriptor frameDescriptor, boolean hasTLA) {
         super(context, source, hostDefined, frameDescriptor);
         this.hasTLA = hasTLA;
         this.status = Status.New;
@@ -143,7 +144,7 @@ public abstract class CyclicModuleRecord extends AbstractModuleRecord {
      * expected to resolve or reject the given capability. In this case, the method must not throw
      * an exception, but instead reject the PromiseCapability Record if necessary.
      */
-    public abstract Object executeModule(JSRealm realm, PromiseCapabilityRecord capability);
+    public abstract Object executeModule(JSRealm realm, @Nullable PromiseCapabilityRecord capability);
 
     @TruffleBoundary
     @Override
@@ -200,7 +201,7 @@ public abstract class CyclicModuleRecord extends AbstractModuleRecord {
     }
 
     @Override
-    public final Throwable getEvaluationError() {
+    public final @Nullable Throwable getEvaluationError() {
         assert hasBeenEvaluated();
         return evaluationError;
     }
@@ -210,7 +211,7 @@ public abstract class CyclicModuleRecord extends AbstractModuleRecord {
         this.evaluationError = evaluationError;
     }
 
-    public final Object getExecutionResult() {
+    public final @Nullable Object getExecutionResult() {
         assert hasBeenEvaluated();
         return executionResult;
     }
@@ -249,7 +250,7 @@ public abstract class CyclicModuleRecord extends AbstractModuleRecord {
         this.dfsAncestorIndex = dfsAncestorIndex;
     }
 
-    public final PromiseCapabilityRecord getTopLevelCapability() {
+    public final @Nullable PromiseCapabilityRecord getTopLevelCapability() {
         return topLevelPromiseCapability;
     }
 
@@ -266,6 +267,7 @@ public abstract class CyclicModuleRecord extends AbstractModuleRecord {
     }
 
     public final List<CyclicModuleRecord> getAsyncParentModules() {
+        assert asyncParentModules != null;
         return asyncParentModules;
     }
 
@@ -287,6 +289,7 @@ public abstract class CyclicModuleRecord extends AbstractModuleRecord {
     }
 
     public final void appendAsyncParentModules(CyclicModuleRecord moduleRecord) {
+        assert asyncParentModules != null;
         asyncParentModules.add(moduleRecord);
     }
 

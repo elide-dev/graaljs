@@ -40,6 +40,8 @@
  */
 package com.oracle.truffle.js.runtime.objects;
 
+import org.jspecify.annotations.Nullable;
+
 import com.oracle.truffle.api.CompilerDirectives.TruffleBoundary;
 import com.oracle.truffle.api.object.DynamicObject;
 import com.oracle.truffle.api.object.Shape;
@@ -114,10 +116,10 @@ public abstract class JSOrdinaryObject extends JSNonProxyObject implements JSCop
     }
 
     public static final class DefaultLayout extends JSOrdinaryObject {
-        @DynamicField Object o0;
-        @DynamicField Object o1;
-        @DynamicField Object o2;
-        @DynamicField Object o3;
+        @DynamicField @Nullable Object o0;
+        @DynamicField @Nullable Object o1;
+        @DynamicField @Nullable Object o2;
+        @DynamicField @Nullable Object o3;
         @DynamicField long p0;
         @DynamicField long p1;
         @DynamicField long p2;
@@ -133,9 +135,9 @@ public abstract class JSOrdinaryObject extends JSNonProxyObject implements JSCop
     }
 
     public static final class InternalFieldLayout extends JSOrdinaryObject {
-        @DynamicField Object o0;
-        @DynamicField Object o1;
-        @DynamicField Object o2;
+        @DynamicField @Nullable Object o0;
+        @DynamicField @Nullable Object o1;
+        @DynamicField @Nullable Object o2;
 
         private static final long[] EMPTY_LONG_ARRAY = new long[0];
         private static final Object[] EMPTY_OBJECT_ARRAY = new Object[0];
@@ -160,7 +162,7 @@ public abstract class JSOrdinaryObject extends JSNonProxyObject implements JSCop
             this.internalPointerFields[index] = value;
         }
 
-        public Object getInternalFieldObject(int index) {
+        public @Nullable Object getInternalFieldObject(int index) {
             if (index >= internalObjectFields.length) {
                 return null;
             }

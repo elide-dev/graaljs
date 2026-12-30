@@ -69,6 +69,7 @@ public class ReturnTargetNode extends JavaScriptNode {
         try {
             return body.execute(frame);
         } catch (ReturnException ex) {
+            assert ex.getResult() != null;
             return ex.getResult();
         }
     }

@@ -40,6 +40,8 @@
  */
 package com.oracle.truffle.js.nodes.interop;
 
+import org.jspecify.annotations.Nullable;
+
 import com.oracle.truffle.api.strings.TruffleString;
 import com.oracle.truffle.js.nodes.JavaScriptBaseNode;
 import com.oracle.truffle.js.nodes.access.PropertyGetNode;
@@ -50,11 +52,13 @@ public abstract class JSInteropCallNode extends JavaScriptBaseNode {
     protected JSInteropCallNode() {
     }
 
-    protected static PropertyGetNode getUncachedProperty() {
+    protected static @Nullable PropertyGetNode getUncachedProperty() {
         return null;
     }
 
-    protected static Object getProperty(JSObject receiver, PropertyGetNode propertyGetNode, Object key, Object defaultValue) {
+    // This uncached check runs only with assertions enabled.
+    @SuppressWarnings("TruffleUncachedOnFastPath")
+    protected static @Nullable Object getProperty(JSObject receiver, @Nullable PropertyGetNode propertyGetNode, Object key, @Nullable Object defaultValue) {
         assert JSRuntime.isPropertyKey(key);
         Object method;
         if (propertyGetNode == null) {

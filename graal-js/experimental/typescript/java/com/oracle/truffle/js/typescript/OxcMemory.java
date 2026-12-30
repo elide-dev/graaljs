@@ -1,5 +1,7 @@
 package com.oracle.truffle.js.typescript;
 
+import org.jspecify.annotations.Nullable;
+
 /**
  * One confined, read-only view over the used portions of an Oxc bump allocator.
  * Addresses are opaque outside this reader. A load must fit in one region, even
@@ -11,7 +13,7 @@ abstract class OxcMemory implements AutoCloseable {
     private long base;
     private long bytes;
     private int current;
-    private final long[] ranges;
+    private final long @Nullable [] ranges;
 
     OxcMemory(long base, long bytes) {
         validate(base, bytes);

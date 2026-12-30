@@ -79,6 +79,8 @@ public abstract class ImportValueNode extends JavaScriptBaseNode {
         return ImportValueNodeGen.create();
     }
 
+    // Factory for explicit uncached use by callers without an AST.
+    @SuppressWarnings("TruffleUncachedOnFastPath")
     public static ImportValueNode getUncached() {
         return ImportValueNodeGen.getUncached();
     }
@@ -161,6 +163,8 @@ public abstract class ImportValueNode extends JavaScriptBaseNode {
         return value.getErrorObject();
     }
 
+    // Interop specialization distinguishes Truffle objects from other Java values.
+    @SuppressWarnings("TruffleDeclaredType")
     @Specialization(guards = {"!isSpecial(value)"})
     static Object fromTruffleObject(TruffleObject value) {
         return value;

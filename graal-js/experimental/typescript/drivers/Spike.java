@@ -3,6 +3,7 @@ package com.oracle.truffle.js.typescript;
 import java.io.IOException;
 import java.nio.file.Files;
 import java.nio.file.Path;
+import java.util.Objects;
 
 import org.graalvm.polyglot.Context;
 import org.graalvm.polyglot.Source;
@@ -34,13 +35,13 @@ public final class Spike {
             var builder = Context.newBuilder("js", "ts").allowExperimentalOptions(true);
             if (args.length == 4 && args[2].equals("--tsconfig")) {
                 Path config = Path.of(args[3]).toRealPath();
-                builder.option("ts.config", Files.readString(config)).option("ts.config-directory", config.getParent().toString());
+                builder.option("ts.config", Files.readString(config)).option("ts.config-directory", Objects.requireNonNull(config.getParent()).toString());
             } else if (args.length != 2) {
                 throw new IllegalArgumentException("Expected file --entry [--tsconfig path]");
             }
             try (var context = builder
                             .allowIO(IOAccess.newBuilder().allowHostFileAccess(true).build())
-                            .option("js.commonjs-require", "true").option("js.commonjs-require-cwd", entry.getParent().toString())
+                            .option("js.commonjs-require", "true").option("js.commonjs-require-cwd", Objects.requireNonNull(entry.getParent()).toString())
                             .option("js.esm-eval-returns-exports", "true").build()) {
                 var source = Source.newBuilder("ts", entry.toFile()).mimeType("application/typescript").build();
                 context.eval(source);

@@ -43,6 +43,7 @@ package com.oracle.truffle.js.runtime.builtins.wasm;
 import java.util.concurrent.atomic.AtomicInteger;
 
 import org.graalvm.collections.EconomicMap;
+import org.jspecify.annotations.Nullable;
 
 import com.oracle.truffle.api.CompilerDirectives.TruffleBoundary;
 import com.oracle.truffle.api.interop.InteropException;
@@ -104,7 +105,7 @@ public class JSWebAssemblyMemory extends JSNonProxy implements JSConstructorFact
     }
 
     @Override
-    public Shape makeInitialShape(JSContext ctx, JSDynamicObject prototype) {
+    public Shape makeInitialShape(JSContext ctx, @Nullable JSDynamicObject prototype) {
         return JSObjectUtil.getProtoChildShape(prototype, INSTANCE, ctx);
     }
 
@@ -158,7 +159,7 @@ public class JSWebAssemblyMemory extends JSNonProxy implements JSConstructorFact
         }
     }
 
-    private static JSWebAssemblyMemoryObject getCached(JSRealm realm, Object wasmMemory) {
+    private static @Nullable JSWebAssemblyMemoryObject getCached(JSRealm realm, Object wasmMemory) {
         synchronized (wasmMemory) {
             Object embedderData = JSWebAssembly.getEmbedderData(realm, wasmMemory);
             if (embedderData instanceof JSWebAssemblyMemoryObject webAssemblyMemory) {

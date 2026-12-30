@@ -40,6 +40,8 @@
  */
 package com.oracle.truffle.js.runtime.util;
 
+import org.jspecify.annotations.Nullable;
+
 import com.oracle.truffle.api.nodes.Node;
 import com.oracle.truffle.api.profiles.InlinedBranchProfile;
 import com.oracle.truffle.js.runtime.objects.Undefined;
@@ -59,8 +61,8 @@ public final class DisposeCapability {
         disposableResourceStack.addUnchecked(resource);
     }
 
-    public DisposableResource popResource() {
-        return isEmpty() ? null : (DisposableResource) disposableResourceStack.pop();
+    public @Nullable DisposableResource popResource() {
+        return isEmpty() ? null : disposableResourceStack.pop();
     }
 
     public boolean isEmpty() {
@@ -71,7 +73,7 @@ public final class DisposeCapability {
         return new DisposableResource(resourceValue, asyncDispose, disposeMethod, null);
     }
 
-    public static DisposableResource forCallback(Object disposeMethod, Object argument, boolean asyncDispose) {
+    public static DisposableResource forCallback(Object disposeMethod, @Nullable Object argument, boolean asyncDispose) {
         return new DisposableResource(Undefined.instance, asyncDispose, disposeMethod, argument);
     }
 
@@ -79,9 +81,9 @@ public final class DisposeCapability {
         private final Object resourceValue;
         private final boolean asyncDispose;
         private final Object disposeMethod;
-        private final Object disposeArgument;
+        private final @Nullable Object disposeArgument;
 
-        private DisposableResource(Object resourceValue, boolean asyncDispose, Object disposeMethod, Object disposeArgument) {
+        private DisposableResource(Object resourceValue, boolean asyncDispose, Object disposeMethod, @Nullable Object disposeArgument) {
             this.resourceValue = resourceValue;
             this.asyncDispose = asyncDispose;
             this.disposeMethod = disposeMethod;
@@ -100,7 +102,7 @@ public final class DisposeCapability {
             return disposeMethod;
         }
 
-        public Object getDisposeArgument() {
+        public @Nullable Object getDisposeArgument() {
             return disposeArgument;
         }
 

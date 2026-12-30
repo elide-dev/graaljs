@@ -40,6 +40,8 @@
  */
 package com.oracle.truffle.js.nodes.access;
 
+import org.jspecify.annotations.Nullable;
+
 import com.oracle.truffle.api.HostCompilerDirectives.InliningCutoff;
 import com.oracle.truffle.api.dsl.Bind;
 import com.oracle.truffle.api.dsl.Cached;
@@ -135,9 +137,10 @@ public abstract class JSHasPropertyNode extends JavaScriptBaseNode {
 
     @Specialization
     public boolean typedArray(JSTypedArrayObject object, long index,
-                    @Cached TypedArrayLengthNode typedArrayLengthNode) {
+                    @Cached TypedArrayLengthNode typedArrayLengthNode,
+                    @Bind Node profileTarget) {
         // If IsTypedArrayOutOfBounds(), TypedArrayLength() == 0.
-        return index >= 0 && index < typedArrayLengthNode.execute(this, object, getJSContext());
+        return index >= 0 && index < typedArrayLengthNode.execute(profileTarget, object, getJSContext());
     }
 
     @SuppressWarnings("unused")
@@ -232,7 +235,7 @@ public abstract class JSHasPropertyNode extends JavaScriptBaseNode {
                         !JSArrayBufferView.isJSArrayBufferView(obj));
     }
 
-    protected static JSClass getCacheableObjectType(JSDynamicObject obj) {
+    protected static @Nullable JSClass getCacheableObjectType(JSDynamicObject obj) {
         if (isCacheableObjectType(obj)) {
             return JSObject.getJSClass(obj);
         }

@@ -56,6 +56,8 @@ import java.util.concurrent.ConcurrentMap;
 import java.util.concurrent.atomic.AtomicInteger;
 import java.util.function.Function;
 
+import org.jspecify.annotations.Nullable;
+
 import com.oracle.js.parser.ir.Module;
 import com.oracle.truffle.api.Assumption;
 import com.oracle.truffle.api.CallTarget;
@@ -209,7 +211,7 @@ public class JSContext {
     /**
      * Slot for a context-specific data of the embedder of the JS engine.
      */
-    private Object embedderData;
+    private @Nullable Object embedderData;
 
     /**
      * Nashorn compatibility mode only: Assumption is valid as long as no
@@ -255,29 +257,29 @@ public class JSContext {
 
     private final Object nodeFactory;
 
-    private final TimeProfiler timeProfiler;
+    private final @Nullable TimeProfiler timeProfiler;
 
     private final JSObjectFactory.BoundProto moduleNamespaceFactory;
     private final JSObjectFactory.BoundProto deferredModuleNamespaceFactory;
 
-    @CompilationFinal private Object tRegexEmptyResult;
+    @CompilationFinal private @Nullable Object tRegexEmptyResult;
 
     private final Map<String, String> regexOptions;
     private final Map<String, String> regexValidateOptions;
 
     private final Shape regExpGroupsEmptyShape;
 
-    private PrepareStackTraceCallback prepareStackTraceCallback;
+    private @Nullable PrepareStackTraceCallback prepareStackTraceCallback;
     private final Assumption prepareStackTraceCallbackNotUsedAssumption;
 
     private final Assumption promiseRejectionTrackerNotUsedAssumption;
 
-    private PromiseHook promiseHook;
+    private @Nullable PromiseHook promiseHook;
     private final Assumption promiseHookNotUsedAssumption;
 
-    private ImportMetaInitializer importMetaInitializer;
+    private @Nullable ImportMetaInitializer importMetaInitializer;
     private final Assumption importMetaInitializerNotUsedAssumption;
-    private ImportModuleDynamicallyCallback importModuleDynamicallyCallback;
+    private @Nullable ImportModuleDynamicallyCallback importModuleDynamicallyCallback;
     private final Assumption importModuleDynamicallyCallbackNotUsedAssumption;
 
     /**
@@ -293,9 +295,9 @@ public class JSContext {
     public final JSFunctionData symbolIteratorThisGetterFunctionData;
 
     @SuppressFBWarnings(value = "UWF_UNWRITTEN_FIELD", justification = "written via VarHandle compareAndSet") //
-    private volatile CallTarget notConstructibleCallTargetCache;
+    private volatile @Nullable CallTarget notConstructibleCallTargetCache;
     @SuppressFBWarnings(value = "UWF_UNWRITTEN_FIELD", justification = "written via VarHandle compareAndSet") //
-    private volatile CallTarget generatorNotConstructibleCallTargetCache;
+    private volatile @Nullable CallTarget generatorNotConstructibleCallTargetCache;
 
     private static final VarHandle notConstructibleCallTargetVarHandle;
     private static final VarHandle generatorNotConstructibleCallTargetVarHandle;
@@ -468,8 +470,8 @@ public class JSContext {
 
     final JSFunctionData throwTypeErrorFunctionData;
     final JSFunctionData throwTypeErrorRestrictedPropertyFunctionData;
-    final JSFunctionData protoGetterFunctionData;
-    final JSFunctionData protoSetterFunctionData;
+    final @Nullable JSFunctionData protoGetterFunctionData;
+    final @Nullable JSFunctionData protoSetterFunctionData;
 
     private final Map<Shape, JSShapeData> shapeDataMap = ConcurrentWeakIdentityHashMap.create();
 
@@ -481,12 +483,12 @@ public class JSContext {
     private static final int REALM_INITIALIZING = 1;
     private static final int REALM_INITIALIZED = 2;
 
-    @CompilationFinal private AllocationReporter allocationReporter;
+    @CompilationFinal private @Nullable AllocationReporter allocationReporter;
 
     /* May be replaced once when a preinitialized context is patched. */
     @CompilationFinal private JSLanguageOptions languageOptions;
     @CompilationFinal private JSParserOptions parserOptions;
-    private volatile CheckedFunctionBody lastCheckedFunctionBody;
+    private volatile @Nullable CheckedFunctionBody lastCheckedFunctionBody;
 
     private final StableContextOptionValue<Boolean> optionRegexpStaticResult;
     private final StableContextOptionValue<Boolean> optionV8CompatibilityMode;
@@ -560,7 +562,7 @@ public class JSContext {
     private final JSObjectFactory dataViewFactory;
     private final JSObjectFactory arrayBufferFactory;
     private final JSObjectFactory directArrayBufferFactory;
-    private final JSObjectFactory sharedArrayBufferFactory;
+    private final @Nullable JSObjectFactory sharedArrayBufferFactory;
     private final JSObjectFactory interopArrayBufferFactory;
     private final JSObjectFactory finalizationRegistryFactory;
     @CompilationFinal(dimensions = 1) private final JSObjectFactory[] typedArrayFactories;
@@ -588,10 +590,10 @@ public class JSContext {
     private final JSObjectFactory localeFactory;
     private final JSObjectFactory durationFormatFactory;
 
-    private final JSObjectFactory javaImporterFactory;
+    private final @Nullable JSObjectFactory javaImporterFactory;
     private final JSObjectFactory javaPackageFactory;
-    private final JSObjectFactory jsAdapterFactory;
-    private final JSObjectFactory dictionaryObjectFactory;
+    private final @Nullable JSObjectFactory jsAdapterFactory;
+    private final @Nullable JSObjectFactory dictionaryObjectFactory;
 
     private final JSObjectFactory temporalPlainTimeFactory;
     private final JSObjectFactory temporalPlainDateFactory;
@@ -614,7 +616,7 @@ public class JSContext {
     private final JSObjectFactory webAssemblyExceptionFactory;
 
     private final JSObjectFactory shadowRealmFactory;
-    private final JSObjectFactory workerFactory;
+    private final @Nullable JSObjectFactory workerFactory;
     private final JSObjectFactory asyncContextSnapshotFactory;
     private final JSObjectFactory asyncContextVariableFactory;
     private final JSObjectFactory rawJSONFactory;
@@ -624,7 +626,7 @@ public class JSContext {
 
     private final int factoryCount;
 
-    @CompilationFinal private Locale locale;
+    @CompilationFinal private @Nullable Locale locale;
 
     private final Set<TruffleString> supportedImportAttributes;
 
@@ -638,7 +640,7 @@ public class JSContext {
     private final JSWebAssemblyInstance.Cache webAssemblyCache;
 
     @SuppressFBWarnings(value = "UWF_UNWRITTEN_FIELD", justification = "written via VarHandle compareAndSet") //
-    private volatile Map<JSBuiltin, JSFunctionData> builtinFunctionDataFallback;
+    private volatile @Nullable Map<JSBuiltin, JSFunctionData> builtinFunctionDataFallback;
     private static final VarHandle builtinFunctionDataFallbackVarHandle;
 
     static {
@@ -896,7 +898,7 @@ public class JSContext {
         lastCheckedFunctionBody = new CheckedFunctionBody(options, validateRegExpLiterals, generator, async, new WeakReference<>(body));
     }
 
-    public final Object getEmbedderData() {
+    public final @Nullable Object getEmbedderData() {
         return embedderData;
     }
 
@@ -956,17 +958,16 @@ public class JSContext {
         return createRealm(env, null);
     }
 
-    protected JSRealm createRealm(TruffleLanguage.Env env, JSRealm parentRealm) {
-        boolean isTop = (parentRealm == null);
+    protected JSRealm createRealm(TruffleLanguage.Env env, @Nullable JSRealm parentRealm) {
         realmInit.compareAndSet(REALM_UNINITIALIZED, REALM_INITIALIZING);
 
-        if (!isTop) {
+        if (parentRealm != null) {
             singleRealmAssumption.invalidate("creating another realm");
         }
         JSRealm newRealm = new JSRealm(this, env, parentRealm);
         newRealm.setupGlobals();
 
-        if (isTop) {
+        if (parentRealm == null) {
             newRealm.setAgent(createAgent());
             if (languageOptions.v8RealmBuiltin()) {
                 newRealm.initRealmList();
@@ -1046,7 +1047,7 @@ public class JSContext {
         enqueuePromiseJob(realm, job, null);
     }
 
-    public final void enqueuePromiseJob(JSRealm realm, JSFunctionObject job, JobCallback then) {
+    public final void enqueuePromiseJob(JSRealm realm, JSFunctionObject job, @Nullable JobCallback then) {
         invalidatePromiseQueueNotUsedAssumption();
         JSAgent agent = realm.getAgent();
         if (agent.hasCustomPromiseJobQueue()) {
@@ -1218,6 +1219,7 @@ public class JSContext {
     }
 
     public TimeProfiler getTimeProfiler() {
+        assert timeProfiler != null;
         return timeProfiler;
     }
 
@@ -1233,7 +1235,7 @@ public class JSContext {
 
     @Idempotent
     @NeverDefault
-    public static JSContext get(Node node) {
+    public static JSContext get(@Nullable Node node) {
         return JavaScriptLanguage.get(node).getJSContext();
     }
 
@@ -1395,6 +1397,7 @@ public class JSContext {
 
     public final JSObjectFactory getSharedArrayBufferFactory() {
         assert isOptionSharedArrayBuffer();
+        assert sharedArrayBufferFactory != null;
         return sharedArrayBufferFactory;
     }
 
@@ -1503,10 +1506,12 @@ public class JSContext {
     }
 
     public final JSObjectFactory getJavaImporterFactory() {
+        assert javaImporterFactory != null;
         return javaImporterFactory;
     }
 
     public final JSObjectFactory getJSAdapterFactory() {
+        assert jsAdapterFactory != null;
         return jsAdapterFactory;
     }
 
@@ -1547,6 +1552,7 @@ public class JSContext {
     }
 
     public JSObjectFactory getDictionaryObjectFactory() {
+        assert dictionaryObjectFactory != null;
         return dictionaryObjectFactory;
     }
 
@@ -1591,6 +1597,7 @@ public class JSContext {
     }
 
     public final JSObjectFactory getWorkerFactory() {
+        assert workerFactory != null;
         return workerFactory;
     }
 
@@ -1820,7 +1827,7 @@ public class JSContext {
         this.allocationReporter = env.lookup(AllocationReporter.class);
     }
 
-    public final AllocationReporter getAllocationReporter() {
+    public final @Nullable AllocationReporter getAllocationReporter() {
         assert realmInit.get() == REALM_INITIALIZED : "getAllocationReporter() during Realm initialization";
         return allocationReporter;
     }
@@ -1919,12 +1926,12 @@ public class JSContext {
         return languageOptions.awaitOptimization();
     }
 
-    public final void setPrepareStackTraceCallback(PrepareStackTraceCallback callback) {
+    public final void setPrepareStackTraceCallback(@Nullable PrepareStackTraceCallback callback) {
         invalidatePrepareStackTraceCallbackNotUsedAssumption();
         this.prepareStackTraceCallback = callback;
     }
 
-    public final PrepareStackTraceCallback getPrepareStackTraceCallback() {
+    public final @Nullable PrepareStackTraceCallback getPrepareStackTraceCallback() {
         return prepareStackTraceCallbackNotUsedAssumption.isValid() ? null : prepareStackTraceCallback;
     }
 
@@ -1935,7 +1942,7 @@ public class JSContext {
         }
     }
 
-    public final void setPromiseRejectionTracker(JSAgent agent, PromiseRejectionTracker tracker) {
+    public final void setPromiseRejectionTracker(JSAgent agent, @Nullable PromiseRejectionTracker tracker) {
         invalidatePromiseRejectionTrackerNotUsedAssumption();
         agent.setPromiseRejectionTracker(tracker);
     }
@@ -1967,7 +1974,7 @@ public class JSContext {
         }
     }
 
-    public final void setPromiseHook(PromiseHook promiseHook) {
+    public final void setPromiseHook(@Nullable PromiseHook promiseHook) {
         invalidatePromiseHookNotUsedAssumption();
         this.promiseHook = promiseHook;
     }
@@ -2003,10 +2010,11 @@ public class JSContext {
 
     @TruffleBoundary
     private void notifyPromiseHookImpl(int changeType, JSDynamicObject promise, JSDynamicObject parent) {
+        assert promiseHook != null;
         promiseHook.promiseChanged(changeType, promise, parent);
     }
 
-    public final void setImportMetaInitializer(ImportMetaInitializer importMetaInitializer) {
+    public final void setImportMetaInitializer(@Nullable ImportMetaInitializer importMetaInitializer) {
         importMetaInitializerNotUsedAssumption.invalidate("ImportMetaInitializer unused");
         this.importMetaInitializer = importMetaInitializer;
     }
@@ -2023,7 +2031,7 @@ public class JSContext {
         }
     }
 
-    public final void setImportModuleDynamicallyCallback(ImportModuleDynamicallyCallback callback) {
+    public final void setImportModuleDynamicallyCallback(@Nullable ImportModuleDynamicallyCallback callback) {
         importModuleDynamicallyCallbackNotUsedAssumption.invalidate();
         this.importModuleDynamicallyCallback = callback;
     }
@@ -2040,7 +2048,7 @@ public class JSContext {
      * @return the callback result (a promise or {@code null}).
      */
     @TruffleBoundary
-    public final JSDynamicObject hostImportModuleDynamically(JSRealm realm, ScriptOrModule referrer, Module.ModuleRequest moduleRequest) {
+    public final @Nullable JSDynamicObject hostImportModuleDynamically(JSRealm realm, @Nullable ScriptOrModule referrer, Module.ModuleRequest moduleRequest) {
         if (importModuleDynamicallyCallback != null) {
             return importModuleDynamicallyCallback.importModuleDynamically(realm, referrer, moduleRequest);
         } else {
@@ -2062,7 +2070,7 @@ public class JSContext {
         return Objects.requireNonNull(functionData);
     }
 
-    public final JSFunctionData getBuiltinFunctionData(JSBuiltin builtin) {
+    public final @Nullable JSFunctionData getBuiltinFunctionData(JSBuiltin builtin) {
         CompilerAsserts.neverPartOfCompilation();
         int index = builtin.getIndex();
         if (index < builtinFunctionDataTable.length) {
@@ -2071,7 +2079,7 @@ public class JSContext {
         return getBuiltinFunctionDataFallback(builtin);
     }
 
-    private JSFunctionData getBuiltinFunctionDataFallback(JSBuiltin builtin) {
+    private @Nullable JSFunctionData getBuiltinFunctionDataFallback(JSBuiltin builtin) {
         var fallbackMap = builtinFunctionDataFallback;
         return fallbackMap == null ? null : fallbackMap.get(builtin);
     }
@@ -2097,6 +2105,7 @@ public class JSContext {
                 fallbackMap = builtinFunctionDataFallback;
             }
         }
+        assert fallbackMap != null;
         JSFunctionData functionData = fallbackMap.putIfAbsent(builtin, newFunctionData);
         return functionData == null ? newFunctionData : functionData;
     }
@@ -2186,7 +2195,7 @@ public class JSContext {
         return wrappedFunctionFactory;
     }
 
-    JSObjectFactory.RealmData newObjectFactoryRealmData() {
+    JSObjectFactory.@Nullable RealmData newObjectFactoryRealmData() {
         if (isMultiContext()) {
             return null; // unused
         } else {

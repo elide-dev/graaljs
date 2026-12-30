@@ -40,10 +40,12 @@
  */
 package com.oracle.truffle.js.nodes.cast;
 
+import com.oracle.truffle.api.dsl.Bind;
 import com.oracle.truffle.api.dsl.Cached;
 import com.oracle.truffle.api.dsl.Cached.Shared;
 import com.oracle.truffle.api.dsl.GenerateUncached;
 import com.oracle.truffle.api.dsl.Specialization;
+import com.oracle.truffle.api.nodes.Node;
 import com.oracle.truffle.api.profiles.InlinedConditionProfile;
 import com.oracle.truffle.api.strings.TruffleString;
 import com.oracle.truffle.js.nodes.JavaScriptBaseNode;
@@ -83,16 +85,17 @@ public abstract class JSDoubleToStringNode extends JavaScriptBaseNode {
                     @Cached InlinedConditionProfile isPositiveInfinity,
                     @Cached InlinedConditionProfile isNegativeInfinity,
                     @Cached InlinedConditionProfile isZero,
-                    @Cached TruffleString.FromJavaStringNode fromJavaStringNode) {
-        if (isZero.profile(this, d == 0)) {
+                    @Cached TruffleString.FromJavaStringNode fromJavaStringNode,
+                    @Bind Node profileTarget) {
+        if (isZero.profile(profileTarget, d == 0)) {
             return Strings.ZERO;
-        } else if (isInt.profile(this, JSRuntime.doubleIsRepresentableAsInt(d, true))) {
+        } else if (isInt.profile(profileTarget, JSRuntime.doubleIsRepresentableAsInt(d, true))) {
             return doInt((int) d, fromLongNode);
-        } else if (isNaN.profile(this, Double.isNaN(d))) {
+        } else if (isNaN.profile(profileTarget, Double.isNaN(d))) {
             return Strings.NAN;
-        } else if (isPositiveInfinity.profile(this, d == Double.POSITIVE_INFINITY)) {
+        } else if (isPositiveInfinity.profile(profileTarget, d == Double.POSITIVE_INFINITY)) {
             return Strings.INFINITY;
-        } else if (isNegativeInfinity.profile(this, d == Double.NEGATIVE_INFINITY)) {
+        } else if (isNegativeInfinity.profile(profileTarget, d == Double.NEGATIVE_INFINITY)) {
             return Strings.NEGATIVE_INFINITY;
         } else {
             return Strings.fromJavaString(fromJavaStringNode, JSRuntime.formatDtoA(d));

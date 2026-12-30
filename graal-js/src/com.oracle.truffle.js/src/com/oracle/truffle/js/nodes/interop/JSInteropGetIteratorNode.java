@@ -40,11 +40,13 @@
  */
 package com.oracle.truffle.js.nodes.interop;
 
+import com.oracle.truffle.api.dsl.Bind;
 import com.oracle.truffle.api.dsl.Cached;
 import com.oracle.truffle.api.dsl.GenerateUncached;
 import com.oracle.truffle.api.dsl.ImportStatic;
 import com.oracle.truffle.api.dsl.Specialization;
 import com.oracle.truffle.api.interop.UnsupportedMessageException;
+import com.oracle.truffle.api.nodes.Node;
 import com.oracle.truffle.api.profiles.InlinedBranchProfile;
 import com.oracle.truffle.js.lang.JavaScriptLanguage;
 import com.oracle.truffle.js.nodes.access.PropertyGetNode;
@@ -87,7 +89,8 @@ public abstract class JSInteropGetIteratorNode extends JSInteropCallNode {
                     @Cached IsCallableNode isCallableNode,
                     @Cached(value = "createCall()", uncached = "getUncachedCall()") JSFunctionCallNode callNode,
                     @Cached(value = "create(NEXT, language.getJSContext())", uncached = "getUncachedProperty()") PropertyGetNode nextPropertyGetNode,
-                    @Cached InlinedBranchProfile exceptionBranch) throws UnsupportedMessageException {
+                    @Cached InlinedBranchProfile exceptionBranch,
+                    @Bind Node profileTarget) throws UnsupportedMessageException {
         JSRealm realm = JSRealm.get(this);
         language.interopBoundaryEnter(realm);
         try {
@@ -97,6 +100,7 @@ public abstract class JSInteropGetIteratorNode extends JSInteropCallNode {
                 return hasIterator;
             }
             if (hasIterator) {
+                assert method != null;
                 Object iterator = callNode.executeCall(JSArguments.createZeroArg(receiver, method));
                 if (iterator instanceof JSObject) {
                     JSObject jsIterator = (JSObject) iterator;
@@ -105,10 +109,10 @@ public abstract class JSInteropGetIteratorNode extends JSInteropCallNode {
                         return JSIteratorWrapper.create(IteratorRecord.create(jsIterator, nextMethod));
                     }
                 }
-                exceptionBranch.enter(this);
+                exceptionBranch.enter(profileTarget);
                 throw Errors.createTypeErrorNotIterable(receiver, null);
             } else {
-                exceptionBranch.enter(this);
+                exceptionBranch.enter(profileTarget);
                 throw UnsupportedMessageException.create();
             }
         } finally {

@@ -40,6 +40,8 @@
  */
 package com.oracle.truffle.js.nodes.array;
 
+import org.jspecify.annotations.Nullable;
+
 import com.oracle.truffle.api.dsl.Cached;
 import com.oracle.truffle.api.dsl.GenerateInline;
 import com.oracle.truffle.api.dsl.ImportStatic;
@@ -59,7 +61,7 @@ import com.oracle.truffle.js.runtime.builtins.JSTypedArrayObject;
 @GenerateInline(inlineByDefault = true)
 public abstract class TypedArrayLengthNode extends JavaScriptBaseNode {
 
-    public abstract int execute(Node node, JSTypedArrayObject typedArrayObj, JSContext context);
+    public abstract int execute(@Nullable Node node, JSTypedArrayObject typedArrayObj, JSContext context);
 
     @Specialization(guards = {"!isOutOfBounds(typedArray, context)", "!typedArray.hasAutoLength()"})
     protected static int doFixedLength(JSTypedArrayObject typedArray, JSContext context) {

@@ -63,6 +63,7 @@ public final class JSConfig {
     public static final boolean MarkElementsNonNull = true;
 
     // Debug options
+    @SuppressWarnings("TruffleSystemPropertyOption") // Counters are process-wide and initialized before contexts exist.
     public static final boolean DebugCounters = Boolean.getBoolean("truffle.js.DebugCounters");
 
     // ECMAScript specification options
@@ -134,6 +135,7 @@ public final class JSConfig {
     /** AST-level inlining of trivial built-in functions (e.g. String.prototype.charAt). */
     public static final boolean InlineTrivialBuiltins = true;
     /** [Construct] as part of the CallTarget names. */
+    @SuppressWarnings("TruffleSystemPropertyOption") // Call targets can be shared across contexts.
     public static final boolean DetailedCallTargetNames = Boolean.parseBoolean(System.getProperty("truffle.js.DetailedCallTargetNames", "true"));
     public static final int SpreadArgumentPlaceholderCount = 3;
     /** Always capture stack trace eagerly. */

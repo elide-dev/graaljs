@@ -62,6 +62,7 @@ import org.graalvm.shadowed.com.ibm.icu.text.FormattedValue;
 import org.graalvm.shadowed.com.ibm.icu.text.ListFormatter;
 import org.graalvm.shadowed.com.ibm.icu.util.MeasureUnit;
 import org.graalvm.shadowed.com.ibm.icu.util.ULocale;
+import org.jspecify.annotations.Nullable;
 
 import com.oracle.truffle.api.CompilerDirectives.TruffleBoundary;
 import com.oracle.truffle.api.object.Shape;
@@ -118,7 +119,7 @@ public final class JSDurationFormat extends JSNonProxy implements JSConstructorF
     }
 
     @Override
-    public Shape makeInitialShape(JSContext ctx, JSDynamicObject prototype) {
+    public Shape makeInitialShape(JSContext ctx, @Nullable JSDynamicObject prototype) {
         Shape initialShape = JSObjectUtil.getProtoChildShape(prototype, INSTANCE, ctx);
         return initialShape;
     }
@@ -136,27 +137,28 @@ public final class JSDurationFormat extends JSNonProxy implements JSConstructorF
     }
 
     public static class InternalState extends AbstractInternalState {
-        private String style;
-        private String yearsStyle;
-        private String yearsDisplay;
-        private String monthsStyle;
-        private String monthsDisplay;
-        private String weeksStyle;
-        private String weeksDisplay;
-        private String daysStyle;
-        private String daysDisplay;
-        private String hoursStyle;
-        private String hoursDisplay;
-        private String minutesStyle;
-        private String minutesDisplay;
-        private String secondsStyle;
-        private String secondsDisplay;
-        private String millisecondsStyle;
-        private String millisecondsDisplay;
-        private String microsecondsStyle;
-        private String microsecondsDisplay;
-        private String nanosecondsStyle;
-        private String nanosecondsDisplay;
+        // InitializeDurationFormatNode sets every unit option before returning the new object.
+        private @Nullable String style;
+        private @Nullable String yearsStyle;
+        private @Nullable String yearsDisplay;
+        private @Nullable String monthsStyle;
+        private @Nullable String monthsDisplay;
+        private @Nullable String weeksStyle;
+        private @Nullable String weeksDisplay;
+        private @Nullable String daysStyle;
+        private @Nullable String daysDisplay;
+        private @Nullable String hoursStyle;
+        private @Nullable String hoursDisplay;
+        private @Nullable String minutesStyle;
+        private @Nullable String minutesDisplay;
+        private @Nullable String secondsStyle;
+        private @Nullable String secondsDisplay;
+        private @Nullable String millisecondsStyle;
+        private @Nullable String millisecondsDisplay;
+        private @Nullable String microsecondsStyle;
+        private @Nullable String microsecondsDisplay;
+        private @Nullable String nanosecondsStyle;
+        private @Nullable String nanosecondsDisplay;
         private int fractionalDigits;
 
         public void setStyle(String style) {
@@ -220,6 +222,17 @@ public final class JSDurationFormat extends JSNonProxy implements JSConstructorF
         public JSObject toResolvedOptions(JSContext context, JSRealm realm) {
             JSObject result = JSOrdinary.create(context, realm);
             int defaultAttrs = JSAttributes.getDefault();
+            assert locale != null && numberingSystem != null && style != null;
+            assert yearsStyle != null && yearsDisplay != null;
+            assert monthsStyle != null && monthsDisplay != null;
+            assert weeksStyle != null && weeksDisplay != null;
+            assert daysStyle != null && daysDisplay != null;
+            assert hoursStyle != null && hoursDisplay != null;
+            assert minutesStyle != null && minutesDisplay != null;
+            assert secondsStyle != null && secondsDisplay != null;
+            assert millisecondsStyle != null && millisecondsDisplay != null;
+            assert microsecondsStyle != null && microsecondsDisplay != null;
+            assert nanosecondsStyle != null && nanosecondsDisplay != null;
             JSObjectUtil.putDataProperty(result, IntlUtil.KEY_LOCALE, Strings.fromJavaString(locale), defaultAttrs);
             JSObjectUtil.putDataProperty(result, IntlUtil.KEY_NUMBERING_SYSTEM, Strings.fromJavaString(numberingSystem), defaultAttrs);
             JSObjectUtil.putDataProperty(result, IntlUtil.KEY_STYLE, Strings.fromJavaString(style), defaultAttrs);
@@ -271,6 +284,7 @@ public final class JSDurationFormat extends JSNonProxy implements JSConstructorF
 
     @TruffleBoundary
     public static String format(InternalState state, JSTemporalDurationRecord duration) {
+        assert state.javaLocale != null && state.style != null;
         String separator = getSeparator(state.javaLocale);
         List<FormattedNumber> numbers = toFormattedNumbers(state, duration, null);
         Deque<String> strings = toFormattedStrings(separator, numbers);
@@ -297,6 +311,7 @@ public final class JSDurationFormat extends JSNonProxy implements JSConstructorF
 
     @TruffleBoundary
     public static Object formatToParts(JSContext context, JSRealm realm, InternalState state, JSTemporalDurationRecord duration) {
+        assert state.javaLocale != null && state.style != null;
         String separator = getSeparator(state.javaLocale);
         List<MeasureUnit> units = new ArrayList<>();
         List<FormattedNumber> numbers = toFormattedNumbers(state, duration, units);
@@ -345,7 +360,17 @@ public final class JSDurationFormat extends JSNonProxy implements JSConstructorF
     }
 
     @TruffleBoundary
-    public static List<FormattedNumber> toFormattedNumbers(InternalState state, JSTemporalDurationRecord duration, List<MeasureUnit> units) {
+    public static List<FormattedNumber> toFormattedNumbers(InternalState state, JSTemporalDurationRecord duration, @Nullable List<MeasureUnit> units) {
+        assert state.yearsStyle != null && state.yearsDisplay != null;
+        assert state.monthsStyle != null && state.monthsDisplay != null;
+        assert state.weeksStyle != null && state.weeksDisplay != null;
+        assert state.daysStyle != null && state.daysDisplay != null;
+        assert state.hoursStyle != null && state.hoursDisplay != null;
+        assert state.minutesStyle != null && state.minutesDisplay != null;
+        assert state.secondsStyle != null && state.secondsDisplay != null;
+        assert state.millisecondsStyle != null && state.millisecondsDisplay != null;
+        assert state.microsecondsStyle != null && state.microsecondsDisplay != null;
+        assert state.nanosecondsStyle != null && state.nanosecondsDisplay != null;
         boolean displaySign = TemporalUtil.durationSign(duration.getYears(), duration.getMonths(), duration.getWeeks(),
                         duration.getDays(), duration.getHours(), duration.getMinutes(), duration.getSeconds(),
                         duration.getMilliseconds(), duration.getMicroseconds(), duration.getNanoseconds()) < 0;
@@ -402,13 +427,13 @@ public final class JSDurationFormat extends JSNonProxy implements JSConstructorF
         return numbers;
     }
 
-    @SuppressWarnings("deprecation")
+    @SuppressWarnings({"deprecation", "TruffleDeprecatedApi"}) // ICU exposes no replacement for the locale time separator.
     private static String getSeparator(Locale locale) {
         return DateFormatSymbols.getInstance(locale).getTimeSeparatorString();
     }
 
     private static boolean formatUnit(LocalizedNumberFormatter baseFormatter, Number value, MeasureUnit unit, String style, String display, List<FormattedNumber> numbers, boolean addSeparator,
-                    boolean displaySign, List<MeasureUnit> units) {
+                    boolean displaySign, @Nullable List<MeasureUnit> units) {
         boolean valueIsZero = (value.doubleValue() == 0);
         if (valueIsZero && !IntlUtil.ALWAYS.equals(display)) {
             return true;

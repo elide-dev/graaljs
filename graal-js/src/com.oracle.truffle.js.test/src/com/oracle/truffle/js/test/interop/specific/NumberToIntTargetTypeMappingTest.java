@@ -46,6 +46,7 @@ import java.util.Arrays;
 import java.util.Collection;
 
 import org.graalvm.polyglot.Context;
+import org.jspecify.annotations.Nullable;
 import org.junit.After;
 import org.junit.Assert;
 import org.junit.Before;
@@ -94,9 +95,9 @@ public class NumberToIntTargetTypeMappingTest {
 
     private Context context;
 
-    @Parameterized.Parameter public String numberString;
+    @Parameterized.Parameter public @Nullable String numberString;
 
-    @Parameterized.Parameter(1) public Class<? extends Number> integerClass;
+    @Parameterized.Parameter(1) public @Nullable Class<? extends Number> integerClass;
 
     @Parameterized.Parameter(2) public int intResult;
 

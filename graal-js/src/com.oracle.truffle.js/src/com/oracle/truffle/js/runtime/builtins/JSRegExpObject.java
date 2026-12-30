@@ -40,6 +40,8 @@
  */
 package com.oracle.truffle.js.runtime.builtins;
 
+import org.jspecify.annotations.Nullable;
+
 import com.oracle.truffle.api.CompilerDirectives.TruffleBoundary;
 import com.oracle.truffle.api.object.Shape;
 import com.oracle.truffle.api.strings.TruffleString;
@@ -54,11 +56,11 @@ import com.oracle.truffle.js.runtime.objects.JSObject;
 
 public final class JSRegExpObject extends JSNonProxyObject implements JSCopyableObject {
     private Object compiledRegex;
-    private JSObjectFactory groupsFactory;
+    private @Nullable JSObjectFactory groupsFactory;
     private final JSRealm realm;
     private final boolean legacyFeaturesEnabled;
 
-    protected JSRegExpObject(Shape shape, JSDynamicObject proto, Object compiledRegex, JSObjectFactory groupsFactory, JSRealm realm, boolean legacyFeaturesEnabled) {
+    protected JSRegExpObject(Shape shape, JSDynamicObject proto, Object compiledRegex, @Nullable JSObjectFactory groupsFactory, JSRealm realm, boolean legacyFeaturesEnabled) {
         super(shape, proto);
         this.compiledRegex = compiledRegex;
         this.groupsFactory = groupsFactory;
@@ -74,11 +76,11 @@ public final class JSRegExpObject extends JSNonProxyObject implements JSCopyable
         this.compiledRegex = compiledRegex;
     }
 
-    public JSObjectFactory getGroupsFactory() {
+    public @Nullable JSObjectFactory getGroupsFactory() {
         return groupsFactory;
     }
 
-    public void setGroupsFactory(JSObjectFactory groupsFactory) {
+    public void setGroupsFactory(@Nullable JSObjectFactory groupsFactory) {
         this.groupsFactory = groupsFactory;
     }
 

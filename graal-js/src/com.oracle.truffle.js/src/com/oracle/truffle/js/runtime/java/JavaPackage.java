@@ -40,6 +40,8 @@
  */
 package com.oracle.truffle.js.runtime.java;
 
+import org.jspecify.annotations.Nullable;
+
 import com.oracle.truffle.api.CallTarget;
 import com.oracle.truffle.api.CompilerAsserts;
 import com.oracle.truffle.api.CompilerDirectives.TruffleBoundary;
@@ -100,7 +102,7 @@ public final class JavaPackage extends JSNonProxy {
     }
 
     @TruffleBoundary
-    public static Object lookupClass(JSRealm realm, JavaPackageObject thisObj, TruffleString className) {
+    public static @Nullable Object lookupClass(JSRealm realm, JavaPackageObject thisObj, TruffleString className) {
         TruffleLanguage.Env env = realm.getEnv();
         assert env.isHostLookupAllowed();
         TruffleString qualifiedName = prependPackageName(thisObj, className);
@@ -192,7 +194,7 @@ public final class JavaPackage extends JSNonProxy {
 
     @TruffleBoundary
     @Override
-    public Object getHelper(JSDynamicObject store, Object thisObj, Object key, Node encapsulatingNode) {
+    public @Nullable Object getHelper(JSDynamicObject store, Object thisObj, Object key, @Nullable Node encapsulatingNode) {
         Object propertyValue = super.getHelper(store, thisObj, key, encapsulatingNode);
         if (propertyValue != null) {
             return propertyValue;
@@ -205,7 +207,7 @@ public final class JavaPackage extends JSNonProxy {
     }
 
     @Override
-    public Shape makeInitialShape(JSContext context, JSDynamicObject objectPrototype) {
+    public Shape makeInitialShape(JSContext context, @Nullable JSDynamicObject objectPrototype) {
         return JSObjectUtil.getProtoChildShape(objectPrototype, INSTANCE, context);
     }
 }

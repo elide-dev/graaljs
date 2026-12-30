@@ -40,6 +40,8 @@
  */
 package com.oracle.truffle.js.nodes.promise;
 
+import org.jspecify.annotations.Nullable;
+
 import com.oracle.truffle.api.CallTarget;
 import com.oracle.truffle.api.frame.Frame;
 import com.oracle.truffle.api.frame.MaterializedFrame;
@@ -54,9 +56,9 @@ public interface AsyncRootNode {
     int ASYNC_FRAME_INDEX = 2;
     int STACK_TRACE_INDEX = 3;
 
-    JSDynamicObject getAsyncFunctionPromise(Frame asyncFrame, Object generatorObjectOrPromiseCapability);
+    @Nullable JSDynamicObject getAsyncFunctionPromise(Frame asyncFrame, Object generatorObjectOrPromiseCapability);
 
-    static Object[] createAsyncContext(CallTarget resumeTarget, Object generatorObjectOrPromiseCapability, MaterializedFrame asyncFrame) {
+    static Object[] createAsyncContext(@Nullable CallTarget resumeTarget, Object generatorObjectOrPromiseCapability, @Nullable MaterializedFrame asyncFrame) {
         return new Object[]{resumeTarget, generatorObjectOrPromiseCapability, asyncFrame, null};
     }
 }

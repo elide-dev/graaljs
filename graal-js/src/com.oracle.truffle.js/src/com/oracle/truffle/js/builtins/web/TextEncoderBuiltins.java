@@ -41,6 +41,9 @@
 package com.oracle.truffle.js.builtins.web;
 
 import java.nio.ByteBuffer;
+import java.util.Objects;
+
+import org.jspecify.annotations.Nullable;
 
 import com.oracle.truffle.api.dsl.Cached;
 import com.oracle.truffle.api.dsl.Cached.Shared;
@@ -188,12 +191,13 @@ public class TextEncoderBuiltins {
 
             ByteBuffer rawBuffer;
             if (arrayBuffer instanceof JSArrayBufferObject.Heap heapBuffer) {
-                rawBuffer = Boundaries.byteBufferWrap(heapBuffer.getByteArray());
+                rawBuffer = Boundaries.byteBufferWrap(Objects.requireNonNull(heapBuffer.getByteArray()));
             } else {
                 rawBuffer = ((JSArrayBufferObject.Direct) arrayBuffer).getByteBuffer();
             }
             InternalByteArray byteArray = utf8Str.getInternalByteArrayUncached(TruffleString.Encoding.UTF_8);
             assert byteArray.getLength() == utf8ByteLength;
+            assert rawBuffer != null;
             Boundaries.byteBufferPutArray(rawBuffer, 0, byteArray.getArray(), byteArray.getOffset(), utf8ByteLength);
             reportLoopCount(this, utf8ByteLength);
             return destination;
@@ -326,8 +330,8 @@ public class TextEncoderBuiltins {
             return encodeInto(string, destination, destOffset, maxLength, rawBuffer, getTypedArrayByteLengthNode, bufferInterop);
         }
 
-        protected final long encodeInto(TruffleString string, JSTypedArrayObject destination, int viewOffset, int maxLength, ByteBuffer rawBuffer,
-                        ArrayBufferViewGetByteLengthNode getTypedArrayByteLengthNode, InteropLibrary interop) {
+        protected final long encodeInto(TruffleString string, JSTypedArrayObject destination, int viewOffset, int maxLength, @Nullable ByteBuffer rawBuffer,
+                        ArrayBufferViewGetByteLengthNode getTypedArrayByteLengthNode, @Nullable InteropLibrary interop) {
             int bufferByteOffset = destination.getByteOffset();
             int bufferByteLength = getTypedArrayByteLengthNode.executeInt(this, destination, getJSContext());
             int destinationOffset = bufferByteOffset + viewOffset;
@@ -365,6 +369,7 @@ public class TextEncoderBuiltins {
 
             if (interop == null || rawBuffer != null) {
                 // Bulk-copy the string contents directly to the backing ByteBuffer
+                assert rawBuffer != null;
                 Boundaries.byteBufferPutArray(rawBuffer, destinationOffset, byteArray.getArray(), byteArray.getOffset(), copyLength);
             } else {
                 // Write the data byte by byte to the foreign buffer using InteropLibrary

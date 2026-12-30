@@ -43,6 +43,8 @@ package com.oracle.truffle.js.nodes.access;
 import java.util.Objects;
 import java.util.Set;
 
+import org.jspecify.annotations.Nullable;
+
 import com.oracle.truffle.api.frame.VirtualFrame;
 import com.oracle.truffle.api.instrumentation.StandardTags;
 import com.oracle.truffle.api.instrumentation.Tag;
@@ -137,7 +139,7 @@ public final class EvalVariableNode extends JSTargetableNode implements ReadNode
     public Object executeWithTarget(VirtualFrame frame, Object dynamicScope) {
         if (dynamicScope != Undefined.instance) {
             if (isWrite()) {
-                Object value = ((WriteNode) defaultDelegate).getRhs().execute(frame);
+                Object value = ((WriteNode) defaultDelegate).getRequiredRhs().execute(frame);
                 ((WritePropertyNode) scopeAccessNode).executeWithValue(dynamicScope, value);
                 return value;
             } else {
@@ -154,7 +156,7 @@ public final class EvalVariableNode extends JSTargetableNode implements ReadNode
     }
 
     @Override
-    public JavaScriptNode getRhs() {
+    public @Nullable JavaScriptNode getRhs() {
         return ((WriteNode) defaultDelegate).getRhs();
     }
 

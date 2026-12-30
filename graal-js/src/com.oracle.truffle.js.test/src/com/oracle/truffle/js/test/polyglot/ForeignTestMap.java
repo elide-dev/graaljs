@@ -43,6 +43,8 @@ package com.oracle.truffle.js.test.polyglot;
 import java.util.HashMap;
 import java.util.Set;
 
+import org.jspecify.annotations.Nullable;
+
 import com.oracle.truffle.api.CompilerAsserts;
 import com.oracle.truffle.api.CompilerDirectives.TruffleBoundary;
 import com.oracle.truffle.api.TruffleLanguage;
@@ -77,7 +79,7 @@ public class ForeignTestMap implements TruffleObject {
         return container;
     }
 
-    public static TruffleObject newNull() {
+    public static Object newNull() {
         ForeignTestMap obj = new ForeignTestMap();
         obj.getContainer().put("IS_NULL", true);
         return obj;
@@ -233,7 +235,7 @@ public class ForeignTestMap implements TruffleObject {
 
     @ExportMessage
     @TruffleBoundary
-    final String asString() throws UnsupportedMessageException {
+    final @Nullable String asString() throws UnsupportedMessageException {
         if (isString()) {
             return (String) getContainer().get("BOX");
         } else {

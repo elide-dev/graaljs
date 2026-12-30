@@ -42,6 +42,8 @@ package com.oracle.truffle.js.nodes.control;
 
 import java.util.ArrayDeque;
 
+import org.jspecify.annotations.Nullable;
+
 import com.oracle.truffle.api.CompilerDirectives;
 import com.oracle.truffle.api.dsl.NeverDefault;
 import com.oracle.truffle.js.nodes.JavaScriptBaseNode;
@@ -54,7 +56,7 @@ import com.oracle.truffle.js.runtime.objects.Undefined;
 
 public class AsyncGeneratorRejectNode extends JavaScriptBaseNode {
     @Child private JSFunctionCallNode callRejectNode;
-    @Child private AsyncGeneratorResumeNextNode asyncGeneratorResumeNextNode;
+    @Child private @Nullable AsyncGeneratorResumeNextNode asyncGeneratorResumeNextNode;
 
     protected AsyncGeneratorRejectNode() {
         this.callRejectNode = JSFunctionCallNode.createCall();

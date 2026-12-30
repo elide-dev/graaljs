@@ -72,7 +72,7 @@ public final class SafeInteger extends Number implements Comparable<SafeInteger>
 
     public static SafeInteger valueOf(long value) {
         if (!JSRuntime.isSafeInteger(value)) {
-            CompilerDirectives.transferToInterpreterAndInvalidate();
+            CompilerDirectives.transferToInterpreter();
             throw new IllegalArgumentException("not in safe integer range");
         }
         return new SafeInteger(value);

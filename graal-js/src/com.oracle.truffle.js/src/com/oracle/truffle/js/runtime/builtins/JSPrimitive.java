@@ -40,6 +40,8 @@
  */
 package com.oracle.truffle.js.runtime.builtins;
 
+import org.jspecify.annotations.Nullable;
+
 import com.oracle.truffle.api.CompilerDirectives.TruffleBoundary;
 import com.oracle.truffle.api.interop.InteropLibrary;
 import com.oracle.truffle.api.interop.UnknownIdentifierException;
@@ -59,7 +61,7 @@ public abstract class JSPrimitive extends JSNonProxy implements PrototypeSupplie
 
     @TruffleBoundary
     @Override
-    public final Object getHelper(JSDynamicObject store, Object thisObj, Object key, Node encapsulatingNode) {
+    public final @Nullable Object getHelper(JSDynamicObject store, Object thisObj, Object key, @Nullable Node encapsulatingNode) {
         assert this == JSNumber.INSTANCE || this == JSString.INSTANCE || this == JSBoolean.INSTANCE || this == JSBigInt.INSTANCE;
 
         Object propertyValue = super.getHelper(store, thisObj, key, encapsulatingNode);
@@ -91,7 +93,7 @@ public abstract class JSPrimitive extends JSNonProxy implements PrototypeSupplie
 
     @TruffleBoundary
     @Override
-    public Object getMethodHelper(JSDynamicObject store, Object thisObj, Object key, Node encapsulatingNode) {
+    public @Nullable Object getMethodHelper(JSDynamicObject store, Object thisObj, Object key, @Nullable Node encapsulatingNode) {
         if (key instanceof TruffleString name && allowJavaMembersFor(thisObj)) {
             JSContext context = JSObject.getJSContext(store);
             if (context.isOptionNashornCompatibilityMode()) {
@@ -110,7 +112,7 @@ public abstract class JSPrimitive extends JSNonProxy implements PrototypeSupplie
         return super.getMethodHelper(store, thisObj, key, encapsulatingNode);
     }
 
-    private static Object getJavaMethod(Object thisObj, String name, JSRealm realm) {
+    private static @Nullable Object getJavaMethod(Object thisObj, String name, JSRealm realm) {
         String thisStr = Strings.toJavaString((TruffleString) thisObj);
         Object boxedString = realm.getEnv().asBoxedGuestValue(thisStr);
         try {

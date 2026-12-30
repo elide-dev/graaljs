@@ -40,8 +40,13 @@
  */
 package com.oracle.truffle.js.builtins;
 
+import org.jspecify.annotations.Nullable;
+
+import java.util.Objects;
+
 import com.oracle.truffle.api.HostCompilerDirectives.InliningCutoff;
 import com.oracle.truffle.api.TruffleSafepoint;
+import com.oracle.truffle.api.dsl.Bind;
 import com.oracle.truffle.api.dsl.Cached;
 import com.oracle.truffle.api.dsl.Cached.Exclusive;
 import com.oracle.truffle.api.dsl.Cached.Shared;
@@ -56,6 +61,7 @@ import com.oracle.truffle.api.interop.UnknownKeyException;
 import com.oracle.truffle.api.interop.UnsupportedMessageException;
 import com.oracle.truffle.api.interop.UnsupportedTypeException;
 import com.oracle.truffle.api.library.CachedLibrary;
+import com.oracle.truffle.api.nodes.Node;
 import com.oracle.truffle.api.profiles.InlinedBranchProfile;
 import com.oracle.truffle.api.profiles.InlinedConditionProfile;
 import com.oracle.truffle.api.strings.TruffleString;
@@ -151,7 +157,7 @@ public final class MapPrototypeBuiltins extends JSBuiltinsContainer.SwitchEnum<M
     }
 
     @Override
-    protected Object createNode(JSContext context, JSBuiltin builtin, boolean construct, boolean newTarget, MapPrototype builtinEnum) {
+    protected @Nullable Object createNode(JSContext context, JSBuiltin builtin, boolean construct, boolean newTarget, MapPrototype builtinEnum) {
         switch (builtinEnum) {
             case clear:
                 return JSMapClearNodeGen.create(context, builtin, args().withThis().createArgumentNodes(context));
@@ -327,7 +333,7 @@ public final class MapPrototypeBuiltins extends JSBuiltinsContainer.SwitchEnum<M
 
         @Specialization
         protected Object doInt(Object receiver, int key) {
-            return mapGet ? ((JSMapObject) receiver).getInt(key, Undefined.instance) : ((JSSetObject) receiver).hasInt(key);
+            return Objects.requireNonNull(mapGet ? ((JSMapObject) receiver).getInt(key, Undefined.instance) : ((JSSetObject) receiver).hasInt(key));
         }
 
         @Specialization
@@ -336,16 +342,17 @@ public final class MapPrototypeBuiltins extends JSBuiltinsContainer.SwitchEnum<M
                         @Cached InlinedConditionProfile tiny,
                         @Cached InlinedConditionProfile doubleHead,
                         @Cached InlinedBranchProfile fallback,
-                        @Cached InlinedConditionProfile integral) {
+                        @Cached InlinedConditionProfile integral,
+                        @Bind Node profileTarget) {
             Object value = mapGet ? ((JSMapObject) receiver).tryGetDouble(key, this, tiny, doubleHead) : ((JSSetObject) receiver).tryHasDouble(key, this, singletonSet, tiny, doubleHead);
             if (value != null) {
                 return value;
             }
-            fallback.enter(this);
-            if (integral.profile(this, (int) key == key)) {
+            fallback.enter(profileTarget);
+            if (integral.profile(profileTarget, (int) key == key)) {
                 return doInt(receiver, (int) key);
             }
-            return mapGet ? ((JSMapObject) receiver).getDouble(key, Undefined.instance) : ((JSSetObject) receiver).hasDouble(key);
+            return Objects.requireNonNull(mapGet ? ((JSMapObject) receiver).getDouble(key, Undefined.instance) : ((JSSetObject) receiver).hasDouble(key));
         }
 
         @Specialization
@@ -383,13 +390,13 @@ public final class MapPrototypeBuiltins extends JSBuiltinsContainer.SwitchEnum<M
         @Specialization
         protected Object doMap(JSMapObject thisObj, Object key) {
             if (key instanceof Integer intKey) {
-                return thisObj.getInt(intKey, Undefined.instance);
+                return Objects.requireNonNull(thisObj.getInt(intKey, Undefined.instance));
             } else if (key instanceof Double doubleKey) {
-                return thisObj.getDouble(doubleKey, Undefined.instance);
+                return Objects.requireNonNull(thisObj.getDouble(doubleKey, Undefined.instance));
             }
             Object normalizedKey = normalize(key);
             int hashCode = hashCode(normalizedKey);
-            return thisObj.getOrDefault(normalizedKey, hashCode, Undefined.instance);
+            return Objects.requireNonNull(thisObj.getOrDefault(normalizedKey, hashCode, Undefined.instance));
         }
 
         @InliningCutoff
@@ -500,6 +507,7 @@ public final class MapPrototypeBuiltins extends JSBuiltinsContainer.SwitchEnum<M
                         @Cached("createCall()") @Shared JSFunctionCallNode callNode) {
             JSHashMap.Cursor cursor = thisObj.getEntries();
             while (cursor.advance()) {
+                TruffleSafepoint.poll(this);
                 Object value = cursor.getValue();
                 Object key = cursor.getKey();
                 callNode.executeCall(JSArguments.create(thisArg, callback, value, key, thisObj));
@@ -519,6 +527,7 @@ public final class MapPrototypeBuiltins extends JSBuiltinsContainer.SwitchEnum<M
             try {
                 Object hashEntriesIterator = mapLib.getHashEntriesIterator(thisObj);
                 while (true) {
+                    TruffleSafepoint.poll(this);
                     Object nextEntry;
                     try {
                         nextEntry = iteratorLib.getIteratorNextElement(hashEntriesIterator);
@@ -570,10 +579,11 @@ public final class MapPrototypeBuiltins extends JSBuiltinsContainer.SwitchEnum<M
         @Specialization(guards = {"!isJSMap(thisObj)", "isForeignHash(thisObj, mapLib)"})
         protected final Object doForeignMap(Object thisObj,
                         @CachedLibrary(limit = "InteropLibraryLimit") @Shared InteropLibrary mapLib,
-                        @Cached(inline = true) LongToIntOrDoubleNode sizeToJSNumber) {
+                        @Cached(inline = true) LongToIntOrDoubleNode sizeToJSNumber,
+                        @Bind Node profileTarget) {
             try {
                 long hashSize = mapLib.getHashSize(thisObj);
-                return sizeToJSNumber.execute(this, hashSize);
+                return sizeToJSNumber.execute(profileTarget, hashSize);
             } catch (UnsupportedMessageException e) {
                 throw Errors.createTypeErrorInteropException(thisObj, e, "getHashSize", this);
             }
@@ -635,7 +645,7 @@ public final class MapPrototypeBuiltins extends JSBuiltinsContainer.SwitchEnum<M
 
     // Used for the defaultValue of readHashValueOrDefault. We need it to differ
     // from all other valid values (and truffle wants it to be a valid interop value).
-    static final TruffleObject DEFAULT_VALUE = new TruffleObject() {
+    static final Object DEFAULT_VALUE = new TruffleObject() {
     };
 
     /**
@@ -697,9 +707,10 @@ public final class MapPrototypeBuiltins extends JSBuiltinsContainer.SwitchEnum<M
         protected Object doMap(JSMapObject thisObj, Object key, Object callbackfn,
                         @Shared @Cached IsCallableNode isCallable,
                         @Shared @Cached("createCall()") JSFunctionCallNode callNode,
-                        @Shared @Cached InlinedBranchProfile errorBranch) {
+                        @Shared @Cached InlinedBranchProfile errorBranch,
+                        @Bind Node profileTarget) {
             if (!isCallable.executeBoolean(callbackfn)) {
-                errorBranch.enter(this);
+                errorBranch.enter(profileTarget);
                 throw Errors.createTypeErrorCallableExpected();
             }
             Object normalizedKey = normalize(key);
@@ -720,9 +731,10 @@ public final class MapPrototypeBuiltins extends JSBuiltinsContainer.SwitchEnum<M
                         @Cached ExportValueNode exportValueNode,
                         @Shared @Cached IsCallableNode isCallable,
                         @Shared @Cached("createCall()") JSFunctionCallNode callNode,
-                        @Shared @Cached InlinedBranchProfile errorBranch) {
+                        @Shared @Cached InlinedBranchProfile errorBranch,
+                        @Bind Node profileTarget) {
             if (!isCallable.executeBoolean(callbackfn)) {
-                errorBranch.enter(this);
+                errorBranch.enter(profileTarget);
                 throw Errors.createTypeErrorCallableExpected();
             }
             Object normalizedKey = normalize(key);

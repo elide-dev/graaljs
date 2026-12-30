@@ -7,6 +7,8 @@ import static com.oracle.truffle.js.typescript.TypeScript.require;
 import java.util.ArrayList;
 import java.util.List;
 
+import org.jspecify.annotations.Nullable;
+
 import com.oracle.js.parser.Token;
 import com.oracle.js.parser.TokenType;
 import com.oracle.js.parser.ir.AccessNode;
@@ -27,8 +29,10 @@ final class OxcJsx {
     private final OxcModules module;
     private final Scope scope;
 
-    OxcJsx(OxcScript script, OxcModules module, Scope scope) {
-        require(module != null && script.options.jsxImportSource() != null);
+    OxcJsx(OxcScript script, @Nullable OxcModules module, Scope scope) {
+        if (module == null || script.options.jsxImportSource() == null) {
+            throw OxcMemory.malformed();
+        }
         this.script = script;
         this.memory = script.memory;
         this.module = module;
@@ -126,7 +130,7 @@ final class OxcJsx {
         }
         boolean multiple = spread || children.size() > 1;
         if (!classic && !children.isEmpty()) {
-            var value = multiple ? LiteralNode.newInstance(Token.toDesc(TokenType.LBRACKET, start, 0), end, children, spread, false) : children.getFirst();
+            var value = multiple ? LiteralNode.newInstance(Token.toDesc(TokenType.LBRACKET, start, 0), end, new ArrayList<@Nullable Expression>(children), spread, false) : children.getFirst();
             properties.add(property("children", value, start, end));
         }
         var props = new ObjectNode(Token.toDesc(TokenType.LBRACE, start, 0), end, properties, false);
@@ -180,7 +184,7 @@ final class OxcJsx {
         };
     }
 
-    private Expression container(long node, int depth) {
+    private @Nullable Expression container(long node, int depth) {
         long expr = node + JSXExpressionContainer.expression;
         return memory.u8(expr) == JSXExpression.EmptyExpression ? null : script.expression(scope, expr, depth);
     }

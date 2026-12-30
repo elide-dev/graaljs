@@ -44,6 +44,8 @@ import java.util.Locale;
 import java.util.regex.Matcher;
 import java.util.regex.Pattern;
 
+import org.jspecify.annotations.Nullable;
+
 import com.oracle.truffle.api.CompilerDirectives.TruffleBoundary;
 
 /**
@@ -69,7 +71,7 @@ public final class UTS35Validator {
     }
 
     @TruffleBoundary
-    public static String[] getVariants(Matcher matcher) {
+    public static String @Nullable [] getVariants(Matcher matcher) {
         assert matcher.matches();
         String variantGroup = matcher.group(1);
         if (!variantGroup.isEmpty()) {
@@ -138,7 +140,7 @@ public final class UTS35Validator {
     }
 
     @TruffleBoundary
-    public static String getRegionFromUnicodeSubdivision(String subdivision) {
+    public static @Nullable String getRegionFromUnicodeSubdivision(String subdivision) {
         Matcher matcher = SUBDIVISION_ID_PATTERN.matcher(subdivision);
         return matcher.matches() ? matcher.group(1) : null;
     }

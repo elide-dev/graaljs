@@ -50,13 +50,12 @@ import org.junit.After;
 import org.junit.Before;
 import org.junit.Test;
 
-import com.oracle.truffle.api.object.DoubleLocation;
 import com.oracle.truffle.api.object.HiddenKey;
-import com.oracle.truffle.api.object.IntLocation;
 import com.oracle.truffle.api.object.Property;
 import com.oracle.truffle.js.lang.JavaScriptLanguage;
 import com.oracle.truffle.js.runtime.Strings;
 import com.oracle.truffle.js.runtime.objects.JSObject;
+import com.oracle.truffle.js.runtime.objects.JSObjectUtil;
 import com.oracle.truffle.js.runtime.objects.Undefined;
 import com.oracle.truffle.js.test.JSTest;
 
@@ -100,12 +99,17 @@ public class PrivateFieldStorageTest {
         }
     }
 
+    private static void assertPrimitiveField(JSObject object, String name, Class<?> type) {
+        Property property = privateField(object, name);
+        assertTrue("boxed field: " + property, property.getLocation().isPrimitive());
+        assertTrue("unexpected field type: " + property, type.isInstance(JSObjectUtil.getHiddenProperty(object, property.getKey())));
+    }
+
     @Test
     public void firstIntegerStoresUsePrimitiveStorage() {
         JSObject object = evaluateObject("new class { #x; #y; #z; constructor() { this.#x = 1000; this.#y = 2000; this.#z = 3000; } }");
         for (String name : new String[]{"x", "y", "z"}) {
-            Property property = privateField(object, name);
-            assertTrue("boxed integer field: " + property, property.getLocation() instanceof IntLocation);
+            assertPrimitiveField(object, name, Integer.class);
         }
     }
 
@@ -113,23 +117,21 @@ public class PrivateFieldStorageTest {
     public void firstDoubleStoresUsePrimitiveStorage() {
         JSObject object = evaluateObject("new class { #x; #y; #z; constructor() { this.#x = 0.5; this.#y = -0; this.#z = NaN; } }");
         for (String name : new String[]{"x", "y", "z"}) {
-            Property property = privateField(object, name);
-            assertTrue("boxed double field: " + property, property.getLocation() instanceof DoubleLocation);
+            assertPrimitiveField(object, name, Double.class);
         }
     }
 
     @Test
     public void firstStaticStoreUsesPrimitiveStorage() {
         JSObject object = evaluateObject("(class { static #x; static { this.#x = 1000; } })");
-        Property property = privateField(object, "x");
-        assertTrue("boxed static field: " + property, property.getLocation() instanceof IntLocation);
+        assertPrimitiveField(object, "x", Integer.class);
     }
 
     @Test
     public void numericInitializersKeepPrimitiveStorage() {
         JSObject object = evaluateObject("new class { #x = 1000; #y = 0.5; }");
-        assertTrue(privateField(object, "x").getLocation() instanceof IntLocation);
-        assertTrue(privateField(object, "y").getLocation() instanceof DoubleLocation);
+        assertPrimitiveField(object, "x", Integer.class);
+        assertPrimitiveField(object, "y", Double.class);
     }
 
     @Test
@@ -189,7 +191,7 @@ public class PrivateFieldStorageTest {
     @Test
     public void laterUndefinedStoreDoesNotResetGeneralizedStorage() {
         JSObject object = evaluateObject("new class { #x; constructor() { this.#x = {}; this.#x = undefined; this.#x = 1000; } }");
-        assertFalse(privateField(object, "x").getLocation() instanceof IntLocation);
+        assertFalse(privateField(object, "x").getLocation().isPrimitive());
         assertTrue(context.eval(ID, "Reflect.ownKeys(testObject).length === 0").asBoolean());
     }
 }

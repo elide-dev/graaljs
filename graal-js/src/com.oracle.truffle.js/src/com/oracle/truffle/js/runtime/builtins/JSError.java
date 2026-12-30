@@ -42,6 +42,8 @@ package com.oracle.truffle.js.runtime.builtins;
 
 import java.util.Objects;
 
+import org.jspecify.annotations.Nullable;
+
 import com.oracle.truffle.api.CompilerDirectives.TruffleBoundary;
 import com.oracle.truffle.api.object.HiddenKey;
 import com.oracle.truffle.api.object.Shape;
@@ -200,7 +202,7 @@ public final class JSError extends JSNonProxy {
     }
 
     @Override
-    public Shape makeInitialShape(JSContext context, JSDynamicObject errorPrototype) {
+    public Shape makeInitialShape(JSContext context, @Nullable JSDynamicObject errorPrototype) {
         return JSObjectUtil.getProtoChildShape(errorPrototype, INSTANCE, context);
     }
 
@@ -233,7 +235,7 @@ public final class JSError extends JSNonProxy {
         setErrorProperty(context, errorObj, COLUMN_NUMBER_PROPERTY_NAME, columnNumber);
     }
 
-    public static GraalJSException getException(JSObject errorObj) {
+    public static @Nullable GraalJSException getException(JSObject errorObj) {
         if (errorObj instanceof JSErrorObject jsErrorObject) {
             return jsErrorObject.getException();
         }
@@ -373,12 +375,12 @@ public final class JSError extends JSNonProxy {
         return callSite;
     }
 
-    private static TruffleString getMessage(JSDynamicObject errorObj) {
+    private static @Nullable TruffleString getMessage(JSDynamicObject errorObj) {
         Object message = JSObject.get(errorObj, MESSAGE);
         return (message == Undefined.instance) ? null : JSRuntime.toString(message);
     }
 
-    private static TruffleString getName(JSDynamicObject errorObj) {
+    private static @Nullable TruffleString getName(JSDynamicObject errorObj) {
         Object name = JSObject.get(errorObj, NAME);
         return (name == Undefined.instance) ? null : JSRuntime.toString(name);
     }

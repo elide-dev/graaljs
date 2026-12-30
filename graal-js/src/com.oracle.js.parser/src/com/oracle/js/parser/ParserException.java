@@ -41,20 +41,24 @@
 
 package com.oracle.js.parser;
 
+import java.util.Objects;
+
+import org.jspecify.annotations.Nullable;
+
 /**
  * ECMAScript parser exceptions.
  */
 @SuppressWarnings("serial")
 public final class ParserException extends RuntimeException {
     // script file name
-    private String fileName;
+    private @Nullable String fileName;
     // script line number
     private int line;
     // script column number
     private int column;
 
     // Source from which this ParserException originated
-    private final Source source;
+    private final @Nullable Source source;
     // token responsible for this exception
     private final long token;
     // if this is translated as ECMA error, which type should be used?
@@ -80,7 +84,7 @@ public final class ParserException extends RuntimeException {
      * @param token token from which this exception originates
      *
      */
-    public ParserException(final JSErrorType errorType, final String msg, final Source source, final int line, final int column, final long token) {
+    public ParserException(final JSErrorType errorType, final String msg, final @Nullable Source source, final int line, final int column, final long token) {
         super(msg);
         this.fileName = source != null ? source.getName() : null;
         this.line = line;
@@ -95,7 +99,7 @@ public final class ParserException extends RuntimeException {
      *
      * @return the file name
      */
-    public String getFileName() {
+    public @Nullable String getFileName() {
         return fileName;
     }
 
@@ -149,7 +153,7 @@ public final class ParserException extends RuntimeException {
      *
      * @return source
      */
-    public Source getSource() {
+    public @Nullable Source getSource() {
         return source;
     }
 
@@ -185,12 +189,12 @@ public final class ParserException extends RuntimeException {
     }
 
     public String getRawMessage() {
-        return super.getMessage();
+        return Objects.requireNonNull(super.getMessage());
     }
 
     @Override
     public String getMessage() {
-        String message = super.getMessage();
+        String message = getRawMessage();
         if (source != null) {
             message = ErrorManager.format(message, source, line, column, token);
         }

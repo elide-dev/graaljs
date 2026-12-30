@@ -40,6 +40,8 @@
  */
 package com.oracle.truffle.trufflenode.threading;
 
+import org.jspecify.annotations.Nullable;
+
 import com.oracle.truffle.api.CompilerDirectives.TruffleBoundary;
 import com.oracle.truffle.api.dsl.Fallback;
 import com.oracle.truffle.api.dsl.Specialization;
@@ -88,7 +90,7 @@ public class SharedMemMessagingBuiltins extends JSBuiltinsContainer.SwitchEnum<S
     }
 
     @Override
-    protected Object createNode(JSContext context, JSBuiltin builtin, boolean construct, boolean newTarget, API builtinEnum) {
+    protected @Nullable Object createNode(JSContext context, JSBuiltin builtin, boolean construct, boolean newTarget, API builtinEnum) {
         switch (builtinEnum) {
             case enter:
                 return EnterNodeGen.create(context, builtin, args().withThis().fixedArgs(1).createArgumentNodes(context));
@@ -166,7 +168,9 @@ public class SharedMemMessagingBuiltins extends JSBuiltinsContainer.SwitchEnum<S
         @TruffleBoundary
         @Specialization
         Object free(SharedMemMessagingBindings.Instance self) {
-            GraalJSAccess.get(this).getCurrentMessagePortData().disposeLastMessageRefs();
+            GraalJSAccess access = GraalJSAccess.get(this);
+            assert access.getCurrentMessagePortData() != null;
+            access.getCurrentMessagePortData().disposeLastMessageRefs();
             return self;
         }
 

@@ -78,6 +78,7 @@ import org.graalvm.polyglot.SourceSection;
 import org.graalvm.polyglot.Value;
 import org.graalvm.polyglot.io.IOAccess;
 import org.graalvm.polyglot.proxy.Proxy;
+import org.jspecify.annotations.Nullable;
 
 /**
  * A Graal.JS implementation of the script engine. It provides access to the polyglot context using
@@ -313,7 +314,7 @@ public final class GraalJSScriptEngine extends AbstractScriptEngine implements C
         this(factory, factory.getPolyglotEngine(), null);
     }
 
-    GraalJSScriptEngine(GraalJSEngineFactory factory, Engine engine, Context.Builder contextConfig) {
+    GraalJSScriptEngine(@Nullable GraalJSEngineFactory factory, @Nullable Engine engine, Context.@Nullable Builder contextConfig) {
         Engine engineToUse = engine;
         if (engineToUse == null) {
             engineToUse = Engine.newBuilder().allowExperimentalOptions(true).build();
@@ -354,7 +355,7 @@ public final class GraalJSScriptEngine extends AbstractScriptEngine implements C
         builder.allowHostAccess(HostAccess.ALL);
     }
 
-    static Context createDefaultContext(Context.Builder builder, ScriptContext ctxt) {
+    static Context createDefaultContext(Context.Builder builder, @Nullable ScriptContext ctxt) {
         DelegatingInputStream in = new DelegatingInputStream();
         DelegatingOutputStream out = new DelegatingOutputStream();
         DelegatingOutputStream err = new DelegatingOutputStream();
@@ -628,7 +629,7 @@ public final class GraalJSScriptEngine extends AbstractScriptEngine implements C
     }
 
     @Override
-    public <T> T getInterface(Class<T> clasz) {
+    public <T> @Nullable T getInterface(Class<T> clasz) {
         checkInterface(clasz);
         GraalJSBindings engineBindings = getOrCreateGraalJSBindings(context);
         try {
@@ -639,7 +640,7 @@ public final class GraalJSScriptEngine extends AbstractScriptEngine implements C
     }
 
     @Override
-    public <T> T getInterface(Object thiz, Class<T> clasz) {
+    public <T> @Nullable T getInterface(Object thiz, Class<T> clasz) {
         if (thiz == null) {
             throw new IllegalArgumentException("this cannot be null");
         }
@@ -666,7 +667,7 @@ public final class GraalJSScriptEngine extends AbstractScriptEngine implements C
         }
     }
 
-    private static <T> T getInterfaceInner(Value thiz, Class<T> iface) {
+    private static <T> @Nullable T getInterfaceInner(Value thiz, Class<T> iface) {
         if (!isInterfaceImplemented(iface, thiz)) {
             return null;
         }
@@ -710,7 +711,7 @@ public final class GraalJSScriptEngine extends AbstractScriptEngine implements C
 
     private static class DelegatingInputStream extends InputStream implements Proxy {
 
-        private Reader reader;
+        private @Nullable Reader reader;
         private CharsetEncoder encoder = StandardCharsets.UTF_8.newEncoder();
         private CharBuffer charBuffer = CharBuffer.allocate(2);
         private ByteBuffer byteBuffer = ByteBuffer.allocate((int) encoder.maxBytesPerChar() * 2);
@@ -747,7 +748,7 @@ public final class GraalJSScriptEngine extends AbstractScriptEngine implements C
 
     private static final class DelegatingOutputStream extends OutputStream implements Proxy {
 
-        private Writer writer;
+        private @Nullable Writer writer;
         private CharsetDecoder decoder = StandardCharsets.UTF_8.newDecoder();
         private ByteBuffer byteBuffer = ByteBuffer.allocate((int) StandardCharsets.UTF_8.newEncoder().maxBytesPerChar() * 2);
         private CharBuffer charBuffer = CharBuffer.allocate(byteBuffer.capacity() * (int) decoder.maxCharsPerByte());
@@ -804,7 +805,7 @@ public final class GraalJSScriptEngine extends AbstractScriptEngine implements C
      *            <code>null</code> if the default configuration should be used to construct new
      *            context instances.
      */
-    public static GraalJSScriptEngine create(Engine engine, Context.Builder newContextConfig) {
+    public static GraalJSScriptEngine create(@Nullable Engine engine, Context.@Nullable Builder newContextConfig) {
         return new GraalJSScriptEngine(null, engine, newContextConfig);
     }
 

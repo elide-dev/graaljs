@@ -41,8 +41,12 @@
 package com.oracle.truffle.js.nodes.wasm;
 
 import com.oracle.truffle.api.ExactMath;
+import com.oracle.truffle.api.dsl.Bind;
+import com.oracle.truffle.api.dsl.Cached;
+import com.oracle.truffle.api.dsl.Cached.Shared;
 import com.oracle.truffle.api.dsl.Specialization;
-import com.oracle.truffle.api.profiles.BranchProfile;
+import com.oracle.truffle.api.nodes.Node;
+import com.oracle.truffle.api.profiles.InlinedBranchProfile;
 import com.oracle.truffle.js.nodes.JavaScriptBaseNode;
 import com.oracle.truffle.js.nodes.cast.JSToNumberNode;
 import com.oracle.truffle.js.runtime.Errors;
@@ -54,12 +58,10 @@ import com.oracle.truffle.js.runtime.JSRuntime;
  */
 public abstract class ToWebAssemblyIndexOrSizeNode extends JavaScriptBaseNode {
     private final String errorMessagePrefix;
-    private final BranchProfile errorBranch;
     @Child JSToNumberNode toNumberNode;
 
     protected ToWebAssemblyIndexOrSizeNode(String errorMessagePrefix) {
         this.errorMessagePrefix = errorMessagePrefix;
-        this.errorBranch = BranchProfile.create();
         this.toNumberNode = JSToNumberNode.create();
     }
 
@@ -70,33 +72,37 @@ public abstract class ToWebAssemblyIndexOrSizeNode extends JavaScriptBaseNode {
     public abstract int executeInt(Object value);
 
     @Specialization
-    protected int convertInt(int intValue) {
+    protected int convertInt(int intValue,
+                    @Bind Node profileTarget,
+                    @Cached @Shared("errorBranch") InlinedBranchProfile errorBranch) {
         if (intValue < 0) {
-            errorBranch.enter();
+            errorBranch.enter(profileTarget);
             throw Errors.createTypeErrorFormat("%s must be non-negative", errorMessagePrefix);
         }
         return intValue;
     }
 
     @Specialization(replaces = "convertInt")
-    protected int convert(Object value) {
+    protected int convert(Object value,
+                    @Bind Node profileTarget,
+                    @Cached @Shared("errorBranch") InlinedBranchProfile errorBranch) {
         Number valueNumber = toNumberNode.executeNumber(value);
         double valueDouble = JSRuntime.doubleValue(valueNumber);
         if (!Double.isFinite(valueDouble)) {
-            errorBranch.enter();
+            errorBranch.enter(profileTarget);
             throw Errors.createTypeErrorFormat("%s must be convertible to a valid number", errorMessagePrefix);
         }
         valueDouble = ExactMath.truncate(valueDouble);
         if (valueDouble < 0) {
-            errorBranch.enter();
+            errorBranch.enter(profileTarget);
             throw Errors.createTypeErrorFormat("%s must be non-negative", errorMessagePrefix);
         }
         if (valueDouble > 0xFFFF_FFFFL) {
-            errorBranch.enter();
+            errorBranch.enter(profileTarget);
             throw Errors.createTypeErrorFormat("%s must be in the unsigned long range", errorMessagePrefix);
         }
         if (valueDouble > Integer.MAX_VALUE) {
-            errorBranch.enter();
+            errorBranch.enter(profileTarget);
             throw Errors.createRangeErrorFormat("%s must be in the int range", this, errorMessagePrefix);
         }
         return (int) valueDouble;

@@ -69,6 +69,7 @@ import com.oracle.truffle.js.runtime.objects.Undefined;
 import org.graalvm.collections.EconomicSet;
 import org.graalvm.polyglot.Context;
 import org.graalvm.polyglot.PolyglotException;
+import org.jspecify.annotations.Nullable;
 
 public final class WorkerAgent extends JSAgent {
     private static final TruffleString DATA = Strings.constant("data");
@@ -138,7 +139,7 @@ public final class WorkerAgent extends JSAgent {
                     try {
                         ExceptionType type = InteropLibrary.getUncached(e).getExceptionType(e);
                         if (type != ExceptionType.INTERRUPT && type != ExceptionType.EXIT) {
-                            System.err.println("Uncaught error from " + Thread.currentThread() + ": " + e.getMessage());
+                            JavaScriptLanguage.getCurrentJSRealm().getErrorWriter().println("Uncaught error from " + Thread.currentThread() + ": " + e.getMessage());
                         }
                     } catch (UnsupportedMessageException umex) {
                     }
@@ -147,6 +148,7 @@ public final class WorkerAgent extends JSAgent {
                 }
             }
 
+            @SuppressWarnings("TruffleHostInterop") // The V8 test harness reuses the engine's cached mockup source.
             private static void findAndEvalV8Mockup() throws InterruptedException {
                 Context context = Context.getCurrent();
                 for (org.graalvm.polyglot.Source source : context.getEngine().getCachedSources()) {
@@ -209,7 +211,7 @@ public final class WorkerAgent extends JSAgent {
     }
 
     @TruffleBoundary
-    public void postInMessage(Object message, EconomicSet<JSArrayBufferObject> transferSet) {
+    public void postInMessage(Object message, @Nullable EconomicSet<JSArrayBufferObject> transferSet) {
         inMessages.add(new SerializedData(message, transferSet));
     }
 

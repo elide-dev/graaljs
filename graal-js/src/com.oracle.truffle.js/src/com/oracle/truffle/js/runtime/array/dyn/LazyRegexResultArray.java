@@ -44,6 +44,8 @@ import static com.oracle.truffle.js.runtime.builtins.JSAbstractArray.arrayGetArr
 import static com.oracle.truffle.js.runtime.builtins.JSAbstractArray.arrayGetRegexResult;
 import static com.oracle.truffle.js.runtime.builtins.JSAbstractArray.arrayGetRegexResultOriginalInput;
 
+import org.jspecify.annotations.Nullable;
+
 import com.oracle.truffle.api.nodes.Node;
 import com.oracle.truffle.api.object.DynamicObject;
 import com.oracle.truffle.api.strings.TruffleString;
@@ -74,7 +76,7 @@ public final class LazyRegexResultArray extends AbstractConstantLazyArray {
 
     public static Object materializeGroup(JSContext context, JSDynamicObject object, int index,
                     DynamicObject.GetNode lazyRegexResultNode, DynamicObject.GetNode lazyRegexResultOriginalInputNode,
-                    Node node, SubstringByteIndexNode substringNode, InvokeGetGroupBoundariesMethodNode getStartNode, InvokeGetGroupBoundariesMethodNode getEndNode) {
+                    @Nullable Node node, SubstringByteIndexNode substringNode, InvokeGetGroupBoundariesMethodNode getStartNode, InvokeGetGroupBoundariesMethodNode getEndNode) {
         Object[] internalArray = getArray(object);
         if (internalArray[index] == null) {
             Object regexResult = arrayGetRegexResult(object, lazyRegexResultNode);
@@ -87,7 +89,7 @@ public final class LazyRegexResultArray extends AbstractConstantLazyArray {
 
     public ScriptArray createWritable(JSContext context, JSDynamicObject object, long index, Object value,
                     DynamicObject.GetNode lazyRegexResultNode, DynamicObject.GetNode lazyRegexResultOriginalInputNode,
-                    Node node, SubstringByteIndexNode substringNode, InvokeGetGroupBoundariesMethodNode getStartNode, InvokeGetGroupBoundariesMethodNode getEndNode) {
+                    @Nullable Node node, SubstringByteIndexNode substringNode, InvokeGetGroupBoundariesMethodNode getStartNode, InvokeGetGroupBoundariesMethodNode getEndNode) {
         for (int i = 0; i < lengthInt(object); i++) {
             materializeGroup(context, object, i, lazyRegexResultNode, lazyRegexResultOriginalInputNode, node,
                             substringNode, getStartNode, getEndNode);
@@ -112,7 +114,7 @@ public final class LazyRegexResultArray extends AbstractConstantLazyArray {
     }
 
     @Override
-    public AbstractObjectArray createWriteableObject(JSDynamicObject object, long index, Object value, Node node, CreateWritableProfileAccess profile) {
+    public AbstractObjectArray createWriteableObject(JSDynamicObject object, long index, @Nullable Object value, @Nullable Node node, CreateWritableProfileAccess profile) {
         Object regexResult = arrayGetRegexResult(object, DynamicObject.GetNode.getUncached());
         int length = lengthInt(object);
         TruffleString originalInputString = arrayGetRegexResultOriginalInput(object, DynamicObject.GetNode.getUncached());

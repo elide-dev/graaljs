@@ -40,6 +40,10 @@
  */
 package com.oracle.truffle.js.builtins;
 
+import org.jspecify.annotations.Nullable;
+
+import java.util.Objects;
+
 import com.oracle.truffle.api.CompilerAsserts;
 import com.oracle.truffle.api.dsl.Bind;
 import com.oracle.truffle.api.dsl.Cached;
@@ -132,7 +136,7 @@ public final class RegExpBuiltins extends JSBuiltinsContainer.SwitchEnum<RegExpB
     }
 
     @Override
-    protected Object createNode(JSContext context, JSBuiltin builtin, boolean construct, boolean newTarget, RegExpBuiltin builtinEnum) {
+    protected @Nullable Object createNode(JSContext context, JSBuiltin builtin, boolean construct, boolean newTarget, RegExpBuiltin builtinEnum) {
         switch (builtinEnum) {
             case input:
                 return RegExpBuiltinsFactory.JSRegExpStaticResultGetInputNodeGen.create(context, builtin, args().createArgumentNodes(context));
@@ -254,6 +258,7 @@ public final class RegExpBuiltins extends JSBuiltinsContainer.SwitchEnum<RegExpB
                         @Cached @Shared TRegexUtil.TRegexCompiledRegexSingleFlagAccessorNode getMultilineFlag) {
             Object compiledRegex = getRealm().getStaticRegexResultCompiledRegex();
             if (compiledRegex != null) {
+                assert compiledRegex != null;
                 return getMultilineFlag.execute(node, compiledRegex, TRegexUtil.Props.Flags.MULTILINE);
             } else {
                 return false;
@@ -270,6 +275,7 @@ public final class RegExpBuiltins extends JSBuiltinsContainer.SwitchEnum<RegExpB
             Object compiledRegex = getRealm().getStaticRegexResultCompiledRegex();
             Object result = getResultNode.execute(node);
             if (TRegexResultAccessor.isMatch(result, node, readIsMatch)) {
+                assert compiledRegex != null;
                 return getMultilineFlag.execute(node, compiledRegex, TRegexUtil.Props.Flags.MULTILINE);
             } else {
                 return false;
@@ -284,7 +290,7 @@ public final class RegExpBuiltins extends JSBuiltinsContainer.SwitchEnum<RegExpB
         }
 
         protected final TruffleString getInput() {
-            return getRealm().getStaticRegexResultOriginalInputString();
+            return Objects.requireNonNull(getRealm().getStaticRegexResultOriginalInputString());
         }
 
         protected final boolean isMatchResult(Object result, TRegexUtil.InteropReadBooleanMemberNode readIsMatch) {
@@ -326,7 +332,7 @@ public final class RegExpBuiltins extends JSBuiltinsContainer.SwitchEnum<RegExpB
             JSRealm realm = getRealm();
             checkStaticRegexResultPropertyGet(getContext(), realm, JSFrameUtil.getThisObj(frame));
             Object result = getResultNode.execute(this);
-            if (isMatchResult(result, readIsMatch) && groupCount(realm.getStaticRegexResultCompiledRegex(), readGroupCount) > groupNumber) {
+            if (isMatchResult(result, readIsMatch) && groupCount(Objects.requireNonNull(realm.getStaticRegexResultCompiledRegex()), readGroupCount) > groupNumber) {
                 int start = captureGroupStart(result, groupNumber, getStart);
                 if (start >= 0) {
                     return Strings.substring(getContext(), substringNode, getInput(), start, captureGroupEnd(result, groupNumber, getEnd) - start);
@@ -355,7 +361,7 @@ public final class RegExpBuiltins extends JSBuiltinsContainer.SwitchEnum<RegExpB
             checkStaticRegexResultPropertyGet(getContext(), realm, JSFrameUtil.getThisObj(frame));
             Object result = getResultNode.execute(this);
             if (isMatchResult(result, readIsMatch)) {
-                int groupNumber = groupCount(realm.getStaticRegexResultCompiledRegex(), readGroupCount) - 1;
+                int groupNumber = groupCount(Objects.requireNonNull(realm.getStaticRegexResultCompiledRegex()), readGroupCount) - 1;
                 if (groupNumber > 0) {
                     int start = captureGroupStart(result, groupNumber, getStart);
                     if (start >= 0) {

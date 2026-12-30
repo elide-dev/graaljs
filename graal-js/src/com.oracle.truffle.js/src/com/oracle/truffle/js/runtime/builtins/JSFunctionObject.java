@@ -40,6 +40,8 @@
  */
 package com.oracle.truffle.js.runtime.builtins;
 
+import org.jspecify.annotations.Nullable;
+
 import com.oracle.truffle.api.CompilerDirectives;
 import com.oracle.truffle.api.CompilerDirectives.TruffleBoundary;
 import com.oracle.truffle.api.dsl.Cached;
@@ -184,7 +186,7 @@ public abstract class JSFunctionObject extends JSNonProxyObject {
     }
 
     @TruffleBoundary
-    private static SourceSection getSourceLocationImpl(JSDynamicObject receiver) {
+    private static @Nullable SourceSection getSourceLocationImpl(JSDynamicObject receiver) {
         Object function = receiver;
         while (function instanceof JSFunctionObject.Bound boundFunction) {
             function = boundFunction.getBoundTargetFunction();
@@ -208,7 +210,7 @@ public abstract class JSFunctionObject extends JSNonProxyObject {
     @TruffleBoundary
     @ExportMessage(name = "getMetaQualifiedName")
     @ExportMessage(name = "getMetaSimpleName")
-    public final Object getMetaObjectName() {
+    public final @Nullable Object getMetaObjectName() {
         Object name = JSRuntime.getDataProperty(this, JSFunction.NAME);
         if (Strings.isTString(name)) {
             return name;
@@ -321,7 +323,7 @@ public abstract class JSFunctionObject extends JSNonProxyObject {
 
         private int boundLength;
 
-        private TruffleString boundName;
+        private @Nullable TruffleString boundName;
 
         protected BoundOrWrapped(Shape shape, JSDynamicObject proto, JSFunctionData functionData, MaterializedFrame enclosingFrame, JSRealm realm, Object classPrototype) {
             super(shape, proto, functionData, enclosingFrame, realm, classPrototype);
@@ -331,6 +333,7 @@ public abstract class JSFunctionObject extends JSNonProxyObject {
             if (CompilerDirectives.injectBranchProbability(CompilerDirectives.UNLIKELY_PROBABILITY, boundName == null)) {
                 initializeName();
             }
+            assert boundName != null;
             return boundName;
         }
 

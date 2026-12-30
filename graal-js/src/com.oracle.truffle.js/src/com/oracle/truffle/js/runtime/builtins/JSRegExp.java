@@ -44,6 +44,8 @@ import static com.oracle.truffle.js.runtime.builtins.JSAbstractArray.arrayGetReg
 
 import java.util.List;
 
+import org.jspecify.annotations.Nullable;
+
 import com.oracle.truffle.api.CompilerAsserts;
 import com.oracle.truffle.api.CompilerDirectives;
 import com.oracle.truffle.api.CompilerDirectives.TruffleBoundary;
@@ -195,7 +197,7 @@ public final class JSRegExp extends JSNonProxy implements JSConstructorFactory.D
         return thisObj.getCompiledRegex();
     }
 
-    public static JSObjectFactory getGroupsFactory(JSRegExpObject thisObj) {
+    public static @Nullable JSObjectFactory getGroupsFactory(JSRegExpObject thisObj) {
         return thisObj.getGroupsFactory();
     }
 
@@ -225,14 +227,14 @@ public final class JSRegExp extends JSNonProxy implements JSConstructorFactory.D
     /**
      * Creates a new JavaScript RegExp object <em>without</em> a {@code lastIndex} property.
      */
-    public static JSRegExpObject create(JSContext context, JSRealm realm, Object compiledRegex, JSObjectFactory groupsFactory) {
+    public static JSRegExpObject create(JSContext context, JSRealm realm, Object compiledRegex, @Nullable JSObjectFactory groupsFactory) {
         return create(context, realm, compiledRegex, groupsFactory, true);
     }
 
     /**
      * Creates a new JavaScript RegExp object <em>without</em> a {@code lastIndex} property.
      */
-    public static JSRegExpObject create(JSContext context, JSRealm realm, JSDynamicObject proto, Object compiledRegex, JSObjectFactory groupsFactory, boolean legacyFeaturesEnabled) {
+    public static JSRegExpObject create(JSContext context, JSRealm realm, JSDynamicObject proto, Object compiledRegex, @Nullable JSObjectFactory groupsFactory, boolean legacyFeaturesEnabled) {
         JSObjectFactory factory = context.getRegExpFactory();
         return create(factory, realm, proto, compiledRegex, groupsFactory, legacyFeaturesEnabled);
     }
@@ -240,12 +242,12 @@ public final class JSRegExp extends JSNonProxy implements JSConstructorFactory.D
     /**
      * Creates a new JavaScript RegExp object <em>without</em> a {@code lastIndex} property.
      */
-    public static JSRegExpObject create(JSContext context, JSRealm realm, Object compiledRegex, JSObjectFactory groupsFactory, boolean legacyFeaturesEnabled) {
+    public static JSRegExpObject create(JSContext context, JSRealm realm, Object compiledRegex, @Nullable JSObjectFactory groupsFactory, boolean legacyFeaturesEnabled) {
         JSObjectFactory factory = context.getRegExpFactory();
         return create(factory, realm, factory.getPrototype(realm), compiledRegex, groupsFactory, legacyFeaturesEnabled);
     }
 
-    private static JSRegExpObject create(JSObjectFactory factory, JSRealm realm, JSDynamicObject proto, Object compiledRegex, JSObjectFactory groupsFactory, boolean legacyFeaturesEnabled) {
+    private static JSRegExpObject create(JSObjectFactory factory, JSRealm realm, JSDynamicObject proto, Object compiledRegex, @Nullable JSObjectFactory groupsFactory, boolean legacyFeaturesEnabled) {
         var shape = factory.getShape(realm, proto);
         var newObj = factory.initProto(new JSRegExpObject(shape, proto, compiledRegex, groupsFactory, realm, legacyFeaturesEnabled), realm, proto);
         return factory.trackAllocation(newObj);
@@ -269,7 +271,7 @@ public final class JSRegExp extends JSNonProxy implements JSConstructorFactory.D
     }
 
     @TruffleBoundary
-    private static JSObjectFactory computeGroupsFactory(JSContext ctx, Object compiledRegex) {
+    private static @Nullable JSObjectFactory computeGroupsFactory(JSContext ctx, Object compiledRegex) {
         Object namedCaptureGroups = InteropReadMemberNode.getUncached().execute(null, compiledRegex, TRegexUtil.Props.CompiledRegex.GROUPS);
         if (InteropLibrary.getUncached().isNull(namedCaptureGroups)) {
             return null;
@@ -368,7 +370,7 @@ public final class JSRegExp extends JSNonProxy implements JSConstructorFactory.D
     }
 
     @Override
-    public Shape makeInitialShape(JSContext ctx, JSDynamicObject thisObj) {
+    public Shape makeInitialShape(JSContext ctx, @Nullable JSDynamicObject thisObj) {
         return JSObjectUtil.getProtoChildShape(thisObj, INSTANCE, ctx);
     }
 

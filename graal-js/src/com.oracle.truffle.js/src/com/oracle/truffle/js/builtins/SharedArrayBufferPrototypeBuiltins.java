@@ -42,6 +42,8 @@ package com.oracle.truffle.js.builtins;
 
 import java.nio.ByteBuffer;
 
+import org.jspecify.annotations.Nullable;
+
 import com.oracle.truffle.api.dsl.Bind;
 import com.oracle.truffle.api.dsl.Cached;
 import com.oracle.truffle.api.dsl.NeverDefault;
@@ -119,7 +121,7 @@ public final class SharedArrayBufferPrototypeBuiltins extends JSBuiltinsContaine
     }
 
     @Override
-    protected Object createNode(JSContext context, JSBuiltin builtin, boolean construct, boolean newTarget, SharedArrayBufferPrototype builtinEnum) {
+    protected @Nullable Object createNode(JSContext context, JSBuiltin builtin, boolean construct, boolean newTarget, SharedArrayBufferPrototype builtinEnum) {
         switch (builtinEnum) {
             case byteLength:
                 return ByteLengthGetterNodeGen.create(context, builtin, args().withThis().createArgumentNodes(context));

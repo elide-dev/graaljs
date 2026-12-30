@@ -41,6 +41,7 @@
 package com.oracle.truffle.js.parser;
 
 import java.nio.ByteBuffer;
+import java.util.Objects;
 
 import com.oracle.truffle.api.source.Source;
 import com.oracle.truffle.js.codec.BinaryDecoder;
@@ -80,6 +81,6 @@ public class BinarySnapshotProvider implements SnapshotProvider {
         if (code.length() != sourceLength || code.hashCode() != sourceHash) {
             throw new IllegalArgumentException("Snapshot verification failed");
         }
-        return new JSNodeDecoder().decodeNode(new NodeDecoder.DecoderState(decoder), nodeFactory, context, source);
+        return Objects.requireNonNull(new JSNodeDecoder().decodeNode(new NodeDecoder.DecoderState(decoder), nodeFactory, context, source), "Missing snapshot root");
     }
 }

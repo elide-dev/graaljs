@@ -145,6 +145,6 @@ public abstract class JSUnaryMinusNode extends JSUnaryNode {
 
     @Override
     protected JavaScriptNode copyUninitialized(Set<Class<? extends Tag>> materializedTags) {
-        return JSUnaryMinusNodeGen.create(cloneUninitialized(getOperand(), materializedTags));
+        return JSUnaryMinusNodeGen.create(cloneUninitializedOptional(getOperand(), materializedTags));
     }
 }

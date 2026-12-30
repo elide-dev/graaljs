@@ -43,6 +43,8 @@ package com.oracle.truffle.js.runtime;
 import java.math.BigDecimal;
 import java.math.BigInteger;
 
+import org.jspecify.annotations.Nullable;
+
 import com.oracle.truffle.api.CompilerDirectives;
 import com.oracle.truffle.api.CompilerDirectives.TruffleBoundary;
 import com.oracle.truffle.api.CompilerDirectives.ValueType;
@@ -68,7 +70,7 @@ public final class BigInt implements Comparable<BigInt>, TruffleObject {
     private static final int HIGH_LIMIT = 1 << (HIGH_BITS - 1);
     private final byte extension;
     private final long compact;
-    private final BigInteger wide;
+    private final @Nullable BigInteger wide;
     private final boolean foreign;
 
     public static final BigInt ZERO = new BigInt(BigInteger.ZERO);
@@ -124,7 +126,7 @@ public final class BigInt implements Comparable<BigInt>, TruffleObject {
         this(v, (byte) 0, null);
     }
 
-    private BigInt(long compact, byte extension, BigInteger wide) {
+    private BigInt(long compact, byte extension, @Nullable BigInteger wide) {
         this.extension = extension;
         this.foreign = false;
         this.compact = compact;
@@ -377,7 +379,11 @@ public final class BigInt implements Comparable<BigInt>, TruffleObject {
         if (extension == 0) {
             return Long.signum(compact);
         }
-        return extension == WIDE ? wide.signum() : Integer.signum(extension);
+        if (extension == WIDE) {
+            assert wide != null;
+            return wide.signum();
+        }
+        return Integer.signum(extension);
     }
 
     @TruffleBoundary
@@ -402,7 +408,14 @@ public final class BigInt implements Comparable<BigInt>, TruffleObject {
     @Override
     @TruffleBoundary
     public boolean equals(Object obj) {
-        return obj instanceof BigInt other && compact == other.compact && extension == other.extension && (extension != WIDE || wide.equals(other.wide));
+        if (!(obj instanceof BigInt other) || compact != other.compact || extension != other.extension) {
+            return false;
+        }
+        if (extension == WIDE) {
+            assert wide != null;
+            return wide.equals(other.wide);
+        }
+        return true;
     }
 
     @TruffleBoundary
@@ -735,6 +748,7 @@ public final class BigInt implements Comparable<BigInt>, TruffleObject {
             return Long.SIZE - Long.numberOfLeadingZeros(compact < 0 ? ~compact : compact);
         }
         if (extension == WIDE) {
+            assert wide != null;
             return wide.bitLength();
         }
         long high = highWord();

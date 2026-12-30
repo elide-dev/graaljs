@@ -44,6 +44,8 @@ import static com.oracle.truffle.js.runtime.builtins.JSAbstractArray.arraySetUse
 
 import java.util.Arrays;
 
+import org.jspecify.annotations.Nullable;
+
 import com.oracle.truffle.api.nodes.Node;
 import com.oracle.truffle.js.runtime.JSConfig;
 import com.oracle.truffle.js.runtime.array.ScriptArray;
@@ -91,19 +93,19 @@ public final class ZeroBasedObjectArray extends AbstractObjectArray {
     }
 
     @Override
-    protected int prepareInBounds(JSDynamicObject object, int index, Node node, SetSupportedProfileAccess profile) {
+    protected int prepareInBounds(JSDynamicObject object, int index, @Nullable Node node, SetSupportedProfileAccess profile) {
         prepareInBoundsZeroBased(object, index, node, profile);
         return index;
     }
 
     @Override
-    protected int prepareSupported(JSDynamicObject object, int index, Node node, SetSupportedProfileAccess profile) {
+    protected int prepareSupported(JSDynamicObject object, int index, @Nullable Node node, SetSupportedProfileAccess profile) {
         prepareSupportedZeroBased(object, index, node, profile);
         return index;
     }
 
     @Override
-    protected void setLengthLess(JSDynamicObject object, long length, Node node, SetLengthProfileAccess profile) {
+    protected void setLengthLess(JSDynamicObject object, long length, @Nullable Node node, SetLengthProfileAccess profile) {
         setLengthLessZeroBased(object, length, node, profile);
     }
 
@@ -121,7 +123,7 @@ public final class ZeroBasedObjectArray extends AbstractObjectArray {
     }
 
     @Override
-    public HolesObjectArray toHoles(JSDynamicObject object, long index, Object value) {
+    public HolesObjectArray toHoles(JSDynamicObject object, long index, @Nullable Object value) {
         Object[] array = getArray(object);
         int length = lengthInt(object);
         int usedLength = getUsedLength(object);

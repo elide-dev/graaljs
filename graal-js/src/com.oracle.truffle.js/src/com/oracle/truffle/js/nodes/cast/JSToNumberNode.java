@@ -42,6 +42,8 @@ package com.oracle.truffle.js.nodes.cast;
 
 import java.util.Set;
 
+import org.jspecify.annotations.Nullable;
+
 import com.oracle.truffle.api.HostCompilerDirectives.InliningCutoff;
 import com.oracle.truffle.api.bytecode.OperationProxy;
 import com.oracle.truffle.api.dsl.Bind;
@@ -170,7 +172,7 @@ public abstract class JSToNumberNode extends JavaScriptBaseNode {
 
         @Override
         protected JavaScriptNode copyUninitialized(Set<Class<? extends Tag>> materializedTags) {
-            return create(cloneUninitialized(getOperand(), materializedTags));
+            return create(cloneUninitialized(getRequiredOperand(), materializedTags));
         }
 
         @Override
@@ -179,8 +181,8 @@ public abstract class JSToNumberNode extends JavaScriptBaseNode {
         }
 
         @Override
-        public String expressionToString() {
-            return getOperand().expressionToString();
+        public @Nullable String expressionToString() {
+            return getRequiredOperand().expressionToString();
         }
     }
 }

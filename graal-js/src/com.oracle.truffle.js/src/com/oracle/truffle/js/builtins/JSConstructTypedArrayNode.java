@@ -47,6 +47,9 @@ import static com.oracle.truffle.js.runtime.array.TypedArray.BUFFER_TYPE_SHARED;
 
 import java.nio.ByteBuffer;
 import java.nio.ByteOrder;
+import java.util.Objects;
+
+import org.jspecify.annotations.Nullable;
 
 import com.oracle.truffle.api.CompilerDirectives;
 import com.oracle.truffle.api.CompilerDirectives.TruffleBoundary;
@@ -112,10 +115,10 @@ import com.oracle.truffle.js.runtime.util.SimpleArrayList;
  */
 @ImportStatic({JSArrayBuffer.class, JSRuntime.class, JSConfig.class, Strings.class})
 public abstract class JSConstructTypedArrayNode extends JSBuiltinNode {
-    @Child private JSToIndexNode toIndexNode;
+    @Child private @Nullable JSToIndexNode toIndexNode;
     // for TypedArray(factory)
-    @Child private GetPrototypeFromConstructorNode getPrototypeFromConstructorViewNode;
-    @Child private TypedArrayCreateNode typedArrayCreateNode;
+    @Child private @Nullable GetPrototypeFromConstructorNode getPrototypeFromConstructorViewNode;
+    @Child private @Nullable TypedArrayCreateNode typedArrayCreateNode;
 
     private final TypedArrayFactory factory;
 
@@ -192,7 +195,7 @@ public abstract class JSConstructTypedArrayNode extends JSBuiltinNode {
     }
 
     private JSDynamicObject doArrayBufferImpl(JSArrayBufferObject arrayBuffer, Object byteOffset0, Object length0, JSDynamicObject newTarget,
-                    byte bufferType, Node node, InlinedBranchProfile errorBranch, InlinedConditionProfile lengthIsUndefinedProfile, InteropLibrary interop) {
+                    byte bufferType, Node node, InlinedBranchProfile errorBranch, InlinedConditionProfile lengthIsUndefinedProfile, @Nullable InteropLibrary interop) {
         JSDynamicObject proto = getPrototypeFromConstructorView(newTarget);
         final int elementSize = factory.getBytesPerElement();
 
@@ -276,16 +279,17 @@ public abstract class JSConstructTypedArrayNode extends JSBuiltinNode {
                     @Cached @Shared InlinedBranchProfile errorBranch,
                     @Cached @Shared InlinedConditionProfile bulkCopyProfile,
                     @Cached @Shared TypedArrayLengthNode sourceLengthNode,
-                    @Cached CopyTypedArrayElementsNode copyTypedArrayElementsNode) {
+                    @Cached CopyTypedArrayElementsNode copyTypedArrayElementsNode,
+                    @Bind Node profileTarget) {
         JSDynamicObject proto = getPrototypeFromConstructorView(newTarget);
 
         if (JSArrayBufferView.isOutOfBounds(arrayBufferView, getContext())) {
-            errorBranch.enter(this);
+            errorBranch.enter(profileTarget);
             throw Errors.createTypeErrorOutOfBoundsTypedArray();
         }
 
         TypedArray sourceType = arrayBufferView.getArrayType();
-        long length = sourceLengthNode.execute(this, arrayBufferView, getContext());
+        long length = sourceLengthNode.execute(profileTarget, arrayBufferView, getContext());
 
         JSArrayBufferObject targetArrayBuffer = createTypedArrayBuffer(length, errorBranch);
 
@@ -301,7 +305,7 @@ public abstract class JSConstructTypedArrayNode extends JSBuiltinNode {
         assert targetType == JSArrayBufferView.typedArrayGetArrayType(result);
 
         JSArrayBufferObject sourceArrayBuffer = arrayBufferView.getArrayBuffer();
-        if (bulkCopyProfile.profile(this, !sourceType.isInterop() && sourceType.getFactory() == targetType.getFactory())) {
+        if (bulkCopyProfile.profile(profileTarget, !sourceType.isInterop() && sourceType.getFactory() == targetType.getFactory())) {
             int sourceByteOffset = arrayBufferView.getByteOffset();
             int elementSize = sourceType.bytesPerElement();
             int sourceByteLength = (int) length * elementSize;
@@ -393,7 +397,7 @@ public abstract class JSConstructTypedArrayNode extends JSBuiltinNode {
             // storing primitive numbers can call back into guest code and modify the source.
             JSArrayObject packed = factory.isBigInt() ? null : IterableToListNode.tryConsumePackedInts(iterator, getRealm());
             SimpleArrayList<Object> values = packed == null ? iterableToListNode.execute(iterator) : null;
-            int len = packed == null ? values.size() : (int) JSArray.arrayGetLength(packed);
+            int len = packed == null ? Objects.requireNonNull(values).size() : (int) JSArray.arrayGetLength(packed);
             JSArrayBufferObject arrayBuffer = createTypedArrayBuffer(len, errorBranch);
             TypedArray typedArray = factory.createArrayType(getContext().isOptionDirectByteBuffer() ? BUFFER_TYPE_DIRECT : BUFFER_TYPE_ARRAY, false, true);
             JSTypedArrayObject obj = createTypedArray(arrayBuffer, typedArray, 0, len, proto);
@@ -401,6 +405,7 @@ public abstract class JSConstructTypedArrayNode extends JSBuiltinNode {
                 copyPackedInts(this, obj, typedArray, packed, len);
                 return obj;
             }
+            assert values != null;
             for (int k = 0; k < len; k++) {
                 Object kValue = values.get(k);
                 writeOwnNode.executeWithTargetAndIndexAndValue(obj, k, kValue);
@@ -488,6 +493,8 @@ public abstract class JSConstructTypedArrayNode extends JSBuiltinNode {
     }
 
     /** Copy a dense integer prefix into a freshly allocated, zero-offset numeric view. */
+    // A fresh numeric array always has heap or direct storage. Its stores never dispatch to the interop fallback.
+    @SuppressWarnings("TruffleUncachedOnFastPath")
     static void copyPackedInts(Node node, JSTypedArrayObject target, TypedArray type, JSArrayObject source, int len) {
         assert type == target.getArrayType();
         JSArrayBufferObject buffer = target.getArrayBuffer();

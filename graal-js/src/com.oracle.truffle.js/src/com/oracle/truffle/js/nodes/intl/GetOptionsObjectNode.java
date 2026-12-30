@@ -40,8 +40,10 @@
  */
 package com.oracle.truffle.js.nodes.intl;
 
+import com.oracle.truffle.api.dsl.Bind;
 import com.oracle.truffle.api.dsl.Cached;
 import com.oracle.truffle.api.dsl.Specialization;
+import com.oracle.truffle.api.nodes.Node;
 import com.oracle.truffle.api.profiles.InlinedBranchProfile;
 import com.oracle.truffle.js.nodes.JavaScriptBaseNode;
 import com.oracle.truffle.js.nodes.access.IsObjectNode;
@@ -72,11 +74,12 @@ public abstract class GetOptionsObjectNode extends JavaScriptBaseNode {
     @Specialization(guards = "!isUndefined(options)", replaces = "fromJSObject")
     public Object fromOther(Object options,
                     @Cached IsObjectNode isObjectNode,
-                    @Cached InlinedBranchProfile errorBranch) {
+                    @Cached InlinedBranchProfile errorBranch,
+                    @Bind Node profileTarget) {
         if (isObjectNode.executeBoolean(options)) {
             return options;
         } else {
-            errorBranch.enter(this);
+            errorBranch.enter(profileTarget);
             throw Errors.createTypeErrorNotAnObject(options, this);
         }
     }

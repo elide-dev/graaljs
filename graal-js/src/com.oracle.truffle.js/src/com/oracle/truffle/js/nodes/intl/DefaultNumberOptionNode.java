@@ -41,8 +41,10 @@
 package com.oracle.truffle.js.nodes.intl;
 
 import com.oracle.truffle.api.CompilerDirectives.TruffleBoundary;
+import com.oracle.truffle.api.dsl.Bind;
 import com.oracle.truffle.api.dsl.Cached;
 import com.oracle.truffle.api.dsl.Specialization;
+import com.oracle.truffle.api.nodes.Node;
 import com.oracle.truffle.api.profiles.InlinedBranchProfile;
 import com.oracle.truffle.js.nodes.JavaScriptBaseNode;
 import com.oracle.truffle.js.nodes.cast.JSToNumberNode;
@@ -65,11 +67,12 @@ public abstract class DefaultNumberOptionNode extends JavaScriptBaseNode {
     public int getOption(Object value, int minimum, int maximum,
                     @SuppressWarnings("unused") int fallback,
                     @Cached JSToNumberNode toNumberNode,
-                    @Cached InlinedBranchProfile errorBranch) {
+                    @Cached InlinedBranchProfile errorBranch,
+                    @Bind Node profileTarget) {
         Number numValue = toNumberNode.executeNumber(value);
         double doubleValue = JSRuntime.doubleValue(numValue);
         if (Double.isNaN(doubleValue) || doubleValue < minimum || maximum < doubleValue) {
-            errorBranch.enter(this);
+            errorBranch.enter(profileTarget);
             throw createRangeError(doubleValue, minimum, maximum);
         }
         return (int) doubleValue;

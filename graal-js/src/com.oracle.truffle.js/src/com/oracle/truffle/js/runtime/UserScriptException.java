@@ -40,6 +40,8 @@
  */
 package com.oracle.truffle.js.runtime;
 
+import org.jspecify.annotations.Nullable;
+
 import com.oracle.truffle.api.CompilerDirectives.TruffleBoundary;
 import com.oracle.truffle.api.dsl.ImportStatic;
 import com.oracle.truffle.api.interop.ExceptionType;
@@ -62,7 +64,7 @@ public final class UserScriptException extends GraalJSException {
 
     final Object exceptionObject;
 
-    private UserScriptException(Object exceptionObject, Node originatingNode, int stackTraceLimit) {
+    private UserScriptException(Object exceptionObject, @Nullable Node originatingNode, int stackTraceLimit) {
         super(getMessage(exceptionObject), originatingNode, stackTraceLimit);
         this.exceptionObject = exceptionObject;
     }
@@ -73,17 +75,17 @@ public final class UserScriptException extends GraalJSException {
     }
 
     @TruffleBoundary
-    public static UserScriptException createCapture(Object exceptionObject, Node originatingNode, int stackTraceLimit, JSDynamicObject skipFramesUpTo, boolean customSkip) {
+    public static UserScriptException createCapture(Object exceptionObject, @Nullable Node originatingNode, int stackTraceLimit, JSDynamicObject skipFramesUpTo, boolean customSkip) {
         return fillInStackTrace(new UserScriptException(exceptionObject, originatingNode, stackTraceLimit), true, skipFramesUpTo, customSkip);
     }
 
     @TruffleBoundary
-    public static UserScriptException createCapture(Object exceptionObject, Node originatingNode, int stackTraceLimit) {
+    public static UserScriptException createCapture(Object exceptionObject, @Nullable Node originatingNode, int stackTraceLimit) {
         return createCapture(exceptionObject, originatingNode, stackTraceLimit, Undefined.instance, false);
     }
 
     @TruffleBoundary
-    public static UserScriptException create(Object exceptionObject, Node originatingNode, int stackTraceLimit) {
+    public static UserScriptException create(Object exceptionObject, @Nullable Node originatingNode, int stackTraceLimit) {
         return fillInStackTrace(new UserScriptException(exceptionObject, originatingNode, stackTraceLimit), false);
     }
 

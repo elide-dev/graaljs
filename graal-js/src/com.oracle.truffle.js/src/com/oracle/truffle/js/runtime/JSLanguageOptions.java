@@ -42,6 +42,7 @@ package com.oracle.truffle.js.runtime;
 
 import org.graalvm.options.OptionValues;
 import org.graalvm.polyglot.SandboxPolicy;
+import org.jspecify.annotations.Nullable;
 
 import com.oracle.truffle.api.CompilerAsserts;
 import com.oracle.truffle.api.bytecode.BytecodeConfig;
@@ -137,7 +138,7 @@ public record JSLanguageOptions(
                 boolean stackTraceAPI,
                 boolean worker,
                 String locale,
-                BytecodeConfig bytecodeConfig) {
+                @Nullable BytecodeConfig bytecodeConfig) {
 
     public boolean bytecodeInterpreter() {
         return switch (JSConfig.ImageInterpreter) {

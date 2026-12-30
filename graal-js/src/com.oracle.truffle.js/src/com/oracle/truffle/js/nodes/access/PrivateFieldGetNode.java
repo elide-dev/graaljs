@@ -43,6 +43,8 @@ package com.oracle.truffle.js.nodes.access;
 import java.util.Objects;
 import java.util.Set;
 
+import org.jspecify.annotations.Nullable;
+
 import com.oracle.truffle.api.CompilerDirectives.TruffleBoundary;
 import com.oracle.truffle.api.dsl.Bind;
 import com.oracle.truffle.api.dsl.Cached;
@@ -80,7 +82,7 @@ public abstract class PrivateFieldGetNode extends JSTargetableNode implements Re
     protected final JSContext context;
     private final TruffleString keyName;
 
-    private static final Object MISSING = null;
+    private static final @Nullable Object MISSING = null;
 
     @NeverDefault
     public static PrivateFieldGetNode create(JSContext context, TruffleString keyName) {
@@ -88,7 +90,7 @@ public abstract class PrivateFieldGetNode extends JSTargetableNode implements Re
     }
 
     @NeverDefault
-    public static PrivateFieldGetNode create(JavaScriptNode targetNode, JavaScriptNode keyNode, JSContext context, TruffleString keyName) {
+    public static PrivateFieldGetNode create(@Nullable JavaScriptNode targetNode, @Nullable JavaScriptNode keyNode, JSContext context, TruffleString keyName) {
         return PrivateFieldGetNodeGen.create(targetNode, keyNode, context, keyName);
     }
 
@@ -121,6 +123,8 @@ public abstract class PrivateFieldGetNode extends JSTargetableNode implements Re
         return method;
     }
 
+    // Interop specialization distinguishes Truffle objects from other Java values.
+    @SuppressWarnings("TruffleDeclaredType")
     @Specialization(guards = {"!isUndefined(method)"}, replaces = "doMethodJSFunction")
     Object doMethodGeneric(@SuppressWarnings("unused") JSObject target, TruffleObject method) {
         return method;
@@ -129,10 +133,11 @@ public abstract class PrivateFieldGetNode extends JSTargetableNode implements Re
     @Specialization
     Object doAccessor(JSObject target, Accessor accessor,
                     @Cached("createCall()") JSFunctionCallNode callNode,
-                    @Cached @Shared InlinedBranchProfile errorBranch) {
+                    @Cached @Shared InlinedBranchProfile errorBranch,
+                    @Bind Node profileTarget) {
         Object getter = accessor.getGetter();
         if (getter == Undefined.instance) {
-            errorBranch.enter(this);
+            errorBranch.enter(profileTarget);
             throw Errors.createTypeErrorCannotGetAccessorProperty(keyName, target, this);
         }
         return callNode.executeCall(JSArguments.createZeroArg(target, getter));
@@ -161,8 +166,9 @@ public abstract class PrivateFieldGetNode extends JSTargetableNode implements Re
         return create(cloneUninitialized(targetNode, materializedTags), cloneUninitialized(keyNode, materializedTags), context, keyName);
     }
 
+    @TruffleBoundary
     @Override
-    public String expressionToString() {
+    public @Nullable String expressionToString() {
         if (targetNode != null && keyNode != null) {
             return Objects.toString(targetNode.expressionToString(), INTERMEDIATE_VALUE) + "." + keyName;
         }

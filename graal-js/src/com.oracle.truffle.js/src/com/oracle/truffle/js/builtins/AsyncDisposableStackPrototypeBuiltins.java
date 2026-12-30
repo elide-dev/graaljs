@@ -40,10 +40,14 @@
  */
 package com.oracle.truffle.js.builtins;
 
+import org.jspecify.annotations.Nullable;
+
 import com.oracle.truffle.api.CompilerDirectives;
+import com.oracle.truffle.api.dsl.Bind;
 import com.oracle.truffle.api.dsl.Cached;
 import com.oracle.truffle.api.dsl.Specialization;
 import com.oracle.truffle.api.exception.AbstractTruffleException;
+import com.oracle.truffle.api.nodes.Node;
 import com.oracle.truffle.api.profiles.InlinedBranchProfile;
 import com.oracle.truffle.js.builtins.AsyncDisposableStackPrototypeBuiltinsFactory.AsyncDisposableStackAdoptNodeGen;
 import com.oracle.truffle.js.builtins.AsyncDisposableStackPrototypeBuiltinsFactory.AsyncDisposableStackDeferNodeGen;
@@ -102,7 +106,7 @@ public final class AsyncDisposableStackPrototypeBuiltins extends JSBuiltinsConta
     }
 
     @Override
-    protected Object createNode(JSContext context, JSBuiltin builtin, boolean construct, boolean newTarget, AsyncDisposableStackPrototype builtinEnum) {
+    protected @Nullable Object createNode(JSContext context, JSBuiltin builtin, boolean construct, boolean newTarget, AsyncDisposableStackPrototype builtinEnum) {
         switch (builtinEnum) {
             case use:
                 return AsyncDisposableStackUseNodeGen.create(context, builtin, args().withThis().fixedArgs(1).createArgumentNodes(context));
@@ -170,11 +174,12 @@ public final class AsyncDisposableStackPrototypeBuiltins extends JSBuiltinsConta
         protected Object adopt(Object thisObj, Object value, Object onDisposeAsync,
                         @Cached IsCallableNode isCallableNode,
                         @Cached InlinedBranchProfile errorProfile,
-                        @Cached InlinedBranchProfile growProfile) {
+                        @Cached InlinedBranchProfile growProfile,
+                        @Bind Node profileTarget) {
             JSAsyncDisposableStackObject stack = requireAsyncDisposableStack(thisObj, errorProfile);
             ensureNotDisposed(stack, errorProfile);
             if (!isCallableNode.executeBoolean(onDisposeAsync)) {
-                errorProfile.enter(this);
+                errorProfile.enter(profileTarget);
                 throw Errors.createTypeErrorNotAFunction(onDisposeAsync, this);
             }
             AddDisposableResourceNode.addCallback(stack.getDisposeCapability(), onDisposeAsync, value, true, this, growProfile);
@@ -191,11 +196,12 @@ public final class AsyncDisposableStackPrototypeBuiltins extends JSBuiltinsConta
         protected Object defer(Object thisObj, Object onDisposeAsync,
                         @Cached IsCallableNode isCallableNode,
                         @Cached InlinedBranchProfile errorProfile,
-                        @Cached InlinedBranchProfile growProfile) {
+                        @Cached InlinedBranchProfile growProfile,
+                        @Bind Node profileTarget) {
             JSAsyncDisposableStackObject stack = requireAsyncDisposableStack(thisObj, errorProfile);
             ensureNotDisposed(stack, errorProfile);
             if (!isCallableNode.executeBoolean(onDisposeAsync)) {
-                errorProfile.enter(this);
+                errorProfile.enter(profileTarget);
                 throw Errors.createTypeErrorNotAFunction(onDisposeAsync, this);
             }
             AddDisposableResourceNode.addCallback(stack.getDisposeCapability(), onDisposeAsync, null, true, this, growProfile);
@@ -222,7 +228,7 @@ public final class AsyncDisposableStackPrototypeBuiltins extends JSBuiltinsConta
         @Child private AsyncDisposeResourcesNode asyncDisposeResourcesNode;
         @Child private NewPromiseCapabilityNode newPromiseCapabilityNode;
         @Child private JSFunctionCallNode callNode;
-        @Child private TryCatchNode.GetErrorObjectNode getErrorObjectNode;
+        @Child private TryCatchNode.@Nullable GetErrorObjectNode getErrorObjectNode;
 
         AsyncDisposableStackDisposeAsyncNode(JSContext context, JSBuiltin builtin) {
             super(context, builtin);

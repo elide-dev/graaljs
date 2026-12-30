@@ -42,6 +42,8 @@ package com.oracle.truffle.js.nodes.binary;
 
 import java.util.Set;
 
+import org.jspecify.annotations.Nullable;
+
 import com.oracle.truffle.api.HostCompilerDirectives.InliningCutoff;
 import com.oracle.truffle.api.dsl.Bind;
 import com.oracle.truffle.api.dsl.Cached;
@@ -74,7 +76,7 @@ public abstract class JSSubtractNode extends JSBinaryNode {
         return create(left, right, false);
     }
 
-    public static JSSubtractNode createUnoptimized(JavaScriptNode left, JavaScriptNode right, boolean truncate) {
+    public static JSSubtractNode createUnoptimized(@Nullable JavaScriptNode left, @Nullable JavaScriptNode right, boolean truncate) {
         return truncate ? JSSubtractTruncNodeGen.create(left, right) : JSSubtractNormalNodeGen.create(left, right);
     }
 

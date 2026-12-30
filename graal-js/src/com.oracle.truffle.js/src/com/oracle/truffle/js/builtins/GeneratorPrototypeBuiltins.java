@@ -40,11 +40,15 @@
  */
 package com.oracle.truffle.js.builtins;
 
+import org.jspecify.annotations.Nullable;
+
 import com.oracle.truffle.api.CallTarget;
+import com.oracle.truffle.api.dsl.Bind;
 import com.oracle.truffle.api.dsl.Cached;
 import com.oracle.truffle.api.dsl.Fallback;
 import com.oracle.truffle.api.dsl.Specialization;
 import com.oracle.truffle.api.frame.MaterializedFrame;
+import com.oracle.truffle.api.nodes.Node;
 import com.oracle.truffle.api.profiles.InlinedBranchProfile;
 import com.oracle.truffle.js.builtins.GeneratorPrototypeBuiltinsFactory.GeneratorResumeNodeGen;
 import com.oracle.truffle.js.nodes.access.CreateIterResultObjectNode;
@@ -91,7 +95,7 @@ public final class GeneratorPrototypeBuiltins extends JSBuiltinsContainer.Switch
     }
 
     @Override
-    protected Object createNode(JSContext context, JSBuiltin builtin, boolean construct, boolean newTarget, GeneratorPrototype builtinEnum) {
+    protected @Nullable Object createNode(JSContext context, JSBuiltin builtin, boolean construct, boolean newTarget, GeneratorPrototype builtinEnum) {
         assert context.getEcmaScriptVersion() >= 6;
         Completion.Type resumeMethod;
         switch (builtinEnum) {
@@ -124,7 +128,8 @@ public final class GeneratorPrototypeBuiltins extends JSBuiltinsContainer.Switch
 
         @Specialization
         protected Object resume(JSGeneratorObject generator, Object value,
-                        @Cached InlinedBranchProfile errorBranch) {
+                        @Cached InlinedBranchProfile errorBranch,
+                        @Bind Node profileTarget) {
             /*
              * GeneratorValidate: validate in this builtin's realm, not the generator's realm. Also
              * handle non-resuming completions here: TypeError and completed iterator-result objects
@@ -132,7 +137,7 @@ public final class GeneratorPrototypeBuiltins extends JSBuiltinsContainer.Switch
              */
             JSFunction.GeneratorState state = generator.getGeneratorState();
             if (state == JSFunction.GeneratorState.Executing) {
-                errorBranch.enter(this);
+                errorBranch.enter(profileTarget);
                 throw Errors.createTypeError("generator is already executing");
             }
             // GeneratorResume(Abrupt): handle an already completed generator.

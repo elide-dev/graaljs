@@ -42,6 +42,8 @@ package com.oracle.truffle.js.nodes.function;
 
 import java.util.Set;
 
+import org.jspecify.annotations.Nullable;
+
 import com.oracle.truffle.api.CompilerAsserts;
 import com.oracle.truffle.api.CompilerDirectives;
 import com.oracle.truffle.api.frame.VirtualFrame;
@@ -83,42 +85,42 @@ import com.oracle.truffle.js.runtime.util.SimpleArrayList;
  */
 public final class ClassDefinitionNode extends NamedEvaluationTargetNode implements FunctionNameHolder, ResumableNode.WithObjectState {
 
-    @Child private JavaScriptNode classDecorators;
+    @Child private @Nullable JavaScriptNode classDecorators;
     @Children private ObjectLiteralMemberNode[] memberNodes;
-    @Children private JavaScriptNode[] memberDecorators;
-    @Children private ApplyDecoratorsToElementDefinition[] applyDecoratorsToElementDefinition;
+    @Children private @Nullable JavaScriptNode @Nullable [] memberDecorators;
+    @Children private ApplyDecoratorsToElementDefinition @Nullable [] applyDecoratorsToElementDefinition;
 
     @Child private JavaScriptNode constructorFunctionNode;
-    @Child private JavaScriptNode classHeritageNode;
+    @Child private @Nullable JavaScriptNode classHeritageNode;
 
-    @Child private ApplyDecoratorsToClassDefinitionNode decorateClassDefinition;
-    @Child private CreateDecoratorMetadataNode createDecoratorMetadata;
+    @Child private @Nullable ApplyDecoratorsToClassDefinitionNode decorateClassDefinition;
+    @Child private @Nullable CreateDecoratorMetadataNode createDecoratorMetadata;
 
-    @Child private JSWriteFrameSlotNode writeClassBindingNode;
-    @Child private JSWriteFrameSlotNode writeInternalConstructorBrand;
+    @Child private @Nullable JSWriteFrameSlotNode writeClassBindingNode;
+    @Child private @Nullable JSWriteFrameSlotNode writeInternalConstructorBrand;
     @Child private PropertyGetNode getPrototypeNode;
     @Child private CreateMethodPropertyNode setConstructorNode;
     @Child private CreateObjectNode.CreateObjectWithPrototypeNode createPrototypeNode;
     @Child private DefineMethodNode defineConstructorMethodNode;
-    @Child private PropertySetNode setElementsNode;
+    @Child private @Nullable PropertySetNode setElementsNode;
     @Child private PropertySetNode setInitializersNode;
-    @Child private InitializeInstanceElementsNode staticElementsNode;
-    @Child private PropertySetNode setPrivateBrandNode;
-    @Child private SetFunctionNameNode setFunctionName;
+    @Child private @Nullable InitializeInstanceElementsNode staticElementsNode;
+    @Child private @Nullable PropertySetNode setPrivateBrandNode;
+    @Child private @Nullable SetFunctionNameNode setFunctionName;
     @Child private IsConstructorNode isConstructorNode;
     @Child private JSFunctionCallNode staticExtraInitializersCallNode;
 
     private final JSContext context;
-    private final TruffleString className;
+    private final @Nullable TruffleString className;
     private final boolean hasName;
     private final int instanceElementCount;
     private final int staticElementCount;
 
     private final BranchProfile errorBranch = BranchProfile.create();
 
-    protected ClassDefinitionNode(JSContext context, JSFunctionExpressionNode constructorFunctionNode, JavaScriptNode classHeritageNode, ObjectLiteralMemberNode[] memberNodes,
-                    JSWriteFrameSlotNode writeClassBindingNode, JSWriteFrameSlotNode writeInternalConstructorBrand, JavaScriptNode classDecorators, JavaScriptNode[] memberDecorators,
-                    TruffleString className, int instanceElementsCount, int staticElementCount, boolean hasPrivateInstanceMethods, boolean hasInstanceFieldsOrAccessors, int blockScopeSlot) {
+    protected ClassDefinitionNode(JSContext context, JSFunctionExpressionNode constructorFunctionNode, @Nullable JavaScriptNode classHeritageNode, ObjectLiteralMemberNode[] memberNodes,
+                    @Nullable JSWriteFrameSlotNode writeClassBindingNode, @Nullable JSWriteFrameSlotNode writeInternalConstructorBrand, @Nullable JavaScriptNode classDecorators, @Nullable JavaScriptNode @Nullable [] memberDecorators,
+                    @Nullable TruffleString className, int instanceElementsCount, int staticElementCount, boolean hasPrivateInstanceMethods, boolean hasInstanceFieldsOrAccessors, int blockScopeSlot) {
 
         this.context = context;
         this.constructorFunctionNode = constructorFunctionNode;
@@ -148,10 +150,10 @@ public final class ClassDefinitionNode extends NamedEvaluationTargetNode impleme
         this.staticExtraInitializersCallNode = JSFunctionCallNode.createCall();
     }
 
-    public static ClassDefinitionNode create(JSContext context, JSFunctionExpressionNode constructorFunction, JavaScriptNode classHeritage, ObjectLiteralMemberNode[] members,
-                    JSWriteFrameSlotNode writeClassBinding, JSWriteFrameSlotNode writeInternalConstructorBrand, TruffleString className, JavaScriptNode classDecorators,
-                    JavaScriptNode[] memberDecorators, int instanceFieldCount, int staticElementCount, boolean hasPrivateInstanceMethods, boolean hasInstanceFieldsOrAccessors,
-                    JSFrameSlot blockScopeSlot) {
+    public static ClassDefinitionNode create(JSContext context, JSFunctionExpressionNode constructorFunction, @Nullable JavaScriptNode classHeritage, ObjectLiteralMemberNode[] members,
+                    @Nullable JSWriteFrameSlotNode writeClassBinding, @Nullable JSWriteFrameSlotNode writeInternalConstructorBrand, @Nullable TruffleString className, @Nullable JavaScriptNode classDecorators,
+                    @Nullable JavaScriptNode @Nullable [] memberDecorators, int instanceFieldCount, int staticElementCount, boolean hasPrivateInstanceMethods, boolean hasInstanceFieldsOrAccessors,
+                    @Nullable JSFrameSlot blockScopeSlot) {
         return new ClassDefinitionNode(context, constructorFunction, classHeritage, members, writeClassBinding, writeInternalConstructorBrand, classDecorators, memberDecorators, className,
                         instanceFieldCount, staticElementCount, hasPrivateInstanceMethods, hasInstanceFieldsOrAccessors,
                         blockScopeSlot != null ? blockScopeSlot.getIndex() : -1);
@@ -168,7 +170,7 @@ public final class ClassDefinitionNode extends NamedEvaluationTargetNode impleme
     }
 
     @Override
-    protected Object resumeWithName(VirtualFrame frame, Object name, int stateSlot) {
+    protected Object resumeWithName(VirtualFrame frame, @Nullable Object name, int stateSlot) {
         return executeWithName(frame, name, getStateAndReset(frame, stateSlot), stateSlot);
     }
 
@@ -178,11 +180,11 @@ public final class ClassDefinitionNode extends NamedEvaluationTargetNode impleme
     }
 
     @Override
-    public Object executeWithName(VirtualFrame frame, Object name) {
+    public Object executeWithName(VirtualFrame frame, @Nullable Object name) {
         return executeWithName(frame, name, null, -1);
     }
 
-    private Object executeWithName(VirtualFrame frame, Object name, Object state, int stateSlot) {
+    private Object executeWithName(VirtualFrame frame, @Nullable Object name, @Nullable Object state, int stateSlot) {
         JSRealm realm = getRealm();
         if (state instanceof ClassDefinitionResumptionRecord record) {
             return defineClassElements(frame, record.proto, record.constructor, record.classDecorators, record.instanceElements, record.staticElements,
@@ -258,9 +260,9 @@ public final class ClassDefinitionNode extends NamedEvaluationTargetNode impleme
         return defineClassElements(frame, proto, constructor, decorators, instanceElements, staticElements, 0, 0, 0, null, stateSlot, realm);
     }
 
-    private Object defineClassElements(VirtualFrame frame, JSObject proto, JSFunctionObject constructor, Object[] decorators, ClassElementDefinitionRecord[] instanceElements,
-                    ClassElementDefinitionRecord[] staticElements, int startIndex, int instanceElementIndex,
-                    int staticElementIndex, Object[] elementDecorators, int stateSlot, JSRealm realm) {
+    private Object defineClassElements(VirtualFrame frame, JSObject proto, JSFunctionObject constructor, Object @Nullable [] decorators, ClassElementDefinitionRecord @Nullable [] instanceElements,
+                    ClassElementDefinitionRecord @Nullable [] staticElements, int startIndex, int instanceElementIndex,
+                    int staticElementIndex, Object @Nullable [] elementDecorators, int stateSlot, JSRealm realm) {
         initializeMembers(frame, proto, constructor, decorators,
                         instanceElements,
                         staticElements,
@@ -294,6 +296,7 @@ public final class ClassDefinitionNode extends NamedEvaluationTargetNode impleme
                         privateBrand, metadata);
 
         if (setElementsNode != null) {
+            assert instanceElements != null;
             setElementsNode.setValue(constructor, instanceElements);
         }
         setInitializersNode.setValue(constructor, instanceExtraInitializers.toArray());
@@ -331,13 +334,13 @@ public final class ClassDefinitionNode extends NamedEvaluationTargetNode impleme
     }
 
     private void applyDecoratorsAndDefineMethods(VirtualFrame frame,
-                    ClassElementDefinitionRecord[] instanceElements,
+                    ClassElementDefinitionRecord @Nullable [] instanceElements,
                     SimpleArrayList<Object> instanceExtraInitializers,
                     SimpleArrayList<Object> staticExtraInitializers,
-                    ClassElementDefinitionRecord[] staticElements,
+                    ClassElementDefinitionRecord @Nullable [] staticElements,
                     JSObject constructor,
                     JSObject proto,
-                    HiddenKey privateBrand, JSObject metadata) {
+                    @Nullable HiddenKey privateBrand, @Nullable JSObject metadata) {
         if (memberDecorators == null) {
             return;
         }
@@ -354,8 +357,8 @@ public final class ClassDefinitionNode extends NamedEvaluationTargetNode impleme
     }
 
     @ExplodeLoop
-    private void applyDecoratorsAndDefineMethods(VirtualFrame frame, JSObject homeObject, ClassElementDefinitionRecord[] elements, SimpleArrayList<Object> extraInitializers,
-                    boolean isStatic, JSObject constructor, HiddenKey privateBrand, JSObject metadata) {
+    private void applyDecoratorsAndDefineMethods(VirtualFrame frame, JSObject homeObject, ClassElementDefinitionRecord @Nullable [] elements, SimpleArrayList<Object> extraInitializers,
+                    boolean isStatic, JSObject constructor, @Nullable HiddenKey privateBrand, @Nullable JSObject metadata) {
         if (elements == null) {
             return;
         }
@@ -368,6 +371,7 @@ public final class ClassDefinitionNode extends NamedEvaluationTargetNode impleme
                     ClassElementDefinitionRecord m = elements[elementIndex];
                     if (applyDecoratorsToElementDefinition != null && applyDecoratorsToElementDefinition[i] != null) {
                         captureDecoratorPrivateBrand(m, isStatic, constructor, privateBrand);
+                        assert metadata != null;
                         applyDecoratorsToElementDefinition[i].executeDecorator(frame, metadata, m, extraInitializers);
                     }
                     member.defineClassElement(frame, homeObject, m);
@@ -379,8 +383,8 @@ public final class ClassDefinitionNode extends NamedEvaluationTargetNode impleme
     }
 
     @ExplodeLoop
-    private void applyDecoratorsToElements(VirtualFrame frame, ClassElementDefinitionRecord[] elements, SimpleArrayList<Object> extraInitializers,
-                    boolean isStatic, JSObject constructor, HiddenKey privateBrand, JSObject metadata) {
+    private void applyDecoratorsToElements(VirtualFrame frame, ClassElementDefinitionRecord @Nullable [] elements, SimpleArrayList<Object> extraInitializers,
+                    boolean isStatic, JSObject constructor, @Nullable HiddenKey privateBrand, @Nullable JSObject metadata) {
         if (elements == null) {
             return;
         }
@@ -393,6 +397,7 @@ public final class ClassDefinitionNode extends NamedEvaluationTargetNode impleme
                     ClassElementDefinitionRecord f = elements[elementIndex];
                     if (applyDecoratorsToElementDefinition != null && applyDecoratorsToElementDefinition[i] != null) {
                         captureDecoratorPrivateBrand(f, isStatic, constructor, privateBrand);
+                        assert metadata != null;
                         applyDecoratorsToElementDefinition[i].executeDecorator(frame, metadata, f, extraInitializers);
                     }
                 }
@@ -402,14 +407,16 @@ public final class ClassDefinitionNode extends NamedEvaluationTargetNode impleme
         assert elementIndex == elements.length;
     }
 
-    private static void captureDecoratorPrivateBrand(ClassElementDefinitionRecord record, boolean isStatic, JSObject constructor, HiddenKey privateBrand) {
+    private static void captureDecoratorPrivateBrand(ClassElementDefinitionRecord record, boolean isStatic, JSObject constructor, @Nullable HiddenKey privateBrand) {
         if (record.isPrivate() && (record.isMethod() || record.isAccessor() || record.isAutoAccessor())) {
-            record.setDecoratorPrivateBrand(isStatic ? constructor : privateBrand);
+            Object brand = isStatic ? constructor : privateBrand;
+            assert brand != null;
+            record.setDecoratorPrivateBrand(brand);
         }
     }
 
-    private static ApplyDecoratorsToElementDefinition[] initApplyDecoratorsToElementDefinitionNodes(JSContext context,
-                    ObjectLiteralMemberNode[] memberNodes, JavaScriptNode[] memberDecorators) {
+    private static ApplyDecoratorsToElementDefinition @Nullable [] initApplyDecoratorsToElementDefinitionNodes(JSContext context,
+                    ObjectLiteralMemberNode[] memberNodes, @Nullable JavaScriptNode @Nullable [] memberDecorators) {
         CompilerAsserts.neverPartOfCompilation();
         if (memberDecorators == null || memberDecorators.length == 0) {
             return null;
@@ -426,7 +433,7 @@ public final class ClassDefinitionNode extends NamedEvaluationTargetNode impleme
         return nodes;
     }
 
-    private Object applyDecoratorsToClassDefinition(Object name, JSObject constructor, Object[] decorators, SimpleArrayList<Object> classExtraInitializers, JSObject metadata) {
+    private Object applyDecoratorsToClassDefinition(@Nullable Object name, JSObject constructor, Object @Nullable [] decorators, SimpleArrayList<Object> classExtraInitializers, @Nullable JSObject metadata) {
         if (classDecorators == null) {
             return constructor;
         }
@@ -434,13 +441,14 @@ public final class ClassDefinitionNode extends NamedEvaluationTargetNode impleme
             CompilerDirectives.transferToInterpreterAndInvalidate();
             decorateClassDefinition = insert(ApplyDecoratorsToClassDefinitionNode.create(context));
         }
-        return decorateClassDefinition.executeDecorators(name, constructor, decorators, classExtraInitializers, metadata);
+        assert decorators != null && metadata != null;
+        return decorateClassDefinition.executeDecorators(name != null ? name : Strings.EMPTY_STRING, constructor, decorators, classExtraInitializers, metadata);
     }
 
     @ExplodeLoop
-    private void initializeMembers(VirtualFrame frame, JSObject proto, JSFunctionObject constructor, Object[] classDecoratorValues, ClassElementDefinitionRecord[] instanceElements,
-                    ClassElementDefinitionRecord[] staticElements, int startIndex, int instanceElementsIdx,
-                    int staticElementIdx, Object[] savedElementDecorators, int stateSlot, JSRealm realm) {
+    private void initializeMembers(VirtualFrame frame, JSObject proto, JSFunctionObject constructor, Object @Nullable [] classDecoratorValues, ClassElementDefinitionRecord @Nullable [] instanceElements,
+                    ClassElementDefinitionRecord @Nullable [] staticElements, int startIndex, int instanceElementsIdx,
+                    int staticElementIdx, Object @Nullable [] savedElementDecorators, int stateSlot, JSRealm realm) {
         /* For each ClassElement e in order from NonConstructorMethodDefinitions of ClassBody */
         int instanceElementIndex = instanceElementsIdx;
         int staticElementIndex = staticElementIdx;
@@ -462,8 +470,10 @@ public final class ClassDefinitionNode extends NamedEvaluationTargetNode impleme
                     }
                     decorators = null;
                     if (isStatic) {
+                        assert staticElements != null;
                         staticElements[staticElementIndex++] = classElementDef;
                     } else {
+                        assert instanceElements != null;
                         instanceElements[instanceElementIndex++] = classElementDef;
                     }
                 }
@@ -495,7 +505,7 @@ public final class ClassDefinitionNode extends NamedEvaluationTargetNode impleme
     }
 
     public TruffleString getClassName() {
-        return hasName ? className : Strings.EMPTY_STRING;
+        return className != null ? className : Strings.EMPTY_STRING;
     }
 
     @Override
@@ -511,12 +521,12 @@ public final class ClassDefinitionNode extends NamedEvaluationTargetNode impleme
     protected JavaScriptNode copyUninitialized(Set<Class<? extends Tag>> materializedTags) {
         return new ClassDefinitionNode(context,
                         (JSFunctionExpressionNode) cloneUninitialized(constructorFunctionNode, materializedTags),
-                        cloneUninitialized(classHeritageNode, materializedTags),
+                        cloneUninitializedOptional(classHeritageNode, materializedTags),
                         ObjectLiteralMemberNode.cloneUninitialized(memberNodes, materializedTags),
-                        cloneUninitialized(writeClassBindingNode, materializedTags),
-                        cloneUninitialized(writeInternalConstructorBrand, materializedTags),
-                        cloneUninitialized(classDecorators, materializedTags),
-                        cloneUninitialized(memberDecorators, materializedTags),
+                        cloneUninitializedOptional(writeClassBindingNode, materializedTags),
+                        cloneUninitializedOptional(writeInternalConstructorBrand, materializedTags),
+                        cloneUninitializedOptional(classDecorators, materializedTags),
+                        cloneUninitializedOptional(memberDecorators, materializedTags),
                         className,
                         instanceElementCount,
                         staticElementCount,
@@ -528,12 +538,12 @@ public final class ClassDefinitionNode extends NamedEvaluationTargetNode impleme
     private record ClassDefinitionResumptionRecord(
                     JSObject proto,
                     JSFunctionObject constructor,
-                    ClassElementDefinitionRecord[] instanceElements,
-                    ClassElementDefinitionRecord[] staticElements,
+                    ClassElementDefinitionRecord @Nullable [] instanceElements,
+                    ClassElementDefinitionRecord @Nullable [] staticElements,
                     int instanceElementIndex,
                     int staticElementIndex,
-                    Object[] classDecorators,
-                    Object[] elementDecorators,
+                    Object @Nullable [] classDecorators,
+                    Object @Nullable [] elementDecorators,
                     int startIndex) {
     }
 }

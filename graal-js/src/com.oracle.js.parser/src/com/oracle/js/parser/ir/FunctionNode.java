@@ -45,6 +45,8 @@ import java.util.Iterator;
 import java.util.List;
 import java.util.Objects;
 
+import org.jspecify.annotations.Nullable;
+
 import com.oracle.js.parser.Source;
 import com.oracle.js.parser.Token;
 import com.oracle.js.parser.ir.visitor.NodeVisitor;
@@ -63,10 +65,10 @@ public final class FunctionNode extends LexicalContextExpression implements Flag
      * Opaque object representing parser state at the end of the function. Used when reparsing outer
      * functions to skip parsing inner functions.
      */
-    private final Object endParserState;
+    private final @Nullable Object endParserState;
 
     /** External function identifier. */
-    private final IdentNode ident;
+    private final @Nullable IdentNode ident;
 
     /** The body of the function node */
     private final Block body;
@@ -95,10 +97,10 @@ public final class FunctionNode extends LexicalContextExpression implements Flag
     /** The typical number of arguments expected by the function. */
     private final int length;
 
-    private final Module module;
+    private final @Nullable Module module;
 
     /** Optional internal/inferred function name. */
-    private final TruffleString internalName;
+    private final @Nullable TruffleString internalName;
 
     private boolean usesAncestorScope;
 
@@ -260,16 +262,16 @@ public final class FunctionNode extends LexicalContextExpression implements Flag
                     final int finish,
                     final long firstToken,
                     final long lastToken,
-                    final IdentNode ident,
+                    final @Nullable IdentNode ident,
                     final TruffleString name,
                     final int length,
                     final int numOfParams,
                     final List<IdentNode> parameters,
                     final int flags,
                     final Block body,
-                    final Object endParserState,
-                    final Module module,
-                    final TruffleString internalName) {
+                    final @Nullable Object endParserState,
+                    final @Nullable Module module,
+                    final @Nullable TruffleString internalName) {
         super(token, Token.descPosition(firstToken), finish);
 
         this.source = source;
@@ -291,7 +293,7 @@ public final class FunctionNode extends LexicalContextExpression implements Flag
     private FunctionNode(
                     final FunctionNode functionNode,
                     final long lastToken,
-                    final Object endParserState,
+                    final @Nullable Object endParserState,
                     final int flags,
                     final TruffleString name,
                     final Block body,
@@ -486,7 +488,7 @@ public final class FunctionNode extends LexicalContextExpression implements Flag
      *
      * @return the identifier as an IdentityNode
      */
-    public IdentNode getIdent() {
+    public @Nullable IdentNode getIdent() {
         return ident;
     }
 
@@ -505,7 +507,7 @@ public final class FunctionNode extends LexicalContextExpression implements Flag
      */
     public Block getVarDeclarationBlock() {
         if (body.isParameterBlock()) {
-            return ((BlockStatement) body.getLastStatement()).getBlock();
+            return ((BlockStatement) Objects.requireNonNull(body.getLastStatement())).getBlock();
         }
         return body;
     }
@@ -572,7 +574,7 @@ public final class FunctionNode extends LexicalContextExpression implements Flag
      *
      * @return the end parser state for this function.
      */
-    public Object getEndParserState() {
+    public @Nullable Object getEndParserState() {
         return endParserState;
     }
 
@@ -583,7 +585,8 @@ public final class FunctionNode extends LexicalContextExpression implements Flag
      */
     public String getName() {
         if (!isAnonymous()) {
-            return getIdent().getName();
+            assert ident != null;
+            return ident.getName();
         }
         return name.toJavaStringUncached();
     }
@@ -599,7 +602,7 @@ public final class FunctionNode extends LexicalContextExpression implements Flag
      * @param name new name
      * @return new function node if changed, otherwise the same
      */
-    public FunctionNode setName(final LexicalContext lc, final TruffleString name) {
+    public FunctionNode setName(final @Nullable LexicalContext lc, final TruffleString name) {
         if (this.name.equals(name)) {
             return this;
         }
@@ -615,10 +618,10 @@ public final class FunctionNode extends LexicalContextExpression implements Flag
     }
 
     public String getInternalName() {
-        return internalName.toJavaStringUncached();
+        return Objects.requireNonNull(internalName).toJavaStringUncached();
     }
 
-    public TruffleString getInternalNameTS() {
+    public @Nullable TruffleString getInternalNameTS() {
         return internalName;
     }
 
@@ -734,7 +737,7 @@ public final class FunctionNode extends LexicalContextExpression implements Flag
         return getFlag(IS_MODULE);
     }
 
-    public Module getModule() {
+    public @Nullable Module getModule() {
         return module;
     }
 

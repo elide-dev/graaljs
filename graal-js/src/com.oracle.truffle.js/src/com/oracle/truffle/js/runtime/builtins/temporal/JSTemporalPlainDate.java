@@ -40,6 +40,8 @@
  */
 package com.oracle.truffle.js.runtime.builtins.temporal;
 
+import org.jspecify.annotations.Nullable;
+
 import com.oracle.truffle.api.CompilerDirectives.TruffleBoundary;
 import com.oracle.truffle.api.HostCompilerDirectives.InliningCutoff;
 import com.oracle.truffle.api.nodes.Node;
@@ -91,7 +93,7 @@ public final class JSTemporalPlainDate extends JSNonProxy implements JSConstruct
     }
 
     @Override
-    public Shape makeInitialShape(JSContext context, JSDynamicObject prototype) {
+    public Shape makeInitialShape(JSContext context, @Nullable JSDynamicObject prototype) {
         return JSObjectUtil.getProtoChildShape(prototype, JSTemporalPlainDate.INSTANCE, context);
     }
 
@@ -110,13 +112,13 @@ public final class JSTemporalPlainDate extends JSNonProxy implements JSConstruct
 
     public static JSTemporalPlainDateObject create(JSContext context, JSRealm realm,
                     int year, int month, int day, TruffleString calendar,
-                    Node node, InlinedBranchProfile errorBranch) {
+                    @Nullable Node node, InlinedBranchProfile errorBranch) {
         return create(context, realm, INSTANCE.getIntrinsicDefaultProto(realm), year, month, day, calendar, node, errorBranch);
     }
 
     public static JSTemporalPlainDateObject create(JSContext context, JSRealm realm, JSDynamicObject proto,
                     int year, int month, int day, TruffleString calendar,
-                    Node node, InlinedBranchProfile errorBranch) {
+                    @Nullable Node node, InlinedBranchProfile errorBranch) {
         if (!TemporalUtil.isValidISODate(year, month, day)) {
             errorBranch.enter(node);
             throw TemporalErrors.createRangeErrorDateTimeOutsideRange();

@@ -40,6 +40,8 @@
  */
 package com.oracle.truffle.js.nodes.promise;
 
+import org.jspecify.annotations.Nullable;
+
 import com.oracle.truffle.api.dsl.GenerateUncached;
 import com.oracle.truffle.api.dsl.ImportStatic;
 import com.oracle.truffle.api.dsl.NeverDefault;
@@ -68,28 +70,30 @@ public abstract class UnwrapPromiseNode extends JavaScriptBaseNode {
         return execute(promise, promiseState, promiseResult);
     }
 
-    protected abstract Object execute(JSPromiseObject promise, int promiseState, Object promiseResult);
+    protected abstract Object execute(JSPromiseObject promise, int promiseState, @Nullable Object promiseResult);
 
     @SuppressWarnings("unused")
     @Specialization(guards = "promiseState == FULFILLED")
-    protected static Object fulfilled(JSPromiseObject promise, int promiseState, Object promiseResult) {
+    protected static Object fulfilled(JSPromiseObject promise, int promiseState, @Nullable Object promiseResult) {
         assert promiseResult != null;
         return promiseResult;
     }
 
     @SuppressWarnings("unused")
     @Specialization(guards = "promiseState == REJECTED")
-    protected final Object rejected(JSPromiseObject promise, int promiseState, Object promiseResult) {
+    protected final Object rejected(JSPromiseObject promise, int promiseState, @Nullable Object promiseResult) {
         assert promiseResult != null;
         throw JSRuntime.getException(promiseResult, this);
     }
 
     @SuppressWarnings("unused")
     @Specialization(guards = "promiseState == PENDING")
-    protected static Object pending(JSPromiseObject promise, int promiseState, Object promiseResult) {
+    protected static Object pending(JSPromiseObject promise, int promiseState, @Nullable Object promiseResult) {
         throw Errors.createTypeError("Attempt to unwrap pending promise");
     }
 
+    // Factory for explicit uncached use by callers without an AST.
+    @SuppressWarnings("TruffleUncachedOnFastPath")
     @NeverDefault
     public static UnwrapPromiseNode getUncached() {
         return UnwrapPromiseNodeGen.getUncached();

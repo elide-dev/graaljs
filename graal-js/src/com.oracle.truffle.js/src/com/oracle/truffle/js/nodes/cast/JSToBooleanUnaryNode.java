@@ -42,6 +42,7 @@ package com.oracle.truffle.js.nodes.cast;
 
 import java.util.Set;
 
+import com.oracle.truffle.api.CompilerDirectives.TruffleBoundary;
 import com.oracle.truffle.api.dsl.Bind;
 import com.oracle.truffle.api.dsl.Cached;
 import com.oracle.truffle.api.dsl.ImportStatic;
@@ -168,7 +169,7 @@ public abstract class JSToBooleanUnaryNode extends JSUnaryNode {
 
     @Override
     protected JavaScriptNode copyUninitialized(Set<Class<? extends Tag>> materializedTags) {
-        return JSToBooleanUnaryNodeGen.create(cloneUninitialized(getOperand(), materializedTags));
+        return JSToBooleanUnaryNodeGen.create(cloneUninitializedOptional(getOperand(), materializedTags));
     }
 
     @Override
@@ -185,10 +186,11 @@ public abstract class JSToBooleanUnaryNode extends JSUnaryNode {
         }
     }
 
+    @TruffleBoundary
     @Override
     public InstrumentableNode materializeInstrumentableNodes(Set<Class<? extends Tag>> materializedTags) {
         if (materializedTags.contains(UnaryOperationTag.class)) {
-            JavaScriptNode newOperand = cloneUninitialized(getOperand(), materializedTags);
+            JavaScriptNode newOperand = cloneUninitializedOptional(getOperand(), materializedTags);
             JSNotNode innerNot = JSNotNodeGen.create(newOperand);
             JSNotNode outerNot = JSNotNodeGen.create(innerNot);
             transferSourceSectionAddExpressionTag(this, innerNot);

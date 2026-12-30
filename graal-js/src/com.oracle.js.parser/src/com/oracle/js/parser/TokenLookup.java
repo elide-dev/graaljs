@@ -44,6 +44,8 @@ package com.oracle.js.parser;
 import static com.oracle.js.parser.TokenKind.SPECIAL;
 import static com.oracle.js.parser.TokenType.IDENT;
 
+import org.jspecify.annotations.Nullable;
+
 /**
  * Fast lookup of operators and keywords.
  */
@@ -172,7 +174,7 @@ public final class TokenLookup {
      *
      * @return the token type for the operator
      */
-    public static TokenType lookupOperator(final char ch0, final char ch1, final char ch2, final char ch3, final int ecmaScriptVersion) {
+    public static @Nullable TokenType lookupOperator(final char ch0, final char ch1, final char ch2, final char ch3, final int ecmaScriptVersion) {
         // Ignore keyword entries.
         if (tableBase < ch0 && ch0 <= tableLimit && !('a' <= ch0 && ch0 <= 'z')) {
             // Convert to index.
@@ -183,7 +185,7 @@ public final class TokenLookup {
             // Search bucket list.
             while (tokenType != null) {
                 if (tokenType.getECMAScriptVersion() <= ecmaScriptVersion) {
-                    final String name = tokenType.getName();
+                    final String name = tokenType.getNameOrType();
 
                     switch (name.length()) {
                         case 1:

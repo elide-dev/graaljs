@@ -40,10 +40,14 @@
  */
 package com.oracle.truffle.js.builtins.intl;
 
+import org.jspecify.annotations.Nullable;
+
+import com.oracle.truffle.api.dsl.Bind;
 import com.oracle.truffle.api.dsl.Cached;
 import com.oracle.truffle.api.dsl.Fallback;
 import com.oracle.truffle.api.dsl.Specialization;
 import com.oracle.truffle.api.frame.VirtualFrame;
+import com.oracle.truffle.api.nodes.Node;
 import com.oracle.truffle.api.object.HiddenKey;
 import com.oracle.truffle.api.profiles.InlinedBranchProfile;
 import com.oracle.truffle.js.builtins.JSBuiltinsContainer;
@@ -98,7 +102,7 @@ public final class CollatorPrototypeBuiltins extends JSBuiltinsContainer.SwitchE
     }
 
     @Override
-    protected Object createNode(JSContext context, JSBuiltin builtin, boolean construct, boolean newTarget, CollatorPrototype builtinEnum) {
+    protected @Nullable Object createNode(JSContext context, JSBuiltin builtin, boolean construct, boolean newTarget, CollatorPrototype builtinEnum) {
         switch (builtinEnum) {
             case resolvedOptions:
                 return JSCollatorResolvedOptionsNodeGen.create(context, builtin, args().withThis().createArgumentNodes(context));
@@ -138,11 +142,12 @@ public final class CollatorPrototypeBuiltins extends JSBuiltinsContainer.SwitchE
 
         @Specialization
         public Object doCollator(JSCollatorObject collatorObj,
-                        @Cached InlinedBranchProfile errorBranch) {
+                        @Cached InlinedBranchProfile errorBranch,
+                        @Bind Node profileTarget) {
             JSCollator.InternalState state = collatorObj.getInternalState();
 
             if (state == null || !state.isInitializedCollator()) {
-                errorBranch.enter(this);
+                errorBranch.enter(profileTarget);
                 throw Errors.createTypeErrorMethodCalledOnNonObjectOrWrongType("compare");
             }
 
@@ -153,6 +158,7 @@ public final class CollatorPrototypeBuiltins extends JSBuiltinsContainer.SwitchE
                 state.setBoundCompareFunction(compareFn);
             }
 
+            assert state.getBoundCompareFunction() != null;
             return state.getBoundCompareFunction();
         }
 

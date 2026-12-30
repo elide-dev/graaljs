@@ -99,7 +99,7 @@ public class AsyncGeneratorYieldNode extends AbstractAwaitNode implements Resuma
         final int awaitResumptionValue = 3;
 
         if (state == 0) {
-            Object value = expression.execute(frame);
+            Object value = getAwaitExpression().execute(frame);
             setStateAsInt(frame, stateSlot, awaitValue);
             return suspendAwait(frame, value);
         } else if (state == awaitValue) {
@@ -136,7 +136,7 @@ public class AsyncGeneratorYieldNode extends AbstractAwaitNode implements Resuma
     }
 
     protected final Completion resumeYield(VirtualFrame frame) {
-        return (Completion) readAsyncResultNode.execute(frame);
+        return (Completion) getAsyncResultNode().execute(frame);
     }
 
     protected final Object returnValue(VirtualFrame frame, Object value) {
@@ -149,8 +149,8 @@ public class AsyncGeneratorYieldNode extends AbstractAwaitNode implements Resuma
 
     @Override
     protected JavaScriptNode copyUninitialized(Set<Class<? extends Tag>> materializedTags) {
-        return createYield(context, stateSlot, cloneUninitialized(expression, materializedTags),
-                        cloneUninitialized(readAsyncContextNode, materializedTags), cloneUninitialized(readAsyncResultNode, materializedTags), cloneUninitialized(returnNode, materializedTags));
+        return createYield(context, stateSlot, cloneUninitialized(getAwaitExpression(), materializedTags),
+                        cloneUninitialized(getAsyncContextNode(), materializedTags), cloneUninitialized(getAsyncResultNode(), materializedTags), cloneUninitialized(returnNode, materializedTags));
     }
 }
 
@@ -198,7 +198,7 @@ class AsyncGeneratorYieldStarNode extends AsyncGeneratorYieldNode {
 
         IteratorRecord iteratorRecord;
         if (state == 0) {
-            iteratorRecord = getIteratorNode.execute(expression.execute(frame));
+            iteratorRecord = getIteratorNode.execute(getAwaitExpression().execute(frame));
             frame.setObject(iteratorTempSlot, iteratorRecord);
             state = loopBegin;
         } else {
@@ -363,8 +363,8 @@ class AsyncGeneratorYieldStarNode extends AsyncGeneratorYieldNode {
 
     @Override
     protected JavaScriptNode copyUninitialized(Set<Class<? extends Tag>> materializedTags) {
-        return createYieldStar(context, stateSlot, cloneUninitialized(expression, materializedTags),
-                        cloneUninitialized(readAsyncContextNode, materializedTags), cloneUninitialized(readAsyncResultNode, materializedTags), cloneUninitialized(returnNode, materializedTags),
+        return createYieldStar(context, stateSlot, cloneUninitialized(getAwaitExpression(), materializedTags),
+                        cloneUninitialized(getAsyncContextNode(), materializedTags), cloneUninitialized(getAsyncResultNode(), materializedTags), cloneUninitialized(returnNode, materializedTags),
                         iteratorTempSlot);
     }
 }

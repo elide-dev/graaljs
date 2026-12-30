@@ -40,10 +40,12 @@
  */
 package com.oracle.truffle.js.nodes.access;
 
+import com.oracle.truffle.api.dsl.Bind;
 import com.oracle.truffle.api.dsl.Cached;
 import com.oracle.truffle.api.dsl.Fallback;
 import com.oracle.truffle.api.dsl.NeverDefault;
 import com.oracle.truffle.api.dsl.Specialization;
+import com.oracle.truffle.api.nodes.Node;
 import com.oracle.truffle.api.profiles.InlinedConditionProfile;
 import com.oracle.truffle.js.nodes.JavaScriptBaseNode;
 import com.oracle.truffle.js.nodes.cast.JSToBooleanNode;
@@ -71,13 +73,14 @@ public abstract class IsRegExpNode extends JavaScriptBaseNode {
                     @Cached IsJSObjectNode isObjectNode,
                     @Cached(inline = true) JSToBooleanNode toBooleanNode,
                     @Cached("createIsJSRegExpNode()") IsJSClassNode isJSRegExpNode,
-                    @Cached InlinedConditionProfile hasMatchSymbol) {
+                    @Cached InlinedConditionProfile hasMatchSymbol,
+                    @Bind Node profileTarget) {
         if (!isObjectNode.executeBoolean(obj)) {
             return false;
         }
         Object matcher = getSymbolMatchNode.getValue(obj);
-        if (hasMatchSymbol.profile(this, matcher != Undefined.instance)) {
-            return toBooleanNode.executeBoolean(this, matcher);
+        if (hasMatchSymbol.profile(profileTarget, matcher != Undefined.instance)) {
+            return toBooleanNode.executeBoolean(profileTarget, matcher);
         } else {
             return isJSRegExpNode.executeBoolean(obj);
         }

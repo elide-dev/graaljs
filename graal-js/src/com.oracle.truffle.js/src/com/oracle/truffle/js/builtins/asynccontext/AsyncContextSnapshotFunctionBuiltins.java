@@ -40,9 +40,11 @@
  */
 package com.oracle.truffle.js.builtins.asynccontext;
 
+import com.oracle.truffle.api.dsl.Bind;
 import com.oracle.truffle.api.dsl.Cached;
 import com.oracle.truffle.api.dsl.Specialization;
 import com.oracle.truffle.api.frame.VirtualFrame;
+import com.oracle.truffle.api.nodes.Node;
 import com.oracle.truffle.api.object.HiddenKey;
 import com.oracle.truffle.api.profiles.InlinedBranchProfile;
 import com.oracle.truffle.api.strings.TruffleString;
@@ -100,9 +102,10 @@ public final class AsyncContextSnapshotFunctionBuiltins extends JSBuiltinsContai
         protected final JSFunctionObject wrap(Object fn,
                         @Cached IsCallableNode isCallable,
                         @Cached CopyFunctionNameAndLengthNode copyNameAndLength,
-                        @Cached InlinedBranchProfile errorProfile) {
+                        @Cached InlinedBranchProfile errorProfile,
+                        @Bind Node profileTarget) {
             if (!isCallable.executeBoolean(fn)) {
-                errorProfile.enter(this);
+                errorProfile.enter(profileTarget);
                 throw Errors.createTypeErrorNotAFunction(fn, this);
             }
             JSContext context = getContext();

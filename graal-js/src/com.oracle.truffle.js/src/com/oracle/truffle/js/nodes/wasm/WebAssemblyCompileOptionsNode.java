@@ -44,8 +44,10 @@ import java.util.ArrayList;
 import java.util.List;
 
 import org.graalvm.collections.EconomicSet;
+import org.jspecify.annotations.Nullable;
 
 import com.oracle.truffle.api.CompilerDirectives.TruffleBoundary;
+import com.oracle.truffle.api.TruffleSafepoint;
 import com.oracle.truffle.api.dsl.Cached;
 import com.oracle.truffle.api.dsl.NeverDefault;
 import com.oracle.truffle.api.dsl.Specialization;
@@ -130,7 +132,7 @@ public abstract class WebAssemblyCompileOptionsNode extends JavaScriptBaseNode {
     }
 
     @TruffleBoundary
-    private static WebAssemblyCompileOptions createCompileOptions(SimpleArrayList<String> builtins, String importedStringConstants) {
+    private static WebAssemblyCompileOptions createCompileOptions(SimpleArrayList<String> builtins, @Nullable String importedStringConstants) {
         EconomicSet<String> uniqueBuiltins = EconomicSet.create();
         String duplicateBuiltin = null;
         for (int i = 0; i < builtins.size(); i++) {
@@ -159,6 +161,7 @@ public abstract class WebAssemblyCompileOptionsNode extends JavaScriptBaseNode {
         }
         IteratorRecord iterator = getIteratorNode.execute(this, builtinsValue);
         while (true) {
+            TruffleSafepoint.poll(this);
             Object next = iteratorStepNode.execute(iterator);
             if (next == Boolean.FALSE) {
                 return builtins;
@@ -181,7 +184,7 @@ public abstract class WebAssemblyCompileOptionsNode extends JavaScriptBaseNode {
         return toJavaStringNode.execute(validString);
     }
 
-    public record WebAssemblyCompileOptions(List<String> builtinSets, String importedStringConstants, String duplicateBuiltin) {
+    public record WebAssemblyCompileOptions(List<String> builtinSets, @Nullable String importedStringConstants, @Nullable String duplicateBuiltin) {
         private static final WebAssemblyCompileOptions EMPTY = new WebAssemblyCompileOptions(List.of(), null, null);
 
         public WebAssemblyCompileOptions {

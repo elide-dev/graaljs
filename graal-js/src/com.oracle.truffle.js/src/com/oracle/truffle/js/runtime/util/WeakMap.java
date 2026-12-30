@@ -45,6 +45,8 @@ import java.util.Map;
 import java.util.Set;
 import java.util.WeakHashMap;
 
+import org.jspecify.annotations.Nullable;
+
 import com.oracle.truffle.api.CompilerDirectives.TruffleBoundary;
 import com.oracle.truffle.api.object.HiddenKey;
 import com.oracle.truffle.js.runtime.JSContext;
@@ -64,7 +66,7 @@ public final class WeakMap implements Map<Object, Object> {
     }
 
     @SuppressWarnings("unchecked")
-    private static Map<WeakMap, Object> getInvertedMap(Object k) {
+    private static @Nullable Map<WeakMap, Object> getInvertedMap(Object k) {
         if (k instanceof JSObject) {
             return (Map<WeakMap, Object>) JSDynamicObject.getOrNull((JSObject) k, INVERTED_WEAK_MAP_KEY);
         } else if (k instanceof Symbol) {
@@ -106,7 +108,7 @@ public final class WeakMap implements Map<Object, Object> {
     }
 
     @Override
-    public Object get(Object key) {
+    public @Nullable Object get(Object key) {
         Map<WeakMap, Object> invertedMap = getInvertedMap(key);
         return invertedMap == null ? null : invertedMap.get(this);
     }
@@ -121,7 +123,7 @@ public final class WeakMap implements Map<Object, Object> {
     }
 
     @Override
-    public Object remove(Object key) {
+    public @Nullable Object remove(Object key) {
         Map<WeakMap, Object> invertedMap = getInvertedMap(key);
         return invertedMap == null ? null : invertedMap.remove(this);
     }

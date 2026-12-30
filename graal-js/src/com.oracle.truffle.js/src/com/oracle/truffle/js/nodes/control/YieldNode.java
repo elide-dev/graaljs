@@ -42,6 +42,8 @@ package com.oracle.truffle.js.nodes.control;
 
 import java.util.Set;
 
+import org.jspecify.annotations.Nullable;
+
 import com.oracle.truffle.api.frame.VirtualFrame;
 import com.oracle.truffle.api.instrumentation.Tag;
 import com.oracle.truffle.js.nodes.JavaScriptNode;
@@ -63,13 +65,13 @@ public class YieldNode extends AbstractYieldNode implements ResumableNode.WithIn
     }
 
     public static JavaScriptNode createYield(JSContext context, int stateSlot, JavaScriptNode expression, JavaScriptNode yieldValue, ReturnNode returnNode,
-                    JSWriteFrameSlotNode writeYieldResultNode) {
+                    @Nullable JSWriteFrameSlotNode writeYieldResultNode) {
         return new YieldNode(context, stateSlot, expression, yieldValue, returnNode,
                         writeYieldResultNode == null ? new ExceptionYieldResultNode() : new FrameYieldResultNode(writeYieldResultNode));
     }
 
     public static JavaScriptNode createYieldStar(JSContext context, int stateSlot, JavaScriptNode expression, JavaScriptNode yieldValue, ReturnNode returnNode,
-                    JSWriteFrameSlotNode writeYieldResultNode) {
+                    @Nullable JSWriteFrameSlotNode writeYieldResultNode) {
         return new YieldStarNode(context, stateSlot, expression, yieldValue, returnNode,
                         writeYieldResultNode == null ? new ExceptionYieldResultNode() : new FrameYieldResultNode(writeYieldResultNode));
     }

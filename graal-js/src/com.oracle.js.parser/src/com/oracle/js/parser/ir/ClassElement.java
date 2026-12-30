@@ -40,6 +40,8 @@
  */
 package com.oracle.js.parser.ir;
 
+import org.jspecify.annotations.Nullable;
+
 import com.oracle.js.parser.ir.visitor.NodeVisitor;
 import com.oracle.js.parser.ir.visitor.TranslatorNodeVisitor;
 
@@ -63,16 +65,16 @@ public final class ClassElement extends PropertyNode {
     private final int kind;
 
     /** Class element decorators. */
-    private final List<Expression> decorators;
+    private final @Nullable List<Expression> decorators;
 
-    private ClassElement(long token, int finish, int kind, Expression key, Expression value, FunctionNode get, FunctionNode set, List<Expression> decorators,
+    private ClassElement(long token, int finish, int kind, @Nullable Expression key, @Nullable Expression value, @Nullable FunctionNode get, @Nullable FunctionNode set, @Nullable List<Expression> decorators,
                     boolean hasComputedKey, boolean isAnonymousFunctionDefinition, boolean isStatic) {
         super(token, finish, key, value, get, set, isStatic, hasComputedKey, isAnonymousFunctionDefinition);
         this.kind = kind;
         this.decorators = decorators;
     }
 
-    private ClassElement(ClassElement element, int kind, Expression key, Expression value, FunctionNode get, FunctionNode set, List<Expression> decorators,
+    private ClassElement(ClassElement element, int kind, @Nullable Expression key, @Nullable Expression value, @Nullable FunctionNode get, @Nullable FunctionNode set, @Nullable List<Expression> decorators,
                     boolean hasComputedKey, boolean isAnonymousFunctionDefinition, boolean isStatic) {
         super(element.getToken(), element.finish, key, value, get, set, isStatic, hasComputedKey, isAnonymousFunctionDefinition);
         this.kind = kind;
@@ -91,7 +93,7 @@ public final class ClassElement extends PropertyNode {
      * @param hasComputedKey has computed key.
      * @return A ClassElement node representing a method.
      */
-    public static ClassElement createMethod(long token, int finish, Expression key, Expression value, List<Expression> decorators, boolean isStatic, boolean hasComputedKey) {
+    public static ClassElement createMethod(long token, int finish, Expression key, Expression value, @Nullable List<Expression> decorators, boolean isStatic, boolean hasComputedKey) {
         return new ClassElement(token,
                         finish,
                         KIND_METHOD,
@@ -122,9 +124,9 @@ public final class ClassElement extends PropertyNode {
     public static ClassElement createAccessor(long token,
                     int finish,
                     Expression key,
-                    FunctionNode get,
-                    FunctionNode set,
-                    List<Expression> decorators,
+                    @Nullable FunctionNode get,
+                    @Nullable FunctionNode set,
+                    @Nullable List<Expression> decorators,
                     boolean isPrivate,
                     boolean isStatic,
                     boolean hasComputedKey) {
@@ -157,8 +159,8 @@ public final class ClassElement extends PropertyNode {
     public static ClassElement createField(long token,
                     int finish,
                     Expression key,
-                    Expression initialize,
-                    List<Expression> decorators,
+                    @Nullable Expression initialize,
+                    @Nullable List<Expression> decorators,
                     boolean isStatic,
                     boolean hasComputedKey,
                     boolean anonymousFunctionDefinition) {
@@ -203,7 +205,7 @@ public final class ClassElement extends PropertyNode {
      * @param anonymousFunctionDefinition is anonymous function definition.
      * @return A ClassElement node representing an auto-accessor.
      */
-    public static ClassElement createAutoAccessor(long token, int finish, Expression key, FunctionNode initializer, List<Expression> classElementDecorators, boolean isStatic, boolean hasComputedKey,
+    public static ClassElement createAutoAccessor(long token, int finish, Expression key, @Nullable FunctionNode initializer, @Nullable List<Expression> classElementDecorators, boolean isStatic, boolean hasComputedKey,
                     boolean anonymousFunctionDefinition) {
         return new ClassElement(token, finish, KIND_AUTO_ACCESSOR, key, initializer, null, null, classElementDecorators, hasComputedKey, anonymousFunctionDefinition, isStatic);
     }
@@ -228,11 +230,11 @@ public final class ClassElement extends PropertyNode {
         return visitor.enterClassElement(this);
     }
 
-    public List<Expression> getDecorators() {
+    public @Nullable List<Expression> getDecorators() {
         return decorators;
     }
 
-    public ClassElement setDecorators(List<Expression> decorators) {
+    public ClassElement setDecorators(@Nullable List<Expression> decorators) {
         if (this.decorators == decorators) {
             return this;
         }
@@ -240,14 +242,14 @@ public final class ClassElement extends PropertyNode {
     }
 
     @Override
-    public ClassElement setGetter(FunctionNode get) {
+    public ClassElement setGetter(@Nullable FunctionNode get) {
         if (this.getter == get) {
             return this;
         }
         return new ClassElement(this, kind, key, value, get, setter, decorators, computed, isAnonymousFunctionDefinition, isStatic);
     }
 
-    public ClassElement setKey(final Expression key) {
+    public ClassElement setKey(final @Nullable Expression key) {
         if (this.key == key) {
             return this;
         }
@@ -255,7 +257,7 @@ public final class ClassElement extends PropertyNode {
     }
 
     @Override
-    public ClassElement setSetter(FunctionNode set) {
+    public ClassElement setSetter(@Nullable FunctionNode set) {
         if (this.setter == set) {
             return this;
         }
@@ -263,7 +265,7 @@ public final class ClassElement extends PropertyNode {
     }
 
     @Override
-    public ClassElement setValue(Expression value) {
+    public ClassElement setValue(@Nullable Expression value) {
         if (this.value == value) {
             return this;
         }
@@ -337,6 +339,7 @@ public final class ClassElement extends PropertyNode {
         }
         if (isMethod()) {
             toStringKey(sb, printType);
+            assert value instanceof FunctionNode;
             ((FunctionNode) value).toStringTail(sb, printType);
         }
         if (isAccessor()) {
@@ -364,6 +367,7 @@ public final class ClassElement extends PropertyNode {
         if (computed) {
             sb.append('[');
         }
+        assert key != null;
         key.toString(sb, printType);
         if (computed) {
             sb.append(']');

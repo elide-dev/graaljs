@@ -44,6 +44,8 @@ import java.lang.ref.ReferenceQueue;
 import java.lang.ref.WeakReference;
 import java.util.Objects;
 
+import org.jspecify.annotations.Nullable;
+
 /**
  * View/wrapper of keys used by {@code ConcurrentWeakIdentityHashMap}.
  *
@@ -58,7 +60,7 @@ sealed interface ReferenceKey<T> {
     /**
      * Returns the value of the unwrapped key.
      */
-    T get();
+    @Nullable T get();
 
     /**
      * Clears the unused key.
@@ -73,7 +75,7 @@ sealed interface ReferenceKey<T> {
          * Tests if the referent of this reference object is {@code key}. Equivalent to:
          * {@code get() == key}.
          */
-        boolean refersTo(T key);
+        boolean refersTo(@Nullable T key);
     }
 
     final class WeakKeyWithIdentity<T> extends WeakReference<T> implements ReferenceKey.WithIdentity<T> {
@@ -113,7 +115,7 @@ sealed interface ReferenceKey<T> {
 
     final class StrongKeyWithIdentity<T> implements ReferenceKey.WithIdentity<T> {
         private final int hashcode;
-        private T key;
+        private @Nullable T key;
 
         StrongKeyWithIdentity(T key) {
             this.hashcode = System.identityHashCode(Objects.requireNonNull(key, "key"));
@@ -121,7 +123,7 @@ sealed interface ReferenceKey<T> {
         }
 
         @Override
-        public T get() {
+        public @Nullable T get() {
             return key;
         }
 
@@ -131,7 +133,7 @@ sealed interface ReferenceKey<T> {
         }
 
         @Override
-        public boolean refersTo(T otherKey) {
+        public boolean refersTo(@Nullable T otherKey) {
             return get() == otherKey;
         }
 
@@ -195,7 +197,7 @@ sealed interface ReferenceKey<T> {
 
     final class StrongKeyWithEquality<T> implements ReferenceKey.WithEquality<T> {
         private final int hashcode;
-        private T key;
+        private @Nullable T key;
 
         StrongKeyWithEquality(T key) {
             this.hashcode = key.hashCode();
@@ -203,7 +205,7 @@ sealed interface ReferenceKey<T> {
         }
 
         @Override
-        public T get() {
+        public @Nullable T get() {
             return key;
         }
 

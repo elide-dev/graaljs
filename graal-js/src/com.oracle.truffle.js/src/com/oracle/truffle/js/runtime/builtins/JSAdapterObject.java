@@ -40,6 +40,8 @@
  */
 package com.oracle.truffle.js.runtime.builtins;
 
+import org.jspecify.annotations.Nullable;
+
 import com.oracle.truffle.api.CompilerDirectives.TruffleBoundary;
 import com.oracle.truffle.api.interop.InteropLibrary;
 import com.oracle.truffle.api.library.ExportLibrary;
@@ -54,9 +56,9 @@ import com.oracle.truffle.js.runtime.objects.JSDynamicObject;
 @ExportLibrary(InteropLibrary.class)
 public final class JSAdapterObject extends JSClassObject {
     private final JSDynamicObject adaptee;
-    private final JSDynamicObject overrides;
+    private final @Nullable JSDynamicObject overrides;
 
-    protected JSAdapterObject(Shape shape, JSDynamicObject proto, JSDynamicObject adaptee, JSDynamicObject overrides) {
+    protected JSAdapterObject(Shape shape, JSDynamicObject proto, JSDynamicObject adaptee, @Nullable JSDynamicObject overrides) {
         super(shape, proto);
         this.adaptee = adaptee;
         this.overrides = overrides;
@@ -66,7 +68,7 @@ public final class JSAdapterObject extends JSClassObject {
         return adaptee;
     }
 
-    public JSDynamicObject getOverrides() {
+    public @Nullable JSDynamicObject getOverrides() {
         return overrides;
     }
 

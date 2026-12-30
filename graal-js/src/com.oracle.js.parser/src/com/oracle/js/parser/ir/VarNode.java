@@ -41,6 +41,8 @@
 
 package com.oracle.js.parser.ir;
 
+import org.jspecify.annotations.Nullable;
+
 import com.oracle.js.parser.ir.visitor.NodeVisitor;
 import com.oracle.js.parser.ir.visitor.TranslatorNodeVisitor;
 
@@ -52,7 +54,7 @@ public final class VarNode extends Statement implements Assignment<IdentNode> {
     private final IdentNode name;
 
     /** Initialization expression. */
-    private final Expression init;
+    private final @Nullable Expression init;
 
     /** Is this a var statement (as opposed to a "var" in a for loop statement) */
     private final int flags;
@@ -107,7 +109,7 @@ public final class VarNode extends Statement implements Assignment<IdentNode> {
         this(lineNumber, token, finish, name, init, 0);
     }
 
-    private VarNode(final VarNode varNode, final IdentNode name, final Expression init, final int flags) {
+    private VarNode(final VarNode varNode, final IdentNode name, final @Nullable Expression init, final int flags) {
         super(varNode);
         this.sourceOrder = -1;
         this.name = init == null ? name : name.setIsInitializedHere();
@@ -125,7 +127,7 @@ public final class VarNode extends Statement implements Assignment<IdentNode> {
      * @param init init node or null if just a declaration
      * @param flags flags
      */
-    public VarNode(final int lineNumber, final long token, final int finish, final IdentNode name, final Expression init, final int flags) {
+    public VarNode(final int lineNumber, final long token, final int finish, final IdentNode name, final @Nullable Expression init, final int flags) {
         this(lineNumber, token, -1, finish, name, init, flags);
     }
 
@@ -140,7 +142,7 @@ public final class VarNode extends Statement implements Assignment<IdentNode> {
      * @param init init node or null if just a declaration
      * @param flags flags
      */
-    public VarNode(final int lineNumber, final long token, final int sourceOrder, final int finish, final IdentNode name, final Expression init, final int flags) {
+    public VarNode(final int lineNumber, final long token, final int sourceOrder, final int finish, final IdentNode name, final @Nullable Expression init, final int flags) {
         super(lineNumber, token, finish);
         this.sourceOrder = sourceOrder;
         this.name = init == null ? name : name.setIsInitializedHere();
@@ -160,7 +162,7 @@ public final class VarNode extends Statement implements Assignment<IdentNode> {
      * @param init init node or null if just a declaration
      * @param flags flags
      */
-    public VarNode(final int lineNumber, final long token, final int sourceOrder, final int start, final int finish, final IdentNode name, final Expression init, final int flags) {
+    public VarNode(final int lineNumber, final long token, final int sourceOrder, final int start, final int finish, final IdentNode name, final @Nullable Expression init, final int flags) {
         super(lineNumber, token, start, finish);
         this.sourceOrder = sourceOrder;
         this.name = init == null ? name : name.setIsInitializedHere();
@@ -179,12 +181,12 @@ public final class VarNode extends Statement implements Assignment<IdentNode> {
     }
 
     @Override
-    public IdentNode getAssignmentDest() {
+    public @Nullable IdentNode getAssignmentDest() {
         return isAssignment() ? name : null;
     }
 
     @Override
-    public Expression getAssignmentSource() {
+    public @Nullable Expression getAssignmentSource() {
         return isAssignment() ? getInit() : null;
     }
 
@@ -309,7 +311,7 @@ public final class VarNode extends Statement implements Assignment<IdentNode> {
      *
      * @return the expression to initialize the variable to, null if just a declaration
      */
-    public Expression getInit() {
+    public @Nullable Expression getInit() {
         return init;
     }
 

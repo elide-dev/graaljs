@@ -65,7 +65,6 @@ import com.oracle.truffle.js.runtime.Strings;
 
 @OperationProxy.Proxyable
 @NodeInfo(shortName = "<")
-@SuppressWarnings("truffle")
 public abstract class JSLessThanNode extends JSCompareNode {
 
     protected JSLessThanNode(JavaScriptNode left, JavaScriptNode right) {

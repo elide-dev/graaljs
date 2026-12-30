@@ -116,7 +116,7 @@ public abstract class JSToPropertyKeyNode extends JavaScriptBaseNode {
 
         @Override
         protected JavaScriptNode copyUninitialized(Set<Class<? extends Tag>> materializedTags) {
-            return JSToPropertyKeyWrapperNodeGen.create(cloneUninitialized(getOperand(), materializedTags));
+            return JSToPropertyKeyWrapperNodeGen.create(cloneUninitializedOptional(getOperand(), materializedTags));
         }
     }
 }

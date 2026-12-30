@@ -42,17 +42,23 @@ package com.oracle.truffle.js.builtins;
 
 import java.util.EnumSet;
 
+import org.jspecify.annotations.Nullable;
+
 import com.oracle.truffle.api.CompilerDirectives;
 import com.oracle.truffle.api.CompilerDirectives.TruffleBoundary;
 import com.oracle.truffle.api.HostCompilerDirectives.InliningCutoff;
+import com.oracle.truffle.api.TruffleSafepoint;
+import com.oracle.truffle.api.dsl.Bind;
 import com.oracle.truffle.api.dsl.Cached;
 import com.oracle.truffle.api.dsl.Cached.Shared;
 import com.oracle.truffle.api.dsl.ImportStatic;
 import com.oracle.truffle.api.dsl.Specialization;
 import com.oracle.truffle.api.interop.InteropLibrary;
 import com.oracle.truffle.api.library.CachedLibrary;
+import com.oracle.truffle.api.nodes.Node;
 import com.oracle.truffle.api.profiles.BranchProfile;
 import com.oracle.truffle.api.profiles.ConditionProfile;
+import com.oracle.truffle.api.profiles.InlinedConditionProfile;
 import com.oracle.truffle.api.strings.TruffleString;
 import com.oracle.truffle.js.builtins.ObjectPrototypeBuiltinsFactory.FormatCacheNodeGen;
 import com.oracle.truffle.js.builtins.ObjectPrototypeBuiltinsFactory.ObjectPrototypeDefineGetterOrSetterNodeGen;
@@ -136,7 +142,7 @@ public final class ObjectPrototypeBuiltins extends JSBuiltinsContainer.SwitchEnu
     }
 
     @Override
-    protected Object createNode(JSContext context, JSBuiltin builtin, boolean construct, boolean newTarget, ObjectPrototype builtinEnum) {
+    protected @Nullable Object createNode(JSContext context, JSBuiltin builtin, boolean construct, boolean newTarget, ObjectPrototype builtinEnum) {
         switch (builtinEnum) {
             case hasOwnProperty:
                 return ObjectPrototypeHasOwnPropertyNodeGen.create(context, builtin, args().withThis().fixedArgs(1).createArgumentNodes(context));
@@ -169,7 +175,7 @@ public final class ObjectPrototypeBuiltins extends JSBuiltinsContainer.SwitchEnu
             super(context, builtin);
         }
 
-        @Child private JSToObjectNode toObjectNode;
+        @Child private @Nullable JSToObjectNode toObjectNode;
 
         private final ConditionProfile isObject = ConditionProfile.create();
         private final BranchProfile notAJSObjectBranch = BranchProfile.create();
@@ -269,7 +275,7 @@ public final class ObjectPrototypeBuiltins extends JSBuiltinsContainer.SwitchEnu
     @ImportStatic(JSConfig.class)
     public abstract static class ObjectPrototypeToStringNode extends ObjectOperation {
         @Child private PropertyGetNode getStringTagNode;
-        @Child private FormatCacheNode formatCacheNode;
+        @Child private @Nullable FormatCacheNode formatCacheNode;
 
         public ObjectPrototypeToStringNode(JSContext context, JSBuiltin builtin) {
             super(context, builtin);
@@ -284,7 +290,7 @@ public final class ObjectPrototypeBuiltins extends JSBuiltinsContainer.SwitchEnu
             return formatCacheNode.execute(name);
         }
 
-        private TruffleString getToStringTag(JSObject thisObj) {
+        private @Nullable TruffleString getToStringTag(JSObject thisObj) {
             // Note: Also used in ES5 mode to override [[Class]] for Nashorn compatibility.
             Object toStringTag = getStringTagNode.getValue(thisObj);
             if (toStringTag instanceof TruffleString) {
@@ -356,7 +362,7 @@ public final class ObjectPrototypeBuiltins extends JSBuiltinsContainer.SwitchEnu
         /**
          * Foreign objects with a prototype registered by the embedder honor its @@toStringTag.
          */
-        private TruffleString getRegisteredForeignToStringTag(Object thisObj, InteropLibrary interop) {
+        private @Nullable TruffleString getRegisteredForeignToStringTag(Object thisObj, InteropLibrary interop) {
             if (ForeignObjectPrototypeNode.getRegisteredPrototype(thisObj, interop, getRealm()) != null) {
                 Object toStringTag = getStringTagNode.getValue(thisObj);
                 if (toStringTag instanceof TruffleString tag) {
@@ -470,14 +476,13 @@ public final class ObjectPrototypeBuiltins extends JSBuiltinsContainer.SwitchEnu
 
         @Child private JSToPropertyKeyNode toPropertyKeyNode = JSToPropertyKeyNode.create();
         @Child private JSGetOwnPropertyNode getOwnPropertyNode = JSGetOwnPropertyNode.create();
-        private final ConditionProfile descNull = ConditionProfile.create();
 
         @Specialization
-        protected boolean propertyIsEnumerable(Object obj, Object key) {
+        protected boolean propertyIsEnumerable(Object obj, Object key, @Cached InlinedConditionProfile descNull, @Bind Node node) {
             Object propertyKey = toPropertyKeyNode.execute(key);
             Object thisObj = toObject(obj);
             PropertyDescriptor desc = getOwnPropertyNode.execute(thisObj, propertyKey);
-            if (descNull.profile(desc == null)) {
+            if (descNull.profile(node, desc == null)) {
                 return false;
             } else {
                 return desc.getEnumerable();
@@ -488,7 +493,7 @@ public final class ObjectPrototypeBuiltins extends JSBuiltinsContainer.SwitchEnu
     public abstract static class ObjectPrototypeHasOwnPropertyNode extends ObjectOperation {
 
         @Child private JSHasPropertyNode hasOwnPropertyNode;
-        @Child private JSToPropertyKeyNode toPropertyKeyNode;
+        @Child private @Nullable JSToPropertyKeyNode toPropertyKeyNode;
 
         public ObjectPrototypeHasOwnPropertyNode(JSContext context, JSBuiltin builtin) {
             super(context, builtin);
@@ -566,18 +571,16 @@ public final class ObjectPrototypeBuiltins extends JSBuiltinsContainer.SwitchEnu
             super(context, builtin);
         }
 
-        private final ConditionProfile argIsNull = ConditionProfile.create();
-        private final ConditionProfile firstPrototypeFits = ConditionProfile.create();
 
         @Specialization
-        protected boolean isPrototypeOf(Object thisObj, JSObject arg) {
+        protected boolean isPrototypeOf(Object thisObj, JSObject arg, @Cached InlinedConditionProfile firstPrototypeFits, @Bind Node node) {
             JSDynamicObject object = toJSObject(thisObj);
-            if (argIsNull.profile(arg == null)) {
+            if (arg == null) {
                 return false;
             }
             // unroll one iteration
             JSDynamicObject pobj = JSObject.getPrototype(arg);
-            if (firstPrototypeFits.profile(pobj == object)) {
+            if (firstPrototypeFits.profile(node, pobj == object)) {
                 return true;
             }
             int counter = 0;
@@ -653,10 +656,12 @@ public final class ObjectPrototypeBuiltins extends JSBuiltinsContainer.SwitchEnu
 
             JSDynamicObject current = object;
             do {
+                TruffleSafepoint.poll(this);
                 PropertyDescriptor desc = getOwnPropertyNode.execute(current, key);
                 if (desc != null) {
                     if (desc.isAccessorDescriptor()) {
-                        return getter ? desc.getGet() : desc.getSet();
+                        Object accessor = getter ? desc.getGet() : desc.getSet();
+                        return accessor == null ? Undefined.instance : accessor;
                     } else {
                         return Undefined.instance;
                     }

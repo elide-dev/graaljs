@@ -42,6 +42,8 @@ package com.oracle.truffle.js.nodes.access;
 
 import java.util.Set;
 
+import org.jspecify.annotations.Nullable;
+
 import com.oracle.truffle.api.dsl.NeverDefault;
 import com.oracle.truffle.api.frame.VirtualFrame;
 import com.oracle.truffle.api.instrumentation.Tag;
@@ -61,7 +63,7 @@ import com.oracle.truffle.js.runtime.objects.Undefined;
  * {@code undefined} if the binding was not found or blocked by an {@code unscopables} property.
  */
 public final class WithTargetNode extends JavaScriptNode {
-    @Child private JavaScriptNode withVariable;
+    @Child private @Nullable JavaScriptNode withVariable;
     @Child private HasPropertyCacheNode withObjectHasProperty;
     @Child private HasPropertyCacheNode globalObjectHasProperty;
     @Child private PropertyGetNode withObjectGetUnscopables;
@@ -69,7 +71,7 @@ public final class WithTargetNode extends JavaScriptNode {
     @Child private JSToBooleanNode toBoolean;
     private final JSContext context;
 
-    private WithTargetNode(JSContext context, TruffleString propertyName, JavaScriptNode withVariable) {
+    private WithTargetNode(JSContext context, TruffleString propertyName, @Nullable JavaScriptNode withVariable) {
         this.withVariable = withVariable;
         this.context = context;
         this.withObjectHasProperty = HasPropertyCacheNode.create(propertyName, context);
@@ -91,6 +93,7 @@ public final class WithTargetNode extends JavaScriptNode {
 
     @Override
     public Object execute(VirtualFrame frame) {
+        assert withVariable != null;
         return executeEvaluated(withVariable.execute(frame));
     }
 
@@ -147,6 +150,6 @@ public final class WithTargetNode extends JavaScriptNode {
 
     @Override
     protected JavaScriptNode copyUninitialized(Set<Class<? extends Tag>> materializedTags) {
-        return new WithTargetNode(context, (TruffleString) withObjectHasProperty.getKey(), cloneUninitialized(withVariable, materializedTags));
+        return new WithTargetNode(context, (TruffleString) withObjectHasProperty.getKey(), cloneUninitializedOptional(withVariable, materializedTags));
     }
 }

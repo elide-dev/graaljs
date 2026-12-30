@@ -52,6 +52,7 @@ import java.util.Set;
 
 import org.graalvm.collections.EconomicMap;
 import org.graalvm.collections.EconomicSet;
+import org.jspecify.annotations.Nullable;
 
 import com.oracle.truffle.api.CompilerDirectives.TruffleBoundary;
 
@@ -105,12 +106,12 @@ public final class Boundaries {
     }
 
     @TruffleBoundary
-    public static <K, V> V mapGet(Map<K, V> map, K key) {
+    public static <K, V> @Nullable V mapGet(Map<K, V> map, K key) {
         return map.get(key);
     }
 
     @TruffleBoundary
-    public static <K, V> V mapRemove(Map<K, V> map, K key) {
+    public static <K, V> @Nullable V mapRemove(Map<K, V> map, K key) {
         return map.remove(key);
     }
 
@@ -247,7 +248,7 @@ public final class Boundaries {
     }
 
     @TruffleBoundary
-    public static <T> void arraySort(T[] array, Comparator<? super T> comparator) {
+    public static <T> void arraySort(T[] array, @Nullable Comparator<? super T> comparator) {
         try {
             Arrays.sort(array, comparator);
         } catch (IllegalArgumentException e) {

@@ -48,6 +48,8 @@ import static com.oracle.truffle.js.runtime.util.TemporalUtil.dtol;
 
 import java.util.EnumSet;
 
+import org.jspecify.annotations.Nullable;
+
 import com.oracle.truffle.api.dsl.Bind;
 import com.oracle.truffle.api.dsl.Cached;
 import com.oracle.truffle.api.dsl.Specialization;
@@ -171,7 +173,7 @@ public class TemporalDurationPrototypeBuiltins extends JSBuiltinsContainer.Switc
     }
 
     @Override
-    protected Object createNode(JSContext context, JSBuiltin builtin, boolean construct, boolean newTarget, TemporalDurationPrototype builtinEnum) {
+    protected @Nullable Object createNode(JSContext context, JSBuiltin builtin, boolean construct, boolean newTarget, TemporalDurationPrototype builtinEnum) {
         switch (builtinEnum) {
             case years:
             case months:
@@ -362,7 +364,8 @@ public class TemporalDurationPrototypeBuiltins extends JSBuiltinsContainer.Switc
                         @Cached InlinedConditionProfile optionUndefined,
                         @Cached InlinedBranchProfile relativeToUndefinedBranch,
                         @Cached InlinedBranchProfile relativeToPlainDateBranch,
-                        @Cached InlinedBranchProfile relativeToZonedDateTimeBranch) {
+                        @Cached InlinedBranchProfile relativeToZonedDateTimeBranch,
+                        @Bind Node profileTarget) {
             JSTemporalDurationObject otherDuration = toTemporalDurationNode.execute(other);
             JSDynamicObject normalizedOptions = getOptionsObject(options, this, errorBranch, optionUndefined);
             var relativeToRec = toRelativeTemporalObjectNode.execute(normalizedOptions);
@@ -401,9 +404,9 @@ public class TemporalDurationPrototypeBuiltins extends JSBuiltinsContainer.Switc
             BigInt norm2 = TemporalUtil.normalizeTimeDuration(h2, min2, s2, ms2, mus2, ns2);
 
             if (zonedRelativeTo == null && plainRelativeTo == null) {
-                relativeToUndefinedBranch.enter(this);
+                relativeToUndefinedBranch.enter(profileTarget);
                 if (largestUnit.isCalendarUnit()) {
-                    errorBranch.enter(this);
+                    errorBranch.enter(profileTarget);
                     throw Errors.createRangeError("Largest unit allowed with no relativeTo is 'days'.");
                 }
                 BigInt normResult = TemporalUtil.addNormalizedTimeDuration(norm1, norm2);
@@ -414,7 +417,7 @@ public class TemporalDurationPrototypeBuiltins extends JSBuiltinsContainer.Switc
                                 result.hours(), result.minutes(), result.seconds(), result.milliseconds(), result.microseconds(), result.nanoseconds(),
                                 this, errorBranch);
             } else if (plainRelativeTo != null) {
-                relativeToPlainDateBranch.enter(this);
+                relativeToPlainDateBranch.enter(profileTarget);
                 TruffleString calendar = plainRelativeTo.getCalendar();
                 JSTemporalDurationObject dateDuration1 = JSTemporalDuration.createTemporalDuration(ctx, realm, y1, mon1, w1, d1, 0, 0, 0, 0, 0, 0, this, errorBranch);
                 JSTemporalDurationObject dateDuration2 = JSTemporalDuration.createTemporalDuration(ctx, realm, y2, mon2, w2, d2, 0, 0, 0, 0, 0, 0, this, errorBranch);
@@ -436,7 +439,7 @@ public class TemporalDurationPrototypeBuiltins extends JSBuiltinsContainer.Switc
                 assert zonedRelativeTo != null;
                 TruffleString calendar = zonedRelativeTo.getCalendar();
                 TruffleString timeZone = zonedRelativeTo.getTimeZone();
-                relativeToZonedDateTimeBranch.enter(this);
+                relativeToZonedDateTimeBranch.enter(profileTarget);
                 JSTemporalPlainDateTimeObject startDateTime = null;
                 if (largestUnit.isDateUnit()) {
                     var relativeToInstant = JSTemporalInstant.create(ctx, realm, zonedRelativeTo.getNanoseconds());
@@ -650,7 +653,7 @@ public class TemporalDurationPrototypeBuiltins extends JSBuiltinsContainer.Switc
                         @Cached InlinedBranchProfile errorBranch,
                         @Cached InlinedConditionProfile optionUndefined) {
             if (totalOfParam == Undefined.instance) {
-                errorBranch.enter(this);
+                errorBranch.enter(node);
                 throw TemporalErrors.createTypeErrorOptionsUndefined();
             }
             JSRealm realm = getRealm();
@@ -791,7 +794,8 @@ public class TemporalDurationPrototypeBuiltins extends JSBuiltinsContainer.Switc
                         @Cached TemporalGetOptionNode getOptionNode,
                         @Cached GetTemporalUnitValuedOptionNode getSmallestUnit,
                         @Cached InlinedBranchProfile errorBranch,
-                        @Cached InlinedConditionProfile optionUndefined) {
+                        @Cached InlinedConditionProfile optionUndefined,
+                        @Bind Node profileTarget) {
             JSDynamicObject options = getOptionsObject(opt, this, errorBranch, optionUndefined);
             int digits = toFractionalSecondDigitsNode.execute(options);
             RoundingMode roundingMode = toTemporalRoundingMode(options, TRUNC, equalNode, getOptionNode);
@@ -799,7 +803,7 @@ public class TemporalDurationPrototypeBuiltins extends JSBuiltinsContainer.Switc
             Unit smallestUnit = getSmallestUnit.execute(options, TemporalConstants.SMALLEST_UNIT, Unit.UNSET);
             TemporalUtil.validateTemporalUnitValue(smallestUnit, UnitGroup.TIME, null, this, errorBranch);
             if (smallestUnit == Unit.HOUR || smallestUnit == Unit.MINUTE) {
-                errorBranch.enter(this);
+                errorBranch.enter(profileTarget);
                 throw TemporalErrors.createRangeErrorSmallestUnitOutOfRange();
             }
 
@@ -817,7 +821,7 @@ public class TemporalDurationPrototypeBuiltins extends JSBuiltinsContainer.Switc
                                 duration.getDays() + time.days(), time.hours(), time.minutes(), time.seconds(), time.milliseconds(), time.microseconds(), time.nanoseconds());
                 if (!TemporalUtil.isValidDuration(result.getYears(), result.getMonths(), result.getWeeks(),
                                 result.getDays(), result.getHours(), result.getMinutes(), result.getSeconds(), result.getMilliseconds(), result.getMicroseconds(), result.getNanoseconds())) {
-                    errorBranch.enter(this);
+                    errorBranch.enter(profileTarget);
                     throw TemporalErrors.createTypeErrorDurationOutsideRange();
                 }
             } else {

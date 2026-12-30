@@ -42,6 +42,9 @@ package com.oracle.truffle.js.nodes.function;
 
 import java.util.Set;
 
+import org.jspecify.annotations.Nullable;
+
+import com.oracle.truffle.api.CompilerDirectives.TruffleBoundary;
 import com.oracle.truffle.api.Truffle;
 import com.oracle.truffle.api.frame.Frame;
 import com.oracle.truffle.api.frame.FrameDescriptor;
@@ -65,26 +68,26 @@ import com.oracle.truffle.js.runtime.objects.Null;
 import com.oracle.truffle.js.runtime.objects.Undefined;
 
 public abstract class BlockScopeNode extends NamedEvaluationTargetNode implements RepeatingNode, ResumableNode {
-    @Child protected JavaScriptNode block;
+    @Child protected @Nullable JavaScriptNode block;
 
-    protected BlockScopeNode(JavaScriptNode block) {
+    protected BlockScopeNode(@Nullable JavaScriptNode block) {
         this.block = block;
     }
 
-    public static BlockScopeNode create(JavaScriptNode block, JSFrameSlot blockScopeSlot, FrameDescriptor frameDescriptor, JSFrameSlot parentSlot,
+    public static BlockScopeNode create(@Nullable JavaScriptNode block, JSFrameSlot blockScopeSlot, FrameDescriptor frameDescriptor, JSFrameSlot parentSlot,
                     boolean functionBlock, boolean captureFunctionFrame, boolean generatorFunctionBlock, boolean hasParentBlock, int start, int end) {
         return new FrameBlockScopeNode(block, blockScopeSlot.getIndex(), frameDescriptor, parentSlot.getIndex(),
                         functionBlock, captureFunctionFrame, generatorFunctionBlock, hasParentBlock, start, end);
     }
 
-    public static BlockScopeNode createVirtual(JavaScriptNode block, int frameStart, int frameEnd) {
+    public static BlockScopeNode createVirtual(@Nullable JavaScriptNode block, int frameStart, int frameEnd) {
         return new VirtualBlockScopeNode(block, frameStart, frameEnd);
     }
 
     @Override
     public Object execute(VirtualFrame frame) {
         try {
-            return block.execute(appendScopeFrame(frame));
+            return getBlock().execute(appendScopeFrame(frame));
         } finally {
             exitScope(frame);
         }
@@ -93,7 +96,7 @@ public abstract class BlockScopeNode extends NamedEvaluationTargetNode implement
     @Override
     public void executeVoid(VirtualFrame frame) {
         try {
-            block.executeVoid(appendScopeFrame(frame));
+            getBlock().executeVoid(appendScopeFrame(frame));
         } finally {
             exitScope(frame);
         }
@@ -114,7 +117,7 @@ public abstract class BlockScopeNode extends NamedEvaluationTargetNode implement
     @Override
     public boolean executeRepeating(VirtualFrame frame) {
         try {
-            return ((RepeatingNode) block).executeRepeating(appendScopeFrame(frame));
+            return ((RepeatingNode) getBlock()).executeRepeating(appendScopeFrame(frame));
         } finally {
             exitScope(frame);
         }
@@ -140,13 +143,14 @@ public abstract class BlockScopeNode extends NamedEvaluationTargetNode implement
     }
 
     @Override
-    protected abstract Object resumeWithName(VirtualFrame frame, Object name, int stateSlot);
+    protected abstract Object resumeWithName(VirtualFrame frame, @Nullable Object name, int stateSlot);
 
-    protected final Object executeBlock(VirtualFrame frame, Object name) {
-        return name == null ? block.execute(frame) : ((NamedEvaluationTargetNode) block).executeWithName(frame, name);
+    protected final Object executeBlock(VirtualFrame frame, @Nullable Object name) {
+        return name == null ? getBlock().execute(frame) : ((NamedEvaluationTargetNode) getBlock()).executeWithName(frame, name);
     }
 
     public JavaScriptNode getBlock() {
+        assert block != null;
         return block;
     }
 
@@ -154,7 +158,7 @@ public abstract class BlockScopeNode extends NamedEvaluationTargetNode implement
 
     @Override
     public boolean isResultAlwaysOfType(Class<?> clazz) {
-        return block.isResultAlwaysOfType(clazz);
+        return block != null && block.isResultAlwaysOfType(clazz);
     }
 
     public int getFrameStart() {
@@ -181,7 +185,7 @@ public abstract class BlockScopeNode extends NamedEvaluationTargetNode implement
         /** Virtual frame slots end index (exclusive). */
         protected final int end;
 
-        protected FrameBlockScopeNode(JavaScriptNode block, int blockScopeSlot, FrameDescriptor frameDescriptor, int parentSlot,
+        protected FrameBlockScopeNode(@Nullable JavaScriptNode block, int blockScopeSlot, FrameDescriptor frameDescriptor, int parentSlot,
                         boolean functionBlock, boolean captureFunctionFrame, boolean generatorFunctionBlock, boolean hasParentBlock, int start, int end) {
             super(block);
             this.blockScopeSlot = blockScopeSlot;
@@ -195,10 +199,11 @@ public abstract class BlockScopeNode extends NamedEvaluationTargetNode implement
             this.frameDescriptor = frameDescriptor;
         }
 
+        @TruffleBoundary
         @Override
         public InstrumentableNode materializeInstrumentableNodes(Set<Class<? extends Tag>> materializedTags) {
             if (materializedTags.contains(DeclareTag.class) && !DeclareTagProvider.isMaterializedFrameProvider(this)) {
-                JavaScriptNode materialized = DeclareTagProvider.createMaterializedBlockNode(this, cloneUninitialized(block, materializedTags),
+                JavaScriptNode materialized = DeclareTagProvider.createMaterializedBlockNode(this, cloneUninitialized(getBlock(), materializedTags),
                                 blockScopeSlot, frameDescriptor, parentSlot, functionBlock, captureFunctionFrame, generatorFunctionBlock, hasParentBlock, start, end);
                 transferSourceSectionAndTags(this, materialized);
                 return materialized;
@@ -261,7 +266,7 @@ public abstract class BlockScopeNode extends NamedEvaluationTargetNode implement
         }
 
         @Override
-        protected Object resumeWithName(VirtualFrame frame, Object name, int stateSlot) {
+        protected Object resumeWithName(VirtualFrame frame, @Nullable Object name, int stateSlot) {
             // Q: Why do we exit the scope when we yield even though we resume back into it anyway?
             // A: This is in order to allow (side-effect-free) uses of outer block frame slots
             // during resumption before we reach this block scope again.
@@ -314,7 +319,7 @@ public abstract class BlockScopeNode extends NamedEvaluationTargetNode implement
 
         @Override
         protected JavaScriptNode copyUninitialized(Set<Class<? extends Tag>> materializedTags) {
-            return new FrameBlockScopeNode(cloneUninitialized(block, materializedTags),
+            return new FrameBlockScopeNode(cloneUninitializedOptional(block, materializedTags),
                             blockScopeSlot, frameDescriptor, parentSlot, functionBlock, captureFunctionFrame, generatorFunctionBlock, hasParentBlock, start, end);
         }
     }
@@ -331,7 +336,7 @@ public abstract class BlockScopeNode extends NamedEvaluationTargetNode implement
         /** A value other than undefined to signal that block node is entered. */
         private static final Object SCOPE_PLACEHOLDER = Null.instance;
 
-        protected VirtualBlockScopeNode(JavaScriptNode block, int start, int end) {
+        protected VirtualBlockScopeNode(@Nullable JavaScriptNode block, int start, int end) {
             super(block);
             this.start = start;
             this.end = end;
@@ -355,7 +360,7 @@ public abstract class BlockScopeNode extends NamedEvaluationTargetNode implement
         }
 
         @Override
-        protected Object resumeWithName(VirtualFrame frame, Object name, int stateSlot) {
+        protected Object resumeWithName(VirtualFrame frame, @Nullable Object name, int stateSlot) {
             boolean yield = false;
             try {
                 return executeBlock(appendScopeFrame(frame), name);
@@ -397,7 +402,7 @@ public abstract class BlockScopeNode extends NamedEvaluationTargetNode implement
 
         @Override
         protected JavaScriptNode copyUninitialized(Set<Class<? extends Tag>> materializedTags) {
-            return new VirtualBlockScopeNode(cloneUninitialized(block, materializedTags), start, end);
+            return new VirtualBlockScopeNode(cloneUninitializedOptional(block, materializedTags), start, end);
         }
     }
 }

@@ -46,6 +46,8 @@ import java.util.ArrayList;
 import java.util.Iterator;
 import java.util.List;
 
+import org.jspecify.annotations.Nullable;
+
 import com.oracle.truffle.api.CompilerDirectives.TruffleBoundary;
 import com.oracle.truffle.api.object.Shape;
 import com.oracle.truffle.api.strings.TruffleString;
@@ -98,7 +100,7 @@ public final class JSFinalizationRegistry extends JSNonProxy implements JSConstr
     }
 
     @Override
-    public Shape makeInitialShape(JSContext context, JSDynamicObject prototype) {
+    public Shape makeInitialShape(JSContext context, @Nullable JSDynamicObject prototype) {
         return JSObjectUtil.getProtoChildShape(prototype, JSFinalizationRegistry.INSTANCE, context);
     }
 
@@ -167,7 +169,7 @@ public final class JSFinalizationRegistry extends JSNonProxy implements JSConstr
     }
 
     @TruffleBoundary
-    public static FinalizationRecord removeCellEmptyTarget(JSFinalizationRegistryObject finalizationRegistry) {
+    public static @Nullable FinalizationRecord removeCellEmptyTarget(JSFinalizationRegistryObject finalizationRegistry) {
         List<FinalizationRecord> cells = finalizationRegistry.getCells();
         for (int i = 0; i < cells.size(); i++) {
             FinalizationRecord record = cells.get(i);

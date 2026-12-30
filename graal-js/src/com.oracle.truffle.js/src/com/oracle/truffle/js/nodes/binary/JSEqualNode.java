@@ -86,7 +86,6 @@ import com.oracle.truffle.js.runtime.objects.JSObject;
 @OperationProxy.Proxyable
 @NodeInfo(shortName = "==")
 @ImportStatic({JSRuntime.class, JSInteropUtil.class, JSConfig.class})
-@SuppressWarnings("truffle")
 public abstract class JSEqualNode extends JSCompareNode {
 
     protected JSEqualNode(JavaScriptNode left, JavaScriptNode right) {
@@ -394,6 +393,8 @@ public abstract class JSEqualNode extends JSCompareNode {
         return nestedEqualNode.executeBoolean(primA, primB);
     }
 
+    // Class names are evaluated only in assertion failure messages.
+    @SuppressWarnings("TruffleMissingBoundary")
     @Fallback
     public static boolean doFallback(Object a, Object b) {
         assert !JSRuntime.equal(a, b) : a + " (" + (a == null ? "null" : a.getClass()) + ")" + ", " + b + " (" + (b == null ? "null" : b.getClass()) + ")";

@@ -40,6 +40,8 @@
  */
 package com.oracle.truffle.js.runtime.array.dyn;
 
+import org.jspecify.annotations.Nullable;
+
 import com.oracle.truffle.api.Assumption;
 import com.oracle.truffle.api.nodes.Node;
 import com.oracle.truffle.js.runtime.array.DynamicArray;
@@ -68,25 +70,25 @@ public final class ConstantEmptyPrototypeArray extends AbstractConstantEmptyArra
     }
 
     @Override
-    public AbstractIntArray createWriteableInt(JSDynamicObject object, long index, int value, Node node, CreateWritableProfileAccess profile) {
+    public AbstractIntArray createWriteableInt(JSDynamicObject object, long index, int value, @Nullable Node node, CreateWritableProfileAccess profile) {
         getArrayPrototypeNoElementsAssumption(object).invalidate(JSAbstractArray.ARRAY_PROTOTYPE_NO_ELEMENTS_INVALIDATION);
         return super.createWriteableInt(object, index, value, node, profile);
     }
 
     @Override
-    public AbstractDoubleArray createWriteableDouble(JSDynamicObject object, long index, double value, Node node, CreateWritableProfileAccess profile) {
+    public AbstractDoubleArray createWriteableDouble(JSDynamicObject object, long index, double value, @Nullable Node node, CreateWritableProfileAccess profile) {
         getArrayPrototypeNoElementsAssumption(object).invalidate(JSAbstractArray.ARRAY_PROTOTYPE_NO_ELEMENTS_INVALIDATION);
         return super.createWriteableDouble(object, index, value, node, profile);
     }
 
     @Override
-    public AbstractJSObjectArray createWriteableJSObject(JSDynamicObject object, long index, JSDynamicObject value, Node node, CreateWritableProfileAccess profile) {
+    public AbstractJSObjectArray createWriteableJSObject(JSDynamicObject object, long index, JSDynamicObject value, @Nullable Node node, CreateWritableProfileAccess profile) {
         getArrayPrototypeNoElementsAssumption(object).invalidate(JSAbstractArray.ARRAY_PROTOTYPE_NO_ELEMENTS_INVALIDATION);
         return super.createWriteableJSObject(object, index, value, node, profile);
     }
 
     @Override
-    public AbstractObjectArray createWriteableObject(JSDynamicObject object, long index, Object value, Node node, CreateWritableProfileAccess profile) {
+    public AbstractObjectArray createWriteableObject(JSDynamicObject object, long index, @Nullable Object value, @Nullable Node node, CreateWritableProfileAccess profile) {
         getArrayPrototypeNoElementsAssumption(object).invalidate(JSAbstractArray.ARRAY_PROTOTYPE_NO_ELEMENTS_INVALIDATION);
         return super.createWriteableObject(object, index, value, node, profile);
     }

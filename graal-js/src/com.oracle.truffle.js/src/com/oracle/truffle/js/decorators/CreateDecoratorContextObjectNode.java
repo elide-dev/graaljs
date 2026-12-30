@@ -278,11 +278,13 @@ public abstract class CreateDecoratorContextObjectNode extends JavaScriptBaseNod
                     @Cached("createPrivateFieldHas(context)") JSFunctionData hasFunctionData) {
         assert description.equals(getPrivateName(record.getKey()));
         JSObject getter = JSFunction.create(realm, valueGetterFunctionData);
-        setStorageKeyNode.setValue(getter, record.getBackingStorageKey());
+        var storageKey = record.getBackingStorageKey();
+        assert storageKey != null;
+        setStorageKeyNode.setValue(getter, storageKey);
         JSObject setter = JSFunction.create(realm, valueSetterFunctionData);
-        setStorageKeyNode.setValue(setter, record.getBackingStorageKey());
+        setStorageKeyNode.setValue(setter, storageKey);
         JSObject has = JSFunction.create(realm, hasFunctionData);
-        setStorageKeyNode.setValue(has, record.getBackingStorageKey());
+        setStorageKeyNode.setValue(has, storageKey);
         return createContextObject(realm, description, initializers, state, getter, setter, has, FIELD_KIND);
     }
     //
@@ -419,7 +421,11 @@ public abstract class CreateDecoratorContextObjectNode extends JavaScriptBaseNod
         @Override
         public Object execute(VirtualFrame frame) {
             ClassElementDefinitionRecord record = (ClassElementDefinitionRecord) getElementRecord.execute(frame);
-            return record.isMethod() ? record.getValue() : new Accessor(record.getGetter(), record.getSetter());
+            if (record.isMethod()) {
+                assert record.getValue() != null;
+                return record.getValue();
+            }
+            return new Accessor(record.getGetter(), record.getSetter());
         }
 
         @Override
@@ -438,7 +444,9 @@ public abstract class CreateDecoratorContextObjectNode extends JavaScriptBaseNod
         @Override
         public Object execute(VirtualFrame frame) {
             ClassElementDefinitionRecord record = (ClassElementDefinitionRecord) getElementRecord.execute(frame);
-            return record.getDecoratorPrivateBrand();
+            var brand = record.getDecoratorPrivateBrand();
+            assert brand != null;
+            return brand;
         }
 
         @Override

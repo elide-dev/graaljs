@@ -44,6 +44,8 @@ import static com.oracle.truffle.js.builtins.OperatorsBuiltins.checkOverloadedOp
 
 import java.util.Set;
 
+import org.jspecify.annotations.Nullable;
+
 import com.oracle.truffle.api.dsl.Cached;
 import com.oracle.truffle.api.dsl.Cached.Shared;
 import com.oracle.truffle.api.dsl.Fallback;
@@ -188,12 +190,12 @@ public abstract class JSToNumericNode extends JavaScriptBaseNode {
 
         @Override
         protected JavaScriptNode copyUninitialized(Set<Class<? extends Tag>> materializedTags) {
-            return create(cloneUninitialized(getOperand(), materializedTags), toNumericOperand);
+            return create(cloneUninitialized(getRequiredOperand(), materializedTags), toNumericOperand);
         }
 
         @Override
-        public String expressionToString() {
-            return getOperand().expressionToString();
+        public @Nullable String expressionToString() {
+            return getRequiredOperand().expressionToString();
         }
     }
 
@@ -223,7 +225,7 @@ public abstract class JSToNumericNode extends JavaScriptBaseNode {
         }
 
         @Fallback
-        protected static Object doOther(@SuppressWarnings("unused") Object value) {
+        protected static @Nullable Object doOther(@SuppressWarnings("unused") Object value) {
             return null;
         }
     }

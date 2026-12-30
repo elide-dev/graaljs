@@ -42,6 +42,8 @@ package com.oracle.truffle.js.nodes.function;
 
 import java.util.Map;
 
+import org.jspecify.annotations.Nullable;
+
 import com.oracle.truffle.api.CallTarget;
 import com.oracle.truffle.api.CompilerDirectives;
 import com.oracle.truffle.api.CompilerDirectives.TruffleBoundary;
@@ -67,12 +69,14 @@ public final class FunctionRootNode extends AbstractFunctionRootNode implements 
     @Child private JavaScriptNode body;
 
     private final JSFunctionData functionData;
-    private final TruffleString internalFunctionName;
+    private final @Nullable TruffleString internalFunctionName;
 
+    // The stack-trace filter is scoped to synchronous capture on the current thread.
+    @SuppressWarnings("TruffleStaticContextState")
     private static final ThreadLocal<JSFunctionData> OMIT_FROM_STACK_TRACE = new ThreadLocal<>();
 
-    protected FunctionRootNode(AbstractBodyNode body, FrameDescriptor frameDescriptor, JSFunctionData functionData,
-                    SourceSection sourceSection, ScriptOrModule activeScriptOrModule, TruffleString internalFunctionName) {
+    protected FunctionRootNode(AbstractBodyNode body, @Nullable FrameDescriptor frameDescriptor, JSFunctionData functionData,
+                    SourceSection sourceSection, @Nullable ScriptOrModule activeScriptOrModule, @Nullable TruffleString internalFunctionName) {
         super(functionData.getContext().getLanguage(), sourceSection, frameDescriptor, activeScriptOrModule);
         this.body = body;
         if (!this.body.hasSourceSection()) {
@@ -82,8 +86,8 @@ public final class FunctionRootNode extends AbstractFunctionRootNode implements 
         this.internalFunctionName = internalFunctionName;
     }
 
-    public static FunctionRootNode create(AbstractBodyNode body, FrameDescriptor frameDescriptor, JSFunctionData functionData,
-                    SourceSection sourceSection, ScriptOrModule activeScriptOrModule, TruffleString internalFunctionName) {
+    public static FunctionRootNode create(AbstractBodyNode body, @Nullable FrameDescriptor frameDescriptor, JSFunctionData functionData,
+                    SourceSection sourceSection, @Nullable ScriptOrModule activeScriptOrModule, @Nullable TruffleString internalFunctionName) {
         FunctionRootNode rootNode = new FunctionRootNode(body, frameDescriptor, functionData, sourceSection, activeScriptOrModule, internalFunctionName);
         if (functionData.getContext().getLanguageOptions().testCloneUninitialized()) {
             // async/generator functions have the root body tag in the resumption root node.
@@ -184,7 +188,8 @@ public final class FunctionRootNode extends AbstractFunctionRootNode implements 
         }
     }
 
-    public static void setOmitFromStackTrace(JSFunctionData until) {
+    @TruffleBoundary
+    public static void setOmitFromStackTrace(@Nullable JSFunctionData until) {
         OMIT_FROM_STACK_TRACE.set(until);
     }
 
@@ -192,7 +197,9 @@ public final class FunctionRootNode extends AbstractFunctionRootNode implements 
      * Applies Error-constructor stack-frame omission to every JavaScript function root, including
      * bytecode roots.
      */
-    public static boolean isOmittedFromStackTrace(JSFunctionData functionData) {
+    // Thread-local state is read only by the interpreter and assertions.
+    @SuppressWarnings("TruffleBlockingInNode")
+    public static boolean isOmittedFromStackTrace(@Nullable JSFunctionData functionData) {
         // Always called from a TruffleBoundary method when omitting stack trace elements.
         if (CompilerDirectives.inInterpreter()) {
             JSFunctionData omitUntil = OMIT_FROM_STACK_TRACE.get();

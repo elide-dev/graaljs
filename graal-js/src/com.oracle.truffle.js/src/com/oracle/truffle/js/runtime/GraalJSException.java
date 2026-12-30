@@ -43,6 +43,8 @@ package com.oracle.truffle.js.runtime;
 import java.util.ArrayList;
 import java.util.List;
 
+import org.jspecify.annotations.Nullable;
+
 import com.oracle.truffle.api.CallTarget;
 import com.oracle.truffle.api.CompilerAsserts;
 import com.oracle.truffle.api.CompilerDirectives.TruffleBoundary;
@@ -92,25 +94,25 @@ public abstract class GraalJSException extends AbstractTruffleException {
 
     private static final JSStackTraceElement[] EMPTY_STACK_TRACE = new JSStackTraceElement[0];
 
-    private JSStackTraceElement[] jsStackTrace;
-    private Object location;
+    private JSStackTraceElement @Nullable [] jsStackTrace;
+    private @Nullable Object location;
     private int stackTraceLimit;
 
-    protected GraalJSException(String message, Throwable cause, Node node, int stackTraceLimit) {
+    protected GraalJSException(@Nullable String message, @Nullable Throwable cause, @Nullable Node node, int stackTraceLimit) {
         super(message, cause, stackTraceLimit, node);
         this.location = node;
         this.stackTraceLimit = stackTraceLimit;
         this.jsStackTrace = stackTraceLimit == 0 ? EMPTY_STACK_TRACE : null;
     }
 
-    protected GraalJSException(String message, Node node, int stackTraceLimit) {
+    protected GraalJSException(@Nullable String message, @Nullable Node node, int stackTraceLimit) {
         super(message, null, stackTraceLimit, node);
         this.location = node;
         this.stackTraceLimit = stackTraceLimit;
         this.jsStackTrace = stackTraceLimit == 0 ? EMPTY_STACK_TRACE : null;
     }
 
-    protected GraalJSException(String message, Throwable cause, SourceSection location, int stackTraceLimit) {
+    protected GraalJSException(@Nullable String message, @Nullable Throwable cause, @Nullable SourceSection location, int stackTraceLimit) {
         super(message, cause, stackTraceLimit, null);
         this.location = location;
         this.stackTraceLimit = stackTraceLimit;
@@ -169,7 +171,7 @@ public abstract class GraalJSException extends AbstractTruffleException {
     }
 
     /** Could still be null due to lazy initialization. */
-    public abstract Object getErrorObjectLazy();
+    public abstract @Nullable Object getErrorObjectLazy();
 
     /**
      * Eager access to the ErrorObject. Use only if you must get a non-null error object.
@@ -238,7 +240,7 @@ public abstract class GraalJSException extends AbstractTruffleException {
         return visitor.getStackTrace().toArray(EMPTY_STACK_TRACE);
     }
 
-    private static List<TruffleStackTraceElement> getAsynchronousStackTrace(TruffleStackTraceElement element) {
+    private static @Nullable List<TruffleStackTraceElement> getAsynchronousStackTrace(TruffleStackTraceElement element) {
         if (element.getFrame() == null) {
             // getAsynchronousStackTrace requires a frame.
             return null;
@@ -269,13 +271,13 @@ public abstract class GraalJSException extends AbstractTruffleException {
     }
 
     @TruffleBoundary
-    public static JSStackTraceElement[] getJSStackTrace(Node originatingNode) {
+    public static JSStackTraceElement[] getJSStackTrace(@Nullable Node originatingNode) {
         int stackTraceLimit = JavaScriptLanguage.get(originatingNode).getJSContext().getLanguageOptions().stackTraceLimit();
         return getJSStackTrace(originatingNode, stackTraceLimit);
     }
 
     @TruffleBoundary
-    public static JSStackTraceElement[] getJSStackTrace(Node originatingNode, int stackTraceLimit) {
+    public static JSStackTraceElement[] getJSStackTrace(@Nullable Node originatingNode, int stackTraceLimit) {
         return UserScriptException.createCapture("", originatingNode, stackTraceLimit).getJSStackTrace();
     }
 
@@ -327,16 +329,16 @@ public abstract class GraalJSException extends AbstractTruffleException {
             }
         }
 
-        private static RootNode rootNode(TruffleStackTraceElement element) {
+        private static @Nullable RootNode rootNode(TruffleStackTraceElement element) {
             CallTarget callTarget = element.getTarget();
             return (callTarget instanceof RootCallTarget) ? ((RootCallTarget) callTarget).getRootNode() : null;
         }
 
-        private static Object[] getElementFrameArguments(TruffleStackTraceElement element) {
+        private static Object @Nullable [] getElementFrameArguments(TruffleStackTraceElement element) {
             return element.getFrame() == null ? null : element.getFrame().getArguments();
         }
 
-        private static BytecodeFrame getBytecodeFrame(TruffleStackTraceElement element, RootNode rootNode) {
+        private static @Nullable BytecodeFrame getBytecodeFrame(TruffleStackTraceElement element, RootNode rootNode) {
             // Synthetic async parents have a saved JS frame but no bytecode index.
             return rootNode instanceof JSBytecodeRootNode && element.hasBytecodeIndex() ? BytecodeFrame.get(element) : null;
         }
@@ -346,7 +348,7 @@ public abstract class GraalJSException extends AbstractTruffleException {
             return operation != null && JSBytecodeRootNode.CallWithSource.class.isAssignableFrom(operation);
         }
 
-        private static SourceSection getBytecodeTargetSourceSection(BytecodeFrame bytecodeFrame, RootNode rootNode) {
+        private static @Nullable SourceSection getBytecodeTargetSourceSection(BytecodeFrame bytecodeFrame, RootNode rootNode) {
             int sourceIndex = -1;
             int sourceLength = 0;
             TruffleString propertyKey = null;
@@ -437,7 +439,7 @@ public abstract class GraalJSException extends AbstractTruffleException {
             };
         }
 
-        private static Object[] getFrameArguments(TruffleStackTraceElement element, BytecodeFrame bytecodeFrame) {
+        private static Object @Nullable [] getFrameArguments(TruffleStackTraceElement element, @Nullable BytecodeFrame bytecodeFrame) {
             if (bytecodeFrame != null) {
                 Object[] arguments = new Object[bytecodeFrame.getArgumentCount()];
                 for (int i = 0; i < arguments.length; i++) {
@@ -479,7 +481,7 @@ public abstract class GraalJSException extends AbstractTruffleException {
                         final Object[] arguments = getFrameArguments(element, bytecodeFrame);
                         SourceSection bytecodeSourceSection = bytecodeFrame == null ? null : bytecodeFrame.getLocation().ensureSourceInformation().getSourceLocation();
                         boolean bytecodeCall = bytecodeFrame != null && isBytecodeCall(bytecodeFrame);
-                        SourceSection bytecodeTargetSourceSection = bytecodeCall ? getBytecodeTargetSourceSection(bytecodeFrame, rootNode) : null;
+                        SourceSection bytecodeTargetSourceSection = bytecodeFrame != null && bytecodeCall ? getBytecodeTargetSourceSection(bytecodeFrame, rootNode) : null;
                         int promiseIndex = -1;
                         if (arguments == null) {
                             break;
@@ -545,7 +547,7 @@ public abstract class GraalJSException extends AbstractTruffleException {
 
     }
 
-    private static JSStackTraceElement processJSFrame(RootNode rootNode, Node node, SourceSection bytecodeSourceSection, boolean bytecodeCall, SourceSection bytecodeTargetSourceSection,
+    private static JSStackTraceElement processJSFrame(RootNode rootNode, Node node, @Nullable SourceSection bytecodeSourceSection, boolean bytecodeCall, @Nullable SourceSection bytecodeTargetSourceSection,
                     Object thisObj, JSFunctionObject functionObj, boolean inStrictMode, boolean inNashornMode, boolean async, int promiseIndex) {
         Node callNode = node;
         SourceSection callNodeSourceSection = bytecodeSourceSection;
@@ -601,7 +603,7 @@ public abstract class GraalJSException extends AbstractTruffleException {
         return JSDynamicObject.isJSDynamicObject(object) && (realm != null) && (realm.getGlobalObject() == object);
     }
 
-    private static JSStackTraceElement processForeignFrame(Node node, boolean strict, boolean inNashornMode, boolean async) {
+    private static @Nullable JSStackTraceElement processForeignFrame(Node node, boolean strict, boolean inNashornMode, boolean async) {
         RootNode rootNode = node.getRootNode();
         SourceSection sourceSection = rootNode.getSourceSection();
         if (sourceSection == null) {
@@ -663,17 +665,19 @@ public abstract class GraalJSException extends AbstractTruffleException {
     }
 
     public void printJSStackTrace() {
-        System.err.println(getMessage());
-        for (JSStackTraceElement jsste : jsStackTrace) {
-            System.err.println(jsste);
+        var err = JavaScriptLanguage.getCurrentJSRealm().getErrorWriter();
+        err.println(getMessage());
+        for (JSStackTraceElement jsste : getJSStackTrace()) {
+            err.println(jsste);
         }
     }
 
     @TruffleBoundary
     public static void printJSStackTrace(Node originatingNode) {
         JSStackTraceElement[] jsstes = getJSStackTrace(originatingNode);
+        var err = JavaScriptLanguage.getCurrentJSRealm().getErrorWriter();
         for (JSStackTraceElement jsste : jsstes) {
-            System.err.println(jsste);
+            err.println(jsste);
         }
     }
 
@@ -697,7 +701,7 @@ public abstract class GraalJSException extends AbstractTruffleException {
     /**
      * Builds the display message from the error name (required) and message (optional).
      */
-    protected static String concatErrorNameAndMessage(String name, String message) {
+    protected static String concatErrorNameAndMessage(String name, @Nullable String message) {
         assert name != null;
         return (message == null || message.isEmpty()) ? name : name + ": " + message;
     }
@@ -711,7 +715,7 @@ public abstract class GraalJSException extends AbstractTruffleException {
         return Strings.toJavaString(JSRuntime.getConstructorName(errorObj, Strings.fromJavaString(name)));
     }
 
-    protected static String getErrorMessageSafe(JSObject errorObj, String message) {
+    protected static @Nullable String getErrorMessageSafe(JSObject errorObj, @Nullable String message) {
         Object messageValue = JSRuntime.getDataProperty(errorObj, JSError.MESSAGE);
         if (messageValue instanceof TruffleString messageStr && !messageStr.isEmpty()) {
             return Strings.toJavaString(messageStr);
@@ -789,9 +793,9 @@ public abstract class GraalJSException extends AbstractTruffleException {
         private final TruffleString fileName;
         private final TruffleString functionName;
         private final SourceSection sourceSection;
-        private final Object thisObj;
-        private final Object functionObj;
-        private final SourceSection targetSourceSection;
+        private final @Nullable Object thisObj;
+        private final @Nullable Object functionObj;
+        private final @Nullable SourceSection targetSourceSection;
         private final boolean strict;
         private final boolean eval;
         private final boolean global;
@@ -800,7 +804,7 @@ public abstract class GraalJSException extends AbstractTruffleException {
         private final boolean hasPath;
         private final int promiseIndex;
 
-        private JSStackTraceElement(TruffleString fileName, TruffleString functionName, SourceSection sourceSection, Object thisObj, Object functionObj, SourceSection targetSourceSection,
+        private JSStackTraceElement(TruffleString fileName, TruffleString functionName, SourceSection sourceSection, @Nullable Object thisObj, @Nullable Object functionObj, @Nullable SourceSection targetSourceSection,
                         boolean strict, boolean eval, boolean global, boolean inNashornMode, boolean async, boolean hasPath, int promiseIndex) {
             CompilerAsserts.neverPartOfCompilation();
             this.fileName = fileName;
@@ -826,16 +830,16 @@ public abstract class GraalJSException extends AbstractTruffleException {
             return fileName;
         }
 
-        public TruffleString getClassName() {
+        public @Nullable TruffleString getClassName() {
             return getTypeName(false);
         }
 
-        public TruffleString getTypeName() {
+        public @Nullable TruffleString getTypeName() {
             return getTypeName(true);
         }
 
         @TruffleBoundary
-        public TruffleString getTypeName(boolean checkGlobal) {
+        public @Nullable TruffleString getTypeName(boolean checkGlobal) {
             if (inNashornMode) {
                 return Strings.concatAll(Strings.ANGLE_BRACKET_OPEN, fileName, Strings.ANGLE_BRACKET_CLOSE);
             } else {
@@ -848,7 +852,7 @@ public abstract class GraalJSException extends AbstractTruffleException {
                 } else if (!JSRuntime.isNullOrUndefined(thisObject) && !global) {
                     if (thisObject instanceof JSObject receiver) {
                         return JSRuntime.getConstructorName(receiver);
-                    } else if (JSRuntime.isJSPrimitive(thisObject)) {
+                    } else if (thisObject != null && JSRuntime.isJSPrimitive(thisObject)) {
                         return JSRuntime.getPrimitiveConstructorName(thisObject);
                     }
                 }
@@ -858,7 +862,7 @@ public abstract class GraalJSException extends AbstractTruffleException {
 
         @TruffleBoundary
         public TruffleString getFunctionName() {
-            if (JSFunction.isJSFunction(functionObj)) {
+            if (functionObj instanceof JSFunctionObject) {
                 TruffleString dynamicName = findFunctionName((JSDynamicObject) functionObj);
                 // The default name of dynamic functions is "anonymous" as per the spec.
                 // Yet, in V8 stack traces it is "eval" unless overwritten.
@@ -870,7 +874,7 @@ public abstract class GraalJSException extends AbstractTruffleException {
             return functionName;
         }
 
-        private static TruffleString findFunctionName(JSDynamicObject functionObj) {
+        private static @Nullable TruffleString findFunctionName(JSDynamicObject functionObj) {
             assert JSFunction.isJSFunction(functionObj);
             PropertyDescriptor desc = JSObject.getOwnProperty(functionObj, JSFunction.NAME);
             if (desc != null) {
@@ -885,24 +889,23 @@ public abstract class GraalJSException extends AbstractTruffleException {
         }
 
         @TruffleBoundary
-        public String getMethodName() {
-            return Strings.toJavaString(getMethodName(JavaScriptLanguage.getCurrentLanguage().getJSContext()));
+        public @Nullable String getMethodName() {
+            TruffleString methodName = getMethodName(JavaScriptLanguage.getCurrentLanguage().getJSContext());
+            return methodName == null ? null : Strings.toJavaString(methodName);
         }
 
         @TruffleBoundary
-        public TruffleString getMethodName(JSContext context) {
+        public @Nullable TruffleString getMethodName(JSContext context) {
             if (context.isOptionNashornCompatibilityMode()) {
                 return JSError.correctMethodName(functionName, context);
             }
-            if (JSRuntime.isNullOrUndefined(thisObj) || !JSDynamicObject.isJSDynamicObject(thisObj)) {
+            if (JSRuntime.isNullOrUndefined(thisObj) || !(thisObj instanceof JSDynamicObject receiver)) {
                 return null;
             }
-            if (!JSFunction.isJSFunction(functionObj)) {
+            if (!(functionObj instanceof JSFunctionObject function)) {
                 return null;
             }
 
-            JSDynamicObject receiver = (JSDynamicObject) thisObj;
-            JSFunctionObject function = (JSFunctionObject) functionObj;
             if (functionName != null && !Strings.isEmpty(functionName)) {
                 TruffleString name = findMethodPropertyNameByFunctionName(receiver, functionName, function);
                 if (name != null) {
@@ -912,7 +915,7 @@ public abstract class GraalJSException extends AbstractTruffleException {
             return findMethodPropertyName(receiver, function);
         }
 
-        private static TruffleString findMethodPropertyNameByFunctionName(JSDynamicObject receiver, TruffleString functionName, JSFunctionObject functionObj) {
+        private static @Nullable TruffleString findMethodPropertyNameByFunctionName(JSDynamicObject receiver, TruffleString functionName, JSFunctionObject functionObj) {
             TruffleString propertyName = functionName;
             boolean accessor = false;
             if (Strings.startsWith(propertyName, Strings.GET_SPC) || Strings.startsWith(propertyName, Strings.SET_SPC)) {
@@ -934,11 +937,12 @@ public abstract class GraalJSException extends AbstractTruffleException {
             return null;
         }
 
-        private static TruffleString findMethodPropertyName(JSDynamicObject receiver, JSDynamicObject functionObj) {
+        private static @Nullable TruffleString findMethodPropertyName(JSDynamicObject receiver, JSDynamicObject functionObj) {
             TruffleString name = null;
             for (JSDynamicObject current = receiver; current != Null.instance && !JSProxy.isJSProxy(current); current = JSObject.getPrototype(current)) {
                 for (TruffleString key : JSObject.enumerableOwnNames(current)) {
                     PropertyDescriptor desc = JSObject.getOwnProperty(current, key);
+                    assert desc != null;
                     if (desc.getValue() == functionObj || desc.getGet() == functionObj || desc.getSet() == functionObj) {
                         if (name == null) {
                             name = key;
@@ -1008,13 +1012,14 @@ public abstract class GraalJSException extends AbstractTruffleException {
             return sourceSection != null ? sourceSection.getCharLength() : 0;
         }
 
-        public Object getThis() {
+        public @Nullable Object getThis() {
             return thisObj;
         }
 
         @TruffleBoundary
-        public Object getThisOrGlobal() {
+        public @Nullable Object getThisOrGlobal() {
             if (global) {
+                assert functionObj != null;
                 if (JSRuntime.isNullOrUndefined(thisObj)) {
                     return JSFunction.getRealm((JSFunctionObject) functionObj).getGlobalObject();
                 } else {
@@ -1025,7 +1030,7 @@ public abstract class GraalJSException extends AbstractTruffleException {
             return (thisObj == JSFunction.CONSTRUCT) ? Undefined.instance : thisObj;
         }
 
-        public Object getFunction() {
+        public @Nullable Object getFunction() {
             return functionObj;
         }
 
@@ -1037,7 +1042,7 @@ public abstract class GraalJSException extends AbstractTruffleException {
         public boolean isConstructor() {
             if (thisObj == JSFunction.CONSTRUCT) {
                 return true;
-            } else if (!JSRuntime.isNullOrUndefined(thisObj) && JSDynamicObject.isJSDynamicObject(thisObj)) {
+            } else if (!JSRuntime.isNullOrUndefined(thisObj) && thisObj instanceof JSDynamicObject) {
                 Object constructor = JSRuntime.getDataProperty((JSDynamicObject) thisObj, JSObject.CONSTRUCTOR);
                 return constructor != null && constructor == functionObj;
             }
@@ -1049,7 +1054,7 @@ public abstract class GraalJSException extends AbstractTruffleException {
         }
 
         @TruffleBoundary
-        public TruffleString getEvalOrigin() {
+        public @Nullable TruffleString getEvalOrigin() {
             if (eval && !Strings.startsWith(fileName, Strings.ANGLE_BRACKET_OPEN)) {
                 return fileName;
             }

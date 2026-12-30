@@ -42,6 +42,8 @@ package com.oracle.truffle.js.nodes.cast;
 
 import java.util.Set;
 
+import org.jspecify.annotations.Nullable;
+
 import com.oracle.truffle.api.CompilerDirectives;
 import com.oracle.truffle.api.HostCompilerDirectives.InliningCutoff;
 import com.oracle.truffle.api.bytecode.OperationProxy;
@@ -98,6 +100,8 @@ public abstract class JSToObjectNode extends JavaScriptBaseNode {
         return JSToObjectNodeGen.create();
     }
 
+    // Factory for explicit uncached use by callers without an AST.
+    @SuppressWarnings("TruffleUncachedOnFastPath")
     @NeverDefault
     public static JSToObjectNode getUncached() {
         return JSToObjectNodeGen.getUncached();
@@ -157,7 +161,7 @@ public abstract class JSToObjectNode extends JavaScriptBaseNode {
         return cachedClass.cast(object);
     }
 
-    public static Class<?> getClassIfObject(Object object) {
+    public static @Nullable Class<?> getClassIfObject(Object object) {
         if (JSGuards.isJSObject(object)) {
             return object.getClass();
         } else {
@@ -251,7 +255,7 @@ public abstract class JSToObjectNode extends JavaScriptBaseNode {
 
         @Override
         protected JavaScriptNode copyUninitialized(Set<Class<? extends Tag>> materializedTags) {
-            return JSToObjectWrapperNodeGen.create(cloneUninitialized(getOperand(), materializedTags));
+            return JSToObjectWrapperNodeGen.create(cloneUninitializedOptional(getOperand(), materializedTags));
         }
     }
 }

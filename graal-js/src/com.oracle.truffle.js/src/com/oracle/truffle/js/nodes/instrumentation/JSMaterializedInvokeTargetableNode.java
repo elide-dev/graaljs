@@ -42,6 +42,9 @@ package com.oracle.truffle.js.nodes.instrumentation;
 
 import java.util.Set;
 
+import org.jspecify.annotations.Nullable;
+
+import com.oracle.truffle.api.CompilerDirectives.TruffleBoundary;
 import com.oracle.truffle.api.frame.VirtualFrame;
 import com.oracle.truffle.api.instrumentation.InstrumentableNode;
 import com.oracle.truffle.api.instrumentation.Tag;
@@ -77,6 +80,7 @@ import com.oracle.truffle.js.runtime.JSContext;
  *
  */
 public abstract class JSMaterializedInvokeTargetableNode extends JSTargetableNode {
+    @TruffleBoundary
     public static JSTargetableNode createFor(JSTargetableNode target) {
         if (target instanceof PropertyNode) {
             return new MaterializedTargetablePropertyNode((PropertyNode) target);
@@ -205,14 +209,14 @@ public abstract class JSMaterializedInvokeTargetableNode extends JSTargetableNod
      *
      */
     public static class EchoTargetValueNode extends JSTargetableNode {
-        private final String targetExpression;
+        private final @Nullable String targetExpression;
 
         EchoTargetValueNode(JSTargetableNode from) {
             JavaScriptNode target = (from == null) ? null : from.getTarget();
             this.targetExpression = (target == null) ? null : target.expressionToString();
         }
 
-        private EchoTargetValueNode(String targetExpression) {
+        private EchoTargetValueNode(@Nullable String targetExpression) {
             this.targetExpression = targetExpression;
         }
 
@@ -231,7 +235,7 @@ public abstract class JSMaterializedInvokeTargetableNode extends JSTargetableNod
         }
 
         @Override
-        public String expressionToString() {
+        public @Nullable String expressionToString() {
             return targetExpression;
         }
 

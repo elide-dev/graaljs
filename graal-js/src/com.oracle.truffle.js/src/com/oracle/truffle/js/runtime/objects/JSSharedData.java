@@ -43,6 +43,8 @@ package com.oracle.truffle.js.runtime.objects;
 import java.lang.invoke.MethodHandles;
 import java.lang.invoke.VarHandle;
 
+import org.jspecify.annotations.Nullable;
+
 import com.oracle.truffle.api.Assumption;
 import com.oracle.truffle.js.runtime.Errors;
 import com.oracle.truffle.js.runtime.JSContext;
@@ -54,9 +56,9 @@ import com.oracle.truffle.js.runtime.util.DebugCounter;
  */
 public final class JSSharedData {
     private final JSContext context;
-    private final JSDynamicObject proto;
+    private final @Nullable JSDynamicObject proto;
     @SuppressFBWarnings(value = "UWF_UNWRITTEN_FIELD", justification = "written via VarHandle compareAndSet") //
-    private volatile Assumption prototypeAssumption;
+    private volatile @Nullable Assumption prototypeAssumption;
 
     private static final VarHandle PROTOTYPE_ASSUMPTION_VAR_HANDLE;
     static {
@@ -71,7 +73,7 @@ public final class JSSharedData {
     private static final DebugCounter prototypeAssumptionsCreated = DebugCounter.create("Prototype assumptions created");
     private static final DebugCounter prototypeAssumptionsRemoved = DebugCounter.create("Prototype assumptions removed");
 
-    public JSSharedData(JSContext context, JSDynamicObject prototype) {
+    public JSSharedData(JSContext context, @Nullable JSDynamicObject prototype) {
         this.context = context;
         this.proto = prototype;
     }
@@ -80,7 +82,7 @@ public final class JSSharedData {
         return context;
     }
 
-    public JSDynamicObject getPrototype() {
+    public @Nullable JSDynamicObject getPrototype() {
         return proto;
     }
 
@@ -95,6 +97,7 @@ public final class JSSharedData {
         } else {
             prototypeAssumptionsCreated.inc();
         }
+        assert assumption != null;
         return assumption;
     }
 

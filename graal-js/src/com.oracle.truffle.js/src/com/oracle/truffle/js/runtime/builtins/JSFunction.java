@@ -40,6 +40,8 @@
  */
 package com.oracle.truffle.js.runtime.builtins;
 
+import org.jspecify.annotations.Nullable;
+
 import com.oracle.truffle.api.CallTarget;
 import com.oracle.truffle.api.CompilerAsserts;
 import com.oracle.truffle.api.CompilerDirectives;
@@ -207,7 +209,7 @@ public final class JSFunction extends JSNonProxy {
     /**
      * Returns the guest function body root rather than an internal call-target wrapper, if any.
      */
-    public static RootNode getFunctionRootNode(JSFunctionObject obj) {
+    public static @Nullable RootNode getFunctionRootNode(JSFunctionObject obj) {
         RootNode rootNode = getFunctionData(obj).getRootNode();
         if (rootNode != null) {
             return rootNode;
@@ -239,7 +241,7 @@ public final class JSFunction extends JSNonProxy {
     /**
      * Version optimized for a single Realm.
      */
-    public static JSRealm getRealm(JSFunctionObject functionObj, JSContext context, Node node) {
+    public static JSRealm getRealm(JSFunctionObject functionObj, JSContext context, @Nullable Node node) {
         JSRealm realm;
         if (context.isSingleRealm()) {
             realm = JSRealm.get(node);
@@ -344,14 +346,15 @@ public final class JSFunction extends JSNonProxy {
         return callTarget(callTarget, arguments, null, functionObject.getFunctionData().constructTargetNeedsRealmTransition());
     }
 
-    public static Object callTargetInFunctionRealm(CallTarget callTarget, Object[] arguments, Node node) {
+    public static Object callTargetInFunctionRealm(CallTarget callTarget, Object[] arguments, @Nullable Node node) {
         return callTarget(callTarget, arguments, node, true);
     }
 
-    private static Object callTarget(CallTarget callTarget, Object[] arguments, Node node, boolean needsRealmTransition) {
+    @SuppressWarnings("TruffleCallWithoutLocation") // Use the current encapsulating node when there is no explicit call location.
+    private static Object callTarget(CallTarget callTarget, Object[] arguments, @Nullable Node node, boolean needsRealmTransition) {
         JSRealm previousRealm = needsRealmTransition ? enterFunctionRealm(node, arguments) : null;
         try {
-            return callTarget.call(arguments);
+            return node == null ? callTarget.call(arguments) : callTarget.call(node, arguments);
         } finally {
             leaveFunctionRealm(node, previousRealm);
         }
@@ -383,7 +386,7 @@ public final class JSFunction extends JSNonProxy {
      * Enters the function realm, returning the previous realm or {@code null} if no transition was
      * needed.
      */
-    public static JSRealm enterFunctionRealm(Node node, JSFunctionObject functionObject) {
+    public static @Nullable JSRealm enterFunctionRealm(Node node, JSFunctionObject functionObject) {
         assert functionObject.getFunctionData().callTargetNeedsRealmTransition();
         if (!JSContext.get(node).neverCreatedChildRealms()) {
             return enterFunctionRealmIfDifferent(node, functionObject);
@@ -396,7 +399,7 @@ public final class JSFunction extends JSNonProxy {
      * needed. Extracts the function object from the call arguments only when child realms have been
      * created.
      */
-    public static JSRealm enterFunctionRealm(Node node, Object[] arguments) {
+    public static @Nullable JSRealm enterFunctionRealm(@Nullable Node node, Object[] arguments) {
         assert ((JSFunctionObject) JSArguments.getFunctionObject(arguments)).getFunctionData().callTargetNeedsRealmTransition();
         if (!JSContext.get(node).neverCreatedChildRealms()) {
             return enterFunctionRealmIfDifferent(node, (JSFunctionObject) JSArguments.getFunctionObject(arguments));
@@ -408,7 +411,7 @@ public final class JSFunction extends JSNonProxy {
      * Enters the callee's realm when the caller has already checked that child realms exist
      * and the target requires a realm transition.
      */
-    public static JSRealm enterFunctionRealmIfDifferent(Node node, JSFunctionObject functionObject) {
+    public static @Nullable JSRealm enterFunctionRealmIfDifferent(@Nullable Node node, JSFunctionObject functionObject) {
         assert !JSContext.get(node).neverCreatedChildRealms();
         assert functionObject.getFunctionData().callTargetNeedsRealmTransition();
         JSRealm functionRealm = functionObject.getRealm();
@@ -421,7 +424,7 @@ public final class JSFunction extends JSNonProxy {
     /**
      * Restores the previous realm after a function call.
      */
-    public static void leaveFunctionRealm(Node node, JSRealm previousRealm) {
+    public static void leaveFunctionRealm(@Nullable Node node, @Nullable JSRealm previousRealm) {
         if (previousRealm != null) {
             JSRealm.getMain(node).leaveRealm(node, previousRealm);
         }
@@ -459,7 +462,7 @@ public final class JSFunction extends JSNonProxy {
     }
 
     public static JSFunctionObject boundFunctionCreate(JSContext context, JSFunctionObject boundTargetFunction, Object boundThis, Object[] boundArguments, JSDynamicObject proto,
-                    InlinedConditionProfile isConstructorProfile, InlinedConditionProfile isAsyncProfile, InlinedConditionProfile setProtoProfile, Node node) {
+                    InlinedConditionProfile isConstructorProfile, InlinedConditionProfile isAsyncProfile, InlinedConditionProfile setProtoProfile, @Nullable Node node) {
         CompilerAsserts.partialEvaluationConstant(context);
 
         JSFunctionData targetFunctionData = JSFunction.getFunctionData(boundTargetFunction);
@@ -746,7 +749,7 @@ public final class JSFunction extends JSNonProxy {
         }
     }
 
-    public static Shape makeFunctionShape(JSContext context, JSDynamicObject prototype, boolean isGenerator, boolean isAsync) {
+    public static Shape makeFunctionShape(JSContext context, @Nullable JSDynamicObject prototype, boolean isGenerator, boolean isAsync) {
         Shape initialShape = JSObjectUtil.getProtoChildShape(prototype, INSTANCE, context);
         if (isGenerator) {
             initialShape = Shape.newBuilder(initialShape).addConstantProperty(isAsync ? ASYNC_GENERATOR_FUNCTION_MARKER_ID : GENERATOR_FUNCTION_MARKER_ID, null, 0).build();
@@ -780,7 +783,7 @@ public final class JSFunction extends JSNonProxy {
      */
     public static final JSDynamicObject CONSTRUCT = new Nullish();
 
-    public static boolean isJSFunction(Object obj) {
+    public static boolean isJSFunction(@Nullable Object obj) {
         return obj instanceof JSFunctionObject;
     }
 
@@ -914,7 +917,7 @@ public final class JSFunction extends JSNonProxy {
         }));
     }
 
-    public static RootNode getFrameRootNode(FrameInstance frameInstance) {
+    public static @Nullable RootNode getFrameRootNode(FrameInstance frameInstance) {
         Node callNode = frameInstance.getCallNode();
         if (callNode != null) {
             return callNode.getRootNode();
@@ -926,7 +929,7 @@ public final class JSFunction extends JSNonProxy {
         return null;
     }
 
-    private static JSFunctionData getFrameFunctionData(RootNode rootNode) {
+    private static @Nullable JSFunctionData getFrameFunctionData(@Nullable RootNode rootNode) {
         if (rootNode instanceof FunctionRootNode functionRootNode) {
             return functionRootNode.getFunctionData();
         } else if (rootNode instanceof JSBytecodeRootNode bytecodeRootNode) {
@@ -964,11 +967,11 @@ public final class JSFunction extends JSNonProxy {
         }
 
         @TruffleBoundary
-        private static Object createArguments(JSFunctionObject thisFunction) {
+        private static @Nullable Object createArguments(JSFunctionObject thisFunction) {
             JSFunctionData thisFunctionData = getFunctionData(thisFunction);
             return Truffle.getRuntime().iterateFrames(new FrameInstanceVisitor<>() {
                 @Override
-                public Object visitFrame(FrameInstance frameInstance) {
+                public @Nullable Object visitFrame(FrameInstance frameInstance) {
                     CompilerAsserts.neverPartOfCompilation();
                     RootNode rootNode = getFrameRootNode(frameInstance);
                     if (getFrameFunctionData(rootNode) == thisFunctionData) {
@@ -1003,13 +1006,13 @@ public final class JSFunction extends JSNonProxy {
         }
 
         @TruffleBoundary
-        private static Object findCaller(JSFunctionObject thisFunction) {
+        private static @Nullable Object findCaller(JSFunctionObject thisFunction) {
             JSFunctionData thisFunctionData = getFunctionData(thisFunction);
             return Truffle.getRuntime().iterateFrames(new FrameInstanceVisitor<>() {
                 private boolean seenThisFunction = false;
 
                 @Override
-                public Object visitFrame(FrameInstance frameInstance) {
+                public @Nullable Object visitFrame(FrameInstance frameInstance) {
                     CompilerAsserts.neverPartOfCompilation();
                     RootNode rootNode = getFrameRootNode(frameInstance);
                     JSFunctionData rootFunctionData = getFrameFunctionData(rootNode);
@@ -1021,6 +1024,7 @@ public final class JSFunction extends JSNonProxy {
                                 return null;
                             }
                             JSFunctionObject callerFunction = (JSFunctionObject) function;
+                            assert rootNode != null;
                             SourceSection ss = rootNode.getSourceSection();
                             if (ss == null) {
                                 return null;
@@ -1070,7 +1074,7 @@ public final class JSFunction extends JSNonProxy {
         return desc != null && desc.isDataDescriptor() && desc.getValue() == function;
     }
 
-    public static Source getCallerSource() {
+    public static @Nullable Source getCallerSource() {
         RootNode callerRootNode = Truffle.getRuntime().iterateFrames(JSFunction::getFrameRootNode, 1);
         if (callerRootNode instanceof BytecodeRootNode bytecodeRoot) {
             Source source = bytecodeRoot.getSource();

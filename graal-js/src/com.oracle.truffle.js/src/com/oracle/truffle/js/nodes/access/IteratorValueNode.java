@@ -81,6 +81,8 @@ public abstract class IteratorValueNode extends JavaScriptBaseNode {
         return IteratorValueNodeGen.create();
     }
 
+    // Factory for explicit uncached use by callers without an AST.
+    @SuppressWarnings("TruffleUncachedOnFastPath")
     public static IteratorValueNode getUncached() {
         return IteratorValueNodeGen.getUncached();
     }

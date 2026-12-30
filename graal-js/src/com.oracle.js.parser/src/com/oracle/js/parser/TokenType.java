@@ -57,6 +57,9 @@ import static com.oracle.js.parser.TokenKind.SPECIAL;
 import static com.oracle.js.parser.TokenKind.UNARY;
 
 import java.util.Locale;
+import java.util.Objects;
+
+import org.jspecify.annotations.Nullable;
 
 import com.oracle.truffle.api.strings.TruffleString;
 
@@ -241,14 +244,14 @@ public enum TokenType {
     //@formatter:on
 
     /** Next token kind in token lookup table. */
-    private TokenType next;
+    private @Nullable TokenType next;
 
     /** Classification of token. */
     private final TokenKind kind;
 
     /** Printable name of token. */
-    private final String name;
-    private final TruffleString nameTS;
+    private final @Nullable String name;
+    private final @Nullable TruffleString nameTS;
 
     /** Operator precedence. */
     private final int precedence;
@@ -262,15 +265,15 @@ public enum TokenType {
     /** Cache values to avoid cloning. */
     private static final TokenType[] tokenValues;
 
-    TokenType(final TokenKind kind, final String name) {
+    TokenType(final TokenKind kind, final @Nullable String name) {
         this(kind, name, 0, false);
     }
 
-    TokenType(final TokenKind kind, final String name, final int precedence, final boolean isLeftAssociative) {
+    TokenType(final TokenKind kind, final @Nullable String name, final int precedence, final boolean isLeftAssociative) {
         this(kind, name, precedence, isLeftAssociative, 5);
     }
 
-    TokenType(final TokenKind kind, final String name, final int precedence, final boolean isLeftAssociative, final int ecmaScriptVersion) {
+    TokenType(final TokenKind kind, final @Nullable String name, final int precedence, final boolean isLeftAssociative, final int ecmaScriptVersion) {
         next = null;
         this.kind = kind;
         this.name = name;
@@ -309,23 +312,27 @@ public enum TokenType {
         return name.length();
     }
 
-    public String getName() {
+    public @Nullable String getName() {
         return name;
     }
 
-    public TruffleString getNameTS() {
+    public TruffleString requireNameTS() {
+        return Objects.requireNonNull(nameTS);
+    }
+
+    public @Nullable TruffleString getNameTS() {
         return nameTS;
     }
 
     public String getNameOrType() {
-        return name == null ? super.name().toLowerCase(Locale.ENGLISH) : getName();
+        return name == null ? super.name().toLowerCase(Locale.ENGLISH) : name;
     }
 
-    public TokenType getNext() {
+    public @Nullable TokenType getNext() {
         return next;
     }
 
-    void setNext(final TokenType next) {
+    void setNext(final @Nullable TokenType next) {
         this.next = next;
     }
 

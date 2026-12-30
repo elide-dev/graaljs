@@ -60,6 +60,7 @@ import com.oracle.truffle.js.runtime.objects.JSObject;
 import com.oracle.truffle.js.runtime.objects.Undefined;
 import org.graalvm.collections.EconomicSet;
 import org.graalvm.collections.Equivalence;
+import org.jspecify.annotations.Nullable;
 
 /**
  * Contains built-in functions of the {@code %Worker.prototype%}.
@@ -91,7 +92,7 @@ public final class WorkerPrototypeBuiltins extends JSBuiltinsContainer.SwitchEnu
     }
 
     @Override
-    protected Object createNode(JSContext context, JSBuiltin builtin, boolean construct, boolean newTarget, WorkerPrototype builtinEnum) {
+    protected @Nullable Object createNode(JSContext context, JSBuiltin builtin, boolean construct, boolean newTarget, WorkerPrototype builtinEnum) {
         switch (builtinEnum) {
             case getMessage:
                 return WorkerGetMessageNodeGen.create(context, builtin, args().withThis().fixedArgs(0).createArgumentNodes(context));

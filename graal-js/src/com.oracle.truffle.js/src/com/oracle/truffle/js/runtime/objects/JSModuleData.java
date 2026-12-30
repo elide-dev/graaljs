@@ -40,6 +40,8 @@
  */
 package com.oracle.truffle.js.runtime.objects;
 
+import org.jspecify.annotations.Nullable;
+
 import com.oracle.js.parser.ir.Module;
 import com.oracle.truffle.api.CompilerDirectives.CompilationFinal;
 import com.oracle.truffle.api.source.Source;
@@ -54,7 +56,7 @@ public class JSModuleData extends ScriptOrModule {
     /** Module parse node. */
     private final Module module;
 
-    @CompilationFinal private JSFunctionData functionData;
+    @CompilationFinal private @Nullable JSFunctionData functionData;
 
     public JSModuleData(Module module, JSContext context, Source source) {
         super(context, source);
@@ -65,7 +67,12 @@ public class JSModuleData extends ScriptOrModule {
         return module;
     }
 
+    public final boolean hasFunctionData() {
+        return functionData != null;
+    }
+
     public final JSFunctionData getFunctionData() {
+        assert functionData != null;
         return functionData;
     }
 

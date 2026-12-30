@@ -40,6 +40,10 @@
  */
 package com.oracle.js.parser;
 
+import java.util.Objects;
+
+import org.jspecify.annotations.Nullable;
+
 /**
  * Tracks possible syntax errors encountered while parsing an ambiguous [Assignment]Expression cover
  * grammar until the ambiguity is resolved, and the error is either thrown or discarded, depending
@@ -54,7 +58,7 @@ final class CoverExpressionError {
      * Used when parsing an [Assignment]Expression where an AssignmentPattern is invalid, so there
      * is no need to parse the cover grammar; we can report expression syntax errors immediately.
      */
-    static final CoverExpressionError DENY = null;
+    static final CoverExpressionError DENY = new CoverExpressionError();
     /**
      * Used when parsing a BindingPattern, which is guaranteed never to be interpreted as an
      * expression, so there is no need to record any errors since they would be ignored anyway.
@@ -62,7 +66,7 @@ final class CoverExpressionError {
     static final CoverExpressionError IGNORE = new CoverExpressionError();
 
     private long errorToken;
-    private String errorMessage;
+    private @Nullable String errorMessage;
 
     CoverExpressionError() {
     }
@@ -78,12 +82,12 @@ final class CoverExpressionError {
 
     public String getErrorMessage() {
         assert hasError();
-        return errorMessage;
+        return Objects.requireNonNull(errorMessage);
     }
 
     private boolean shouldRecordError() {
         // Only record the first error.
-        return this != IGNORE && !hasError();
+        return this != IGNORE && this != DENY && !hasError();
     }
 
     public void recordExpressionError(String message, long token) {

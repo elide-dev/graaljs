@@ -146,6 +146,7 @@ public final class JSWebAssemblyMemoryWaitCallback implements TruffleObject {
         }
     }
 
+    @SuppressWarnings("TruffleUncachedOnFastPath") // Direct buffers do not dispatch through the interop library.
     private static int doVolatileGetFromBuffer(JSArrayBufferObject buffer, int intArrayOffset) {
         TypedArray.TypedIntArray typedArray = (TypedArray.TypedIntArray) TypedArrayFactory.Int32Array.createArrayType(TypedArray.BUFFER_TYPE_DIRECT, false, true);
         int result = typedArray.getBufferElementIntImpl(buffer, intArrayOffset, true, InteropLibrary.getUncached());
@@ -153,6 +154,7 @@ public final class JSWebAssemblyMemoryWaitCallback implements TruffleObject {
         return result;
     }
 
+    @SuppressWarnings("TruffleUncachedOnFastPath") // Direct buffers do not dispatch through the interop library.
     private static BigInt doVolatileGetBigIntFromBuffer(JSArrayBufferObject buffer, int bigIntArrayOffset) {
         TypedArray.TypedBigIntArray typedArray = (TypedArray.TypedBigIntArray) TypedArrayFactory.BigInt64Array.createArrayType(TypedArray.BUFFER_TYPE_DIRECT, false, true);
         BigInt result = BigInt.valueOf(typedArray.getBufferElementLongImpl(buffer, bigIntArrayOffset, true, InteropLibrary.getUncached()));

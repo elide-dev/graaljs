@@ -42,6 +42,8 @@ package com.oracle.truffle.js.nodes.access;
 
 import java.util.Set;
 
+import org.jspecify.annotations.Nullable;
+
 import com.oracle.truffle.api.CompilerAsserts;
 import com.oracle.truffle.api.CompilerDirectives;
 import com.oracle.truffle.api.dsl.Cached;
@@ -90,9 +92,9 @@ public abstract class InitializeInstanceElementsNode extends JavaScriptNode {
 
     @Child @Executed protected JavaScriptNode targetNode;
     @Child @Executed protected JavaScriptNode constructorNode;
-    @Child @Executed(with = "constructorNode") protected JSTargetableNode fieldsNode;
-    @Child @Executed(with = "constructorNode") protected JSTargetableNode initializersNode;
-    @Child @Executed(with = "constructorNode") protected JSTargetableNode brandNode;
+    @Child @Executed(with = "constructorNode") protected @Nullable JSTargetableNode fieldsNode;
+    @Child @Executed(with = "constructorNode") protected @Nullable JSTargetableNode initializersNode;
+    @Child @Executed(with = "constructorNode") protected @Nullable JSTargetableNode brandNode;
     protected final JSContext context;
 
     protected InitializeInstanceElementsNode(JSContext context, JavaScriptNode targetNode, JavaScriptNode constructorNode) {
@@ -115,11 +117,11 @@ public abstract class InitializeInstanceElementsNode extends JavaScriptNode {
         return InitializeInstanceElementsNodeGen.create(context, null, null);
     }
 
-    public final Object executeStaticElements(Object targetConstructor, ClassElementDefinitionRecord[] staticElements) {
+    public final Object executeStaticElements(Object targetConstructor, ClassElementDefinitionRecord @Nullable [] staticElements) {
         return executeEvaluated(targetConstructor, Undefined.instance, staticElements, EMPTY_INITIALIZERS, Undefined.instance);
     }
 
-    public abstract Object executeEvaluated(Object target, Object constructor, ClassElementDefinitionRecord[] fields, Object[] initializers, Object brand);
+    public abstract Object executeEvaluated(Object target, Object constructor, ClassElementDefinitionRecord @Nullable [] fields, Object[] initializers, Object brand);
 
     @ExplodeLoop(kind = LoopExplosionKind.FULL_UNROLL)
     @Specialization
@@ -133,6 +135,7 @@ public abstract class InitializeInstanceElementsNode extends JavaScriptNode {
 
         int size = fieldNodes.length;
         assert size == fields.length;
+        CompilerAsserts.partialEvaluationConstant(size);
         for (int i = 0; i < size; i++) {
             fieldNodes[i].defineField(target, fields[i]);
         }
@@ -168,7 +171,7 @@ public abstract class InitializeInstanceElementsNode extends JavaScriptNode {
         return create(context, cloneUninitialized(targetNode, materializedTags), cloneUninitialized(constructorNode, materializedTags));
     }
 
-    static PrivateFieldAddNode createBrandAddNode(Object brand) {
+    static @Nullable PrivateFieldAddNode createBrandAddNode(Object brand) {
         CompilerAsserts.neverPartOfCompilation();
         if (brand != Undefined.instance) {
             return PrivateFieldAddNode.create();
@@ -184,16 +187,15 @@ public abstract class InitializeInstanceElementsNode extends JavaScriptNode {
         InitializeFieldOrAccessorNode[] fieldNodes = new InitializeFieldOrAccessorNode[size];
         for (int i = 0; i < size; i++) {
             ClassElementDefinitionRecord field = fields[i];
-            Object key = field.getKey();
             Object initializer = field.getValue();
             boolean isAnonymousFunctionDefinition = field.isAnonymousFunction();
             boolean hasInitializer = initializer != Undefined.instance;
             Node writeNode = null;
             if (field.isAutoAccessor() || (field.isPrivate() && field.isField())) {
-                assert field.getBackingStorageKey() != null : key;
+                assert field.getBackingStorageKey() != null : field.getKey();
                 writeNode = PrivateFieldAddNode.create();
             } else if (field.isField()) {
-                assert JSRuntime.isPropertyKey(key) : key;
+                assert JSRuntime.isPropertyKey(field.getKey()) : field.getKey();
                 writeNode = WriteElementNode.create(context, true, true);
             } else if (!field.isStaticBlock()) {
                 assert field.isMethod() || field.isAccessor() : field;
@@ -209,13 +211,13 @@ public abstract class InitializeInstanceElementsNode extends JavaScriptNode {
     }
 
     static final class InitializeFieldOrAccessorNode extends JavaScriptBaseNode {
-        @Child Node writeNode;
-        @Child JSFunctionCallNode callNode;
-        @Child JSFunctionCallNode callInitializersNode;
+        @Child @Nullable Node writeNode;
+        @Child @Nullable JSFunctionCallNode callNode;
+        @Child @Nullable JSFunctionCallNode callInitializersNode;
 
         private final boolean isAnonymousFunctionDefinition;
 
-        InitializeFieldOrAccessorNode(Node writeNode, JSFunctionCallNode callNode, boolean isAnonymousFunctionDefinition) {
+        InitializeFieldOrAccessorNode(@Nullable Node writeNode, @Nullable JSFunctionCallNode callNode, boolean isAnonymousFunctionDefinition) {
             this.writeNode = writeNode;
             this.callNode = callNode;
             this.isAnonymousFunctionDefinition = isAnonymousFunctionDefinition;
@@ -225,12 +227,11 @@ public abstract class InitializeInstanceElementsNode extends JavaScriptNode {
             Object initValue = Undefined.instance;
             // run default (field or accessor) initializer or static initializer
             if (callNode != null) {
-                Object initializer = record.getValue();
-                Object key = record.getKey();
+                Object initializer = record.getRequiredValue();
                 // In the case of an anonymous function definition, the property key is supplied as
                 // an extra internal, not user-visible, argument that is used for named evaluation.
                 initValue = callNode.executeCall(isAnonymousFunctionDefinition
-                                ? JSArguments.create(target, initializer, Undefined.instance, key)
+                                ? JSArguments.create(target, initializer, Undefined.instance, record.getKey())
                                 : JSArguments.createOneArg(target, initializer, Undefined.instance));
             } else {
                 assert record.getValue() == Undefined.instance || record.isMethod() || record.isAccessor() : record;

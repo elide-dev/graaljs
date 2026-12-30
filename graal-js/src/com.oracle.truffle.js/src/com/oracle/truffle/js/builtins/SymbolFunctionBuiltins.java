@@ -42,6 +42,8 @@ package com.oracle.truffle.js.builtins;
 
 import java.util.Map;
 
+import org.jspecify.annotations.Nullable;
+
 import com.oracle.truffle.api.CompilerDirectives.TruffleBoundary;
 import com.oracle.truffle.api.dsl.Specialization;
 import com.oracle.truffle.api.strings.TruffleString;
@@ -86,7 +88,7 @@ public final class SymbolFunctionBuiltins extends JSBuiltinsContainer.SwitchEnum
     }
 
     @Override
-    protected Object createNode(JSContext context, JSBuiltin builtin, boolean construct, boolean newTarget, SymbolFunction builtinEnum) {
+    protected @Nullable Object createNode(JSContext context, JSBuiltin builtin, boolean construct, boolean newTarget, SymbolFunction builtinEnum) {
         switch (builtinEnum) {
             case for_:
                 return SymbolForNodeGen.create(context, builtin, args().fixedArgs(1).createArgumentNodes(context));

@@ -40,10 +40,12 @@
  */
 package com.oracle.truffle.js.builtins.math;
 
+import com.oracle.truffle.api.dsl.Bind;
 import com.oracle.truffle.api.dsl.Cached;
 import com.oracle.truffle.api.dsl.Cached.Shared;
 import com.oracle.truffle.api.dsl.GenerateCached;
 import com.oracle.truffle.api.dsl.Specialization;
+import com.oracle.truffle.api.nodes.Node;
 import com.oracle.truffle.api.profiles.InlinedBranchProfile;
 import com.oracle.truffle.js.nodes.cast.JSNumberToDoubleNode;
 import com.oracle.truffle.js.nodes.cast.JSToNumberNode;
@@ -73,17 +75,18 @@ public abstract class MinMaxNode extends JSBuiltinNode {
                     @Cached @Shared InlinedBranchProfile isIntBranch,
                     @Cached @Shared JSNumberToDoubleNode numberToDouble,
                     @Cached @Shared JSToNumberNode toNumber0Node,
-                    @Cached @Shared JSToNumberNode toNumber1Node) {
+                    @Cached @Shared JSToNumberNode toNumber1Node,
+                    @Bind Node profileTarget) {
         Object a0 = args[0];
         Object a1 = args[1];
         if (a0 instanceof Integer i0 && a1 instanceof Integer i1) {
-            isIntBranch.enter(this);
+            isIntBranch.enter(profileTarget);
             return minOrMaxInt(i0, i1);
         }
         Number n0 = toNumber0Node.executeNumber(a0);
         Number n1 = toNumber1Node.executeNumber(a1);
         if (n0 instanceof Integer i0 && n1 instanceof Integer i1) {
-            isIntBranch.enter(this);
+            isIntBranch.enter(profileTarget);
             return minOrMaxInt(i0, i1);
         } else {
             // Implicit branch profile
@@ -99,19 +102,20 @@ public abstract class MinMaxNode extends JSBuiltinNode {
                     @Cached @Shared JSNumberToDoubleNode numberToDouble,
                     @Cached @Shared JSToNumberNode toNumber0Node,
                     @Cached @Shared JSToNumberNode toNumber1Node,
-                    @Cached @Shared JSToNumberNode toNumber2Node) {
+                    @Cached @Shared JSToNumberNode toNumber2Node,
+                    @Bind Node profileTarget) {
         Object a0 = args[0];
         Object a1 = args[1];
         Object a2 = args[2];
         if (a0 instanceof Integer i0 && a1 instanceof Integer i1 && a2 instanceof Integer i2) {
-            isIntBranch.enter(this);
+            isIntBranch.enter(profileTarget);
             return minOrMaxInt(minOrMaxInt(i0, i1), i2);
         }
         Number n0 = toNumber0Node.executeNumber(a0);
         Number n1 = toNumber1Node.executeNumber(a1);
         Number n2 = toNumber2Node.executeNumber(a2);
         if (n0 instanceof Integer i0 && n1 instanceof Integer i1 && n2 instanceof Integer i2) {
-            isIntBranch.enter(this);
+            isIntBranch.enter(profileTarget);
             return minOrMaxInt(minOrMaxInt(i0, i1), i2);
         } else {
             // Implicit branch profile
@@ -129,13 +133,14 @@ public abstract class MinMaxNode extends JSBuiltinNode {
                     @Cached @Shared JSToNumberNode toNumber0Node,
                     @Cached @Shared JSToNumberNode toNumber1Node,
                     @Cached @Shared JSToNumberNode toNumber2Node,
-                    @Cached @Shared JSNumberToDoubleNode numberToDouble) {
+                    @Cached @Shared JSNumberToDoubleNode numberToDouble,
+                    @Bind Node profileTarget) {
         Object a0 = args[0];
         Object n0 = toNumber0Node.execute(a0);
         double dresult;
         int i = 1;
         whileInt: if (n0 instanceof Integer i0) {
-            isIntBranch.enter(this);
+            isIntBranch.enter(profileTarget);
             int iresult = i0;
             for (; i < args.length; i++) {
                 Object ai = args[i];

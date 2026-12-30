@@ -42,8 +42,11 @@ package com.oracle.truffle.js.builtins;
 
 import java.util.EnumSet;
 
+import org.jspecify.annotations.Nullable;
+
 import com.oracle.truffle.api.CompilerDirectives;
 import com.oracle.truffle.api.CompilerDirectives.TruffleBoundary;
+import com.oracle.truffle.api.TruffleSafepoint;
 import com.oracle.truffle.api.dsl.Bind;
 import com.oracle.truffle.api.dsl.Cached;
 import com.oracle.truffle.api.dsl.Cached.Shared;
@@ -180,13 +183,13 @@ public final class RegExpPrototypeBuiltins extends JSBuiltinsContainer.SwitchEnu
         unicodeSets(0); // ES 2024
 
         private final int length;
-        private final Symbol key;
+        private final @Nullable Symbol key;
 
         RegExpPrototype(int length) {
             this(length, null);
         }
 
-        RegExpPrototype(int length, Symbol symbol) {
+        RegExpPrototype(int length, @Nullable Symbol symbol) {
             this.length = length;
             this.key = symbol;
         }
@@ -229,7 +232,7 @@ public final class RegExpPrototypeBuiltins extends JSBuiltinsContainer.SwitchEnu
     }
 
     @Override
-    protected Object createNode(JSContext context, JSBuiltin builtin, boolean construct, boolean newTarget, RegExpPrototype builtinEnum) {
+    protected @Nullable Object createNode(JSContext context, JSBuiltin builtin, boolean construct, boolean newTarget, RegExpPrototype builtinEnum) {
         switch (builtinEnum) {
             case exec:
                 if (context.getEcmaScriptVersion() >= 6) {
@@ -430,10 +433,11 @@ public final class RegExpPrototypeBuiltins extends JSBuiltinsContainer.SwitchEnu
         protected final Object doRegExp(JSRegExpObject thisObj, Object input,
                         @Cached JSToStringNode toStringNode,
                         @Cached("create(getContext())") JSRegExpExecIntlNode regExpNode,
-                        @Cached TRegexUtil.InteropReadBooleanMemberNode readIsMatch) {
+                        @Cached TRegexUtil.InteropReadBooleanMemberNode readIsMatch,
+                        @Bind Node profileTarget) {
             TruffleString inputStr = toStringNode.executeString(input);
             Object result = regExpNode.execute(thisObj, inputStr);
-            return readIsMatch.execute(this, result, TRegexUtil.Props.RegexResult.IS_MATCH);
+            return readIsMatch.execute(profileTarget, result, TRegexUtil.Props.RegexResult.IS_MATCH);
         }
 
         @Fallback
@@ -544,11 +548,11 @@ public final class RegExpPrototypeBuiltins extends JSBuiltinsContainer.SwitchEnu
 
     public abstract static class RegExpPrototypeSymbolOperation extends JSBuiltinNode {
 
-        @Child private JSRegExpExecIntlNode regexExecIntlNode;
-        @Child private PropertyGetNode getLastIndexNode;
-        @Child private PropertySetNode setLastIndexNode;
-        @Child private WriteElementNode writeNode;
-        @Child private ReadElementNode readNode;
+        @Child private @Nullable JSRegExpExecIntlNode regexExecIntlNode;
+        @Child private @Nullable PropertyGetNode getLastIndexNode;
+        @Child private @Nullable PropertySetNode setLastIndexNode;
+        @Child private @Nullable WriteElementNode writeNode;
+        @Child private @Nullable ReadElementNode readNode;
 
         public RegExpPrototypeSymbolOperation(JSContext context, JSBuiltin builtin) {
             super(context, builtin);
@@ -579,11 +583,13 @@ public final class RegExpPrototypeBuiltins extends JSBuiltinsContainer.SwitchEnu
 
         protected void setLastIndex(Object obj, int value) {
             initLastIndexNode();
+            assert setLastIndexNode != null;
             setLastIndexNode.setValueInt(obj, value);
         }
 
         protected void setLastIndex(Object obj, Object value) {
             initLastIndexNode();
+            assert setLastIndexNode != null;
             setLastIndexNode.setValue(obj, value);
         }
 
@@ -622,9 +628,9 @@ public final class RegExpPrototypeBuiltins extends JSBuiltinsContainer.SwitchEnu
      */
     @ImportStatic(JSGuards.class)
     public abstract static class JSRegExpSplitNode extends RegExpPrototypeSymbolOperation {
-        @Child private IsJSObjectNode isObjectNode;
-        @Child private JSToStringNode toString1Node;
-        @Child private IsPristineObjectNode isPristineObjectNode;
+        @Child private @Nullable IsJSObjectNode isObjectNode;
+        @Child private @Nullable JSToStringNode toString1Node;
+        @Child private @Nullable IsPristineObjectNode isPristineObjectNode;
         @Child private SpeciesConstructorNode speciesConstructorNode;
 
         JSRegExpSplitNode(JSContext context, JSBuiltin builtin) {
@@ -752,6 +758,7 @@ public final class RegExpPrototypeBuiltins extends JSBuiltinsContainer.SwitchEnu
                 int prevMatchEnd = 0;
                 int fromIndex = 0;
                 while (fromIndex < size) {
+                    TruffleSafepoint.poll(node);
                     parent.setLastIndex(splitter, fromIndex);
                     JSDynamicObject regexResult = (JSDynamicObject) parent.regexExecIntl(splitter, str);
                     if (resultIsNull.profile(node, regexResult == Null.instance)) {
@@ -840,6 +847,7 @@ public final class RegExpPrototypeBuiltins extends JSBuiltinsContainer.SwitchEnu
                 int matchEnd = -1;
                 Object lastRegexResult = null;
                 do {
+                    TruffleSafepoint.poll(node);
                     Object tRegexResult = execIgnoreLastIndex.execute(splitter, str, fromIndex);
                     if (resultIsNull.profile(node, !TRegexResultAccessor.isMatch(tRegexResult, node, readIsMatch))) {
                         if (sizeIsZero.profile(node, size == 0) || matchStart < 0) {
@@ -1018,20 +1026,22 @@ public final class RegExpPrototypeBuiltins extends JSBuiltinsContainer.SwitchEnu
      */
     public abstract static class JSRegExpReplaceNode extends RegExpPrototypeSymbolOperation implements ReplaceStringConsumerTRegex.ParentNode {
 
-        @Child private JSToStringNode toString2Node;
-        @Child private JSToStringNode toString3Node;
-        @Child private JSToStringNode toString4Node;
+        @Child private @Nullable JSToStringNode toString2Node;
+        @Child private @Nullable JSToStringNode toString3Node;
+        @Child private @Nullable JSToStringNode toString4Node;
         @Child private IsJSObjectNode isObjectNode;
         @Child private IsCallableNode isCallableNode;
-        @Child private ReadElementNode readNamedCaptureGroupNode;
-        @Child private JSToObjectNode toObjectNode;
-        @Child private IsPristineObjectNode isPristineObjectNode;
+        @Child private @Nullable ReadElementNode readNamedCaptureGroupNode;
+        @Child private @Nullable JSToObjectNode toObjectNode;
+        @Child private @Nullable IsPristineObjectNode isPristineObjectNode;
 
-        @Child private TruffleStringBuilder.AppendStringNode appendStringNode;
-        @Child private TruffleStringBuilder.AppendSubstringByteIndexNode appendSubStringNode;
-        @Child private TruffleStringBuilder.ToStringNode builderToStringNode;
+        @Child private TruffleStringBuilder.@Nullable AppendStringNode appendStringNode;
+        @Child private TruffleStringBuilder.@Nullable AppendSubstringByteIndexNode appendSubStringNode;
+        @Child private TruffleStringBuilder.@Nullable ToStringNode builderToStringNode;
 
         final StringBuilderProfile stringBuilderProfile;
+        // The replacement consumer API takes a BranchProfile.
+        @SuppressWarnings("TruffleLegacyProfile")
         final BranchProfile invalidGroupNumberProfile = BranchProfile.create();
 
         @Child private InvokeGetGroupBoundariesMethodNode getStartNode = InvokeGetGroupBoundariesMethodNode.create();
@@ -1084,10 +1094,11 @@ public final class RegExpPrototypeBuiltins extends JSBuiltinsContainer.SwitchEnu
                         @Shared @Cached JSToStringNode toString1Node,
                         @Cached @Shared ReplaceInternalNode replaceInternal,
                         @Cached @Shared ReplaceAccordingToSpecNode replaceAccordingToSpec,
-                        @Cached InlinedConditionProfile functionalReplaceProfile) {
+                        @Cached InlinedConditionProfile functionalReplaceProfile,
+                        @Bind Node profileTarget) {
             checkObject(rx);
             TruffleString searchString = toString1Node.executeString(searchValue);
-            boolean functionalReplace = functionalReplaceProfile.profile(this, isCallableNode.executeBoolean(replaceValue));
+            boolean functionalReplace = functionalReplaceProfile.profile(profileTarget, isCallableNode.executeBoolean(replaceValue));
             Object replaceVal;
             if (functionalReplace) {
                 replaceVal = replaceValue;
@@ -1128,7 +1139,7 @@ public final class RegExpPrototypeBuiltins extends JSBuiltinsContainer.SwitchEnu
         protected abstract static class ReplaceInternalNode extends JavaScriptBaseNode {
 
             protected abstract TruffleString execute(JSRegExpObject rx, TruffleString s, TruffleString replaceString,
-                            ReplaceStringParser.Token[] parsedWithNamedCG, ReplaceStringParser.Token[] parsedWithoutNamedCG,
+                            ReplaceStringParser.Token @Nullable [] parsedWithNamedCG, ReplaceStringParser.Token @Nullable [] parsedWithoutNamedCG,
                             JSContext context, JSRegExpReplaceNode parent);
 
             @Specialization(guards = {"getCompiledRegex(rx) == tRegexCompiledRegex"}, limit = "1")
@@ -1177,6 +1188,7 @@ public final class RegExpPrototypeBuiltins extends JSBuiltinsContainer.SwitchEnu
                 }
                 Object lastRegexResult = null;
                 while (lastIndex <= length) {
+                    TruffleSafepoint.poll(node);
                     Object tRegexResult = execIgnoreLastIndexNode.execute(rx, s, lastIndex);
                     if (noMatchProfile.profile(node, !TRegexResultAccessor.isMatch(tRegexResult, node, readIsMatch))) {
                         break;
@@ -1350,6 +1362,7 @@ public final class RegExpPrototypeBuiltins extends JSBuiltinsContainer.SwitchEnu
                             errorBranch.enter(node);
                             throw Errors.createRangeErrorTooManyArguments();
                         }
+                        assert replaceFunction != null;
                         Object[] arguments = JSArguments.createInitial(Undefined.instance, replaceFunction, replacerArgsCount);
                         JSArguments.setUserArguments(arguments, 0, captures);
                         JSArguments.setUserArgument(arguments, groupCount, position);
@@ -1371,6 +1384,7 @@ public final class RegExpPrototypeBuiltins extends JSBuiltinsContainer.SwitchEnu
                         if (validPositionProfile.profile(node, position >= nextSourcePosition)) {
                             parent.append(sb, s, nextSourcePosition, position);
                             int matchEnd = Math.min(position + matchLength, lengthS);
+                            assert replaceString != null;
                             ReplaceStringParser.process(context, replaceString, groupCount, hasNamedCG,
                                             new ReplaceStringConsumer(sb, s, replaceString, position, matchEnd, captures, namedCaptures),
                                             parent, node, dollarProfile);
@@ -1512,13 +1526,13 @@ public final class RegExpPrototypeBuiltins extends JSBuiltinsContainer.SwitchEnu
 
         private final TruffleStringBuilderUTF16 sb;
         private final TruffleString input;
-        private final TruffleString replaceStr;
+        private final @Nullable TruffleString replaceStr;
         private final int startPos;
         private final int endPos;
         private final Object[] captures;
         private final Object namedCaptures;
 
-        private ReplaceStringConsumer(TruffleStringBuilderUTF16 sb, TruffleString input, TruffleString replaceStr, int startPos, int endPos,
+        private ReplaceStringConsumer(TruffleStringBuilderUTF16 sb, TruffleString input, @Nullable TruffleString replaceStr, int startPos, int endPos,
                         Object[] captures, Object namedCaptures) {
             this.sb = sb;
             this.input = input;
@@ -1531,6 +1545,7 @@ public final class RegExpPrototypeBuiltins extends JSBuiltinsContainer.SwitchEnu
 
         @Override
         public void literal(JSRegExpReplaceNode node, int start, int end) {
+            assert replaceStr != null;
             node.append(sb, replaceStr, start, end);
         }
 
@@ -1706,6 +1721,7 @@ public final class RegExpPrototypeBuiltins extends JSBuiltinsContainer.SwitchEnu
                 JSDynamicObject result;
                 TruffleString matchStr;
                 while (true) {
+                    TruffleSafepoint.poll(this);
                     result = (JSDynamicObject) regexExecIntl(rx, s);
                     if (result == Null.instance) {
                         return n == 0 ? Null.instance : array;
@@ -1819,12 +1835,12 @@ public final class RegExpPrototypeBuiltins extends JSBuiltinsContainer.SwitchEnu
         @Child private PropertyGetNode getGlobal;
         @Child private PropertyGetNode getIgnoreCase;
         @Child private PropertyGetNode getMultiline;
-        @Child private PropertyGetNode getDotAll;
+        @Child private @Nullable PropertyGetNode getDotAll;
         @Child private PropertyGetNode getUnicode;
         @Child private PropertyGetNode getSticky;
-        @Child private PropertyGetNode getHasIndices;
-        @Child private PropertyGetNode getUnicodeSets;
-        @Child private JSToBooleanNode toBoolean;
+        @Child private @Nullable PropertyGetNode getHasIndices;
+        @Child private @Nullable PropertyGetNode getUnicodeSets;
+        @Child private @Nullable JSToBooleanNode toBoolean;
 
         public RegExpFlagsGetterNode(JSContext context, JSBuiltin builtin) {
             super(context, builtin);

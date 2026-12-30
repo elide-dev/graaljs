@@ -40,9 +40,13 @@
  */
 package com.oracle.truffle.js.builtins;
 
+import org.jspecify.annotations.Nullable;
+
+import com.oracle.truffle.api.dsl.Bind;
 import com.oracle.truffle.api.dsl.Cached;
 import com.oracle.truffle.api.dsl.Specialization;
 import com.oracle.truffle.api.frame.VirtualFrame;
+import com.oracle.truffle.api.nodes.Node;
 import com.oracle.truffle.api.profiles.InlinedBranchProfile;
 import com.oracle.truffle.js.builtins.ErrorFunctionBuiltinsFactory.ErrorCaptureStackTraceNodeGen;
 import com.oracle.truffle.js.builtins.ErrorFunctionBuiltinsFactory.ErrorIsErrorNodeGen;
@@ -105,7 +109,7 @@ public final class ErrorFunctionBuiltins extends JSBuiltinsContainer.SwitchEnum<
     }
 
     @Override
-    protected Object createNode(JSContext context, JSBuiltin builtin, boolean construct, boolean newTarget, ErrorFunction builtinEnum) {
+    protected @Nullable Object createNode(JSContext context, JSBuiltin builtin, boolean construct, boolean newTarget, ErrorFunction builtinEnum) {
         switch (builtinEnum) {
             case captureStackTrace:
                 return ErrorCaptureStackTraceNodeGen.create(context, builtin, args().fixedArgs(2).createArgumentNodes(context));
@@ -127,14 +131,15 @@ public final class ErrorFunctionBuiltins extends JSBuiltinsContainer.SwitchEnum<
 
         @Specialization
         protected Object captureStackTrace(VirtualFrame frame, Object object, Object skipUpTo,
-                        @Cached InlinedBranchProfile errorProfile) {
+                        @Cached InlinedBranchProfile errorProfile,
+                        @Bind Node profileTarget) {
             if (!JSRuntime.isObject(object)) {
-                errorProfile.enter(this);
+                errorProfile.enter(profileTarget);
                 throw Errors.createTypeError("invalid_argument");
             }
             JSObject obj = (JSObject) object;
             if (!JSObject.isExtensible(obj)) {
-                errorProfile.enter(this);
+                errorProfile.enter(profileTarget);
                 throw Errors.createTypeError("Cannot define property:stack, object is not extensible.");
             }
             int stackTraceLimit = stackTraceLimitNode.executeInt();

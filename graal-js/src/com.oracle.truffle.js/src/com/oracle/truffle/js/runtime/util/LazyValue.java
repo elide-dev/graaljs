@@ -43,11 +43,13 @@ package com.oracle.truffle.js.runtime.util;
 import java.util.concurrent.atomic.AtomicReference;
 import java.util.function.Supplier;
 
+import org.jspecify.annotations.Nullable;
+
 import com.oracle.truffle.api.CompilerDirectives.TruffleBoundary;
 
 public final class LazyValue<T> implements Supplier<T> {
     private final Supplier<T> supplier;
-    private final AtomicReference<T> ref;
+    private final AtomicReference<@Nullable T> ref;
 
     public LazyValue(Supplier<T> supplier) {
         this.supplier = supplier;
@@ -68,6 +70,7 @@ public final class LazyValue<T> implements Supplier<T> {
         T value = supplier.get();
         if (!ref.compareAndSet(null, value)) {
             value = ref.get();
+            assert value != null;
         }
         return value;
     }

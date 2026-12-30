@@ -43,6 +43,8 @@ package com.oracle.js.parser.ir;
 
 import java.util.List;
 
+import org.jspecify.annotations.Nullable;
+
 import com.oracle.js.parser.ir.visitor.NodeVisitor;
 import com.oracle.js.parser.ir.visitor.TranslatorNodeVisitor;
 
@@ -52,7 +54,7 @@ import com.oracle.js.parser.ir.visitor.TranslatorNodeVisitor;
  */
 public final class CaseNode extends Node implements Terminal {
     /** Test expression. */
-    private final Expression test;
+    private final @Nullable Expression test;
 
     /** Statements. */
     protected final List<Statement> statements;
@@ -67,7 +69,7 @@ public final class CaseNode extends Node implements Terminal {
      * @param test case test node, can be any node in JavaScript
      * @param statements case body statements
      */
-    public CaseNode(final long token, final int finish, final Expression test, List<Statement> statements) {
+    public CaseNode(final long token, final int finish, final @Nullable Expression test, List<Statement> statements) {
         super(token, finish);
 
         this.test = test;
@@ -75,7 +77,7 @@ public final class CaseNode extends Node implements Terminal {
         this.terminal = isTerminal(statements);
     }
 
-    CaseNode(final CaseNode caseNode, final int finish, final Expression test, final List<Statement> statements) {
+    CaseNode(final CaseNode caseNode, final int finish, final @Nullable Expression test, final List<Statement> statements) {
         super(caseNode, finish);
 
         this.test = test;
@@ -138,7 +140,7 @@ public final class CaseNode extends Node implements Terminal {
      *
      * @return the test
      */
-    public Expression getTest() {
+    public @Nullable Expression getTest() {
         return test;
     }
 
@@ -148,7 +150,7 @@ public final class CaseNode extends Node implements Terminal {
      * @param test new test expression
      * @return new or same CaseNode
      */
-    public CaseNode setTest(final Expression test) {
+    public CaseNode setTest(final @Nullable Expression test) {
         if (this.test == test) {
             return this;
         }

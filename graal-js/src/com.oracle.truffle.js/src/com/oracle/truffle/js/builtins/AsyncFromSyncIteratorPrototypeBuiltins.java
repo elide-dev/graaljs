@@ -40,7 +40,10 @@
  */
 package com.oracle.truffle.js.builtins;
 
+import org.jspecify.annotations.Nullable;
+
 import com.oracle.truffle.api.CompilerDirectives;
+import com.oracle.truffle.api.dsl.Bind;
 import com.oracle.truffle.api.dsl.Cached;
 import com.oracle.truffle.api.dsl.Fallback;
 import com.oracle.truffle.api.dsl.GenerateCached;
@@ -48,6 +51,7 @@ import com.oracle.truffle.api.dsl.ImportStatic;
 import com.oracle.truffle.api.dsl.Specialization;
 import com.oracle.truffle.api.exception.AbstractTruffleException;
 import com.oracle.truffle.api.frame.VirtualFrame;
+import com.oracle.truffle.api.nodes.Node;
 import com.oracle.truffle.api.nodes.UnexpectedResultException;
 import com.oracle.truffle.api.object.HiddenKey;
 import com.oracle.truffle.api.profiles.InlinedConditionProfile;
@@ -123,7 +127,7 @@ public final class AsyncFromSyncIteratorPrototypeBuiltins extends JSBuiltinsCont
     }
 
     @Override
-    protected Object createNode(JSContext context, JSBuiltin builtin, boolean construct, boolean newTarget, GeneratorPrototype builtinEnum) {
+    protected @Nullable Object createNode(JSContext context, JSBuiltin builtin, boolean construct, boolean newTarget, GeneratorPrototype builtinEnum) {
         assert context.getEcmaScriptVersion() >= JSConfig.ECMAScript2017;
         switch (builtinEnum) {
             case next:
@@ -155,7 +159,7 @@ public final class AsyncFromSyncIteratorPrototypeBuiltins extends JSBuiltinsCont
 
         @Child private PropertySetNode setDoneNode;
         @Child private PropertySetNode setSyncIteratorRecordNode;
-        @Child private TryCatchNode.GetErrorObjectNode getErrorObjectNode;
+        @Child private TryCatchNode.@Nullable GetErrorObjectNode getErrorObjectNode;
 
         AsyncFromSyncBaseNode(JSContext context, JSBuiltin builtin) {
             super(context, builtin);
@@ -310,12 +314,13 @@ public final class AsyncFromSyncIteratorPrototypeBuiltins extends JSBuiltinsCont
 
         @Specialization
         protected Object next(VirtualFrame frame, JSAsyncFromSyncIteratorObject thisObj, Object value,
-                        @Cached InlinedConditionProfile valuePresenceProfile) {
+                        @Cached InlinedConditionProfile valuePresenceProfile,
+                        @Bind Node profileTarget) {
             PromiseCapabilityRecord promiseCapability = createPromiseCapability();
             Object nextResult;
             IteratorRecord syncIteratorRecord = thisObj.getSyncIteratorRecord();
             try {
-                if (valuePresenceProfile.profile(this, JSArguments.getUserArgumentCount(frame.getArguments()) == 0)) {
+                if (valuePresenceProfile.profile(profileTarget, JSArguments.getUserArgumentCount(frame.getArguments()) == 0)) {
                     nextResult = iteratorNextNode.execute(syncIteratorRecord);
                 } else {
                     nextResult = iteratorNextNode.execute(syncIteratorRecord, value);
@@ -347,7 +352,8 @@ public final class AsyncFromSyncIteratorPrototypeBuiltins extends JSBuiltinsCont
         @Specialization
         protected final Object doMethod(VirtualFrame frame, JSAsyncFromSyncIteratorObject thisObj, Object value,
                         @Cached InlinedConditionProfile valuePresenceProfile,
-                        @Cached IsObjectNode isObjectNode) {
+                        @Cached IsObjectNode isObjectNode,
+                        @Bind Node profileTarget) {
             PromiseCapabilityRecord promiseCapability = createPromiseCapability();
             IteratorRecord syncIteratorRecord = thisObj.getSyncIteratorRecord();
             Object syncIterator = syncIteratorRecord.getIterator();
@@ -357,7 +363,7 @@ public final class AsyncFromSyncIteratorPrototypeBuiltins extends JSBuiltinsCont
                 if (method == Undefined.instance) {
                     return processUndefinedMethod(promiseCapability, value, syncIteratorRecord);
                 }
-                if (valuePresenceProfile.profile(this, JSArguments.getUserArgumentCount(frame.getArguments()) == 0)) {
+                if (valuePresenceProfile.profile(profileTarget, JSArguments.getUserArgumentCount(frame.getArguments()) == 0)) {
                     returnResult = executeReturnMethod.executeCall(JSArguments.create(syncIterator, method));
                 } else {
                     returnResult = executeReturnMethod.executeCall(JSArguments.create(syncIterator, method, value));

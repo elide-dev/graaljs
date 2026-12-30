@@ -42,6 +42,8 @@ package com.oracle.truffle.js.nodes.control;
 
 import java.util.Set;
 
+import org.jspecify.annotations.Nullable;
+
 import com.oracle.truffle.api.frame.VirtualFrame;
 import com.oracle.truffle.api.instrumentation.Tag;
 import com.oracle.truffle.api.nodes.Node;
@@ -73,7 +75,7 @@ public final class GeneratorWrapperNode extends JavaScriptNode implements Repeat
     }
 
     @Override
-    public Object getNodeObject() {
+    public @Nullable Object getNodeObject() {
         Node child = childNode instanceof WrapperNode ? ((WrapperNode) childNode).getDelegateNode() : childNode;
         if (child instanceof JavaScriptNode) {
             return ((JavaScriptNode) child).getNodeObject();

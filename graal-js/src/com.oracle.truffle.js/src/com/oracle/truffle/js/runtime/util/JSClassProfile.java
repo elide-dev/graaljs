@@ -40,6 +40,8 @@
  */
 package com.oracle.truffle.js.runtime.util;
 
+import org.jspecify.annotations.Nullable;
+
 import com.oracle.truffle.api.CompilerAsserts;
 import com.oracle.truffle.api.CompilerDirectives;
 import com.oracle.truffle.api.CompilerDirectives.CompilationFinal;
@@ -72,7 +74,7 @@ public abstract class JSClassProfile extends NodeCloneable {
     }
 
     private static final class Cached extends JSClassProfile {
-        @CompilationFinal private JSClass expectedJSClass;
+        @CompilationFinal private @Nullable JSClass expectedJSClass;
         @CompilationFinal private boolean polymorphicJSClass;
 
         @Override

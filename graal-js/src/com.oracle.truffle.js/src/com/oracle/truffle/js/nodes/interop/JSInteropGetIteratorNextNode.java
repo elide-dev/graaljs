@@ -40,11 +40,15 @@
  */
 package com.oracle.truffle.js.nodes.interop;
 
+import org.jspecify.annotations.Nullable;
+
+import com.oracle.truffle.api.dsl.Bind;
 import com.oracle.truffle.api.dsl.Cached;
 import com.oracle.truffle.api.dsl.GenerateUncached;
 import com.oracle.truffle.api.dsl.ImportStatic;
 import com.oracle.truffle.api.dsl.Specialization;
 import com.oracle.truffle.api.interop.StopIterationException;
+import com.oracle.truffle.api.nodes.Node;
 import com.oracle.truffle.api.profiles.InlinedBranchProfile;
 import com.oracle.truffle.js.lang.JavaScriptLanguage;
 import com.oracle.truffle.js.nodes.access.IsObjectNode;
@@ -76,7 +80,7 @@ public abstract class JSInteropGetIteratorNextNode extends JSInteropCallNode {
         return execute(iterator, language, null);
     }
 
-    protected abstract Object execute(IteratorRecord iterator, JavaScriptLanguage language, Object stopValue) throws StopIterationException;
+    protected abstract Object execute(IteratorRecord iterator, JavaScriptLanguage language, @Nullable Object stopValue) throws StopIterationException;
 
     @Specialization
     Object doDefault(IteratorRecord iterator, @SuppressWarnings("unused") JavaScriptLanguage language, Object stopValue,
@@ -85,7 +89,8 @@ public abstract class JSInteropGetIteratorNextNode extends JSInteropCallNode {
                     @Cached IteratorCompleteNode iteratorCompleteNode,
                     @Cached IteratorValueNode iteratorValueNode,
                     @Cached ExportValueNode exportValueNode,
-                    @Cached InlinedBranchProfile exceptionBranch) throws StopIterationException {
+                    @Cached InlinedBranchProfile exceptionBranch,
+                    @Bind Node profileTarget) throws StopIterationException {
         Object iterResult = callNode.executeCall(JSArguments.createZeroArg(iterator.getIterator(), iterator.getNextMethod()));
         if (isObjectNode.executeBoolean(iterResult)) {
             if (iteratorCompleteNode.execute(iterResult)) {
@@ -99,7 +104,7 @@ public abstract class JSInteropGetIteratorNextNode extends JSInteropCallNode {
                 return exportValueNode.execute(value);
             }
         }
-        exceptionBranch.enter(this);
+        exceptionBranch.enter(profileTarget);
         throw Errors.createTypeErrorIteratorResultNotObject(iterResult, null);
     }
 

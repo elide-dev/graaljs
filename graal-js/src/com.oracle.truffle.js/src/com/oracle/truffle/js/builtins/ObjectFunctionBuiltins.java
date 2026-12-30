@@ -44,6 +44,8 @@ import java.util.ArrayList;
 import java.util.List;
 import java.util.Map;
 
+import org.jspecify.annotations.Nullable;
+
 import com.oracle.truffle.api.CompilerDirectives;
 import com.oracle.truffle.api.CompilerDirectives.TruffleBoundary;
 import com.oracle.truffle.api.HostCompilerDirectives.InliningCutoff;
@@ -226,7 +228,7 @@ public final class ObjectFunctionBuiltins extends JSBuiltinsContainer.SwitchEnum
     }
 
     @Override
-    protected Object createNode(JSContext context, JSBuiltin builtin, boolean construct, boolean newTarget, ObjectFunction builtinEnum) {
+    protected @Nullable Object createNode(JSContext context, JSBuiltin builtin, boolean construct, boolean newTarget, ObjectFunction builtinEnum) {
         switch (builtinEnum) {
             case create:
                 return ObjectCreateNodeGen.create(context, builtin, args().fixedArgs(2).createArgumentNodes(context));
@@ -300,7 +302,7 @@ public final class ObjectFunctionBuiltins extends JSBuiltinsContainer.SwitchEnum
         }
 
         @Override
-        protected Object createNode(JSContext context, JSBuiltin builtin, boolean construct, boolean newTarget, ObjectNashornCompat builtinEnum) {
+        protected @Nullable Object createNode(JSContext context, JSBuiltin builtin, boolean construct, boolean newTarget, ObjectNashornCompat builtinEnum) {
             switch (builtinEnum) {
                 case bindProperties:
                     return ObjectFunctionBuiltinsFactory.ObjectBindPropertiesNodeGen.create(context, builtin, args().fixedArgs(2).createArgumentNodes(context));
@@ -309,8 +311,9 @@ public final class ObjectFunctionBuiltins extends JSBuiltinsContainer.SwitchEnum
         }
     }
 
+    @ImportStatic(JSConfig.class)
     public abstract static class ObjectGetPrototypeOfNode extends ObjectOperation {
-        @Child private ForeignObjectPrototypeNode foreignObjectPrototypeNode;
+        @Child private @Nullable ForeignObjectPrototypeNode foreignObjectPrototypeNode;
 
         public ObjectGetPrototypeOfNode(JSContext context, JSBuiltin builtin) {
             super(context, builtin);
@@ -324,7 +327,9 @@ public final class ObjectFunctionBuiltins extends JSBuiltinsContainer.SwitchEnum
 
         @Specialization(guards = "!isJSObject(object)")
         protected JSDynamicObject getPrototypeOfNonObject(Object object,
-                        @Cached InlinedConditionProfile isForeignProfile) {
+                        @CachedLibrary(limit = "InteropLibraryLimit") InteropLibrary interop,
+                        @Cached InlinedConditionProfile isForeignProfile,
+                        @Bind Node profileTarget) {
             if (getContext().getEcmaScriptVersion() < 6) {
                 if (JSRuntime.isJSPrimitive(object)) {
                     throw Errors.createTypeErrorNotAnObject(object);
@@ -332,8 +337,8 @@ public final class ObjectFunctionBuiltins extends JSBuiltinsContainer.SwitchEnum
                     return Null.instance;
                 }
             } else {
-                if (isForeignProfile.profile(this, JSRuntime.isForeignObject(object))) {
-                    if (InteropLibrary.getUncached(object).isNull(object)) {
+                if (isForeignProfile.profile(profileTarget, JSRuntime.isForeignObject(object))) {
+                    if (interop.isNull(object)) {
                         throw Errors.createTypeErrorNotAnObject(object);
                     }
                     if (getContext().getLanguageOptions().hasForeignObjectPrototype()) {
@@ -544,12 +549,13 @@ public final class ObjectFunctionBuiltins extends JSBuiltinsContainer.SwitchEnum
         @Specialization(guards = {"isForeignObject(thisObj)", "!symbols"})
         protected JSDynamicObject getForeignObjectNames(Object thisObj,
                         @Cached("createKeys(getContext())") EnumerableOwnPropertyNamesNode enumerableOwnPropertyNamesNode,
-                        @Cached InlinedConditionProfile hasElements) {
+                        @Cached InlinedConditionProfile hasElements,
+                        @Bind Node profileTarget) {
             UnmodifiableArrayList<? extends Object> keyList = enumerableOwnPropertyNamesNode.execute(thisObj);
             int len = keyList.size();
             JSRealm realm = getRealm();
-            if (hasElements.profile(this, len > 0)) {
-                assert keyList.stream().allMatch(Strings::isTString);
+            if (hasElements.profile(profileTarget, len > 0)) {
+                assert allStringKeys(keyList);
                 return JSArray.createConstant(getContext(), realm, keyList.toArray());
             }
             return JSArray.createEmptyChecked(getContext(), realm, 0);
@@ -558,8 +564,8 @@ public final class ObjectFunctionBuiltins extends JSBuiltinsContainer.SwitchEnum
 
     protected abstract static class ObjectDefineOperation extends ObjectOperation {
 
-        @Child private JSGetOwnPropertyNode getOwnPropertyNode;
-        @Child private ToPropertyDescriptorNode toPropertyDescriptorNode;
+        @Child private @Nullable JSGetOwnPropertyNode getOwnPropertyNode;
+        @Child private @Nullable ToPropertyDescriptorNode toPropertyDescriptorNode;
 
         public ObjectDefineOperation(JSContext context, JSBuiltin builtin) {
             super(context, builtin);
@@ -602,7 +608,7 @@ public final class ObjectFunctionBuiltins extends JSBuiltinsContainer.SwitchEnum
             super(context, builtin);
         }
 
-        @Child private CreateObjectNode.CreateObjectWithPrototypeNode objectCreateNode;
+        @Child private CreateObjectNode.@Nullable CreateObjectWithPrototypeNode objectCreateNode;
 
         @Specialization(guards = "isJSNull(prototype)")
         protected JSObject createPrototypeNull(@SuppressWarnings("unused") Object prototype, Object properties,
@@ -852,7 +858,9 @@ public final class ObjectFunctionBuiltins extends JSBuiltinsContainer.SwitchEnum
 
     @ImportStatic(JSConfig.class)
     public abstract static class ObjectKeysNode extends ObjectOperation {
-        @Child private EnumerableOwnPropertyNamesNode enumerableOwnPropertyNamesNode;
+        @Child private @Nullable EnumerableOwnPropertyNamesNode enumerableOwnPropertyNamesNode;
+        // The ordinary and foreign specializations share this enumeration helper.
+        @SuppressWarnings("TruffleLegacyProfile")
         private final ConditionProfile hasElements = ConditionProfile.create();
 
         public ObjectKeysNode(JSContext context, JSBuiltin builtin) {
@@ -871,7 +879,7 @@ public final class ObjectFunctionBuiltins extends JSBuiltinsContainer.SwitchEnum
             int len = keyList.size();
             JSRealm realm = getRealm();
             if (hasElements.profile(len > 0)) {
-                assert keyList.stream().allMatch(Strings::isTString);
+                assert allStringKeys(keyList);
                 return JSArray.createConstant(getContext(), realm, keyList.toArray());
             }
             return JSArray.createEmptyChecked(getContext(), realm, 0);
@@ -890,7 +898,7 @@ public final class ObjectFunctionBuiltins extends JSBuiltinsContainer.SwitchEnum
         }
 
         @TruffleBoundary
-        static Object[] keyArray(Shape shape) {
+        static Object @Nullable [] keyArray(Shape shape) {
             // Shape identity already implies the dynamic type. Check it only on cache fill.
             if (!JSConfig.FastOwnKeys || shape.getDynamicType() != JSOrdinary.INSTANCE) {
                 return null;
@@ -958,9 +966,10 @@ public final class ObjectFunctionBuiltins extends JSBuiltinsContainer.SwitchEnum
         @Specialization(guards = {"isValidPrototype(newProto)"})
         final Object setPrototypeOfJSObject(JSObject object, JSDynamicObject newProto,
                         @Cached @Shared InlinedBranchProfile errorBranch,
-                        @Cached JSClassProfile classProfile) {
+                        @Cached JSClassProfile classProfile,
+                        @Bind Node profileTarget) {
             if (!JSObject.setPrototype(object, newProto, classProfile)) {
-                errorBranch.enter(this);
+                errorBranch.enter(profileTarget);
                 throw Errors.createTypeError("setPrototype failed");
             }
             return object;
@@ -979,9 +988,10 @@ public final class ObjectFunctionBuiltins extends JSBuiltinsContainer.SwitchEnum
 
         @Specialization(guards = {"!isJSObject(object)", "!isNullOrUndefined(object)", "!isForeignObject(object)"})
         final Object setPrototypeOfValue(Object object, Object newProto,
-                        @Cached @Shared InlinedBranchProfile errorBranch) {
+                        @Cached @Shared InlinedBranchProfile errorBranch,
+                        @Bind Node profileTarget) {
             if (!JSGuards.isValidPrototype(newProto)) {
-                errorBranch.enter(this);
+                errorBranch.enter(profileTarget);
                 throw Errors.createTypeErrorInvalidPrototype(newProto);
             }
             // If Type(O) is not Object, return O.
@@ -1136,7 +1146,9 @@ public final class ObjectFunctionBuiltins extends JSBuiltinsContainer.SwitchEnum
     public abstract static class ObjectValuesOrEntriesNode extends ObjectOperation {
         protected final boolean entries;
 
-        @Child private EnumerableOwnPropertyNamesNode enumerableOwnPropertyNamesNode;
+        @Child private @Nullable EnumerableOwnPropertyNamesNode enumerableOwnPropertyNamesNode;
+        // The ordinary and foreign specializations share this enumeration helper.
+        @SuppressWarnings("TruffleLegacyProfile")
         private final ConditionProfile hasElements = ConditionProfile.create();
 
         public ObjectValuesOrEntriesNode(JSContext context, JSBuiltin builtin, boolean entries) {
@@ -1152,7 +1164,7 @@ public final class ObjectFunctionBuiltins extends JSBuiltinsContainer.SwitchEnum
         }
 
         @TruffleBoundary
-        static PropertyGetter[] valueGetters(Shape shape) {
+        static PropertyGetter @Nullable [] valueGetters(Shape shape) {
             if (!JSConfig.FastOwnKeys || shape.getDynamicType() != JSOrdinary.INSTANCE || shape.getPropertyCount() > 8) {
                 return null;
             }
@@ -1172,6 +1184,8 @@ public final class ObjectFunctionBuiltins extends JSBuiltinsContainer.SwitchEnum
 
         @ExplodeLoop
         @Specialization(guards = {"!entries", "obj.getShape() == shape", "getters != null"}, limit = "3")
+        // The exploded loop reads a constant array of PropertyGetter handles.
+        @SuppressWarnings("TruffleChildrenLoop")
         protected JSDynamicObject valuesOrdinary(JSObject obj,
                         @Cached("obj.getShape()") Shape shape,
                         @Cached(value = "valueGetters(shape)", dimensions = 1) PropertyGetter[] getters) {
@@ -1240,13 +1254,15 @@ public final class ObjectFunctionBuiltins extends JSBuiltinsContainer.SwitchEnum
                         @Cached JSToPropertyKeyNode toPropertyKeyNode,
                         @Cached("create(getContext())") ReadElementNode readElementNode,
                         @Cached("create(getContext())") IteratorCloseNode iteratorCloseNode,
-                        @Cached InlinedBranchProfile errorBranch) {
+                        @Cached InlinedBranchProfile errorBranch,
+                        @Bind Node profileTarget) {
             requireObjectCoercibleNode.executeVoid(iterable);
             JSObject target = JSOrdinary.create(getContext(), getRealm());
 
             // AddEntriesFromIterable
-            IteratorRecord iteratorRecord = getIteratorNode.execute(this, iterable);
+            IteratorRecord iteratorRecord = getIteratorNode.execute(profileTarget, iterable);
             while (true) {
+                TruffleSafepoint.poll(this);
                 Object next = iteratorStepNode.execute(iteratorRecord);
                 if (next == Boolean.FALSE) {
                     return target;
@@ -1254,7 +1270,7 @@ public final class ObjectFunctionBuiltins extends JSBuiltinsContainer.SwitchEnum
                 Object nextItem = iteratorValueNode.execute(next);
                 try {
                     if (!isObjectNode.executeBoolean(nextItem)) {
-                        errorBranch.enter(this);
+                        errorBranch.enter(profileTarget);
                         throw Errors.createTypeErrorIteratorResultNotObject(nextItem, this);
                     }
                     Object k = readElementNode.executeWithTargetAndIndex(nextItem, 0);
@@ -1263,7 +1279,7 @@ public final class ObjectFunctionBuiltins extends JSBuiltinsContainer.SwitchEnum
                     Object propertyKey = toPropertyKeyNode.execute(k);
                     JSRuntime.createDataPropertyOrThrow(target, propertyKey, v);
                 } catch (AbstractTruffleException ex) {
-                    errorBranch.enter(this);
+                    errorBranch.enter(profileTarget);
                     iteratorCloseNode.executeAbrupt(iteratorRecord);
                     throw ex;
                 }
@@ -1274,7 +1290,7 @@ public final class ObjectFunctionBuiltins extends JSBuiltinsContainer.SwitchEnum
 
     @ImportStatic({JSConfig.class})
     public abstract static class ObjectBindPropertiesNode extends ObjectOperation {
-        @Child private EnumerableOwnPropertyNamesNode enumerableOwnPropertyNamesNode;
+        @Child private @Nullable EnumerableOwnPropertyNamesNode enumerableOwnPropertyNamesNode;
         private final JSClassProfile sourceProfile = JSClassProfile.create();
         private final JSClassProfile targetProfile = JSClassProfile.create();
 
@@ -1301,6 +1317,9 @@ public final class ObjectFunctionBuiltins extends JSBuiltinsContainer.SwitchEnum
                         throw Errors.createTypeErrorNotExtensible(target, key);
                     }
                     PropertyDescriptor desc = JSObject.getOwnProperty(sourceObject, key, sourceProfile);
+                    if (desc == null) {
+                        continue;
+                    }
                     if (desc.isAccessorDescriptor()) {
                         JSObject.defineOwnProperty(target, key, desc);
                     } else {
@@ -1470,10 +1489,10 @@ public final class ObjectFunctionBuiltins extends JSBuiltinsContainer.SwitchEnum
 
         static final class ForeignBoundBeanProperty extends PropertyProxy {
             private final Object source;
-            private final String getKey;
-            private final String setKey;
+            private final @Nullable String getKey;
+            private final @Nullable String setKey;
 
-            ForeignBoundBeanProperty(Object source, String getKey, String setKey) {
+            ForeignBoundBeanProperty(Object source, @Nullable String getKey, @Nullable String setKey) {
                 assert getKey != null || setKey != null;
                 this.source = source;
                 this.getKey = getKey;
@@ -1559,4 +1578,9 @@ public final class ObjectFunctionBuiltins extends JSBuiltinsContainer.SwitchEnum
 
     }
 
+
+    @TruffleBoundary
+    private static boolean allStringKeys(List<?> keys) {
+        return keys.stream().allMatch(Strings::isTString);
+    }
 }

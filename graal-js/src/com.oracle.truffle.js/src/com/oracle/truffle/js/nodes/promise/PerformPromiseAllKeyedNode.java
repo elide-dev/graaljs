@@ -42,6 +42,8 @@ package com.oracle.truffle.js.nodes.promise;
 
 import java.util.List;
 
+import org.jspecify.annotations.Nullable;
+
 import com.oracle.truffle.api.TruffleStackTraceElement;
 import com.oracle.truffle.api.dsl.NeverDefault;
 import com.oracle.truffle.api.frame.VirtualFrame;
@@ -220,9 +222,9 @@ public final class PerformPromiseAllKeyedNode extends JavaScriptBaseNode {
         @Child private JavaScriptNode valueNode;
         @Child private PropertyGetNode getArgsNode;
         @Child private JSFunctionCallNode callResolveNode;
-        @Child private CreateObjectNode createObjectNode;
-        @Child private CreateDataPropertyNode createStatusNode;
-        @Child private CreateDataPropertyNode createResultNode;
+        @Child private @Nullable CreateObjectNode createObjectNode;
+        @Child private @Nullable CreateDataPropertyNode createStatusNode;
+        @Child private @Nullable CreateDataPropertyNode createResultNode;
 
         PromiseAllKeyedElementRootNode(JSContext context, boolean settled, boolean fulfilled) {
             super(context.getLanguage());
@@ -256,6 +258,7 @@ public final class PerformPromiseAllKeyedNode extends JavaScriptBaseNode {
         }
 
         private JSObject createSettledResultObject(Object value) {
+            assert createObjectNode != null && createStatusNode != null && createResultNode != null;
             JSObject settledResult = createObjectNode.execute(getRealm());
             createStatusNode.executeVoid(settledResult, fulfilled ? Strings.FULFILLED : Strings.REJECTED);
             createResultNode.executeVoid(settledResult, value);

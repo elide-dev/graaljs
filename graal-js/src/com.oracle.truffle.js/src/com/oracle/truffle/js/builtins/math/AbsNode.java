@@ -40,8 +40,10 @@
  */
 package com.oracle.truffle.js.builtins.math;
 
+import com.oracle.truffle.api.dsl.Bind;
 import com.oracle.truffle.api.dsl.Cached;
 import com.oracle.truffle.api.dsl.Specialization;
+import com.oracle.truffle.api.nodes.Node;
 import com.oracle.truffle.api.profiles.InlinedConditionProfile;
 import com.oracle.truffle.js.nodes.function.JSBuiltin;
 import com.oracle.truffle.js.runtime.JSContext;
@@ -54,8 +56,9 @@ public abstract class AbsNode extends MathOperation {
 
     @Specialization(rewriteOn = ArithmeticException.class)
     protected final int absInt(int a,
-                    @Cached InlinedConditionProfile negative) throws ArithmeticException {
-        return negative.profile(this, a < 0) ? Math.subtractExact(0, a) : a;
+                    @Cached InlinedConditionProfile negative,
+                    @Bind Node profileTarget) throws ArithmeticException {
+        return negative.profile(profileTarget, a < 0) ? Math.subtractExact(0, a) : a;
     }
 
     @Specialization

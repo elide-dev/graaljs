@@ -44,6 +44,8 @@ package com.oracle.truffle.js.parser.internal.ir.debug;
 import java.util.ArrayList;
 import java.util.List;
 
+import org.jspecify.annotations.Nullable;
+
 import com.oracle.js.parser.ErrorManager;
 import com.oracle.js.parser.Lexer.RegexToken;
 import com.oracle.js.parser.Parser;
@@ -109,6 +111,7 @@ public final class JSONWriter extends NodeVisitor<LexicalContext> {
         final Parser parser = new Parser(env, Source.sourceFor(name, code), new ErrorManager.ThrowErrorManager(), env.isStrict());
         final JSONWriter jsonWriter = new JSONWriter(includeLoc);
         final FunctionNode functionNode = parser.parse(); // symbol name is ":program", default
+        assert functionNode != null;
         functionNode.accept(jsonWriter);
         return jsonWriter.getString();
     }
@@ -140,7 +143,7 @@ public final class JSONWriter extends NodeVisitor<LexicalContext> {
     @Override
     protected Node leaveDefault(final Node node) {
         objectEnd();
-        return null;
+        return node;
     }
 
     @Override
@@ -432,7 +435,7 @@ public final class JSONWriter extends NodeVisitor<LexicalContext> {
         comma();
 
         property("id");
-        if (functionNode.isAnonymous() || functionNode.isGetter() || functionNode.isSetter()) {
+        if (functionNode.getIdent() == null || functionNode.isAnonymous() || functionNode.isGetter() || functionNode.isSetter()) {
             nullValue();
         } else {
             functionNode.getIdent().accept(this);
@@ -469,7 +472,7 @@ public final class JSONWriter extends NodeVisitor<LexicalContext> {
         comma();
 
         property("id");
-        if (classNode.isAnonymous()) {
+        if (classNode.isAnonymous() || classNode.getIdent() == null) {
             nullValue();
         } else {
             classNode.getIdent().accept(this);
@@ -484,7 +487,7 @@ public final class JSONWriter extends NodeVisitor<LexicalContext> {
         }
 
         ClassElement constructor = classNode.getConstructor();
-        if (constructor != null) {
+        if (constructor != null && constructor.getValue() != null) {
             property("constructor");
             constructor.getValue().accept(this);
             comma();
@@ -648,7 +651,7 @@ public final class JSONWriter extends NodeVisitor<LexicalContext> {
 
     @Override
     public boolean enterPropertyNode(final PropertyNode propertyNode) {
-        final Node key = propertyNode.getKey();
+        final Node key = propertyNode.requireKey();
         final Node getter = propertyNode.getGetter();
         final Node setter = propertyNode.getSetter();
 
@@ -1014,7 +1017,7 @@ public final class JSONWriter extends NodeVisitor<LexicalContext> {
         return buf.toString();
     }
 
-    private void property(final String key, final String value, final boolean escape) {
+    private void property(final String key, final @Nullable String value, final boolean escape) {
         buf.append('"');
         buf.append(key);
         buf.append("\":");
@@ -1029,7 +1032,7 @@ public final class JSONWriter extends NodeVisitor<LexicalContext> {
         }
     }
 
-    private void property(final String key, final String value) {
+    private void property(final String key, final @Nullable String value) {
         property(key, value, true);
     }
 
@@ -1063,7 +1066,7 @@ public final class JSONWriter extends NodeVisitor<LexicalContext> {
         buf.append('}');
     }
 
-    private void array(final String name, final List<? extends Node> nodes) {
+    private void array(final String name, final List<? extends @Nullable Node> nodes) {
         // The size, idx comparison is just to avoid trailing comma..
         final int size = nodes.size();
         int idx = 0;
@@ -1107,7 +1110,7 @@ public final class JSONWriter extends NodeVisitor<LexicalContext> {
             objectStart("loc");
 
             // source name
-            final Source src = lc.getCurrentFunction().getSource();
+            final Source src = lc.requireCurrentFunction().getSource();
             property("source", src.getName());
             comma();
 

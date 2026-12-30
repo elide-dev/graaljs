@@ -30,7 +30,7 @@ public final class TypeHintNode extends JSUnaryNode {
 
     @Override
     public Object execute(VirtualFrame frame) {
-        Object value = operandNode.execute(frame);
+        Object value = getRequiredOperand().execute(frame);
         if (!disabled && !matches(hint.ordinal(), value)) {
             CompilerDirectives.transferToInterpreterAndInvalidate();
             disabled = true;
@@ -55,6 +55,6 @@ public final class TypeHintNode extends JSUnaryNode {
 
     @Override
     protected JavaScriptNode copyUninitialized(Set<Class<? extends Tag>> materializedTags) {
-        return new TypeHintNode(cloneUninitialized(getOperand(), materializedTags), hint);
+        return new TypeHintNode(cloneUninitialized(getRequiredOperand(), materializedTags), hint);
     }
 }

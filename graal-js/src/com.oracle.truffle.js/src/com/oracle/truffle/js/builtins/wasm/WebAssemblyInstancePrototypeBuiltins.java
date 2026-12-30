@@ -40,6 +40,8 @@
  */
 package com.oracle.truffle.js.builtins.wasm;
 
+import org.jspecify.annotations.Nullable;
+
 import com.oracle.truffle.api.CompilerDirectives.TruffleBoundary;
 import com.oracle.truffle.api.dsl.Fallback;
 import com.oracle.truffle.api.dsl.Specialization;
@@ -87,7 +89,7 @@ public class WebAssemblyInstancePrototypeBuiltins extends JSBuiltinsContainer.Sw
     }
 
     @Override
-    protected Object createNode(JSContext context, JSBuiltin builtin, boolean construct, boolean newTarget, WebAssemblyInstancePrototype builtinEnum) {
+    protected @Nullable Object createNode(JSContext context, JSBuiltin builtin, boolean construct, boolean newTarget, WebAssemblyInstancePrototype builtinEnum) {
         switch (builtinEnum) {
             case exports:
                 return WebAssemblyInstanceGetExportsNodeGen.create(context, builtin, args().withThis().createArgumentNodes(context));

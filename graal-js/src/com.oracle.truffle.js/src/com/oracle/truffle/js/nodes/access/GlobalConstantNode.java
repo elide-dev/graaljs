@@ -42,6 +42,8 @@ package com.oracle.truffle.js.nodes.access;
 
 import java.util.Set;
 
+import org.jspecify.annotations.Nullable;
+
 import com.oracle.truffle.api.CompilerDirectives;
 import com.oracle.truffle.api.CompilerDirectives.CompilationFinal;
 import com.oracle.truffle.api.CompilerDirectives.TruffleBoundary;
@@ -160,7 +162,7 @@ public class GlobalConstantNode extends JSTargetableNode implements ReadNode {
     }
 
     static final class FileNameNode extends JSConstantNode {
-        @CompilationFinal private TruffleString filename = null;
+        @CompilationFinal private @Nullable TruffleString filename;
 
         FileNameNode() {
         }

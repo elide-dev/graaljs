@@ -251,15 +251,15 @@ public abstract class JSToUInt32Node extends JavaScriptBaseNode {
                 return JSConstantNode.createInt(doBooleanStatic(value));
             } else if (child instanceof JSConstantUndefinedNode || child instanceof JSConstantNullNode) {
                 return JSConstantNode.createInt(0);
-            } else if (child instanceof JSConstantStringNode) {
-                Object value = child.execute(null);
+            } else if (child instanceof JSConstantStringNode constant) {
+                Object value = constant.getValue();
                 return JSConstantNode.createDouble(doStringStatic((TruffleString) value));
             } else if (child instanceof JSToInt32Node.JSToInt32UnaryNode) {
                 JSToInt32Node.JSToInt32UnaryNode toInt32Child = (JSToInt32Node.JSToInt32UnaryNode) child;
                 if (toInt32Child.isBitwiseOr() && unsignedRightShift) {
                     return JSToUInt32WrapperNodeGen.create(toInt32Child, unsignedRightShift, shiftValue);
                 } else {
-                    return JSToUInt32WrapperNodeGen.create(toInt32Child.getOperand());
+                    return JSToUInt32WrapperNodeGen.create(toInt32Child.getRequiredOperand());
                 }
             }
             return JSToUInt32WrapperNodeGen.create(child, unsignedRightShift, shiftValue);
@@ -273,7 +273,7 @@ public abstract class JSToUInt32Node extends JavaScriptBaseNode {
 
         @Override
         protected JavaScriptNode copyUninitialized(Set<Class<? extends Tag>> materializedTags) {
-            return JSToUInt32WrapperNodeGen.create(cloneUninitialized(getOperand(), materializedTags), unsignedRightShift, shiftValue);
+            return JSToUInt32WrapperNodeGen.create(cloneUninitializedOptional(getOperand(), materializedTags), unsignedRightShift, shiftValue);
         }
     }
 }

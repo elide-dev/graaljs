@@ -42,6 +42,8 @@ package com.oracle.truffle.js.nodes.access;
 
 import java.util.Set;
 
+import org.jspecify.annotations.Nullable;
+
 import com.oracle.truffle.api.CompilerDirectives;
 import com.oracle.truffle.api.frame.VirtualFrame;
 import com.oracle.truffle.api.instrumentation.Tag;
@@ -56,7 +58,7 @@ import com.oracle.truffle.js.runtime.Strings;
 public class IteratorCompleteUnaryNode extends JavaScriptNode {
     @Child private PropertyGetNode getDoneNode;
     @Child private JavaScriptNode iterResultNode;
-    @Child private JSToBooleanNode toBooleanNode;
+    @Child private @Nullable JSToBooleanNode toBooleanNode;
 
     protected IteratorCompleteUnaryNode(JSContext context, JavaScriptNode iterResultNode) {
         this.iterResultNode = iterResultNode;

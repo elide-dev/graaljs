@@ -40,6 +40,8 @@
  */
 package com.oracle.truffle.js.nodes.access;
 
+import org.jspecify.annotations.Nullable;
+
 import com.oracle.truffle.api.dsl.Bind;
 import com.oracle.truffle.api.dsl.Cached;
 import com.oracle.truffle.api.dsl.Cached.Shared;
@@ -168,7 +170,7 @@ abstract class CachedSetPropertyNode extends JavaScriptBaseNode {
         return PropertySetNode.createImpl(key, false, context, strict, setOwn, JSAttributes.getDefault(), false, superProperty);
     }
 
-    static Object propertyKeyOrNull(Object key) {
+    static @Nullable Object propertyKeyOrNull(Object key) {
         return JSRuntime.isPropertyKey(key) ? key : null;
     }
 

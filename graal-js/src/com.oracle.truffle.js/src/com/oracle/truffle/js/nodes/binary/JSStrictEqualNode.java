@@ -55,7 +55,6 @@ import com.oracle.truffle.js.nodes.JavaScriptNode;
  * @see JSEqualNode
  */
 @NodeInfo(shortName = "===")
-@SuppressWarnings("truffle") // suppress many instructions due to boxing elimination warning
 @OperationProxy.Proxyable
 @GenerateCached
 public abstract class JSStrictEqualNode extends JSIdenticalNode {

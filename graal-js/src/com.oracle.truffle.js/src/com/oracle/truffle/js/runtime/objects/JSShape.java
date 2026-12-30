@@ -42,6 +42,8 @@ package com.oracle.truffle.js.runtime.objects;
 
 import java.lang.invoke.MethodHandles;
 
+import org.jspecify.annotations.Nullable;
+
 import com.oracle.truffle.api.Assumption;
 import com.oracle.truffle.api.dsl.Idempotent;
 import com.oracle.truffle.api.dsl.NeverDefault;
@@ -138,7 +140,7 @@ public final class JSShape {
     /**
      * Get empty shape for all objects inheriting from the prototype this shape is describing.
      */
-    public static Shape getProtoChildTree(JSDynamicObject prototype, JSClass jsclass) {
+    public static @Nullable Shape getProtoChildTree(JSDynamicObject prototype, JSClass jsclass) {
         JSPrototypeData prototypeData = JSObjectUtil.getPrototypeData(prototype);
         if (prototypeData != null) {
             return prototypeData.getProtoChildTree(jsclass);
@@ -260,7 +262,7 @@ public final class JSShape {
         return newBuilder(context, jsclass, null).build();
     }
 
-    public static JSSharedData makeJSSharedData(JSContext context, JSDynamicObject proto) {
+    public static JSSharedData makeJSSharedData(JSContext context, @Nullable JSDynamicObject proto) {
         return new JSSharedData(context, proto);
     }
 
@@ -277,11 +279,11 @@ public final class JSShape {
         return JSDynamicObject.class;
     }
 
-    public static Shape.Builder newBuilder(JSContext context, JSClass jsclass, JSDynamicObject proto) {
+    public static Shape.Builder newBuilder(JSContext context, JSClass jsclass, @Nullable JSDynamicObject proto) {
         return newBuilder(context, jsclass, proto, 0);
     }
 
-    public static Shape.Builder newBuilder(JSContext context, JSClass jsclass, JSDynamicObject proto, int shapeFlags) {
+    public static Shape.Builder newBuilder(JSContext context, JSClass jsclass, @Nullable JSDynamicObject proto, int shapeFlags) {
         assert !context.isMultiContext() || (proto == null || proto == Null.instance);
         return Shape.newBuilder().//
                         layout(getLayout(jsclass), LOOKUP).//

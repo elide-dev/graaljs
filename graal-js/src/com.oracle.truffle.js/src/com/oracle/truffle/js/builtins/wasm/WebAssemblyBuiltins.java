@@ -41,6 +41,7 @@
 package com.oracle.truffle.js.builtins.wasm;
 
 import org.graalvm.polyglot.io.ByteSequence;
+import org.jspecify.annotations.Nullable;
 
 import com.oracle.truffle.api.CallTarget;
 import com.oracle.truffle.api.CompilerDirectives;
@@ -133,7 +134,7 @@ public class WebAssemblyBuiltins extends JSBuiltinsContainer.SwitchEnum<WebAssem
     }
 
     @Override
-    protected Object createNode(JSContext context, JSBuiltin builtin, boolean construct, boolean newTarget, WebAssembly builtinEnum) {
+    protected @Nullable Object createNode(JSContext context, JSBuiltin builtin, boolean construct, boolean newTarget, WebAssembly builtinEnum) {
         switch (builtinEnum) {
             case compile:
                 return WebAssemblyCompileNodeGen.create(context, builtin, args().fixedArgs(2).createArgumentNodes(context));
@@ -168,7 +169,7 @@ public class WebAssemblyBuiltins extends JSBuiltinsContainer.SwitchEnum<WebAssem
 
         @Child protected NewPromiseCapabilityNode newPromiseCapability;
         @Child private JSFunctionCallNode promiseResolutionCallNode;
-        @Child private TryCatchNode.GetErrorObjectNode getErrorObjectNode;
+        @Child private TryCatchNode.@Nullable GetErrorObjectNode getErrorObjectNode;
         @Child protected WebAssemblyModuleDecodeNode moduleDecodeNode;
         protected final BranchProfile errorBranch = BranchProfile.create();
 

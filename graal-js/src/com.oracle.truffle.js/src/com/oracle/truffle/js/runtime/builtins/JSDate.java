@@ -49,6 +49,7 @@ import org.graalvm.shadowed.com.ibm.icu.text.DateFormat;
 import org.graalvm.shadowed.com.ibm.icu.util.BasicTimeZone;
 import org.graalvm.shadowed.com.ibm.icu.util.GregorianCalendar;
 import org.graalvm.shadowed.com.ibm.icu.util.TimeZone;
+import org.jspecify.annotations.Nullable;
 
 import com.oracle.truffle.api.CompilerDirectives.TruffleBoundary;
 import com.oracle.truffle.api.interop.InteropLibrary;
@@ -137,7 +138,7 @@ public final class JSDate extends JSNonProxy implements JSConstructorFactory.Def
     }
 
     @Override
-    public Shape makeInitialShape(JSContext ctx, JSDynamicObject prototype) {
+    public Shape makeInitialShape(JSContext ctx, @Nullable JSDynamicObject prototype) {
         Shape initialShape = JSObjectUtil.getProtoChildShape(prototype, INSTANCE, ctx);
         return initialShape;
     }
@@ -369,11 +370,11 @@ public final class JSDate extends JSNonProxy implements JSConstructorFactory.Def
         return t + localTZA(t, true, node);
     }
 
-    private static double utc(double t, Node node) {
+    private static double utc(double t, @Nullable Node node) {
         return t - localTZA(t, false, node);
     }
 
-    public static long localTZA(double t, boolean isUTC, Node node) {
+    public static long localTZA(double t, boolean isUTC, @Nullable Node node) {
         return localTZA(t, isUTC, JSRealm.get(node).getLocalTimeZone());
     }
 
@@ -527,7 +528,7 @@ public final class JSDate extends JSNonProxy implements JSConstructorFactory.Def
     }
 
     @TruffleBoundary
-    public static double makeDate(double y, double m, double d, double h, double min, double sec, double ms, Integer timezone) {
+    public static double makeDate(double y, double m, double d, double h, double min, double sec, double ms, @Nullable Integer timezone) {
         double day = makeDay(y, m, d);
         double time = makeTime(h, min, sec, ms);
         double date = makeDate(day, time);

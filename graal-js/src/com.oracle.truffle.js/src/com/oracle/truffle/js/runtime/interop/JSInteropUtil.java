@@ -45,6 +45,8 @@ import java.util.ArrayList;
 import java.util.List;
 import java.util.Objects;
 
+import org.jspecify.annotations.Nullable;
+
 import com.oracle.truffle.api.CompilerDirectives;
 import com.oracle.truffle.api.CompilerDirectives.TruffleBoundary;
 import com.oracle.truffle.api.HostCompilerDirectives.InliningCutoff;
@@ -93,7 +95,7 @@ public final class JSInteropUtil {
         // this class should not be instantiated
     }
 
-    public static long getArraySize(Object foreignObj, InteropLibrary interop, Node originatingNode) {
+    public static long getArraySize(Object foreignObj, InteropLibrary interop, @Nullable Node originatingNode) {
         try {
             return interop.getArraySize(foreignObj);
         } catch (UnsupportedMessageException e) {
@@ -101,7 +103,7 @@ public final class JSInteropUtil {
         }
     }
 
-    public static boolean setArraySize(Object obj, Object value, boolean isStrict, InteropLibrary interop, Node originatingNode, BranchProfile errorBranch) {
+    public static boolean setArraySize(Object obj, Object value, boolean isStrict, InteropLibrary interop, @Nullable Node originatingNode, @Nullable BranchProfile errorBranch) {
         long newLen = JSAbstractArray.toArrayLengthOrRangeError(value, originatingNode);
         long oldLen;
         try {
@@ -173,17 +175,21 @@ public final class JSInteropUtil {
     private static Object maybeReadFromPrototype(JSContext context, Object truffleObject, Object key, Object receiver, Object defaultValue, InteropLibrary interop) {
         if (context.getLanguageOptions().hasForeignObjectPrototype() || key instanceof Symbol || JSInteropUtil.isBoxedPrimitive(truffleObject, interop)) {
             JSDynamicObject prototype = ForeignObjectPrototypeNode.getUncached().execute(truffleObject);
-            return JSObject.getOrDefault(prototype, key, receiver, defaultValue);
+            Object result = JSObject.getOrDefault(prototype, key, receiver, defaultValue);
+            assert result != null;
+            return result;
         } else {
             return defaultValue;
         }
     }
 
     public static Object readMemberOrDefault(Object obj, Object member, Object defaultValue) {
-        return readMemberOrDefault(obj, member, defaultValue, InteropLibrary.getUncached(), ImportValueNode.getUncached(), TruffleString.ToJavaStringNode.getUncached());
+        Object result = readMemberOrDefault(obj, member, defaultValue, InteropLibrary.getUncached(), ImportValueNode.getUncached(), TruffleString.ToJavaStringNode.getUncached());
+        assert result != null;
+        return result;
     }
 
-    public static Object readMemberOrDefault(Object obj, Object member, Object defaultValue, InteropLibrary interop, ImportValueNode importValue, TruffleString.ToJavaStringNode toJavaStringNode) {
+    public static @Nullable Object readMemberOrDefault(Object obj, Object member, @Nullable Object defaultValue, InteropLibrary interop, ImportValueNode importValue, TruffleString.ToJavaStringNode toJavaStringNode) {
         if (!(member instanceof TruffleString memberName)) {
             return defaultValue;
         }
@@ -264,7 +270,7 @@ public final class JSInteropUtil {
         return writeMember(obj, member, value, InteropLibrary.getUncached(), ExportValueNode.getUncached(), false, null);
     }
 
-    public static boolean writeMember(Object obj, Object member, Object value, InteropLibrary interop, ExportValueNode exportValue, boolean strict, Node originatingNode) {
+    public static boolean writeMember(Object obj, Object member, Object value, InteropLibrary interop, ExportValueNode exportValue, boolean strict, @Nullable Node originatingNode) {
         if (!(member instanceof TruffleString memberName)) {
             return false;
         }
@@ -316,7 +322,7 @@ public final class JSInteropUtil {
      * ToNumeric, ToNumber (i.e., coerced to double), or ToBigInt.
      */
     @InliningCutoff
-    public static Object toPrimitiveOrDefaultLossless(Object obj, Object defaultValue, InteropLibrary interop, TruffleString.SwitchEncodingNode switchEncoding, Node originatingNode) {
+    public static @Nullable Object toPrimitiveOrDefaultLossless(Object obj, @Nullable Object defaultValue, InteropLibrary interop, TruffleString.SwitchEncodingNode switchEncoding, Node originatingNode) {
         if (interop.isNull(obj)) {
             return Null.instance;
         }
@@ -472,12 +478,12 @@ public final class JSInteropUtil {
         return interop.isString(receiver) || interop.isNumber(receiver) || interop.isBoolean(receiver);
     }
 
-    public static PropertyDescriptor getOwnProperty(Object object, TruffleString propertyKey) {
+    public static @Nullable PropertyDescriptor getOwnProperty(Object object, TruffleString propertyKey) {
         return getOwnProperty(object, propertyKey, InteropLibrary.getUncached(), ImportValueNode.getUncached(), TruffleString.ReadCharUTF16Node.getUncached());
     }
 
     @InliningCutoff
-    public static PropertyDescriptor getOwnProperty(Object object, TruffleString propertyKey, InteropLibrary interop, ImportValueNode importValueNode, TruffleString.ReadCharUTF16Node charAtNode) {
+    public static @Nullable PropertyDescriptor getOwnProperty(Object object, TruffleString propertyKey, InteropLibrary interop, ImportValueNode importValueNode, TruffleString.ReadCharUTF16Node charAtNode) {
         try {
             String key = Strings.toJavaString(propertyKey);
             if (interop.hasMembers(object) && interop.isMemberExisting(object, key)) {
@@ -496,7 +502,7 @@ public final class JSInteropUtil {
     }
 
     @InliningCutoff
-    public static PropertyDescriptor getExistingMemberProperty(Object object, String key, InteropLibrary interop, ImportValueNode importValueNode) throws InteropException {
+    public static @Nullable PropertyDescriptor getExistingMemberProperty(Object object, String key, InteropLibrary interop, ImportValueNode importValueNode) throws InteropException {
         assert interop.hasMembers(object) && interop.isMemberExisting(object, key);
         if (interop.isMemberReadable(object, key)) {
             return PropertyDescriptor.createData(
@@ -509,7 +515,7 @@ public final class JSInteropUtil {
     }
 
     @InliningCutoff
-    public static PropertyDescriptor getArrayElementProperty(Object object, long index, InteropLibrary interop, ImportValueNode importValueNode) throws InteropException {
+    public static @Nullable PropertyDescriptor getArrayElementProperty(Object object, long index, InteropLibrary interop, ImportValueNode importValueNode) throws InteropException {
         assert interop.hasArrayElements(object) && JSRuntime.isArrayIndex(index);
         if (interop.isArrayElementExisting(object, index) && interop.isArrayElementReadable(object, index)) {
             return PropertyDescriptor.createData(
@@ -603,8 +609,8 @@ public final class JSInteropUtil {
         return sb.toString();
     }
 
-    public static ByteBuffer jsInteropBufferAsByteBuffer(JSArrayBufferObject interopArrayBuffer, InteropLibrary asByteBufferInterop, InteropLibrary hostInterop, JSRealm realm) {
-        Object interopBuffer = JSArrayBuffer.getInteropBuffer(interopArrayBuffer);
+    public static @Nullable ByteBuffer jsInteropBufferAsByteBuffer(JSArrayBufferObject interopArrayBuffer, InteropLibrary asByteBufferInterop, InteropLibrary hostInterop, JSRealm realm) {
+        Object interopBuffer = ((JSArrayBufferObject.Interop) interopArrayBuffer).getInteropBuffer();
         if (interopBuffer == null) {
             assert JSArrayBuffer.isDetachedBuffer(interopArrayBuffer);
             return null;
@@ -612,7 +618,7 @@ public final class JSInteropUtil {
         return foreignInteropBufferAsByteBuffer(interopBuffer, asByteBufferInterop, hostInterop, realm);
     }
 
-    public static ByteBuffer foreignInteropBufferAsByteBuffer(Object foreignInteropBuffer, InteropLibrary asByteBufferInterop, InteropLibrary hostInterop, JSRealm realm) {
+    public static @Nullable ByteBuffer foreignInteropBufferAsByteBuffer(Object foreignInteropBuffer, InteropLibrary asByteBufferInterop, InteropLibrary hostInterop, JSRealm realm) {
         Object memAsByteBuffer = realm.getWASMMemAsByteBuffer();
         if (memAsByteBuffer == null) {
             return null;
@@ -640,7 +646,7 @@ public final class JSInteropUtil {
         }
     }
 
-    public static void copyFromBuffer(JSArrayBufferObject buffer, int byteOffset, byte[] destination, int destinationOffset, int byteLength, InteropLibrary interop) {
+    public static void copyFromBuffer(JSArrayBufferObject buffer, int byteOffset, byte[] destination, int destinationOffset, int byteLength, @Nullable InteropLibrary interop) {
         // Note: If byteLength == 0, the buffer may be detached.
         if (byteLength == 0) {
             return;
@@ -648,9 +654,10 @@ public final class JSInteropUtil {
         if (buffer instanceof JSArrayBufferObject.Heap heapBuffer) {
             System.arraycopy(heapBuffer.getByteArray(), byteOffset, destination, destinationOffset, byteLength);
         } else if (buffer instanceof JSArrayBufferObject.DirectBase directBuffer) {
-            Boundaries.byteBufferGet(directBuffer.getByteBuffer(), byteOffset, destination, destinationOffset, byteLength);
+            Boundaries.byteBufferGet(JSArrayBufferObject.getDirectByteBuffer(directBuffer), byteOffset, destination, destinationOffset, byteLength);
         } else if (buffer instanceof JSArrayBufferObject.Interop interopBuffer) {
-            readBuffer(interopBuffer.getInteropBuffer(), byteOffset, destination, destinationOffset, byteLength, interop);
+            assert interop != null;
+            readBuffer(JSArrayBufferObject.getInteropBuffer(interopBuffer), byteOffset, destination, destinationOffset, byteLength, interop);
         } else {
             throw Errors.shouldNotReachHereUnexpectedValue(buffer);
         }

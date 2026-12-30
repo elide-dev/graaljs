@@ -41,7 +41,10 @@
 package com.oracle.truffle.js.parser;
 
 import java.util.List;
+import java.util.Objects;
 import java.util.function.Function;
+
+import org.jspecify.annotations.Nullable;
 
 import com.oracle.js.parser.ErrorManager;
 import com.oracle.js.parser.Lexer.LexerToken;
@@ -82,13 +85,13 @@ public final class GraalJSParserHelper {
     }
 
     public static FunctionNode parseScript(JSContext context, com.oracle.truffle.api.source.Source truffleSource, JSParserOptions parserOptions, boolean eval, boolean evalInFunction,
-                    Scope evalScope, String prologue, String epilogue) {
+                    @Nullable Scope evalScope, String prologue, String epilogue) {
         return parseSource(context, truffleSource, parserOptions, false, eval, evalInFunction, evalScope, prologue, epilogue, null,
                         context.getLanguageOptions().validateRegExpLiterals());
     }
 
     public static FunctionNode parseScript(JSContext context, com.oracle.truffle.api.source.Source truffleSource, JSParserOptions parserOptions, boolean eval, boolean evalInFunction,
-                    Scope evalScope, String prologue, String epilogue, List<String> argumentNames) {
+                    @Nullable Scope evalScope, String prologue, String epilogue, @Nullable List<String> argumentNames) {
         return parseSource(context, truffleSource, parserOptions, false, eval, evalInFunction, evalScope, prologue, epilogue, argumentNames,
                         context.getLanguageOptions().validateRegExpLiterals());
     }
@@ -98,7 +101,7 @@ public final class GraalJSParserHelper {
      * an entered context, but bytecode updates may run on an instrumentation thread without one.
      */
     static FunctionNode reparseScript(JSContext context, com.oracle.truffle.api.source.Source truffleSource, JSParserOptions parserOptions, boolean eval,
-                    boolean evalInFunction, Scope evalScope, String prologue, String epilogue, List<String> argumentNames) {
+                    boolean evalInFunction, @Nullable Scope evalScope, String prologue, String epilogue, @Nullable List<String> argumentNames) {
         return parseSource(context, truffleSource, parserOptions, false, eval, evalInFunction, evalScope, prologue, epilogue, argumentNames, false);
     }
 
@@ -113,7 +116,7 @@ public final class GraalJSParserHelper {
     }
 
     private static FunctionNode parseSource(JSContext context, com.oracle.truffle.api.source.Source truffleSource, JSParserOptions parserOptions,
-                    boolean parseModule, boolean eval, boolean evalInFunction, Scope evalScope, String prologue, String epilogue, List<String> argumentNames,
+                    boolean parseModule, boolean eval, boolean evalInFunction, @Nullable Scope evalScope, String prologue, String epilogue, @Nullable List<String> argumentNames,
                     boolean validateRegExpLiterals) {
         CompilerAsserts.neverPartOfCompilation(NEVER_PART_OF_COMPILATION_MESSAGE);
         CharSequence code;
@@ -153,7 +156,7 @@ public final class GraalJSParserHelper {
         if (errors.hasErrors()) {
             throwErrors(truffleSource, errors, prologue.length(), context);
         }
-        return parsed;
+        return Objects.requireNonNull(parsed);
     }
 
     public static Expression parseExpression(JSContext context, com.oracle.truffle.api.source.Source truffleSource, JSParserOptions parserOptions) {
@@ -171,7 +174,7 @@ public final class GraalJSParserHelper {
             throwErrors(truffleSource, errors, 0, context);
         }
 
-        return expression;
+        return Objects.requireNonNull(expression);
     }
 
     private static Parser createParser(JSContext context, ScriptEnvironment env, com.oracle.js.parser.Source source, ErrorManager errors, JSParserOptions parserOptions,
@@ -184,7 +187,8 @@ public final class GraalJSParserHelper {
                     try {
                         RegexCompilerInterface.validate(context, regex.getExpression(), regex.getOptions(), parserOptions.ecmaScriptVersion());
                     } catch (JSException e) {
-                        throw error(e.getRawMessage());
+                        String message = e.getRawMessage();
+                        throw error(message != null ? message : e.getMessage());
                     }
                 }
             }

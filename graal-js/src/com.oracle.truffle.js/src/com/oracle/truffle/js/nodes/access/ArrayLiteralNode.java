@@ -42,9 +42,12 @@ package com.oracle.truffle.js.nodes.access;
 
 import java.util.Set;
 
+import org.jspecify.annotations.Nullable;
+
 import com.oracle.truffle.api.CompilerAsserts;
 import com.oracle.truffle.api.CompilerDirectives;
 import com.oracle.truffle.api.CompilerDirectives.CompilationFinal;
+import com.oracle.truffle.api.dsl.Bind;
 import com.oracle.truffle.api.dsl.Cached;
 import com.oracle.truffle.api.dsl.Specialization;
 import com.oracle.truffle.api.frame.VirtualFrame;
@@ -120,7 +123,7 @@ public abstract class ArrayLiteralNode extends JavaScriptNode {
             return new ConstantEmptyArrayLiteralNode(context);
         }
 
-        Object[] constantValues = resolveConstants(elements);
+        @Nullable Object[] constantValues = resolveConstants(elements);
         if (constantValues != null) {
             return createConstantArray(context, elements, constantValues);
         }
@@ -141,7 +144,7 @@ public abstract class ArrayLiteralNode extends JavaScriptNode {
         return DefaultArrayLiteralWithSpreadNodeGen.create(context, elements);
     }
 
-    private static ArrayLiteralNode createConstantArray(JSContext context, JavaScriptNode[] elements, Object[] constantValues) {
+    private static ArrayLiteralNode createConstantArray(JSContext context, JavaScriptNode[] elements, @Nullable Object[] constantValues) {
         ArrayContentType type = identifyPrimitiveContentType(constantValues, true);
 
         if (type == ArrayContentType.Byte) {
@@ -176,8 +179,8 @@ public abstract class ArrayLiteralNode extends JavaScriptNode {
         }
     }
 
-    private static Object[] resolveConstants(JavaScriptNode[] nodes) {
-        Object[] values = new Object[nodes.length];
+    private static @Nullable Object @Nullable [] resolveConstants(JavaScriptNode[] nodes) {
+        @Nullable Object[] values = new @Nullable Object[nodes.length];
         for (int i = 0; i < values.length; i++) {
             JavaScriptNode node = nodes[i];
             if (node instanceof JSConstantNode) {
@@ -191,7 +194,7 @@ public abstract class ArrayLiteralNode extends JavaScriptNode {
         return values;
     }
 
-    public static ArrayContentType identifyPrimitiveContentType(Object[] values, boolean createBytes) {
+    public static ArrayContentType identifyPrimitiveContentType(@Nullable Object[] values, boolean createBytes) {
         boolean bytes = createBytes;
         boolean integers = true;
         boolean hasHoles = false;
@@ -219,7 +222,7 @@ public abstract class ArrayLiteralNode extends JavaScriptNode {
         }
     }
 
-    private static Object createPrimitiveArray(Object[] values, boolean createBytes) {
+    private static Object createPrimitiveArray(@Nullable Object[] values, boolean createBytes) {
         ArrayContentType type = identifyPrimitiveContentType(values, createBytes);
         if (type == ArrayContentType.Byte) {
             return createByteArray(values);
@@ -232,7 +235,7 @@ public abstract class ArrayLiteralNode extends JavaScriptNode {
         }
     }
 
-    public static double[] createDoubleArray(Object[] values) {
+    public static double[] createDoubleArray(@Nullable Object[] values) {
         double[] doubleArray = new double[values.length];
         for (int i = 0; i < values.length; i++) {
             Object oValue = values[i];
@@ -245,7 +248,7 @@ public abstract class ArrayLiteralNode extends JavaScriptNode {
         return doubleArray;
     }
 
-    public static int[] createIntArray(Object[] values) {
+    public static int[] createIntArray(@Nullable Object[] values) {
         int[] intArray = new int[values.length];
         for (int i = 0; i < values.length; i++) {
             if (values[i] == null) {
@@ -257,9 +260,10 @@ public abstract class ArrayLiteralNode extends JavaScriptNode {
         return intArray;
     }
 
-    public static byte[] createByteArray(Object[] values) {
+    public static byte[] createByteArray(@Nullable Object[] values) {
         byte[] byteArray = new byte[values.length];
         for (int i = 0; i < values.length; i++) {
+            assert values[i] != null;
             byteArray[i] = (byte) ((int) values[i]);
         }
         return byteArray;
@@ -355,7 +359,6 @@ public abstract class ArrayLiteralNode extends JavaScriptNode {
                         } else if (objectValue instanceof Integer) {
                             doubleValue = (int) objectValue;
                         } else {
-                            CompilerDirectives.transferToInterpreterAndInvalidate();
                             throw new UnexpectedResultException(objectValue);
                         }
                     } else {
@@ -593,15 +596,16 @@ public abstract class ArrayLiteralNode extends JavaScriptNode {
             return executeArray(frame, stateSlot, arrayState);
         }
 
-        protected abstract JSArrayObject executeArray(VirtualFrame frame, int stateSlot, ArrayState arrayState);
+        protected abstract JSArrayObject executeArray(VirtualFrame frame, int stateSlot, @Nullable ArrayState arrayState);
 
         @ExplodeLoop
         @Specialization
         public JSArrayObject doDefault(VirtualFrame frame, int stateSlot, ArrayState arrayState,
                         @Cached InlinedBranchProfile growProfile,
                         @Cached InlinedConditionProfile holesProfile,
-                        @Cached InlinedConditionProfile emptyProfile) {
-            SimpleArrayList<Object> evaluatedElements = arrayState == null ? new SimpleArrayList<>(elements.length + JSConfig.SpreadArgumentPlaceholderCount) : arrayState.elements();
+                        @Cached InlinedConditionProfile emptyProfile,
+                        @Bind Node profileTarget) {
+            SimpleArrayList<@Nullable Object> evaluatedElements = arrayState == null ? new SimpleArrayList<>(elements.length + JSConfig.SpreadArgumentPlaceholderCount) : arrayState.elements();
             int holeCount = arrayState == null ? 0 : arrayState.holeCount();
             int holesBeforeLastNonEmpty = arrayState == null ? 0 : arrayState.holesBeforeLastNonEmpty();
             int arrayOffset = arrayState == null ? 0 : arrayState.arrayOffset();
@@ -638,13 +642,13 @@ public abstract class ArrayLiteralNode extends JavaScriptNode {
                 }
             }
             JSRealm realm = getRealm();
-            if (emptyProfile.profile(this, lastNonEmptyPlusOne == 0)) {
+            if (emptyProfile.profile(profileTarget, lastNonEmptyPlusOne == 0)) {
                 return JSArray.createConstantEmptyArray(context, realm, evaluatedElements.size());
             }
             int usedLength = lastNonEmptyPlusOne - arrayOffset;
             int holesInUsedLength = holesBeforeLastNonEmpty - arrayOffset;
             Object[] objectArray = evaluatedElements.toArray();
-            if (holesProfile.profile(this, holeCount == 0)) {
+            if (holesProfile.profile(profileTarget, holeCount == 0)) {
                 return JSArray.createZeroBasedObjectArray(context, realm, objectArray);
             } else {
                 return JSArray.createZeroBasedHolesObjectArray(context, realm, objectArray, usedLength, arrayOffset, holesInUsedLength);
@@ -656,7 +660,7 @@ public abstract class ArrayLiteralNode extends JavaScriptNode {
             return DefaultArrayLiteralWithSpreadNodeGen.create(context, cloneUninitialized(elements, materializedTags));
         }
 
-        protected record ArrayState(SimpleArrayList<Object> elements, int holeCount, int holesBeforeLastNonEmpty, int arrayOffset, int lastNonEmptyPlusOne, int elementIndex) {
+        protected record ArrayState(SimpleArrayList<@Nullable Object> elements, int holeCount, int holesBeforeLastNonEmpty, int arrayOffset, int lastNonEmptyPlusOne, int elementIndex) {
         }
     }
 
@@ -666,14 +670,14 @@ public abstract class ArrayLiteralNode extends JavaScriptNode {
 
         private SpreadArrayNode(JSContext context, GetIteratorUnaryNode getIteratorNode) {
             this.getIteratorNode = getIteratorNode;
-            this.iteratorStepNode = IteratorGetNextValueNode.create(context, null, JSConstantNode.create(null), false);
+            this.iteratorStepNode = IteratorGetNextValueNode.create(context, null, null, false);
         }
 
         public static SpreadArrayNode create(JSContext context, GetIteratorUnaryNode getIteratorNode) {
             return new SpreadArrayNode(context, getIteratorNode);
         }
 
-        public int executeToList(VirtualFrame frame, SimpleArrayList<Object> toList, Node node, InlinedBranchProfile growProfile) {
+        public int executeToList(VirtualFrame frame, SimpleArrayList<? super Object> toList, Node node, InlinedBranchProfile growProfile) {
             IteratorRecord iteratorRecord = getIteratorNode.execute(frame);
             int count = 0;
             for (;;) {
@@ -692,6 +696,8 @@ public abstract class ArrayLiteralNode extends JavaScriptNode {
             throw Errors.shouldNotReachHere("Cannot execute SpreadArrayNode");
         }
 
+        // The new copy is adopted by its caller once all child links have been populated.
+        @SuppressWarnings("TruffleChildWriteWithoutInsert")
         @Override
         protected JavaScriptNode copyUninitialized(Set<Class<? extends Tag>> materializedTags) {
             SpreadArrayNode copy = (SpreadArrayNode) copy();

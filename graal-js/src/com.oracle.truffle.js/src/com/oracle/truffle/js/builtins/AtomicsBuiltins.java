@@ -40,6 +40,8 @@
  */
 package com.oracle.truffle.js.builtins;
 
+import org.jspecify.annotations.Nullable;
+
 import com.oracle.truffle.api.CompilerDirectives;
 import com.oracle.truffle.api.CompilerDirectives.TruffleBoundary;
 import com.oracle.truffle.api.dsl.Bind;
@@ -49,6 +51,7 @@ import com.oracle.truffle.api.dsl.ImportStatic;
 import com.oracle.truffle.api.dsl.Specialization;
 import com.oracle.truffle.api.frame.VirtualFrame;
 import com.oracle.truffle.api.interop.InteropLibrary;
+import com.oracle.truffle.api.nodes.Node;
 import com.oracle.truffle.api.profiles.BranchProfile;
 import com.oracle.truffle.api.profiles.ConditionProfile;
 import com.oracle.truffle.api.profiles.InlinedBranchProfile;
@@ -182,7 +185,7 @@ public final class AtomicsBuiltins extends JSBuiltinsContainer.SwitchEnum<Atomic
     }
 
     @Override
-    protected Object createNode(JSContext context, JSBuiltin builtin, boolean construct, boolean newTarget, Atomics builtinEnum) {
+    protected @Nullable Object createNode(JSContext context, JSBuiltin builtin, boolean construct, boolean newTarget, Atomics builtinEnum) {
         assert context.getEcmaScriptVersion() >= JSConfig.ECMAScript2017;
         switch (builtinEnum) {
             case compareExchange:
@@ -369,8 +372,8 @@ public final class AtomicsBuiltins extends JSBuiltinsContainer.SwitchEnum<Atomic
      */
     public abstract static class AtomicsCompareExchangeNode extends AtomicsOperationNode {
 
-        @Child private JSToBigIntNode toBigIntNode;
-        @Child private JSToInt32Node toIntNode;
+        @Child private @Nullable JSToBigIntNode toBigIntNode;
+        @Child private @Nullable JSToInt32Node toIntNode;
 
         public AtomicsCompareExchangeNode(JSContext context, JSBuiltin builtin) {
             super(context, builtin);
@@ -507,7 +510,8 @@ public final class AtomicsBuiltins extends JSBuiltinsContainer.SwitchEnum<Atomic
         @Specialization
         protected Object doGeneric(Object maybeTarget, Object index, Object expected, Object replacement,
                         @Cached @Shared JSToIndexNode toIndexNode,
-                        @Cached InlinedBranchProfile notSharedArrayBuffer) {
+                        @Cached InlinedBranchProfile notSharedArrayBuffer,
+                        @Bind Node profileTarget) {
 
             JSTypedArrayObject target = validateTypedArray(maybeTarget, true);
             boolean sharedArrayBuffer = isSharedBufferView(target);
@@ -527,7 +531,7 @@ public final class AtomicsBuiltins extends JSBuiltinsContainer.SwitchEnum<Atomic
             }
 
             if (!sharedArrayBuffer) {
-                notSharedArrayBuffer.enter(this);
+                notSharedArrayBuffer.enter(profileTarget);
                 revalidateAtomicAccess(target, intIndex);
                 if (ta instanceof Int8Array || ta instanceof DirectInt8Array || ta instanceof InteropInt8Array) {
                     return (int) (byte) doInt8(target, intIndex, expectedInt, replacementInt, true, (TypedIntArray) ta);
@@ -542,8 +546,10 @@ public final class AtomicsBuiltins extends JSBuiltinsContainer.SwitchEnum<Atomic
                 } else if (ta instanceof Uint32Array || ta instanceof DirectUint32Array || ta instanceof InteropUint32Array) {
                     return SafeInteger.valueOf(Integer.toUnsignedLong(doInt32(target, intIndex, expectedInt, replacementInt, (TypedIntArray) ta)));
                 } else if (ta instanceof BigInt64Array || ta instanceof DirectBigInt64Array || ta instanceof InteropBigInt64Array) {
+                    assert expectedBigInt != null && replacementBigInt != null;
                     return doBigInt(target, intIndex, expectedBigInt.toBigInt64(), replacementBigInt, (TypedBigIntArray) ta);
                 } else if (ta instanceof BigUint64Array || ta instanceof DirectBigUint64Array || ta instanceof InteropBigUint64Array) {
+                    assert expectedBigInt != null && replacementBigInt != null;
                     return doBigInt(target, intIndex, expectedBigInt.toBigUint64(), replacementBigInt, (TypedBigIntArray) ta);
                 } else {
                     throw Errors.shouldNotReachHereUnexpectedValue(ta);
@@ -562,8 +568,10 @@ public final class AtomicsBuiltins extends JSBuiltinsContainer.SwitchEnum<Atomic
                 } else if (ta instanceof DirectUint32Array direct) {
                     return doCASUint32(target, intIndex, expectedInt, replacementInt, direct);
                 } else if (ta instanceof DirectBigInt64Array direct) {
+                    assert expectedBigInt != null && replacementBigInt != null;
                     return doCASBigInt(target, intIndex, expectedBigInt.toBigInt64(), replacementBigInt, direct);
                 } else if (ta instanceof DirectBigUint64Array direct) {
+                    assert expectedBigInt != null && replacementBigInt != null;
                     return doCASBigInt(target, intIndex, expectedBigInt.toBigUint64(), replacementBigInt, direct);
                 } else {
                     throw Errors.shouldNotReachHereUnexpectedValue(ta);
@@ -691,9 +699,9 @@ public final class AtomicsBuiltins extends JSBuiltinsContainer.SwitchEnum<Atomic
      */
     public abstract static class AtomicsStoreNode extends AtomicsOperationNode {
 
-        @Child private JSToInt32Node toIntNode;
-        @Child private JSToBigIntNode toBigIntNode;
-        @Child private JSToIntegerOrInfinityNode toIntOrInfNode;
+        @Child private @Nullable JSToInt32Node toIntNode;
+        @Child private @Nullable JSToBigIntNode toBigIntNode;
+        @Child private @Nullable JSToIntegerOrInfinityNode toIntOrInfNode;
 
         public AtomicsStoreNode(JSContext context, JSBuiltin builtin) {
             super(context, builtin);
@@ -896,8 +904,8 @@ public final class AtomicsBuiltins extends JSBuiltinsContainer.SwitchEnum<Atomic
         private final AtomicIntBinaryOperator intOperator;
         private final AtomicBinaryOperator<BigInt> bigIntOperator;
 
-        @Child private JSToBigIntNode toBigIntNode;
-        @Child private JSToInt32Node toIntNode;
+        @Child private @Nullable JSToBigIntNode toBigIntNode;
+        @Child private @Nullable JSToInt32Node toIntNode;
 
         public AtomicsComputeNode(JSContext context, JSBuiltin builtin, AtomicIntBinaryOperator intOperator, AtomicBinaryOperator<BigInt> bigIntOperator) {
             super(context, builtin);
@@ -1004,14 +1012,15 @@ public final class AtomicsBuiltins extends JSBuiltinsContainer.SwitchEnum<Atomic
         @Specialization
         protected Object doGeneric(Object maybeTarget, Object index, Object value,
                         @Cached @Shared JSToIndexNode toIndexNode,
-                        @Cached InlinedBranchProfile notSharedArrayBuffer) {
+                        @Cached InlinedBranchProfile notSharedArrayBuffer,
+                        @Bind Node profileTarget) {
 
             JSTypedArrayObject target = validateTypedArray(maybeTarget, true);
             TypedArray ta = validateIntegerTypedArray(target, false);
             int intIndex = validateAtomicAccess(typedArrayLength(target), toIndexNode.executeLong(index));
 
             if (!isSharedBufferView(target)) {
-                notSharedArrayBuffer.enter(this);
+                notSharedArrayBuffer.enter(profileTarget);
                 if (ta instanceof DirectInt8Array || ta instanceof Int8Array || ta instanceof InteropInt8Array) {
                     return (int) (byte) nonAtomicDoInt(target, intIndex, toIntChecked(value, target, intIndex), (TypedIntArray) ta);
                 } else if (ta instanceof DirectUint8Array || ta instanceof Uint8Array || ta instanceof InteropUint8Array) {
@@ -1092,7 +1101,8 @@ public final class AtomicsBuiltins extends JSBuiltinsContainer.SwitchEnum<Atomic
         protected Object doNotify(Object maybeTarget, Object index, Object count,
                         @Cached JSToIndexNode toIndexNode,
                         @Cached JSToIntegerAsIntNode toIntNode,
-                        @Cached InlinedBranchProfile notSharedArrayBuffer) {
+                        @Cached InlinedBranchProfile notSharedArrayBuffer,
+                        @Bind Node profileTarget) {
 
             JSTypedArrayObject target = validateTypedArray(maybeTarget);
             validateIntegerTypedArray(target, true);
@@ -1105,7 +1115,7 @@ public final class AtomicsBuiltins extends JSBuiltinsContainer.SwitchEnum<Atomic
             }
             // Note: this check must happen after 'c' is computed.
             if (!isSharedBufferView(target)) {
-                notSharedArrayBuffer.enter(this);
+                notSharedArrayBuffer.enter(profileTarget);
                 return 0;
             }
 
@@ -1127,10 +1137,10 @@ public final class AtomicsBuiltins extends JSBuiltinsContainer.SwitchEnum<Atomic
         @Child private JSToIndexNode toIndexNode;
         @Child private JSToDoubleNode toDoubleNode;
         @Child private AtomicsLoadNode loadNode;
-        @Child private JSToBigIntNode toBigIntNode;
-        @Child private JSToInt32Node toInt32Node;
-        @Child private NewPromiseCapabilityNode newPromiseCapabilityNode;
-        @Child private CreateObjectNode objectCreateNode;
+        @Child private @Nullable JSToBigIntNode toBigIntNode;
+        @Child private @Nullable JSToInt32Node toInt32Node;
+        @Child private @Nullable NewPromiseCapabilityNode newPromiseCapabilityNode;
+        @Child private @Nullable CreateObjectNode objectCreateNode;
         @Child private CreateDataPropertyNode createAsyncPropertyNode;
         @Child private CreateDataPropertyNode createValuePropertyNode;
 
@@ -1143,7 +1153,7 @@ public final class AtomicsBuiltins extends JSBuiltinsContainer.SwitchEnum<Atomic
             createValuePropertyNode = CreateDataPropertyNode.create(context, Strings.VALUE);
         }
 
-        protected Object doWait(VirtualFrame frame, Object maybeTarget, Object index, Object value, Object timeout, boolean isAsync) {
+        protected @Nullable Object doWait(VirtualFrame frame, Object maybeTarget, Object index, Object value, Object timeout, boolean isAsync) {
             JSTypedArrayObject target = validateTypedArray(maybeTarget);
             validateIntegerTypedArray(target, true);
             if (!isSharedBufferView(target)) {
@@ -1215,6 +1225,7 @@ public final class AtomicsBuiltins extends JSBuiltinsContainer.SwitchEnum<Atomic
                     }
                 }
                 createAsyncPropertyNode.executeVoid(resultObject, true);
+                assert waiterRecord.getPromiseCapability() != null;
                 createValuePropertyNode.executeVoid(resultObject, waiterRecord.getPromiseCapability().getPromise());
                 return resultObject;
             } finally {
@@ -1262,7 +1273,7 @@ public final class AtomicsBuiltins extends JSBuiltinsContainer.SwitchEnum<Atomic
         }
 
         @Specialization
-        protected Object doGeneric(VirtualFrame frame, Object maybeTarget, Object index, Object value, Object timeout) {
+        protected @Nullable Object doGeneric(VirtualFrame frame, Object maybeTarget, Object index, Object value, Object timeout) {
             return doWait(frame, maybeTarget, index, value, timeout, false);
         }
     }
@@ -1274,7 +1285,7 @@ public final class AtomicsBuiltins extends JSBuiltinsContainer.SwitchEnum<Atomic
         }
 
         @Specialization
-        protected Object doGeneric(VirtualFrame frame, Object maybeTarget, Object index, Object value, Object timeout) {
+        protected @Nullable Object doGeneric(VirtualFrame frame, Object maybeTarget, Object index, Object value, Object timeout) {
             return doWait(frame, maybeTarget, index, value, timeout, true);
         }
     }

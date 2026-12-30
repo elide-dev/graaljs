@@ -75,6 +75,8 @@ public abstract class JSToBigIntNode extends JavaScriptBaseNode {
         return JSToBigIntNodeGen.create();
     }
 
+    // Factory for explicit uncached use by callers without an AST.
+    @SuppressWarnings("TruffleUncachedOnFastPath")
     @NeverDefault
     public static JSToBigIntNode getUncached() {
         return JSToBigIntNodeGen.getUncached();

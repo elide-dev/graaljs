@@ -42,6 +42,8 @@ package com.oracle.truffle.js.nodes.access;
 
 import java.util.Set;
 
+import org.jspecify.annotations.Nullable;
+
 import com.oracle.truffle.api.frame.VirtualFrame;
 import com.oracle.truffle.api.instrumentation.Tag;
 import com.oracle.truffle.api.profiles.BranchProfile;
@@ -57,7 +59,7 @@ public class WithVarWrapperNode extends JSTargetableNode implements ReadNode, Wr
     @Child private JSTargetableNode withAccessNode;
     @Child private JavaScriptNode globalDelegate;
     @Child private JavaScriptNode withTarget;
-    @Child private HasPropertyCacheNode hasProperty;
+    @Child private @Nullable HasPropertyCacheNode hasProperty;
     private final BranchProfile errorBranch = BranchProfile.create();
     private final JSContext context;
     private final TruffleString varName;
@@ -98,7 +100,7 @@ public class WithVarWrapperNode extends JSTargetableNode implements ReadNode, Wr
         if (target != Undefined.instance) {
             // the property was found in the with object
             if (withAccessNode instanceof WritePropertyNode) {
-                return ((WritePropertyNode) withAccessNode).executeWithValue(target, ((WriteNode) globalDelegate).getRhs().execute(frame));
+                return ((WritePropertyNode) withAccessNode).executeWithValue(target, ((WriteNode) globalDelegate).getRequiredRhs().execute(frame));
             }
             if (hasProperty == null || hasProperty.hasProperty(target)) {
                 return withAccessNode.executeWithTarget(frame, target);
@@ -128,7 +130,7 @@ public class WithVarWrapperNode extends JSTargetableNode implements ReadNode, Wr
     }
 
     @Override
-    public JavaScriptNode getRhs() {
+    public @Nullable JavaScriptNode getRhs() {
         return ((WriteNode) globalDelegate).getRhs();
     }
 }

@@ -40,8 +40,10 @@
  */
 package com.oracle.truffle.js.nodes.temporal;
 
+import com.oracle.truffle.api.dsl.Bind;
 import com.oracle.truffle.api.dsl.Cached;
 import com.oracle.truffle.api.dsl.Specialization;
+import com.oracle.truffle.api.nodes.Node;
 import com.oracle.truffle.api.profiles.InlinedBranchProfile;
 import com.oracle.truffle.api.profiles.InlinedConditionProfile;
 import com.oracle.truffle.api.strings.TruffleString;
@@ -86,13 +88,14 @@ public abstract class ToTemporalDateTimeNode extends JavaScriptBaseNode {
                     @Cached TemporalGetOptionNode getOptionNode,
                     @Cached TemporalCalendarDateFromFieldsNode dateFromFieldsNode,
                     @Cached TruffleString.ToJavaStringNode toJavaString,
-                    @Cached TruffleString.FromJavaStringNode fromJavaString) {
+                    @Cached TruffleString.FromJavaStringNode fromJavaString,
+                    @Bind Node profileTarget) {
         JSTemporalDateTimeRecord result;
         TruffleString calendar;
         JSContext ctx = getLanguage().getJSContext();
         JSRealm realm = getRealm();
-        if (isObjectProfile.profile(this, isObjectNode.executeBoolean(item))) {
-            if (isPlainDateTimeProfile.profile(this, item instanceof JSTemporalPlainDateTimeObject)) {
+        if (isObjectProfile.profile(profileTarget, isObjectNode.executeBoolean(item))) {
+            if (isPlainDateTimeProfile.profile(profileTarget, item instanceof JSTemporalPlainDateTimeObject)) {
                 Object resolvedOptions = getOptionsNode.execute(options);
                 TemporalUtil.getTemporalOverflowOption(resolvedOptions, getOptionNode);
                 JSTemporalPlainDateTimeObject pdt = (JSTemporalPlainDateTimeObject) item;
@@ -100,14 +103,14 @@ public abstract class ToTemporalDateTimeNode extends JavaScriptBaseNode {
                                 pdt.getYear(), pdt.getMonth(), pdt.getDay(),
                                 pdt.getHour(), pdt.getMinute(), pdt.getSecond(), pdt.getMillisecond(),
                                 pdt.getMicrosecond(), pdt.getNanosecond(), pdt.getCalendar(), this, errorBranch);
-            } else if (isZonedDateTimeProfile.profile(this, TemporalUtil.isTemporalZonedDateTime(item))) {
+            } else if (isZonedDateTimeProfile.profile(profileTarget, TemporalUtil.isTemporalZonedDateTime(item))) {
                 var zdt = (JSTemporalZonedDateTimeObject) item;
                 var instant = JSTemporalInstant.create(ctx, realm, zdt.getNanoseconds());
                 JSTemporalPlainDateTimeObject isoDateTime = TemporalUtil.builtinTimeZoneGetPlainDateTimeFor(ctx, realm, zdt.getTimeZone(), instant, zdt.getCalendar());
                 Object resolvedOptions = getOptionsNode.execute(options);
                 TemporalUtil.getTemporalOverflowOption(resolvedOptions, getOptionNode);
                 return isoDateTime;
-            } else if (isPlainDateProfile.profile(this, item instanceof JSTemporalPlainDateObject)) {
+            } else if (isPlainDateProfile.profile(profileTarget, item instanceof JSTemporalPlainDateObject)) {
                 Object resolvedOptions = getOptionsNode.execute(options);
                 TemporalUtil.getTemporalOverflowOption(resolvedOptions, getOptionNode);
                 var date = (JSTemporalPlainDateObject) item;
@@ -132,7 +135,7 @@ public abstract class ToTemporalDateTimeNode extends JavaScriptBaseNode {
             Object resolvedOptions = getOptionsNode.execute(options);
             TemporalUtil.toTemporalOverflow(resolvedOptions, getOptionNode);
         } else {
-            errorBranch.enter(this);
+            errorBranch.enter(profileTarget);
             throw Errors.createTypeErrorNotAString(item);
         }
         return JSTemporalPlainDateTime.create(ctx, realm,

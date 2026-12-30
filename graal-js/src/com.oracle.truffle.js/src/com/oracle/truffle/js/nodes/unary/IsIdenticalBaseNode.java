@@ -42,6 +42,7 @@ package com.oracle.truffle.js.nodes.unary;
 
 import java.util.Set;
 
+import com.oracle.truffle.api.CompilerDirectives.TruffleBoundary;
 import com.oracle.truffle.api.instrumentation.InstrumentableNode;
 import com.oracle.truffle.api.instrumentation.Tag;
 import com.oracle.truffle.js.nodes.JavaScriptNode;
@@ -75,12 +76,13 @@ public abstract class IsIdenticalBaseNode extends JSUnaryNode implements Repeata
         }
     }
 
+    @TruffleBoundary
     @Override
     public InstrumentableNode materializeInstrumentableNodes(Set<Class<? extends Tag>> materializedTags) {
         if (materializedTags.contains(BinaryOperationTag.class)) {
             JSConstantNode constantNode = JSConstantNode.create(getConstantValue());
             JavaScriptNode materialized;
-            JavaScriptNode newOperand = cloneUninitialized(getOperand(), materializedTags);
+            JavaScriptNode newOperand = cloneUninitialized(getRequiredOperand(), materializedTags);
             if (leftConstant) {
                 materialized = JSIdenticalNode.createUnoptimized(constantNode, newOperand);
             } else {

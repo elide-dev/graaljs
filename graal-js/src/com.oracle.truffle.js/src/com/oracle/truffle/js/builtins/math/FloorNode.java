@@ -40,9 +40,11 @@
  */
 package com.oracle.truffle.js.builtins.math;
 
+import com.oracle.truffle.api.dsl.Bind;
 import com.oracle.truffle.api.dsl.Cached;
 import com.oracle.truffle.api.dsl.Cached.Shared;
 import com.oracle.truffle.api.dsl.Specialization;
+import com.oracle.truffle.api.nodes.Node;
 import com.oracle.truffle.api.profiles.InlinedConditionProfile;
 import com.oracle.truffle.js.nodes.function.JSBuiltin;
 import com.oracle.truffle.js.runtime.JSContext;
@@ -76,17 +78,18 @@ public abstract class FloorNode extends MathOperation {
                     @Cached @Shared InlinedConditionProfile isZero,
                     @Cached @Shared InlinedConditionProfile fitsInt,
                     @Cached @Shared InlinedConditionProfile fitsSafeLong,
-                    @Cached @Shared InlinedConditionProfile smaller) {
-        if (isZero.profile(this, d == 0.0)) {
+                    @Cached @Shared InlinedConditionProfile smaller,
+                    @Bind Node profileTarget) {
+        if (isZero.profile(profileTarget, d == 0.0)) {
             // floor(-0.0) => -0.0
             // floor(+0.0) => +0.0
             return d;
-        } else if (fitsInt.profile(this, d >= Integer.MIN_VALUE && d <= Integer.MAX_VALUE)) {
+        } else if (fitsInt.profile(profileTarget, d >= Integer.MIN_VALUE && d <= Integer.MAX_VALUE)) {
             int i = (int) d;
-            return smaller.profile(this, d < i) ? i - 1 : i;
-        } else if (fitsSafeLong.profile(this, JSRuntime.isSafeInteger(d))) {
+            return smaller.profile(profileTarget, d < i) ? i - 1 : i;
+        } else if (fitsSafeLong.profile(profileTarget, JSRuntime.isSafeInteger(d))) {
             long i = (long) d;
-            long result = smaller.profile(this, d < i) ? i - 1 : i;
+            long result = smaller.profile(profileTarget, d < i) ? i - 1 : i;
             return SafeInteger.valueOf(result);
         } else {
             return Math.floor(d);
@@ -98,8 +101,9 @@ public abstract class FloorNode extends MathOperation {
                     @Cached @Shared InlinedConditionProfile isZero,
                     @Cached @Shared InlinedConditionProfile fitsInt,
                     @Cached @Shared InlinedConditionProfile fitsSafeLong,
-                    @Cached @Shared InlinedConditionProfile smaller) {
+                    @Cached @Shared InlinedConditionProfile smaller,
+                    @Bind Node profileTarget) {
         double d = toDouble(a);
-        return floorDouble(d, isZero, fitsInt, fitsSafeLong, smaller);
+        return floorDouble(d, isZero, fitsInt, fitsSafeLong, smaller, profileTarget);
     }
 }

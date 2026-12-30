@@ -40,8 +40,10 @@
  */
 package com.oracle.truffle.js.nodes.temporal;
 
+import com.oracle.truffle.api.dsl.Bind;
 import com.oracle.truffle.api.dsl.Cached;
 import com.oracle.truffle.api.dsl.Specialization;
+import com.oracle.truffle.api.nodes.Node;
 import com.oracle.truffle.api.profiles.InlinedBranchProfile;
 import com.oracle.truffle.api.profiles.InlinedConditionProfile;
 import com.oracle.truffle.api.strings.TruffleString;
@@ -81,10 +83,11 @@ public abstract class ToTemporalYearMonthNode extends JavaScriptBaseNode {
                     @Cached GetTemporalCalendarIdentifierWithISODefaultNode getCalendarWithISODefault,
                     @Cached TemporalYearMonthFromFieldsNode yearMonthFromFieldsNode,
                     @Cached TruffleString.ToJavaStringNode toJavaString,
-                    @Cached TruffleString.FromJavaStringNode fromJavaString) {
+                    @Cached TruffleString.FromJavaStringNode fromJavaString,
+                    @Bind Node profileTarget) {
         JSContext ctx = getJSContext();
         Object options = optionsParam;
-        if (isObjectProfile.profile(this, isObjectNode.executeBoolean(item))) {
+        if (isObjectProfile.profile(profileTarget, isObjectNode.executeBoolean(item))) {
             if (item instanceof JSTemporalPlainYearMonthObject yearMonth) {
                 Object resolvedOptions = getOptionsObject.execute(options);
                 TemporalUtil.getTemporalOverflowOption(resolvedOptions, getOptionNode);
@@ -108,13 +111,13 @@ public abstract class ToTemporalYearMonthNode extends JavaScriptBaseNode {
             TemporalUtil.getTemporalOverflowOption(resolvedOptions, getOptionNode);
             ISODateRecord isoDate = TemporalUtil.createISODateRecord(result.getYear(), result.getMonth(), result.getDay());
             if (!TemporalUtil.isoYearMonthWithinLimits(isoDate.year(), isoDate.month())) {
-                errorBranch.enter(this);
+                errorBranch.enter(profileTarget);
                 throw TemporalErrors.createRangeErrorMonthDayOutsideRange();
             }
             JSDynamicObject result2 = TemporalUtil.isoDateToFields(ctx, calendar, isoDate, TemporalUtil.FieldsType.YEAR_MONTH);
             return yearMonthFromFieldsNode.execute(calendar, result2, TemporalUtil.Overflow.CONSTRAIN);
         } else {
-            errorBranch.enter(this);
+            errorBranch.enter(profileTarget);
             throw Errors.createTypeErrorNotAString(item);
         }
     }

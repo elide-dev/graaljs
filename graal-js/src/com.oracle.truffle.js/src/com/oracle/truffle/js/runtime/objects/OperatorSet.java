@@ -46,6 +46,7 @@ import java.util.List;
 import com.oracle.truffle.js.runtime.Symbol;
 import org.graalvm.collections.EconomicMap;
 import org.graalvm.collections.EconomicSet;
+import org.jspecify.annotations.Nullable;
 
 import com.oracle.truffle.api.CompilerDirectives.TruffleBoundary;
 import com.oracle.truffle.api.strings.TruffleString;
@@ -94,17 +95,17 @@ public class OperatorSet {
     public static final OperatorSet STRING_OPERATOR_SET = new OperatorSet(2, STRING_OPEN_OPERATORS);
 
     private final int operatorCounter;
-    private final EconomicMap<TruffleString, Object> selfOperatorDefinitions;
-    private final EconomicMap<TruffleString, Object[]> leftOperatorDefinitions;
-    private final EconomicMap<TruffleString, Object[]> rightOperatorDefinitions;
+    private final @Nullable EconomicMap<TruffleString, Object> selfOperatorDefinitions;
+    private final @Nullable EconomicMap<TruffleString, Object[]> leftOperatorDefinitions;
+    private final @Nullable EconomicMap<TruffleString, Object[]> rightOperatorDefinitions;
     private final EconomicSet<TruffleString> openOperators;
 
     public OperatorSet(int operatorCounter, EconomicSet<TruffleString> openOperators) {
         this(operatorCounter, null, null, null, openOperators);
     }
 
-    public OperatorSet(int operatorCounter, EconomicMap<TruffleString, Object> selfOperatorDefinitions, EconomicMap<TruffleString, Object[]> leftOperatorDefinitions,
-                    EconomicMap<TruffleString, Object[]> rightOperatorDefinitions, EconomicSet<TruffleString> openOperators) {
+    public OperatorSet(int operatorCounter, @Nullable EconomicMap<TruffleString, Object> selfOperatorDefinitions, @Nullable EconomicMap<TruffleString, Object[]> leftOperatorDefinitions,
+                    @Nullable EconomicMap<TruffleString, Object[]> rightOperatorDefinitions, EconomicSet<TruffleString> openOperators) {
         this.operatorCounter = operatorCounter;
         this.selfOperatorDefinitions = selfOperatorDefinitions;
         this.leftOperatorDefinitions = leftOperatorDefinitions;
@@ -136,19 +137,22 @@ public class OperatorSet {
 
     @TruffleBoundary
     public static Object getOperatorImplementation(JSOverloadedOperatorsObject operand, TruffleString operatorName) {
+        assert operand.getOperatorSet().selfOperatorDefinitions != null;
         return operand.getOperatorSet().selfOperatorDefinitions.get(operatorName);
     }
 
     @TruffleBoundary
-    public static Object getOperatorImplementation(Object left, Object right, TruffleString operatorName) {
+    public static @Nullable Object getOperatorImplementation(Object left, Object right, TruffleString operatorName) {
         if (isUnsupportedPrimitive(left) || isUnsupportedPrimitive(right)) {
             return null;
         }
         OperatorSet leftOperatorSet = getOperatorSet(left);
         OperatorSet rightOperatorSet = getOperatorSet(right);
         if (leftOperatorSet == rightOperatorSet) {
+            assert leftOperatorSet.selfOperatorDefinitions != null;
             return leftOperatorSet.selfOperatorDefinitions.get(operatorName);
         } else if (leftOperatorSet.operatorCounter < rightOperatorSet.operatorCounter) {
+            assert rightOperatorSet.rightOperatorDefinitions != null;
             Object[] rightOperatorDefinitions = rightOperatorSet.rightOperatorDefinitions.get(operatorName);
             if (rightOperatorDefinitions != null) {
                 return rightOperatorDefinitions[leftOperatorSet.operatorCounter];
@@ -157,6 +161,7 @@ public class OperatorSet {
             }
         } else {
             assert leftOperatorSet.operatorCounter > rightOperatorSet.operatorCounter;
+            assert leftOperatorSet.leftOperatorDefinitions != null;
             Object[] leftOperatorDefinitions = leftOperatorSet.leftOperatorDefinitions.get(operatorName);
             if (leftOperatorDefinitions != null) {
                 return leftOperatorDefinitions[rightOperatorSet.operatorCounter];

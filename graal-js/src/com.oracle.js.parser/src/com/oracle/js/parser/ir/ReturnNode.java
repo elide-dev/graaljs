@@ -41,6 +41,8 @@
 
 package com.oracle.js.parser.ir;
 
+import org.jspecify.annotations.Nullable;
+
 import com.oracle.js.parser.ir.visitor.NodeVisitor;
 import com.oracle.js.parser.ir.visitor.TranslatorNodeVisitor;
 
@@ -49,7 +51,7 @@ import com.oracle.js.parser.ir.visitor.TranslatorNodeVisitor;
  */
 public class ReturnNode extends Statement {
     /** Optional expression. */
-    private final Expression expression;
+    private final @Nullable Expression expression;
 
     // Share the existing terminal-position byte with the optional expression prediction.
     private static final int TERMINAL_POSITION = 1;
@@ -63,11 +65,11 @@ public class ReturnNode extends Statement {
      * @param finish finish
      * @param expression expression to return
      */
-    public ReturnNode(final int lineNumber, final long token, final int finish, final Expression expression) {
+    public ReturnNode(final int lineNumber, final long token, final int finish, final @Nullable Expression expression) {
         this(lineNumber, token, finish, expression, TypeHint.NONE);
     }
 
-    public ReturnNode(int lineNumber, long token, int finish, Expression expression, TypeHint hint) {
+    public ReturnNode(int lineNumber, long token, int finish, @Nullable Expression expression, TypeHint hint) {
         super(lineNumber, token, finish);
         this.expression = expression;
         this.flags = (byte) (hint.ordinal() << 1);
@@ -119,7 +121,7 @@ public class ReturnNode extends Statement {
      *
      * @return return expression, or null if void return
      */
-    public Expression getExpression() {
+    public @Nullable Expression getExpression() {
         return expression;
     }
 

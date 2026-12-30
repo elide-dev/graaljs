@@ -44,6 +44,8 @@ package com.oracle.js.parser.ir;
 import java.util.ArrayList;
 import java.util.List;
 
+import org.jspecify.annotations.Nullable;
+
 import com.oracle.js.parser.Token;
 import com.oracle.js.parser.TokenType;
 import com.oracle.js.parser.ir.visitor.NodeVisitor;
@@ -255,7 +257,7 @@ public abstract class Node implements Cloneable {
     }
 
     // on change, we have to replace the entire list, that's we can't simple do ListIterator.set
-    static <T extends Node> List<T> accept(final NodeVisitor<? extends LexicalContext> visitor, final List<T> list) {
+    static <T extends @Nullable Node> List<T> accept(final NodeVisitor<? extends LexicalContext> visitor, final List<T> list) {
         final int size = list.size();
         if (size == 0) {
             return list;
@@ -285,7 +287,7 @@ public abstract class Node implements Cloneable {
         return newList == null ? list : newList;
     }
 
-    static <T extends LexicalContextNode> T replaceInLexicalContext(final LexicalContext lc, final T oldNode, final T newNode) {
+    static <T extends LexicalContextNode> T replaceInLexicalContext(final @Nullable LexicalContext lc, final T oldNode, final T newNode) {
         if (lc != null) {
             lc.replace(oldNode, newNode);
         }

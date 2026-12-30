@@ -45,6 +45,7 @@ import java.util.Collections;
 import java.util.List;
 
 import com.oracle.truffle.api.CompilerDirectives.TruffleBoundary;
+import com.oracle.truffle.api.TruffleSafepoint;
 import com.oracle.truffle.api.dsl.Bind;
 import com.oracle.truffle.api.dsl.Cached;
 import com.oracle.truffle.api.dsl.Specialization;
@@ -102,6 +103,7 @@ public abstract class JSStringListFromIterableNode extends JavaScriptBaseNode {
         Object next = true;
 
         while (!isFalse(next)) {
+            TruffleSafepoint.poll(node);
 
             next = iteratorStepNode.execute(iteratorRecord);
 

@@ -40,7 +40,7 @@
  */
 package com.oracle.truffle.js.runtime.builtins.intl;
 
-import java.util.LinkedList;
+import java.util.ArrayList;
 import java.util.List;
 import java.util.Set;
 
@@ -52,6 +52,7 @@ import org.graalvm.shadowed.com.ibm.icu.number.NumberRangeFormatter;
 import org.graalvm.shadowed.com.ibm.icu.number.UnlocalizedNumberFormatter;
 import org.graalvm.shadowed.com.ibm.icu.text.PluralRules;
 import org.graalvm.shadowed.com.ibm.icu.text.PluralRules.PluralType;
+import org.jspecify.annotations.Nullable;
 
 import com.oracle.truffle.api.CompilerDirectives.TruffleBoundary;
 import com.oracle.truffle.api.object.Shape;
@@ -104,7 +105,7 @@ public final class JSPluralRules extends JSNonProxy implements JSConstructorFact
     }
 
     @Override
-    public Shape makeInitialShape(JSContext ctx, JSDynamicObject prototype) {
+    public Shape makeInitialShape(JSContext ctx, @Nullable JSDynamicObject prototype) {
         Shape initialShape = JSObjectUtil.getProtoChildShape(prototype, INSTANCE, ctx);
         return initialShape;
     }
@@ -147,18 +148,19 @@ public final class JSPluralRules extends JSNonProxy implements JSConstructorFact
 
     public static class InternalState extends JSNumberFormat.BasicInternalState {
         private static final List<String> CATEGORIES = List.of("zero", "one", "two", "few", "many", "other");
-        private LocalizedNumberFormatter numberFormatter;
-        private LocalizedNumberRangeFormatter numberRangeFormatter;
+        private @Nullable LocalizedNumberFormatter numberFormatter;
+        private @Nullable LocalizedNumberRangeFormatter numberRangeFormatter;
 
-        private String type;
-        private String notation;
-        private String compactDisplay;
-        private PluralRules pluralRules;
-        private final List<TruffleString> pluralCategories = new LinkedList<>();
+        private @Nullable String type;
+        private @Nullable String notation;
+        private @Nullable String compactDisplay;
+        private @Nullable PluralRules pluralRules;
+        private final List<TruffleString> pluralCategories = new ArrayList<>();
 
         @Override
         void fillResolvedOptions(JSContext context, JSRealm realm, JSDynamicObject result) {
             JSObjectUtil.putDataProperty(result, IntlUtil.KEY_LOCALE, Strings.fromJavaString(getLocale()), JSAttributes.getDefault());
+            assert type != null && notation != null;
             JSObjectUtil.putDataProperty(result, IntlUtil.KEY_TYPE, Strings.fromJavaString(type), JSAttributes.getDefault());
             JSObjectUtil.putDataProperty(result, IntlUtil.KEY_NOTATION, Strings.fromJavaString(notation), JSAttributes.getDefault());
             if (compactDisplay != null) {
@@ -185,20 +187,24 @@ public final class JSPluralRules extends JSNonProxy implements JSConstructorFact
         public void initializeNumberFormatter() {
             super.initializeNumberFormatter();
             UnlocalizedNumberFormatter formatter = getUnlocalizedFormatter();
+            assert notation != null;
             formatter = formatter.notation(JSNumberFormat.notationToICUNotation(notation, compactDisplay));
             numberFormatter = formatter.locale(getJavaLocale());
             numberRangeFormatter = NumberRangeFormatter.withLocale(getJavaLocale()).numberFormatterBoth(formatter);
         }
 
         public PluralRules getPluralRules() {
+            assert pluralRules != null;
             return pluralRules;
         }
 
         public LocalizedNumberFormatter getNumberFormatter() {
+            assert numberFormatter != null;
             return numberFormatter;
         }
 
         public LocalizedNumberRangeFormatter getNumberRangeFormatter() {
+            assert numberRangeFormatter != null;
             return numberRangeFormatter;
         }
 

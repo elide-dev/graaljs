@@ -40,8 +40,10 @@
  */
 package com.oracle.truffle.js.nodes.temporal;
 
+import com.oracle.truffle.api.dsl.Bind;
 import com.oracle.truffle.api.dsl.Cached;
 import com.oracle.truffle.api.dsl.Specialization;
+import com.oracle.truffle.api.nodes.Node;
 import com.oracle.truffle.api.profiles.InlinedBranchProfile;
 import com.oracle.truffle.api.profiles.InlinedConditionProfile;
 import com.oracle.truffle.api.strings.TruffleString;
@@ -69,23 +71,24 @@ public abstract class ToTemporalDurationRecordNode extends JavaScriptBaseNode {
                     @Cached InlinedConditionProfile isObjectProfile,
                     @Cached ToTemporalPartialDurationRecordNode toTemporalPartialDurationRecord,
                     @Cached InlinedBranchProfile errorBranch,
-                    @Cached IsObjectNode isObjectNode) {
+                    @Cached IsObjectNode isObjectNode,
+                    @Bind Node profileTarget) {
         JSTemporalDurationRecord result;
-        if (isObjectProfile.profile(this, isObjectNode.executeBoolean(temporalDurationLike))) {
+        if (isObjectProfile.profile(profileTarget, isObjectNode.executeBoolean(temporalDurationLike))) {
             if (temporalDurationLike instanceof JSTemporalDurationObject duration) {
                 result = JSTemporalDurationRecord.create(duration);
             } else {
                 result = toTemporalPartialDurationRecord.execute(temporalDurationLike, JSTemporalDurationRecord.createZero());
                 if (!TemporalUtil.isValidDuration(result.getYears(), result.getMonths(), result.getWeeks(), result.getDays(),
                                 result.getHours(), result.getMinutes(), result.getSeconds(), result.getMilliseconds(), result.getMicroseconds(), result.getNanoseconds())) {
-                    errorBranch.enter(this);
+                    errorBranch.enter(profileTarget);
                     throw TemporalErrors.createTypeErrorDurationOutsideRange();
                 }
             }
         } else if (temporalDurationLike instanceof TruffleString string) {
             result = JSTemporalDuration.parseTemporalDurationString(string);
         } else {
-            errorBranch.enter(this);
+            errorBranch.enter(profileTarget);
             throw Errors.createTypeErrorNotAString(temporalDurationLike);
         }
         return result;

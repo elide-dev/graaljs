@@ -40,6 +40,8 @@
  */
 package com.oracle.truffle.js.nodes.function;
 
+import org.jspecify.annotations.Nullable;
+
 import com.oracle.truffle.api.object.DynamicObject;
 import com.oracle.truffle.api.strings.TruffleString;
 import com.oracle.truffle.js.nodes.JavaScriptBaseNode;
@@ -56,22 +58,22 @@ import com.oracle.truffle.js.runtime.objects.JSProperty;
 import com.oracle.truffle.js.runtime.objects.Undefined;
 
 public class InitFunctionNode extends JavaScriptBaseNode {
-    private final JSFunctionData functionData;
+    private final @Nullable JSFunctionData functionData;
     private final JSContext context;
-    @Child private DynamicObject.PutConstantNode setPrototypeNode;
+    @Child private DynamicObject.@Nullable PutConstantNode setPrototypeNode;
     @Child private DynamicObject.PutConstantNode setLengthNode;
     @Child private DynamicObject.PutConstantNode setNameNode;
-    @Child private DynamicObject.PutConstantNode setArgumentsNode;
-    @Child private DynamicObject.PutConstantNode setCallerNode;
-    @Child private DynamicObject.PutNode setArgumentsAccessorNode;
-    @Child private DynamicObject.PutNode setCallerAccessorNode;
+    @Child private DynamicObject.@Nullable PutConstantNode setArgumentsNode;
+    @Child private DynamicObject.@Nullable PutConstantNode setCallerNode;
+    @Child private DynamicObject.@Nullable PutNode setArgumentsAccessorNode;
+    @Child private DynamicObject.@Nullable PutNode setCallerAccessorNode;
     private final int prototypeFlags;
     private final int lengthFlags;
     private final int nameFlags;
     private final int argumentsCallerFlags;
     private final boolean strictProperties;
 
-    protected InitFunctionNode(JSFunctionData functionData, JSContext context, boolean strictProperties, boolean isConstructor, boolean isBound, boolean isGenerator, boolean prototypeNotWritable) {
+    protected InitFunctionNode(@Nullable JSFunctionData functionData, JSContext context, boolean strictProperties, boolean isConstructor, boolean isBound, boolean isGenerator, boolean prototypeNotWritable) {
         this.functionData = functionData;
         this.context = context;
         this.strictProperties = strictProperties;
@@ -124,6 +126,7 @@ public class InitFunctionNode extends JavaScriptBaseNode {
     }
 
     public final JSFunctionObject execute(JSFunctionObject function) {
+        assert functionData != null;
         return execute(function, functionData.getLength(), functionData.getName());
     }
 
@@ -143,6 +146,7 @@ public class InitFunctionNode extends JavaScriptBaseNode {
 
         if (context.getEcmaScriptVersion() >= 6) {
             if (!strictProperties) {
+                assert setArgumentsNode != null && setCallerNode != null;
                 if (context.isOptionV8CompatibilityMode()) {
                     Properties.putConstant(setArgumentsNode, function, JSFunction.ARGUMENTS, JSFunction.ARGUMENTS_PROXY, argumentsCallerFlags | JSProperty.PROXY);
                     Properties.putConstant(setCallerNode, function, JSFunction.CALLER, JSFunction.CALLER_PROXY, argumentsCallerFlags | JSProperty.PROXY);
@@ -154,6 +158,7 @@ public class InitFunctionNode extends JavaScriptBaseNode {
         } else {
             if (strictProperties) {
                 Accessor throwerAccessor = JSFunction.getRealm(function).getThrowerAccessor();
+                assert setArgumentsAccessorNode != null && setCallerAccessorNode != null;
                 Properties.putWithFlags(setArgumentsAccessorNode, function, JSFunction.ARGUMENTS, throwerAccessor, argumentsCallerFlags);
                 Properties.putWithFlags(setCallerAccessorNode, function, JSFunction.CALLER, throwerAccessor, argumentsCallerFlags);
             }

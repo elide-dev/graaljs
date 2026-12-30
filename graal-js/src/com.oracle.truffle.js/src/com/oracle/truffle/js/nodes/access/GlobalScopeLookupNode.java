@@ -40,9 +40,11 @@
  */
 package com.oracle.truffle.js.nodes.access;
 
+import com.oracle.truffle.api.dsl.Bind;
 import com.oracle.truffle.api.dsl.Cached;
 import com.oracle.truffle.api.dsl.NeverDefault;
 import com.oracle.truffle.api.dsl.Specialization;
+import com.oracle.truffle.api.nodes.Node;
 import com.oracle.truffle.api.object.Property;
 import com.oracle.truffle.api.object.Shape;
 import com.oracle.truffle.api.profiles.InlinedBranchProfile;
@@ -113,14 +115,15 @@ public abstract class GlobalScopeLookupNode extends JavaScriptBaseNode {
 
     @Specialization(replaces = "doCached")
     final boolean doUncached(JSDynamicObject scope, Checks checks,
-                    @Cached InlinedBranchProfile errorBranch) {
+                    @Cached InlinedBranchProfile errorBranch,
+                    @Bind Node profileTarget) {
         Property property = scope.getShape().getProperty(varName);
         if (property != null) {
             if (checks != Checks.NONE && JSDynamicObject.getOrNull(scope, varName) == Dead.instance()) {
-                errorBranch.enter(this);
+                errorBranch.enter(profileTarget);
                 throw Errors.createReferenceErrorNotDefined(varName, this);
             } else if (checks == Checks.TDZ_AND_CONST && JSProperty.isConst(property)) {
-                errorBranch.enter(this);
+                errorBranch.enter(profileTarget);
                 throw Errors.createTypeErrorConstReassignment(varName, this);
             }
             return true;

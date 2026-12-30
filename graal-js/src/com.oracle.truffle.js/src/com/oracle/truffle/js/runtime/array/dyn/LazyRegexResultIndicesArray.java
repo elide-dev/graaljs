@@ -42,6 +42,8 @@ package com.oracle.truffle.js.runtime.array.dyn;
 
 import static com.oracle.truffle.js.runtime.builtins.JSAbstractArray.arrayGetArray;
 
+import org.jspecify.annotations.Nullable;
+
 import com.oracle.truffle.api.nodes.Node;
 import com.oracle.truffle.js.lang.JavaScriptLanguage;
 import com.oracle.truffle.js.runtime.JSConfig;
@@ -75,7 +77,7 @@ public final class LazyRegexResultIndicesArray extends AbstractConstantLazyArray
     }
 
     public static Object materializeGroup(JSContext context, JSDynamicObject object, int index,
-                    Node node, InvokeGetGroupBoundariesMethodNode getStartNode, InvokeGetGroupBoundariesMethodNode getEndNode) {
+                    @Nullable Node node, InvokeGetGroupBoundariesMethodNode getStartNode, InvokeGetGroupBoundariesMethodNode getEndNode) {
         Object[] internalArray = getArray(object);
         if (internalArray[index] == null) {
             internalArray[index] = getIntIndicesArray(context, getRegexResultSlow(object), index, node, getStartNode, getEndNode);
@@ -89,7 +91,7 @@ public final class LazyRegexResultIndicesArray extends AbstractConstantLazyArray
     }
 
     public static Object getIntIndicesArray(JSContext context, Object regexResult, int index,
-                    Node node, InvokeGetGroupBoundariesMethodNode getStartNode, InvokeGetGroupBoundariesMethodNode getEndNode) {
+                    @Nullable Node node, InvokeGetGroupBoundariesMethodNode getStartNode, InvokeGetGroupBoundariesMethodNode getEndNode) {
         final int beginIndex = TRegexResultAccessor.captureGroupStart(regexResult, index, node, getStartNode);
         if (beginIndex == Constants.CAPTURE_GROUP_NO_MATCH) {
             assert index > 0;
@@ -100,7 +102,7 @@ public final class LazyRegexResultIndicesArray extends AbstractConstantLazyArray
     }
 
     public static Object getIntIndicesArray(JSContext context, JSRegExpGroupsObject groups, int[] indices,
-                    Node node, InvokeGetGroupBoundariesMethodNode getStartNode, InvokeGetGroupBoundariesMethodNode getEndNode) {
+                    @Nullable Node node, InvokeGetGroupBoundariesMethodNode getStartNode, InvokeGetGroupBoundariesMethodNode getEndNode) {
         Object[] pairs = groups.getIndices();
         for (int index : indices) {
             if (pairs[index] == null) {
@@ -114,7 +116,7 @@ public final class LazyRegexResultIndicesArray extends AbstractConstantLazyArray
     }
 
     public ScriptArray createWritable(JSContext context, JSDynamicObject object, long index, Object value,
-                    Node node, InvokeGetGroupBoundariesMethodNode getStartNode, InvokeGetGroupBoundariesMethodNode getEndNode) {
+                    @Nullable Node node, InvokeGetGroupBoundariesMethodNode getStartNode, InvokeGetGroupBoundariesMethodNode getEndNode) {
         for (int i = 0; i < lengthInt(object); i++) {
             materializeGroup(context, object, i, node, getStartNode, getEndNode);
         }
@@ -134,7 +136,7 @@ public final class LazyRegexResultIndicesArray extends AbstractConstantLazyArray
     }
 
     @Override
-    public AbstractObjectArray createWriteableObject(JSDynamicObject object, long index, Object value, Node node, CreateWritableProfileAccess profile) {
+    public AbstractObjectArray createWriteableObject(JSDynamicObject object, long index, @Nullable Object value, @Nullable Node node, CreateWritableProfileAccess profile) {
         Object[] array = materializeFull(object, lengthInt(object), node);
         AbstractObjectArray newArray;
         newArray = ZeroBasedObjectArray.makeZeroBasedObjectArray(object, array.length, array.length, array, integrityLevel);
@@ -154,7 +156,7 @@ public final class LazyRegexResultIndicesArray extends AbstractConstantLazyArray
         return new LazyRegexResultIndicesArray(newIntegrityLevel, cache);
     }
 
-    protected static Object[] materializeFull(JSDynamicObject object, int groupCount, Node node) {
+    protected static Object[] materializeFull(JSDynamicObject object, int groupCount, @Nullable Node node) {
         Object[] result = new Object[groupCount];
         for (int i = 0; i < groupCount; ++i) {
             result[i] = materializeGroup(JavaScriptLanguage.getCurrentLanguage().getJSContext(), object, i,

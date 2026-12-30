@@ -43,6 +43,7 @@ package com.oracle.truffle.js.runtime.builtins.intl;
 import java.util.Objects;
 
 import org.graalvm.shadowed.com.ibm.icu.text.BreakIterator;
+import org.jspecify.annotations.Nullable;
 
 import com.oracle.truffle.api.object.Shape;
 import com.oracle.truffle.api.strings.TruffleString;
@@ -52,7 +53,7 @@ import com.oracle.truffle.js.runtime.objects.JSNonProxyObject;
 public final class JSSegmenterObject extends JSNonProxyObject {
     private final JSSegmenter.InternalState internalState;
     // Iterator used by Segments objects of this Segmenter
-    private BreakIterator breakIterator;
+    private @Nullable BreakIterator breakIterator;
 
     protected JSSegmenterObject(Shape shape, JSDynamicObject proto, JSSegmenter.InternalState internalState) {
         super(shape, proto);

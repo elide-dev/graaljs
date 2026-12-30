@@ -40,6 +40,8 @@
  */
 package com.oracle.truffle.js.builtins;
 
+import org.jspecify.annotations.Nullable;
+
 import com.oracle.truffle.api.CompilerDirectives;
 import com.oracle.truffle.api.TruffleSafepoint;
 import com.oracle.truffle.api.dsl.Bind;
@@ -145,7 +147,7 @@ public final class ArrayFunctionBuiltins extends JSBuiltinsContainer.SwitchEnum<
     }
 
     @Override
-    protected Object createNode(JSContext context, JSBuiltin builtin, boolean construct, boolean newTarget, ArrayFunction builtinEnum) {
+    protected @Nullable Object createNode(JSContext context, JSBuiltin builtin, boolean construct, boolean newTarget, ArrayFunction builtinEnum) {
         switch (builtinEnum) {
             case isArray:
                 return JSIsArrayNodeGen.create(context, builtin, args().fixedArgs(1).createArgumentNodes(context));
@@ -219,12 +221,14 @@ public final class ArrayFunctionBuiltins extends JSBuiltinsContainer.SwitchEnum<
     }
 
     public abstract static class JSArrayFromNode extends JSArrayFunctionOperation {
-        @Child private JSFunctionCallNode callMapFnNode;
-        @Child private IteratorCloseNode iteratorCloseNode;
-        @Child private IteratorValueNode getIteratorValueNode;
-        @Child private IteratorStepNode iteratorStepNode;
+        @Child private @Nullable JSFunctionCallNode callMapFnNode;
+        @Child private @Nullable IteratorCloseNode iteratorCloseNode;
+        @Child private @Nullable IteratorValueNode getIteratorValueNode;
+        @Child private @Nullable IteratorStepNode iteratorStepNode;
         @Child private GetMethodNode getIteratorMethodNode;
-        @Child private JSGetLengthNode getSourceLengthNode;
+        @Child private @Nullable JSGetLengthNode getSourceLengthNode;
+        // Shared by Array.from and TypedArray.from through the same handwritten helper.
+        @SuppressWarnings("TruffleLegacyProfile")
         private final ConditionProfile isIterable = ConditionProfile.create();
 
         public JSArrayFromNode(JSContext context, JSBuiltin builtin, boolean isTypedArray) {
@@ -321,6 +325,7 @@ public final class ArrayFunctionBuiltins extends JSBuiltinsContainer.SwitchEnum<
                 }
                 obj = arrayCreate(0);
             }
+            assert obj != null;
             return arrayFromIteratorRecord(obj, iteratorRecord, mapFn, thisArg, mapping);
         }
 
@@ -373,7 +378,7 @@ public final class ArrayFunctionBuiltins extends JSBuiltinsContainer.SwitchEnum<
     @ImportStatic(Symbol.class)
     public abstract static class JSArrayFromAsyncNode extends JSArrayFunctionOperation {
         @Child private PropertySetNode setArgs;
-        @Child private TryCatchNode.GetErrorObjectNode getErrorObjectNode;
+        @Child private TryCatchNode.@Nullable GetErrorObjectNode getErrorObjectNode;
 
         public JSArrayFromAsyncNode(JSContext context, JSBuiltin builtin) {
             super(context, builtin, false);
@@ -508,8 +513,8 @@ public final class ArrayFunctionBuiltins extends JSBuiltinsContainer.SwitchEnum<
             @Child private PropertySetNode setArgs;
             @Child private JSSetLengthNode setLengthNode;
             @Child private WriteElementNode writeOwnElementNode;
-            @Child private JSFunctionCallNode callMapFnNode;
-            @Child private TryCatchNode.GetErrorObjectNode getErrorObjectNode;
+            @Child private @Nullable JSFunctionCallNode callMapFnNode;
+            @Child private TryCatchNode.@Nullable GetErrorObjectNode getErrorObjectNode;
 
             protected static final int STATE_START = 0;
             protected static final int STATE_AWAIT_NEXT_RESULT = 1;

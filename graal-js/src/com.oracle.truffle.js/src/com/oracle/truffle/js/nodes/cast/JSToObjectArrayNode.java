@@ -137,12 +137,12 @@ public abstract class JSToObjectArrayNode extends JavaScriptBaseNode {
 
             @Override
             public Object execute(VirtualFrame frame) {
-                return toObjectArray.executeObjectArray(operandNode.execute(frame), context.getLanguageOptions().maxApplyArgumentLength());
+                return toObjectArray.executeObjectArray(getRequiredOperand().execute(frame), context.getLanguageOptions().maxApplyArgumentLength());
             }
 
             @Override
             protected JavaScriptNode copyUninitialized(Set<Class<? extends Tag>> materializedTags) {
-                return new Unary(cloneUninitialized(getOperand(), materializedTags));
+                return new Unary(cloneUninitialized(getRequiredOperand(), materializedTags));
             }
         }
         return new Unary(operand);
@@ -193,9 +193,10 @@ public abstract class JSToObjectArrayNode extends JavaScriptBaseNode {
 
     @Specialization
     protected Object[] passArray(Object[] array, int arrayLengthLimit,
-                    @Cached @Shared InlinedBranchProfile errorBranch) {
+                    @Cached @Shared InlinedBranchProfile errorBranch,
+                    @Bind Node profileTarget) {
         if (array.length > arrayLengthLimit) {
-            errorBranch.enter(this);
+            errorBranch.enter(profileTarget);
             throw Errors.createRangeErrorTooManyArguments();
         }
         return array;

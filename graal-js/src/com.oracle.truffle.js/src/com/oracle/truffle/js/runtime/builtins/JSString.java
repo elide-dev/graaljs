@@ -44,6 +44,8 @@ import java.util.ArrayList;
 import java.util.Collections;
 import java.util.List;
 
+import org.jspecify.annotations.Nullable;
+
 import com.oracle.truffle.api.CompilerDirectives.TruffleBoundary;
 import com.oracle.truffle.api.HostCompilerDirectives.InliningCutoff;
 import com.oracle.truffle.api.nodes.Node;
@@ -151,7 +153,7 @@ public final class JSString extends JSPrimitive implements JSConstructorFactory.
 
     @TruffleBoundary
     @Override
-    public Object getOwnHelper(JSDynamicObject store, Object thisObj, Object key, Node encapsulatingNode) {
+    public @Nullable Object getOwnHelper(JSDynamicObject store, Object thisObj, Object key, @Nullable Node encapsulatingNode) {
         long value = JSRuntime.propertyKeyToArrayIndex(key);
         if (0 <= value && value < getStringLength(store)) {
             return Strings.substring(JavaScriptLanguage.get(encapsulatingNode).getJSContext(), getString(store), (int) value, 1);
@@ -161,7 +163,7 @@ public final class JSString extends JSPrimitive implements JSConstructorFactory.
 
     @TruffleBoundary
     @Override
-    public Object getOwnHelper(JSDynamicObject store, Object thisObj, long index, Node encapsulatingNode) {
+    public @Nullable Object getOwnHelper(JSDynamicObject store, Object thisObj, long index, @Nullable Node encapsulatingNode) {
         if (0 <= index && index < getStringLength(store)) {
             return Strings.substring(JavaScriptLanguage.get(encapsulatingNode).getJSContext(), getString(store), (int) index, 1);
         }
@@ -170,7 +172,7 @@ public final class JSString extends JSPrimitive implements JSConstructorFactory.
 
     @TruffleBoundary
     @Override
-    public boolean set(JSDynamicObject thisObj, Object key, Object value, Object receiver, boolean isStrict, Node encapsulatingNode) {
+    public boolean set(JSDynamicObject thisObj, Object key, Object value, Object receiver, boolean isStrict, @Nullable Node encapsulatingNode) {
         if (receiver != thisObj) {
             return ordinarySetWithReceiver(thisObj, key, value, receiver, isStrict, encapsulatingNode);
         }
@@ -188,7 +190,7 @@ public final class JSString extends JSPrimitive implements JSConstructorFactory.
 
     @TruffleBoundary
     @Override
-    public boolean set(JSDynamicObject thisObj, long index, Object value, Object receiver, boolean isStrict, Node encapsulatingNode) {
+    public boolean set(JSDynamicObject thisObj, long index, Object value, Object receiver, boolean isStrict, @Nullable Node encapsulatingNode) {
         if (receiver != thisObj) {
             return ordinarySetWithReceiver(thisObj, Strings.fromLong(index), value, receiver, isStrict, encapsulatingNode);
         }
@@ -277,7 +279,7 @@ public final class JSString extends JSPrimitive implements JSConstructorFactory.
     }
 
     @Override
-    public Shape makeInitialShape(JSContext context, JSDynamicObject prototype) {
+    public Shape makeInitialShape(JSContext context, @Nullable JSDynamicObject prototype) {
         Shape initialShape = JSObjectUtil.getProtoChildShape(prototype, JSString.INSTANCE, context);
         initialShape = Shape.newBuilder(initialShape).addConstantProperty(LENGTH, LENGTH_PROXY, JSAttributes.notConfigurableNotEnumerableNotWritable() | JSProperty.PROXY).build();
         return initialShape;
@@ -304,7 +306,7 @@ public final class JSString extends JSPrimitive implements JSConstructorFactory.
     }
 
     @Override
-    public PropertyDescriptor getOwnProperty(JSDynamicObject thisObj, Object key) {
+    public @Nullable PropertyDescriptor getOwnProperty(JSDynamicObject thisObj, Object key) {
         assert JSRuntime.isPropertyKey(key);
         PropertyDescriptor desc = ordinaryGetOwnProperty(thisObj, key);
         if (desc == null) {
@@ -334,7 +336,7 @@ public final class JSString extends JSPrimitive implements JSConstructorFactory.
      * ES6, 9.4.3.1.1 StringGetIndexProperty (S, P).
      */
     @TruffleBoundary
-    public static PropertyDescriptor stringGetIndexProperty(JSDynamicObject thisObj, Object key) {
+    public static @Nullable PropertyDescriptor stringGetIndexProperty(JSDynamicObject thisObj, Object key) {
         assert JSString.isJSString(thisObj);
         long index = JSRuntime.propertyKeyToArrayIndex(key);
         if (index < 0) {

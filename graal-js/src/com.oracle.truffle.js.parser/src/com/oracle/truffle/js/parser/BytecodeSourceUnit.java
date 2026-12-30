@@ -47,6 +47,8 @@ import java.util.List;
 import java.util.Objects;
 import java.util.function.Supplier;
 
+import org.jspecify.annotations.Nullable;
+
 import com.oracle.js.parser.ir.ClassNode;
 import com.oracle.js.parser.ir.FunctionNode;
 import com.oracle.js.parser.ir.LexicalContext;
@@ -82,7 +84,7 @@ final class BytecodeSourceUnit implements BytecodeParser<JSBytecodeRootNodeGen.B
 
     private final TranslationRecipe recipe;
     private final IdentityRepository identities = new IdentityRepository();
-    private FunctionNode initialTree;
+    private @Nullable FunctionNode initialTree;
 
     private BytecodeSourceUnit(TranslationRecipe recipe, FunctionNode initialTree) {
         this.recipe = recipe;
@@ -90,7 +92,7 @@ final class BytecodeSourceUnit implements BytecodeParser<JSBytecodeRootNodeGen.B
     }
 
     static ScriptNode createScript(NodeFactory factory, JSContext context, Source parseSource, Source source, boolean isParentStrict, boolean isEval,
-                    boolean evalInFunction, DirectEvalContext directEval, String prologue, String epilogue, List<String> argumentNames, ScriptOrModule script,
+                    boolean evalInFunction, @Nullable DirectEvalContext directEval, String prologue, String epilogue, @Nullable List<String> argumentNames, ScriptOrModule script,
                     FunctionNode initialTree) {
         Environment parentEnvironment = directEval == null ? null : directEval.env;
         Scope parentScope = directEval == null ? null : directEval.scope;
@@ -110,7 +112,7 @@ final class BytecodeSourceUnit implements BytecodeParser<JSBytecodeRootNodeGen.B
         return ScriptNode.fromFunctionData(entryFunctionData);
     }
 
-    static JSFunctionData createModule(NodeFactory factory, JSContext context, Source source, JSModuleData moduleData, FunctionNode initialTree, Supplier<FunctionNode> reparse) {
+    static JSFunctionData createModule(NodeFactory factory, JSContext context, Source source, JSModuleData moduleData, FunctionNode initialTree, @Nullable Supplier<FunctionNode> reparse) {
         ModuleRecipe recipe = new ModuleRecipe(factory, context, source, context.getParserOptions().withStrict(true), moduleData, reparse);
         BytecodeSourceUnit sourceUnit = new BytecodeSourceUnit(recipe, initialTree);
         JSFunctionData entryFunctionData = sourceUnit.create();
@@ -120,7 +122,7 @@ final class BytecodeSourceUnit implements BytecodeParser<JSBytecodeRootNodeGen.B
 
     private JSFunctionData create() {
         JSContext context = recipe.context();
-        BytecodeRootNodes<JSBytecodeRootNode> roots = JSBytecodeRootNodeGen.create(context.getLanguage(), context.getLanguageOptions().bytecodeConfig(), this);
+        BytecodeRootNodes<JSBytecodeRootNode> roots = JSBytecodeRootNodeGen.create(context.getLanguage(), Objects.requireNonNull(context.getLanguageOptions().bytecodeConfig()), this);
         publish(roots);
         return identities.functions.get(0);
     }
@@ -151,6 +153,7 @@ final class BytecodeSourceUnit implements BytecodeParser<JSBytecodeRootNodeGen.B
         if (!identities.frozen) {
             throw new IllegalStateException("initial bytecode translation did not complete");
         }
+        assert identities.roots != null;
         if (roots.count() != identities.roots.size()) {
             throw new IllegalStateException("unexpected bytecode root count: " + roots.count() + " != " + identities.roots.size());
         }
@@ -204,8 +207,8 @@ final class BytecodeSourceUnit implements BytecodeParser<JSBytecodeRootNodeGen.B
     }
 
     record ScriptRecipe(NodeFactory factory, JSContext context, Source parseSource, Source source, JSParserOptions parserOptions, boolean parentStrict,
-                    boolean eval, boolean evalInFunction, boolean directEval, Environment parentEnvironment, Scope parentScope, ClassNode enclosingClass, String prologue,
-                    String epilogue, List<String> argumentNames, String explicitURL,
+                    boolean eval, boolean evalInFunction, boolean directEval, @Nullable Environment parentEnvironment, @Nullable Scope parentScope, @Nullable ClassNode enclosingClass, String prologue,
+                    String epilogue, @Nullable List<String> argumentNames, @Nullable String explicitURL,
                     ScriptOrModule scriptOrModule) implements TranslationRecipe {
 
         @Override
@@ -243,7 +246,7 @@ final class BytecodeSourceUnit implements BytecodeParser<JSBytecodeRootNodeGen.B
     }
 
     record ModuleRecipe(NodeFactory factory, JSContext context, Source source, JSParserOptions parserOptions, JSModuleData scriptOrModule,
-                    Supplier<FunctionNode> reparse) implements TranslationRecipe {
+                    @Nullable Supplier<FunctionNode> reparse) implements TranslationRecipe {
 
         @Override
         public FunctionNode parse() {
@@ -262,10 +265,10 @@ final class BytecodeSourceUnit implements BytecodeParser<JSBytecodeRootNodeGen.B
         MODULE_EVAL
     }
 
-    record RootEntry(int rootIndex, int functionId, RootRole role, TruffleString internalName) {
+    record RootEntry(int rootIndex, int functionId, RootRole role, @Nullable TruffleString internalName) {
     }
 
-    record RootPlan(int functionId, RootRole role, TruffleString internalName, ParseResult.Expr emitter) {
+    record RootPlan(int functionId, RootRole role, @Nullable TruffleString internalName, ParseResult.Expr emitter) {
         void emit(JSBytecodeRootNodeGen.Builder builder) {
             emitter.accept(builder);
         }
@@ -273,19 +276,21 @@ final class BytecodeSourceUnit implements BytecodeParser<JSBytecodeRootNodeGen.B
 
     private static final class IdentityRepository {
         private final List<JSFunctionData> functions = new ArrayList<>();
-        private List<RootEntry> roots = new ArrayList<>();
+        private @Nullable List<RootEntry> roots = new ArrayList<>();
         private final List<Object> templateIdentities = new ArrayList<>();
         private final List<FrameDescriptor> frames = new ArrayList<>();
         private boolean frozen;
 
         void reset() {
             functions.clear();
+            assert roots != null;
             roots.clear();
             templateIdentities.clear();
             frames.clear();
         }
 
-        RootEntry findRoot(int functionId, RootRole role) {
+        @Nullable RootEntry findRoot(int functionId, RootRole role) {
+            assert roots != null;
             for (RootEntry root : roots) {
                 if (root.functionId == functionId && root.role == role) {
                     return root;
@@ -331,7 +336,7 @@ final class BytecodeSourceUnit implements BytecodeParser<JSBytecodeRootNodeGen.B
             return functionData;
         }
 
-        void addRoot(int functionId, RootRole role, TruffleString internalName, ParseResult.Expr emitter) {
+        void addRoot(int functionId, RootRole role, @Nullable TruffleString internalName, ParseResult.Expr emitter) {
             roots.add(new RootPlan(functionId, role, internalName, emitter));
         }
 
@@ -368,6 +373,7 @@ final class BytecodeSourceUnit implements BytecodeParser<JSBytecodeRootNodeGen.B
         void emitRoots(JSBytecodeRootNodeGen.Builder builder) {
             roots.sort(ROOT_ORDER);
             if (!replay) {
+                assert identities.roots != null;
                 for (int i = 0; i < roots.size(); i++) {
                     RootPlan plan = roots.get(i);
                     identities.roots.add(new RootEntry(i, plan.functionId, plan.role, plan.internalName));

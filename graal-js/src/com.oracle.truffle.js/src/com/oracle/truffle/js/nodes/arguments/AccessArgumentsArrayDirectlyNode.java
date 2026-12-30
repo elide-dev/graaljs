@@ -94,6 +94,8 @@ public final class AccessArgumentsArrayDirectlyNode extends JavaScriptNode {
         directArrayAccess = false;
     }
 
+    // The copy has not yet been published or adopted.
+    @SuppressWarnings("TruffleCompilationFinalWrite")
     @Override
     protected JavaScriptNode copyUninitialized(Set<Class<? extends Tag>> materializedTags) {
         AccessArgumentsArrayDirectlyNode copy = new AccessArgumentsArrayDirectlyNode(cloneUninitialized(writeArgumentsNode, materializedTags), cloneUninitialized(readArgumentsNode, materializedTags),

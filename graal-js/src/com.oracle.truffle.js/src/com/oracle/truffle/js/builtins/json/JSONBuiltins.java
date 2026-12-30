@@ -44,6 +44,8 @@ import java.util.ArrayList;
 import java.util.Arrays;
 import java.util.List;
 
+import org.jspecify.annotations.Nullable;
+
 import com.oracle.truffle.api.CompilerDirectives.TruffleBoundary;
 import com.oracle.truffle.api.dsl.Bind;
 import com.oracle.truffle.api.dsl.Cached;
@@ -135,7 +137,7 @@ public final class JSONBuiltins extends JSBuiltinsContainer.SwitchEnum<JSONBuilt
     }
 
     @Override
-    protected Object createNode(JSContext context, JSBuiltin builtin, boolean construct, boolean newTarget, JSON builtinEnum) {
+    protected @Nullable Object createNode(JSContext context, JSBuiltin builtin, boolean construct, boolean newTarget, JSON builtinEnum) {
         switch (builtinEnum) {
             case rawJSON:
                 return JSONRawJSONNodeGen.create(context, builtin, args().fixedArgs(1).createArgumentNodes(context));
@@ -223,27 +225,27 @@ public final class JSONBuiltins extends JSBuiltinsContainer.SwitchEnum<JSONBuilt
         }
 
         @TruffleBoundary
-        private Object internalizeJSONProperty(JSObject holder, TruffleString property, Object reviverFn, JSFunctionCallNode callReviver, JSONParseRecord parseRecord, boolean withSource) {
+        private Object internalizeJSONProperty(JSObject holder, TruffleString property, Object reviverFn, JSFunctionCallNode callReviver, @Nullable JSONParseRecord parseRecord, boolean withSource) {
             Object value = JSObject.get(holder, property);
             assert !(value instanceof JSONParseRecord);
 
             JSObject contextObject = withSource ? JSOrdinary.create(getContext(), getRealm()) : null;
 
-            boolean useParseRecord = false;
-            if (parseRecord != null && JSRuntime.isSameValue(parseRecord.value(), value)) {
-                useParseRecord = true;
-                if (!JSRuntime.isObject(value)) {
-                    JSObjectUtil.putDataProperty(contextObject, Strings.SOURCE, parseRecord.source(), JSAttributes.getDefault());
-                }
+            if (parseRecord != null && !JSRuntime.isSameValue(parseRecord.value(), value)) {
+                parseRecord = null;
+            }
+            if (parseRecord != null && !JSRuntime.isObject(value)) {
+                assert contextObject != null && parseRecord.source() != null;
+                JSObjectUtil.putDataProperty(contextObject, Strings.SOURCE, parseRecord.source(), JSAttributes.getDefault());
             }
             if (JSRuntime.isObject(value)) {
                 JSObject object = (JSObject) value;
                 if (JSRuntime.isArray(object)) {
                     int len = (int) JSRuntime.toLength(JSObject.get(object, JSArray.LENGTH));
-                    int elementRecordsLen = useParseRecord ? parseRecord.elements().size() : 0;
+                    int elementRecordsLen = parseRecord != null ? parseRecord.elements().size() : 0;
                     for (int i = 0; i < len; i++) {
                         TruffleString stringIndex = JSONData.indexKey(i);
-                        JSONParseRecord elementRecord = i < elementRecordsLen ? parseRecord.elements().get(i) : null;
+                        JSONParseRecord elementRecord = parseRecord != null && i < elementRecordsLen ? parseRecord.elements().get(i) : null;
                         Object newElement = internalizeJSONProperty(object, stringIndex, reviverFn, callReviver, elementRecord, withSource);
                         if (newElement == Undefined.instance) {
                             JSObject.delete(object, i);
@@ -253,7 +255,7 @@ public final class JSONBuiltins extends JSBuiltinsContainer.SwitchEnum<JSONBuilt
                     }
                 } else {
                     for (TruffleString p : JSObject.enumerableOwnNames(object)) {
-                        JSONParseRecord entryRecord = useParseRecord ? parseRecord.entries().get(p) : null;
+                        JSONParseRecord entryRecord = parseRecord != null ? parseRecord.entries().get(p) : null;
                         Object newElement = internalizeJSONProperty(object, p, reviverFn, callReviver, entryRecord, withSource);
                         if (newElement == Undefined.instance) {
                             JSObject.delete(object, p);
@@ -330,7 +332,7 @@ public final class JSONBuiltins extends JSBuiltinsContainer.SwitchEnum<JSONBuilt
             return StringBuilderProfile.create(getContext().getStringLengthLimit());
         }
 
-        private Object stringifyIntl(Object value, Object space, Object replacerFnObj, List<Object> replacerList, Node node, GetGapNode getGapNode) {
+        private Object stringifyIntl(Object value, Object space, @Nullable Object replacerFnObj, @Nullable List<Object> replacerList, Node node, GetGapNode getGapNode) {
             final TruffleString gap = getGapNode.execute(node, space);
 
             // Only a callable replacer can observe the synthetic root holder as its receiver.

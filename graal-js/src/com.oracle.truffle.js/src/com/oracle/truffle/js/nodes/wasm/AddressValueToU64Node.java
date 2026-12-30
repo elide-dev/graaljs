@@ -40,9 +40,11 @@
  */
 package com.oracle.truffle.js.nodes.wasm;
 
+import com.oracle.truffle.api.dsl.Bind;
 import com.oracle.truffle.api.dsl.Cached;
 import com.oracle.truffle.api.dsl.NeverDefault;
 import com.oracle.truffle.api.dsl.Specialization;
+import com.oracle.truffle.api.nodes.Node;
 import com.oracle.truffle.api.profiles.InlinedBranchProfile;
 import com.oracle.truffle.js.nodes.JavaScriptBaseNode;
 import com.oracle.truffle.js.nodes.cast.JSToBigIntNode;
@@ -79,10 +81,11 @@ public abstract class AddressValueToU64Node extends JavaScriptBaseNode {
     @Specialization(guards = "addressType64")
     protected long convertI64(Object value, @SuppressWarnings("unused") boolean addressType64,
                     @Cached JSToBigIntNode toBigIntNode,
-                    @Cached InlinedBranchProfile errorBranch) {
+                    @Cached InlinedBranchProfile errorBranch,
+                    @Bind Node profileTarget) {
         BigInt valueBigInt = toBigIntNode.executeBigInteger(value);
         if (valueBigInt.signum() < 0 || valueBigInt.bitLength() > Long.SIZE) {
-            errorBranch.enter(this);
+            errorBranch.enter(profileTarget);
             throw Errors.createTypeErrorFormat("%s must be a non-negative unsigned 64-bit integer", errorMessagePrefix);
         }
         return valueBigInt.longValue();

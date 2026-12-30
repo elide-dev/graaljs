@@ -42,6 +42,7 @@ package com.oracle.truffle.js.nodes.array;
 
 import java.util.Objects;
 
+import com.oracle.truffle.api.TruffleSafepoint;
 import com.oracle.truffle.api.dsl.Cached;
 import com.oracle.truffle.api.dsl.Specialization;
 import com.oracle.truffle.api.dsl.Cached.Shared;
@@ -84,6 +85,7 @@ public abstract class JSArrayDeleteRangeNode extends JavaScriptBaseNode {
                     @Cached("create(context)") @Shared JSArrayNextElementIndexNode nextElementIndexNode) {
         long pos = start;
         while (pos < end) {
+            TruffleSafepoint.poll(this);
             deletePropertyNode.executeEvaluated(array, pos);
             pos = nextElementIndexNode.executeLong(array, pos, end);
         }

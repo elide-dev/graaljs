@@ -40,6 +40,8 @@
  */
 package com.oracle.truffle.js.nodes.access;
 
+import org.jspecify.annotations.Nullable;
+
 import com.oracle.truffle.api.frame.VirtualFrame;
 import com.oracle.truffle.api.nodes.NodeInterface;
 import com.oracle.truffle.js.nodes.JavaScriptNode;
@@ -47,5 +49,11 @@ import com.oracle.truffle.js.nodes.JavaScriptNode;
 public interface WriteNode extends NodeInterface {
     void executeWrite(VirtualFrame frame, Object value);
 
-    JavaScriptNode getRhs();
+    @Nullable JavaScriptNode getRhs();
+
+    default JavaScriptNode getRequiredRhs() {
+        JavaScriptNode rhs = getRhs();
+        assert rhs != null;
+        return rhs;
+    }
 }

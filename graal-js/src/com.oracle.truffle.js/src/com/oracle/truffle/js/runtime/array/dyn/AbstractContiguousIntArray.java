@@ -45,6 +45,8 @@ import static com.oracle.truffle.js.runtime.builtins.JSAbstractArray.arrayGetInd
 import static com.oracle.truffle.js.runtime.builtins.JSAbstractArray.arraySetArrayOffset;
 import static com.oracle.truffle.js.runtime.builtins.JSAbstractArray.arraySetIndexOffset;
 
+import org.jspecify.annotations.Nullable;
+
 import com.oracle.truffle.api.nodes.Node;
 import com.oracle.truffle.js.runtime.JSConfig;
 import com.oracle.truffle.js.runtime.array.ScriptArray;
@@ -70,7 +72,7 @@ public abstract class AbstractContiguousIntArray extends AbstractIntArray {
     }
 
     @Override
-    protected final void setLengthLess(JSDynamicObject object, long length, Node node, SetLengthProfileAccess profile) {
+    protected final void setLengthLess(JSDynamicObject object, long length, @Nullable Node node, SetLengthProfileAccess profile) {
         setLengthLessContiguous(object, length, node, profile);
     }
 

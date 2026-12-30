@@ -40,6 +40,8 @@
  */
 package com.oracle.truffle.js.runtime.interop;
 
+import org.jspecify.annotations.Nullable;
+
 import com.oracle.truffle.api.dsl.Cached;
 import com.oracle.truffle.api.dsl.Cached.Shared;
 import com.oracle.truffle.api.interop.InteropLibrary;
@@ -63,7 +65,7 @@ public final class JSIteratorWrapper implements TruffleObject {
 
     final Object iterator;
     private final IteratorRecord iteratorRecord;
-    private Object next;
+    private @Nullable Object next;
 
     private static final Object STOP = StopIterationException.create();
 
@@ -108,6 +110,7 @@ public final class JSIteratorWrapper implements TruffleObject {
                     @CachedLibrary("this") InteropLibrary self,
                     @Cached @Shared JSInteropGetIteratorNextNode iteratorNextNode) throws StopIterationException {
         if (hasIteratorNextElement(self, iteratorNextNode)) {
+            assert next != null;
             Object result = next;
             next = null;
             return result;

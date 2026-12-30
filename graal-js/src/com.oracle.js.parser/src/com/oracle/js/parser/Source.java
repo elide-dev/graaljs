@@ -46,6 +46,8 @@ import java.io.Reader;
 import java.net.URL;
 import java.util.Objects;
 
+import org.jspecify.annotations.Nullable;
+
 /**
  * Source objects track the origin of JavaScript entities.
  */
@@ -63,7 +65,7 @@ public final class Source {
      * Base path or URL of this source. Used to implement __DIR__, which can be used to load scripts
      * relative to the location of the current script. This will be null when it can't be computed.
      */
-    private final String base;
+    private final @Nullable String base;
 
     /** Source content */
     private final Data data;
@@ -72,10 +74,10 @@ public final class Source {
     private int hash;
 
     /** source URL set via //@ sourceURL or //# sourceURL directive */
-    private String explicitURL;
+    private @Nullable String explicitURL;
 
     // Do *not* make this public, ever! Trusts the URL and content.
-    private Source(final String name, final String base, final Data data) {
+    private Source(final String name, final @Nullable String base, final Data data) {
         this.name = name;
         this.base = base;
         this.data = data;
@@ -84,7 +86,7 @@ public final class Source {
     // Wrapper to manage lazy loading
     private interface Data {
 
-        URL url();
+        @Nullable URL url();
 
         int length();
 
@@ -136,7 +138,7 @@ public final class Source {
         }
 
         @Override
-        public URL url() {
+        public @Nullable URL url() {
             return null;
         }
 
@@ -236,7 +238,7 @@ public final class Source {
      *
      * @return base of file or URL.
      */
-    public String getBase() {
+    public @Nullable String getBase() {
         return base;
     }
 
@@ -269,7 +271,7 @@ public final class Source {
      *
      * @return URL source or null
      */
-    public URL getURL() {
+    public @Nullable URL getURL() {
         return data.url();
     }
 
@@ -278,7 +280,7 @@ public final class Source {
      *
      * @return URL set via sourceURL directive
      */
-    public String getExplicitURL() {
+    public @Nullable String getExplicitURL() {
         return explicitURL;
     }
 
@@ -432,7 +434,7 @@ public final class Source {
     }
 
     // fake directory like name
-    private static String baseName(final String name) {
+    private static @Nullable String baseName(final String name) {
         int idx = name.lastIndexOf('/');
         if (idx == -1) {
             idx = name.lastIndexOf('\\');

@@ -40,6 +40,8 @@
  */
 package com.oracle.truffle.js.nodes.access;
 
+import org.jspecify.annotations.Nullable;
+
 import com.oracle.truffle.api.TruffleSafepoint;
 import com.oracle.truffle.api.dsl.Cached;
 import com.oracle.truffle.api.dsl.GenerateUncached;
@@ -84,6 +86,7 @@ public abstract class IterableToListNode extends JavaScriptBaseNode {
         }
         SimpleArrayList<Object> values = new SimpleArrayList<>();
         while (true) {
+            TruffleSafepoint.poll(this);
             Object next = iteratorStepNode.execute(iterator);
             if (next == Boolean.FALSE) {
                 break;
@@ -98,12 +101,12 @@ public abstract class IterableToListNode extends JavaScriptBaseNode {
      * Exhaust a packed iterator and return its source. The caller must consume the backing store
      * before executing any user code. The iterator method or the next getter may have exposed it.
      */
-    public static JSArrayObject tryConsumePackedInts(IteratorRecord iterator, JSRealm realm) {
+    public static @Nullable JSArrayObject tryConsumePackedInts(IteratorRecord iterator, JSRealm realm) {
         return tryConsumePackedInts(iterator, realm, JSConfig.SOFT_MAX_ARRAY_LENGTH);
     }
 
     /** Leave the iterator untouched if the caller would hit its limit before exhaustion. */
-    public static JSArrayObject tryConsumePackedInts(IteratorRecord iterator, JSRealm realm, long limit) {
+    public static @Nullable JSArrayObject tryConsumePackedInts(IteratorRecord iterator, JSRealm realm, long limit) {
         JSArrayIteratorObject arrayIterator = getPackedIntIterator(iterator, realm);
         if (arrayIterator == null) {
             return null;
@@ -119,7 +122,7 @@ public abstract class IterableToListNode extends JavaScriptBaseNode {
     }
 
     /** Returns a fresh packed values iterator only when consuming it cannot invoke user code. */
-    private static JSArrayIteratorObject getPackedIntIterator(IteratorRecord iterator, JSRealm realm) {
+    private static @Nullable JSArrayIteratorObject getPackedIntIterator(IteratorRecord iterator, JSRealm realm) {
         // GetIterator already ran the iterator method and looked up next. Check the actual
         // iterator afterwards since either operation can run user code and expose the iterator.
         if (iterator.getIterator() instanceof JSArrayIteratorObject arrayIterator &&

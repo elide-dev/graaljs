@@ -42,6 +42,8 @@ package com.oracle.truffle.js.nodes.control;
 
 import java.util.Set;
 
+import org.jspecify.annotations.Nullable;
+
 import com.oracle.truffle.api.CompilerAsserts;
 import com.oracle.truffle.api.CompilerDirectives;
 import com.oracle.truffle.api.frame.VirtualFrame;
@@ -56,16 +58,21 @@ import com.oracle.truffle.js.runtime.JSInterruptedExecutionException;
 
 abstract class AbstractRepeatingNode extends JavaScriptNode implements RepeatingNode, ResumableNode {
 
-    @Child protected JavaScriptNode conditionNode;
+    @Child protected @Nullable JavaScriptNode conditionNode;
     @Child protected JavaScriptNode bodyNode;
 
-    AbstractRepeatingNode(JavaScriptNode condition, JavaScriptNode body) {
+    AbstractRepeatingNode(@Nullable JavaScriptNode condition, JavaScriptNode body) {
         this.conditionNode = condition == null ? null : JSToBooleanUnaryNode.create(condition);
         this.bodyNode = body;
     }
 
+    protected final JavaScriptNode getCondition() {
+        assert conditionNode != null;
+        return conditionNode;
+    }
+
     protected final boolean executeCondition(VirtualFrame frame) {
-        return StatementNode.executeConditionAsBoolean(frame, conditionNode);
+        return StatementNode.executeConditionAsBoolean(frame, getCondition());
     }
 
     protected final void executeBody(VirtualFrame frame) {
@@ -117,7 +124,8 @@ abstract class AbstractRepeatingNode extends JavaScriptNode implements Repeating
     }
 
     protected final JavaScriptNode materializeCondition(Set<Class<? extends Tag>> materializedTags) {
-        if (conditionNode == null || JSNodeUtil.isTaggedNode(conditionNode)) {
+        assert conditionNode != null;
+        if (JSNodeUtil.isTaggedNode(conditionNode)) {
             return conditionNode;
         }
         JavaScriptNode newCondition = JSTaggedExecutionNode.createForInput(conditionNode, JSTags.ControlFlowBranchTag.class,

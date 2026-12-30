@@ -42,6 +42,9 @@ package com.oracle.truffle.js.runtime.interop;
 
 import java.util.ArrayList;
 import java.util.List;
+import java.util.Objects;
+
+import org.jspecify.annotations.Nullable;
 
 import com.oracle.truffle.api.CompilerAsserts;
 import com.oracle.truffle.api.CompilerDirectives.TruffleBoundary;
@@ -51,6 +54,7 @@ import com.oracle.truffle.api.bytecode.Instruction.Argument;
 import com.oracle.truffle.api.bytecode.LocalVariable;
 import com.oracle.truffle.api.bytecode.SourceInformation;
 import com.oracle.truffle.api.bytecode.TagTreeNode;
+import com.oracle.truffle.api.dsl.Cached;
 import com.oracle.truffle.api.frame.Frame;
 import com.oracle.truffle.api.frame.FrameDescriptor;
 import com.oracle.truffle.api.frame.FrameSlotKind;
@@ -138,13 +142,13 @@ public final class JSBytecodeScopeExports {
         final BytecodeNode bytecode;
         final List<ScopeLayer> layers;
         final int firstLayer;
-        private ScopeMembersArray members;
+        private @Nullable ScopeMembersArray members;
 
         BytecodeScope(TagTreeNode tagNode, Frame frame, boolean nodeEnter) {
             this(tagNode, frame, nodeEnter ? tagNode.getEnterBytecodeIndex() : tagNode.getReturnBytecodeIndex(), null, 0);
         }
 
-        private BytecodeScope(TagTreeNode tagNode, Frame frame, int bci, List<ScopeLayer> layers, int firstLayer) {
+        private BytecodeScope(TagTreeNode tagNode, Frame frame, int bci, @Nullable List<ScopeLayer> layers, int firstLayer) {
             this.tagNode = tagNode;
             this.bytecode = tagNode.getBytecodeNode();
             this.frame = normalizeFrame(frame, bytecode);
@@ -219,12 +223,12 @@ public final class JSBytecodeScopeExports {
         }
 
         @ExportMessage
-        void writeMember(String member, Object value) throws UnknownIdentifierException {
+        void writeMember(String member, Object value, @Cached ImportValueNode importNode) throws UnknownIdentifierException {
             Location location = findLocation(member);
             if (frame == null || location == null || !location.isModifiable()) {
                 throw UnknownIdentifierException.create(member);
             }
-            location.write(ImportValueNode.getUncached().executeWithTarget(value));
+            location.write(importNode.executeWithTarget(value));
         }
 
         @ExportMessage
@@ -273,7 +277,7 @@ public final class JSBytecodeScopeExports {
         }
 
         @TruffleBoundary
-        private SourceSection sourceSection() {
+        private @Nullable SourceSection sourceSection() {
             ScopeLayer layer = layers.get(firstLayer);
             if (layer.sourceSection != null) {
                 return layer.sourceSection;
@@ -284,7 +288,7 @@ public final class JSBytecodeScopeExports {
         }
 
         @TruffleBoundary
-        private Location findLocation(String member) {
+        private @Nullable Location findLocation(String member) {
             TruffleString name = Strings.fromJavaString(member);
             for (int i = firstLayer; i < layers.size(); i++) {
                 for (Location location : layers.get(i).locations) {
@@ -361,7 +365,7 @@ public final class JSBytecodeScopeExports {
             return isModuleRoot((RootNode) bytecode.getBytecodeRootNode());
         }
 
-        private static boolean isModuleRoot(Node sourceNode) {
+        private static boolean isModuleRoot(@Nullable Node sourceNode) {
             if (sourceNode == null) {
                 return false;
             }
@@ -392,7 +396,7 @@ public final class JSBytecodeScopeExports {
             layers.add(functionLayer);
         }
 
-        private Object findCurrentBlockScope() {
+        private @Nullable Object findCurrentBlockScope() {
             int count = bytecode.getLocalCount(bci);
             for (int i = 0; i < count; i++) {
                 if (ScopeFrameNode.BLOCK_SCOPE_IDENTIFIER.equals(bytecode.getLocalName(bci, i))) {
@@ -402,7 +406,7 @@ public final class JSBytecodeScopeExports {
             return null;
         }
 
-        private static Frame collectBlockFrames(List<ScopeLayer> result, Frame start, Node sourceNode) {
+        private static @Nullable Frame collectBlockFrames(List<ScopeLayer> result, Frame start, @Nullable Node sourceNode) {
             Frame current = start;
             while (current != null && current != JSFrameUtil.NULL_MATERIALIZED_FRAME && ScopeFrameNode.isBlockScopeFrame(current)) {
                 Object parent = current.getValue(ScopeFrameNode.PARENT_SCOPE_SLOT_INDEX);
@@ -432,6 +436,7 @@ public final class JSBytecodeScopeExports {
                     BytecodeLocalLocation location = new BytecodeLocalLocation(name, targetFrame, bytecode, bci, i, identifier, info, local, false);
                     if (isBlockLocal(local, rootRange)) {
                         SourceSection scopeSection = findScopeSection(sourceInformation, locals, local);
+                        assert local != null;
                         ScopeLayer blockLayer = findOrCreateBlockLayer(blockLayers, sourceNode, scopeSection, local.getStartIndex(), local.getEndIndex());
                         if (location.hasPriorStore()) {
                             blockLayer.locations.add(new BytecodeLocalLocation(name, targetFrame, bytecode, bci, i, identifier, info, local, true));
@@ -477,7 +482,7 @@ public final class JSBytecodeScopeExports {
             return result;
         }
 
-        private static LocalVariable findActiveLocal(List<LocalVariable> locals, int bci, int offset, Object identifier) {
+        private static @Nullable LocalVariable findActiveLocal(List<LocalVariable> locals, int bci, int offset, Object identifier) {
             for (LocalVariable local : locals) {
                 if (local.getLocalOffset() == offset && identifier.equals(local.getName()) &&
                                 (local.getStartIndex() < 0 || local.getStartIndex() <= bci && bci < local.getEndIndex())) {
@@ -487,7 +492,7 @@ public final class JSBytecodeScopeExports {
             return null;
         }
 
-        private static boolean isBlockLocal(LocalVariable local, LocalRange rootRange) {
+        private static boolean isBlockLocal(@Nullable LocalVariable local, LocalRange rootRange) {
             return local != null && local.getStartIndex() >= 0 &&
                             (local.getStartIndex() != rootRange.startBci() || local.getEndIndex() != rootRange.endBci());
         }
@@ -498,7 +503,7 @@ public final class JSBytecodeScopeExports {
             }
         }
 
-        private static SourceSection findScopeSection(List<SourceInformation> sourceInformation, List<LocalVariable> locals, LocalVariable local) {
+        private static @Nullable SourceSection findScopeSection(List<SourceInformation> sourceInformation, List<LocalVariable> locals, @Nullable LocalVariable local) {
             if (local == null) {
                 return null;
             }
@@ -533,7 +538,7 @@ public final class JSBytecodeScopeExports {
             return true;
         }
 
-        private static ScopeLayer findOrCreateBlockLayer(List<ScopeLayer> layers, RootNode sourceNode, SourceSection scopeSection, int startBci, int endBci) {
+        private static ScopeLayer findOrCreateBlockLayer(List<ScopeLayer> layers, RootNode sourceNode, @Nullable SourceSection scopeSection, int startBci, int endBci) {
             for (ScopeLayer layer : layers) {
                 if (scopeSection != null ? scopeSection.equals(layer.sourceSection) : layer.sourceSection == null && layer.startBci == startBci && layer.endBci == endBci) {
                     return layer;
@@ -544,11 +549,11 @@ public final class JSBytecodeScopeExports {
             return layer;
         }
 
-        private static ScopeLayer collectFrameLayer(Frame targetFrame, Node sourceNode, boolean block) {
+        private static ScopeLayer collectFrameLayer(Frame targetFrame, @Nullable Node sourceNode, boolean block) {
             return collectFrameLayer(targetFrame, sourceNode, block, false);
         }
 
-        private static ScopeLayer collectFrameLayer(Frame targetFrame, Node sourceNode, boolean block, boolean knownFunctionBlock) {
+        private static ScopeLayer collectFrameLayer(Frame targetFrame, @Nullable Node sourceNode, boolean block, boolean knownFunctionBlock) {
             CompilerAsserts.neverPartOfCompilation();
             FrameDescriptor descriptor = targetFrame.getFrameDescriptor();
             BlockScopeInfo scopeInfo = findBlockScopeInfo(sourceNode, descriptor);
@@ -588,7 +593,7 @@ public final class JSBytecodeScopeExports {
             return hasSlot(descriptor, ScopeFrameNode.EVAL_SCOPE_IDENTIFIER);
         }
 
-        private static BlockScopeInfo findBlockScopeInfo(Node sourceNode, FrameDescriptor descriptor) {
+        private static @Nullable BlockScopeInfo findBlockScopeInfo(@Nullable Node sourceNode, FrameDescriptor descriptor) {
             if (sourceNode == null || !(sourceNode.getRootNode() instanceof JSBytecodeRootNode bytecodeRoot)) {
                 return null;
             }
@@ -624,7 +629,7 @@ public final class JSBytecodeScopeExports {
             return false;
         }
 
-        private static RootNode rootForFrame(Frame targetFrame) {
+        private static @Nullable RootNode rootForFrame(Frame targetFrame) {
             Object function = JSFrameUtil.getFunctionObjectNoCast(targetFrame);
             if (function == null) {
                 return null;
@@ -634,15 +639,15 @@ public final class JSBytecodeScopeExports {
     }
 
     static final class ScopeLayer {
-        final Node sourceNode;
+        final @Nullable Node sourceNode;
         final boolean block;
-        final SourceSection sourceSection;
+        final @Nullable SourceSection sourceSection;
         final boolean eval;
         final int startBci;
         final int endBci;
         final List<Location> locations = new ArrayList<>();
 
-        ScopeLayer(Node sourceNode, boolean block) {
+        ScopeLayer(@Nullable Node sourceNode, boolean block) {
             this(sourceNode, block, null, false);
         }
 
@@ -650,11 +655,11 @@ public final class JSBytecodeScopeExports {
             this(sourceNode, block, sourceSection, false);
         }
 
-        ScopeLayer(Node sourceNode, boolean block, SourceSection sourceSection, boolean eval) {
+        ScopeLayer(@Nullable Node sourceNode, boolean block, @Nullable SourceSection sourceSection, boolean eval) {
             this(sourceNode, block, sourceSection, eval, -1, -1);
         }
 
-        ScopeLayer(Node sourceNode, boolean block, SourceSection sourceSection, boolean eval, int startBci, int endBci) {
+        ScopeLayer(@Nullable Node sourceNode, boolean block, @Nullable SourceSection sourceSection, boolean eval, int startBci, int endBci) {
             this.sourceNode = sourceNode;
             this.block = block;
             this.sourceSection = sourceSection;
@@ -687,7 +692,7 @@ public final class JSBytecodeScopeExports {
 
         abstract void write(Object value);
 
-        SourceSection getSourceSection() {
+        @Nullable SourceSection getSourceSection() {
             return null;
         }
     }
@@ -701,7 +706,7 @@ public final class JSBytecodeScopeExports {
         final JSFrameSlot metadata;
         final boolean receiver;
 
-        BytecodeLocalLocation(TruffleString name, Frame frame, BytecodeNode bytecode, int bci, int offset, Object identifier, Object info, LocalVariable local, boolean enumerable) {
+        BytecodeLocalLocation(TruffleString name, Frame frame, BytecodeNode bytecode, int bci, int offset, Object identifier, Object info, @Nullable LocalVariable local, boolean enumerable) {
             super(name, enumerable);
             this.frame = frame;
             this.bytecode = bytecode;
@@ -764,7 +769,7 @@ public final class JSBytecodeScopeExports {
 
         @Override
         @TruffleBoundary
-        SourceSection getSourceSection() {
+        @Nullable SourceSection getSourceSection() {
             if (receiver || JSFrameUtil.isParam(metadata)) {
                 return ((RootNode) bytecode.getBytecodeRootNode()).getSourceSection();
             }
@@ -809,7 +814,7 @@ public final class JSBytecodeScopeExports {
 
         @Override
         Object read() {
-            return ScopeVariables.findReadNode(resolvedSlot).execute((VirtualFrame) frame);
+            return Objects.requireNonNull(ScopeVariables.findReadNode(resolvedSlot)).execute((VirtualFrame) frame);
         }
 
         @Override
@@ -819,7 +824,7 @@ public final class JSBytecodeScopeExports {
 
         @Override
         void write(Object value) {
-            ScopeVariables.findWriteNode(resolvedSlot).executeWrite((VirtualFrame) frame, value);
+            Objects.requireNonNull(ScopeVariables.findWriteNode(resolvedSlot)).executeWrite((VirtualFrame) frame, value);
         }
     }
 
@@ -827,7 +832,7 @@ public final class JSBytecodeScopeExports {
         final JSDynamicObject scope;
         final Object key;
 
-        EvalLocation(TruffleString name, JSDynamicObject scope, Node sourceNode) {
+        EvalLocation(TruffleString name, JSDynamicObject scope, @Nullable Node sourceNode) {
             super(name, true);
             this.scope = scope;
             this.key = name;
@@ -853,9 +858,9 @@ public final class JSBytecodeScopeExports {
 
     static final class ReceiverLocation extends Location {
         final Frame frame;
-        final Node sourceNode;
+        final @Nullable Node sourceNode;
 
-        ReceiverLocation(Frame frame, Node sourceNode) {
+        ReceiverLocation(Frame frame, @Nullable Node sourceNode) {
             super(ScopeVariables.RECEIVER_MEMBER, true);
             this.frame = frame;
             this.sourceNode = sourceNode;
@@ -879,7 +884,7 @@ public final class JSBytecodeScopeExports {
 
         @TruffleBoundary
         @Override
-        SourceSection getSourceSection() {
+        @Nullable SourceSection getSourceSection() {
             return sourceNode == null ? null : sourceNode.getRootNode().getSourceSection();
         }
     }

@@ -45,6 +45,8 @@ import static com.oracle.js.parser.TokenType.BIT_NOT;
 import static com.oracle.js.parser.TokenType.DECPOSTFIX;
 import static com.oracle.js.parser.TokenType.INCPOSTFIX;
 
+import org.jspecify.annotations.Nullable;
+
 import com.oracle.js.parser.Token;
 import com.oracle.js.parser.TokenType;
 import com.oracle.js.parser.ir.visitor.NodeVisitor;
@@ -109,12 +111,12 @@ public final class UnaryNode extends Expression implements Assignment<Expression
     }
 
     @Override
-    public Expression getAssignmentDest() {
+    public @Nullable Expression getAssignmentDest() {
         return isAssignment() ? getExpression() : null;
     }
 
     @Override
-    public Expression getAssignmentSource() {
+    public @Nullable Expression getAssignmentSource() {
         return getAssignmentDest();
     }
 

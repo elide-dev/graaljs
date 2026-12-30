@@ -47,6 +47,8 @@ import static com.oracle.truffle.js.runtime.builtins.JSAbstractArray.arraySetArr
 
 import java.util.Objects;
 
+import org.jspecify.annotations.Nullable;
+
 import com.oracle.truffle.api.CompilerDirectives;
 import com.oracle.truffle.api.nodes.Node;
 import com.oracle.truffle.js.runtime.JSConfig;
@@ -114,14 +116,14 @@ public abstract class AbstractJSObjectArray extends AbstractWritableArray {
 
     public abstract JSDynamicObject getInBoundsFastJSObject(JSDynamicObject object, int index);
 
-    public final void setInBounds(JSDynamicObject object, int index, JSDynamicObject value, Node node, SetSupportedProfileAccess profile) {
+    public final void setInBounds(JSDynamicObject object, int index, JSDynamicObject value, @Nullable Node node, SetSupportedProfileAccess profile) {
         getArray(object)[prepareInBounds(object, index, node, profile)] = checkNonNull(value);
         if (JSConfig.TraceArrayWrites) {
             traceWriteValue("InBounds", index, value);
         }
     }
 
-    public final void setSupported(JSDynamicObject object, int index, JSDynamicObject value, Node node, SetSupportedProfileAccess profile) {
+    public final void setSupported(JSDynamicObject object, int index, JSDynamicObject value, @Nullable Node node, SetSupportedProfileAccess profile) {
         int preparedIndex = prepareSupported(object, index, node, profile);
         getArray(object)[preparedIndex] = checkNonNull(value);
         if (JSConfig.TraceArrayWrites) {
@@ -131,7 +133,7 @@ public abstract class AbstractJSObjectArray extends AbstractWritableArray {
 
     @Override
     void fillWithHoles(Object array, int fromIndex, int toIndex) {
-        JSDynamicObject[] objectArray = (JSDynamicObject[]) array;
+        @Nullable JSDynamicObject[] objectArray = (JSDynamicObject[]) array;
         for (int i = fromIndex; i < toIndex; i++) {
             objectArray[i] = null;
         }
@@ -139,11 +141,12 @@ public abstract class AbstractJSObjectArray extends AbstractWritableArray {
 
     @Override
     protected final void setHoleValue(JSDynamicObject object, int preparedIndex) {
-        getArray(object)[preparedIndex] = null;
+        @Nullable JSDynamicObject[] objectArray = getArray(object);
+        objectArray[preparedIndex] = null;
     }
 
     @Override
-    protected final void fillHoles(JSDynamicObject object, int internalIndex, int grown, Node node, SetSupportedProfileAccess profile) {
+    protected final void fillHoles(JSDynamicObject object, int internalIndex, int grown, @Nullable Node node, SetSupportedProfileAccess profile) {
         if (grown != 0) {
             incrementHolesCount(object, Math.abs(grown) - 1);
         }
@@ -168,7 +171,7 @@ public abstract class AbstractJSObjectArray extends AbstractWritableArray {
     }
 
     @Override
-    public abstract AbstractJSObjectArray toHoles(JSDynamicObject object, long index, Object value);
+    public abstract AbstractJSObjectArray toHoles(JSDynamicObject object, long index, @Nullable Object value);
 
     @Override
     public abstract AbstractWritableArray toObject(JSDynamicObject object, long index, Object value);

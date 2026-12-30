@@ -44,6 +44,7 @@ import java.util.List;
 import java.util.function.Supplier;
 
 import org.graalvm.polyglot.SandboxPolicy;
+import org.jspecify.annotations.Nullable;
 
 import com.oracle.js.parser.ir.FunctionNode;
 import com.oracle.js.parser.ir.LexicalContext;
@@ -64,14 +65,14 @@ import com.oracle.truffle.js.runtime.objects.ScriptOrModule;
 public final class JavaScriptTranslator {
 
     private static Translator newTranslator(LexicalContext lc, NodeFactory factory, JSContext context, Source source,
-                    List<String> argumentNames, int prologLength, Environment env, boolean isParentStrict, ScriptOrModule script) {
+                    @Nullable List<String> argumentNames, int prologLength, @Nullable Environment env, boolean isParentStrict, ScriptOrModule script) {
         return context.getLanguageOptions().bytecodeInterpreter()
                         ? new BytecodeTranslator(lc, factory, context, source, argumentNames, prologLength, env, isParentStrict, script)
                         : new GraalJSTranslator(lc, factory, context, source, argumentNames, prologLength, env, isParentStrict, script);
     }
 
     private static Translator newTranslator(NodeFactory factory, JSContext context, Source source,
-                    int prologLength, Environment env, boolean isParentStrict, ScriptOrModule script) {
+                    int prologLength, @Nullable Environment env, boolean isParentStrict, ScriptOrModule script) {
         return context.getLanguageOptions().bytecodeInterpreter()
                         ? new BytecodeTranslator(factory, context, source, prologLength, env, isParentStrict, script)
                         : new GraalJSTranslator(factory, context, source, prologLength, env, isParentStrict, script);
@@ -82,26 +83,26 @@ public final class JavaScriptTranslator {
     }
 
     public static ScriptNode translateScript(NodeFactory factory, JSContext context, Source source, boolean isParentStrict, String prologue,
-                    String epilogue, List<String> argumentNames) {
+                    String epilogue, @Nullable List<String> argumentNames) {
         ScriptOrModule script = factory.createScript(context, source);
         return translateScript(factory, context, null, source, isParentStrict, false, false, false, null, prologue, epilogue, argumentNames, script);
     }
 
-    public static ScriptNode translateEvalScript(NodeFactory factory, JSContext context, Source source, boolean isParentStrict, DirectEvalContext directEval, ScriptOrModule activeScriptOrModule) {
+    public static ScriptNode translateEvalScript(NodeFactory factory, JSContext context, Source source, boolean isParentStrict, @Nullable DirectEvalContext directEval, @Nullable ScriptOrModule activeScriptOrModule) {
         Environment parentEnv = directEval == null ? null : directEval.env;
         EvalEnvironment env = new EvalEnvironment(parentEnv, factory, context, directEval != null);
-        boolean evalInFunction = parentEnv != null && (parentEnv.function() == null || !parentEnv.function().isGlobal());
+        boolean evalInFunction = parentEnv != null && (parentEnv.functionOrNull() == null || !parentEnv.function().isGlobal());
         return translateScript(factory, context, env, source, isParentStrict, true, evalInFunction, false, directEval, "", "", null, activeScriptOrModule);
     }
 
-    public static ScriptNode translateInlineScript(NodeFactory factory, JSContext context, Environment env, Source source, boolean isParentStrict, ScriptOrModule activeScriptOrModule) {
+    public static ScriptNode translateInlineScript(NodeFactory factory, JSContext context, @Nullable Environment env, Source source, boolean isParentStrict, @Nullable ScriptOrModule activeScriptOrModule) {
         boolean evalInFunction = env != null && env.getParent() != null;
         return translateScript(factory, context, env, source, isParentStrict, true, evalInFunction, true, null, "", "", null, activeScriptOrModule);
     }
 
-    private static ScriptNode translateScript(NodeFactory factory, JSContext context, Environment env, Source source, boolean isParentStrict,
-                    boolean isEval, boolean evalInFunction, boolean isInline, DirectEvalContext directEval, String prologue, String epilogue, List<String> argumentNames,
-                    ScriptOrModule activeScriptOrModule) {
+    private static ScriptNode translateScript(NodeFactory factory, JSContext context, @Nullable Environment env, Source source, boolean isParentStrict,
+                    boolean isEval, boolean evalInFunction, boolean isInline, @Nullable DirectEvalContext directEval, String prologue, String epilogue, @Nullable List<String> argumentNames,
+                    @Nullable ScriptOrModule activeScriptOrModule) {
         Scope parentScope = directEval == null ? null : directEval.scope;
         FunctionNode parserFunctionNode = GraalJSParserHelper.parseScript(context, source, context.getParserOptions().withStrict(isParentStrict), isEval, evalInFunction, parentScope, prologue,
                         epilogue, argumentNames);
@@ -133,12 +134,12 @@ public final class JavaScriptTranslator {
         return source;
     }
 
-    public static ScriptNode translateFunction(NodeFactory factory, JSContext context, Environment env, Source source, boolean isParentStrict,
+    public static ScriptNode translateFunction(NodeFactory factory, JSContext context, @Nullable Environment env, Source source, boolean isParentStrict,
                     com.oracle.js.parser.ir.FunctionNode rootNode) {
         return translateFunction(factory, context, env, source, 0, isParentStrict, rootNode);
     }
 
-    public static ScriptNode translateFunction(NodeFactory factory, JSContext context, Environment env, Source source, int prologLength, boolean isParentStrict,
+    public static ScriptNode translateFunction(NodeFactory factory, JSContext context, @Nullable Environment env, Source source, int prologLength, boolean isParentStrict,
                     com.oracle.js.parser.ir.FunctionNode rootNode) {
         ScriptOrModule script = factory.createScript(context, source);
         Translator translator = newTranslator(factory, context, source, prologLength, env, isParentStrict, script);
@@ -177,16 +178,19 @@ public final class JavaScriptTranslator {
      * Translate module IR with the standard linking and evaluation machinery. Frontends supplying
      * their own IR must also supply its reparser for bytecode updates. Null selects the JS parser.
      */
-    public static JSModuleData translateParsedModule(NodeFactory factory, JSContext context, Source source, FunctionNode parsed, Supplier<FunctionNode> reparse) {
+    public static JSModuleData translateParsedModule(NodeFactory factory, JSContext context, Source source, FunctionNode parsed, @Nullable Supplier<FunctionNode> reparse) {
+        if (parsed.getModule() == null) {
+            throw new IllegalArgumentException("root function node is not a module");
+        }
         return translateParsedModule(factory, new JSModuleData(parsed.getModule(), context, source), parsed, reparse);
     }
 
     /** Translate into the frontend's module data so dynamic imports retain the same referrer. */
-    public static JSModuleData translateParsedModule(NodeFactory factory, JSModuleData moduleData, FunctionNode parsed, Supplier<FunctionNode> reparse) {
+    public static JSModuleData translateParsedModule(NodeFactory factory, JSModuleData moduleData, FunctionNode parsed, @Nullable Supplier<FunctionNode> reparse) {
         if (!parsed.isModule() || parsed.getModule() == null) {
             throw new IllegalArgumentException("root function node is not a module");
         }
-        if (moduleData.getModule() != parsed.getModule() || moduleData.getFunctionData() != null) {
+        if (moduleData.getModule() != parsed.getModule() || moduleData.hasFunctionData()) {
             throw new IllegalArgumentException("expected fresh module data for the supplied parse tree");
         }
         JSContext context = moduleData.getContext();

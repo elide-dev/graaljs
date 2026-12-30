@@ -42,6 +42,8 @@ package com.oracle.truffle.js.nodes.promise;
 
 import java.util.List;
 
+import org.jspecify.annotations.Nullable;
+
 import com.oracle.truffle.api.CallTarget;
 import com.oracle.truffle.api.CompilerDirectives;
 import com.oracle.truffle.api.RootCallTarget;
@@ -95,6 +97,8 @@ public abstract class PromiseReactionJobNode extends JavaScriptBaseNode {
         return PromiseReactionJobNodeGen.create();
     }
 
+    // Factory for explicit uncached use by callers without an AST.
+    @SuppressWarnings("TruffleUncachedOnFastPath")
     @NeverDefault
     public static PromiseReactionJobNode getUncached() {
         return PromiseReactionJobNodeGen.getUncached();
@@ -187,7 +191,7 @@ public abstract class PromiseReactionJobNode extends JavaScriptBaseNode {
         }
 
         @Override
-        protected List<TruffleStackTraceElement> findAsynchronousFrames(Frame frame) {
+        protected @Nullable List<TruffleStackTraceElement> findAsynchronousFrames(Frame frame) {
             if (!context.isOptionAsyncStackTraces()) {
                 return null;
             }
@@ -199,10 +203,10 @@ public abstract class PromiseReactionJobNode extends JavaScriptBaseNode {
     public static final class PromiseReactionJobRootNode extends AbstractPromiseJobRootNode {
         @Child private PropertyGetNode getReaction;
         @Child private PropertyGetNode getArgument;
-        @Child private JSFunctionCallNode callResolveNode;
-        @Child private JSFunctionCallNode callRejectNode;
-        @Child private JSFunctionCallNode callHandlerNode;
-        @Child private TryCatchNode.GetErrorObjectNode getErrorObjectNode;
+        @Child private @Nullable JSFunctionCallNode callResolveNode;
+        @Child private @Nullable JSFunctionCallNode callRejectNode;
+        @Child private @Nullable JSFunctionCallNode callHandlerNode;
+        @Child private TryCatchNode.@Nullable GetErrorObjectNode getErrorObjectNode;
         private final ConditionProfile handlerProf = ConditionProfile.create();
 
         PromiseReactionJobRootNode(JSContext context) {
@@ -263,6 +267,9 @@ public abstract class PromiseReactionJobNode extends JavaScriptBaseNode {
                         fulfill = false;
                     }
                 }
+                if (promiseCapability == null) {
+                    return Undefined.instance;
+                }
                 Object status;
                 if (fulfill) {
                     status = callResolve().executeCall(JSArguments.createOneArg(Undefined.instance, promiseCapability.getResolve(), handlerResult));
@@ -311,7 +318,7 @@ public abstract class PromiseReactionJobNode extends JavaScriptBaseNode {
         }
 
         @Override
-        protected List<TruffleStackTraceElement> findAsynchronousFrames(Frame frame) {
+        protected @Nullable List<TruffleStackTraceElement> findAsynchronousFrames(Frame frame) {
             if (!context.isOptionAsyncStackTraces()) {
                 return null;
             }

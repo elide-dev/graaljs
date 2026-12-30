@@ -40,6 +40,8 @@
  */
 package com.oracle.truffle.js.runtime.builtins;
 
+import org.jspecify.annotations.Nullable;
+
 import com.oracle.truffle.api.object.Shape;
 import com.oracle.truffle.api.strings.TruffleString;
 import com.oracle.truffle.js.builtins.StringIteratorPrototypeBuiltins;
@@ -73,7 +75,7 @@ public final class JSStringIterator extends JSNonProxy implements JSConstructorF
      * Creates the %StringIteratorPrototype% object.
      */
     @Override
-    public JSDynamicObject createPrototype(JSRealm realm, JSFunctionObject ctor) {
+    public JSDynamicObject createPrototype(JSRealm realm, @Nullable JSFunctionObject ctor) {
         JSObject prototype = JSObjectUtil.createOrdinaryPrototypeObject(realm, realm.getIteratorPrototype());
         JSObjectUtil.putFunctionsFromContainer(realm, prototype, StringIteratorPrototypeBuiltins.BUILTINS);
         JSObjectUtil.putToStringTag(prototype, TO_STRING_TAG);
@@ -81,7 +83,7 @@ public final class JSStringIterator extends JSNonProxy implements JSConstructorF
     }
 
     @Override
-    public Shape makeInitialShape(JSContext context, JSDynamicObject prototype) {
+    public Shape makeInitialShape(JSContext context, @Nullable JSDynamicObject prototype) {
         return JSObjectUtil.getProtoChildShape(prototype, INSTANCE, context);
     }
 

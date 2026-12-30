@@ -40,6 +40,8 @@
  */
 package com.oracle.truffle.js.nodes.temporal;
 
+import org.jspecify.annotations.Nullable;
+
 import com.oracle.truffle.api.dsl.Cached;
 import com.oracle.truffle.api.dsl.Specialization;
 import com.oracle.truffle.api.strings.TruffleString;
@@ -60,7 +62,7 @@ public abstract class TotalRelativeDurationNode extends JavaScriptBaseNode {
     }
 
     public abstract double execute(NormalizedDurationRecord duration, BigInt originEpochNs, BigInt destEpochNs, ISODateTimeRecord isoDateTime,
-                    TruffleString timeZone, TruffleString calendar, Unit unit);
+                    @Nullable TruffleString timeZone, TruffleString calendar, Unit unit);
 
     @Specialization
     protected static double totalRelativeDuration(NormalizedDurationRecord duration, BigInt originEpochNs, BigInt destEpochNs, ISODateTimeRecord isoDateTime,

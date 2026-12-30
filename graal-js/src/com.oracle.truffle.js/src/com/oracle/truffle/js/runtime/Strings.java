@@ -45,7 +45,7 @@ import java.util.ArrayList;
 import java.util.Locale;
 
 import org.graalvm.shadowed.com.ibm.icu.text.CaseMap;
-
+import org.jspecify.annotations.Nullable;
 import com.oracle.truffle.api.CompilerDirectives.CompilationFinal;
 import com.oracle.truffle.api.CompilerDirectives.TruffleBoundary;
 import com.oracle.truffle.api.interop.InteropLibrary;
@@ -537,7 +537,7 @@ public final class Strings {
 
     /* end of constants */
 
-    public static boolean isTString(Object string) {
+    public static boolean isTString(@Nullable Object string) {
         return string instanceof TruffleString;
     }
 

@@ -86,7 +86,7 @@ public abstract class ReadImportBindingNode extends JavaScriptNode {
         this.resolutionNode = resolutionNode;
     }
 
-    public static JavaScriptNode create(JavaScriptNode resolutionNode) {
+    public static JavaScriptNode create(@Nullable JavaScriptNode resolutionNode) {
         return ReadImportBindingNodeGen.create(resolutionNode);
     }
 
@@ -106,6 +106,7 @@ public abstract class ReadImportBindingNode extends JavaScriptNode {
                     @Cached @SuppressWarnings("unused") TruffleString.EqualNode equalNode) {
         AbstractModuleRecord module = resolution.getModule();
         assert !(module instanceof CyclicModuleRecord cyclicModule) || cyclicModule.isLinked() : module;
+        assert module.getEnvironment() != null;
         MaterializedFrame environment = JSFrameUtil.castMaterializedFrame(module.getEnvironment());
         Object value = readFrameSlot.execute(environment);
         assert value != null;
@@ -121,7 +122,9 @@ public abstract class ReadImportBindingNode extends JavaScriptNode {
         TruffleString bindingName = resolution.getBindingName();
         FrameDescriptor moduleFrameDescriptor = module.getFrameDescriptor();
         int slotIndex = findImportedSlotIndex(bindingName, module);
+        assert moduleFrameDescriptor != null;
         boolean hasTemporalDeadZone = JSFrameUtil.hasTemporalDeadZone(moduleFrameDescriptor, slotIndex);
+        assert module.getEnvironment() != null;
         MaterializedFrame environment = JSFrameUtil.castMaterializedFrame(module.getEnvironment());
         if (hasTemporalDeadZone && environment.getTag(slotIndex) == FrameSlotKind.Illegal.tag) {
             // Uninitialized binding
@@ -133,6 +136,7 @@ public abstract class ReadImportBindingNode extends JavaScriptNode {
     }
 
     public static int findImportedSlotIndex(TruffleString bindingName, AbstractModuleRecord module) {
+        assert module.getFrameDescriptor() != null;
         return JSFrameUtil.findRequiredFrameSlotIndex(module.getFrameDescriptor(), bindingName);
     }
 
@@ -171,7 +175,7 @@ public abstract class ReadImportBindingNode extends JavaScriptNode {
 
     @Override
     protected JavaScriptNode copyUninitialized(@Nullable Set<Class<? extends Tag>> materializedTags) {
-        return create(cloneUninitialized(resolutionNode, materializedTags));
+        return create(cloneUninitializedOptional(resolutionNode, materializedTags));
     }
 
 }

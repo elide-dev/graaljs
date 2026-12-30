@@ -46,6 +46,7 @@ import org.graalvm.shadowed.com.ibm.icu.text.DateTimePatternGenerator;
 import org.graalvm.shadowed.com.ibm.icu.text.DisplayContext;
 import org.graalvm.shadowed.com.ibm.icu.text.LocaleDisplayNames;
 import org.graalvm.shadowed.com.ibm.icu.util.ULocale;
+import org.jspecify.annotations.Nullable;
 
 import com.oracle.truffle.api.CompilerDirectives.TruffleBoundary;
 import com.oracle.truffle.api.object.Shape;
@@ -100,7 +101,7 @@ public final class JSDisplayNames extends JSNonProxy implements JSConstructorFac
     }
 
     @Override
-    public Shape makeInitialShape(JSContext ctx, JSDynamicObject prototype) {
+    public Shape makeInitialShape(JSContext ctx, @Nullable JSDynamicObject prototype) {
         return JSObjectUtil.getProtoChildShape(prototype, INSTANCE, ctx);
     }
 
@@ -117,17 +118,18 @@ public final class JSDisplayNames extends JSNonProxy implements JSConstructorFac
     }
 
     public static class InternalState {
-        String locale;
-        String style;
-        String type;
-        String fallback;
-        String languageDisplay;
-        LocaleDisplayNames displayNames;
-        DateTimePatternGenerator dateTimePatternGenerator;
-        DateTimePatternGenerator.DisplayWidth displayWidth;
+        @Nullable String locale;
+        @Nullable String style;
+        @Nullable String type;
+        @Nullable String fallback;
+        @Nullable String languageDisplay;
+        @Nullable LocaleDisplayNames displayNames;
+        @Nullable DateTimePatternGenerator dateTimePatternGenerator;
+        DateTimePatternGenerator.@Nullable DisplayWidth displayWidth;
 
         JSObject toResolvedOptionsObject(JSContext context, JSRealm realm) {
             JSObject result = JSOrdinary.create(context, realm);
+            assert locale != null && style != null && type != null && fallback != null;
             JSObjectUtil.putDataProperty(result, IntlUtil.KEY_LOCALE, Strings.fromJavaString(locale), JSAttributes.getDefault());
             JSObjectUtil.putDataProperty(result, IntlUtil.KEY_STYLE, Strings.fromJavaString(style), JSAttributes.getDefault());
             JSObjectUtil.putDataProperty(result, IntlUtil.KEY_TYPE, Strings.fromJavaString(type), JSAttributes.getDefault());
@@ -231,39 +233,47 @@ public final class JSDisplayNames extends JSNonProxy implements JSConstructorFac
         String type = state.type;
         LocaleDisplayNames displayNames = state.displayNames;
         String result;
+        assert type != null;
         switch (type) {
             case IntlUtil.LANGUAGE:
                 IntlUtil.ensureIsStructurallyValidLanguageId(code);
+                assert displayNames != null;
                 result = displayNames.localeDisplayName(IntlUtil.validateAndCanonicalizeLanguageTag(code));
                 break;
             case IntlUtil.REGION:
                 IntlUtil.ensureIsStructurallyValidRegionSubtag(code);
+                assert displayNames != null;
                 result = displayNames.regionDisplayName(code.toUpperCase(Locale.ROOT));
                 break;
             case IntlUtil.SCRIPT:
                 IntlUtil.ensureIsStructurallyValidScriptSubtag(code);
                 String canonicalScript = Character.toUpperCase(code.charAt(0)) + code.substring(1).toLowerCase();
+                assert displayNames != null;
                 result = displayNames.scriptDisplayName(canonicalScript);
                 break;
             case IntlUtil.CALENDAR:
                 IntlUtil.ensureIsStructurallyValidCalendar(code);
                 if (IntlUtil.canonicalizeCalendar(code, false) == null) {
                     // should use fallback logic for unsupported calendars
+                    assert displayNames != null;
                     if (displayNames.getContext(DisplayContext.Type.SUBSTITUTE_HANDLING) == DisplayContext.NO_SUBSTITUTE) {
                         result = null;
                     } else {
                         result = code;
                     }
                 } else {
-                    result = displayNames.keyValueDisplayName(IntlUtil.CALENDAR, displayNamesFriendlyCalendar(code.toLowerCase(Locale.ROOT)));
+                    assert displayNames != null;
+                        result = displayNames.keyValueDisplayName(IntlUtil.CALENDAR, displayNamesFriendlyCalendar(code.toLowerCase(Locale.ROOT)));
                 }
                 break;
             case IntlUtil.DATE_TIME_FIELD:
+                assert state.dateTimePatternGenerator != null;
                 result = state.dateTimePatternGenerator.getFieldDisplayName(toDateTimeFieldCode(code), state.displayWidth);
                 break;
             case IntlUtil.CURRENCY:
                 IntlUtil.ensureIsWellFormedCurrencyCode(code);
                 String upperCaseCode = code.toUpperCase(Locale.ROOT);
+                assert displayNames != null;
                 result = displayNames.keyValueDisplayName(IntlUtil.CURRENCY, upperCaseCode);
                 if (IntlUtil.NONE.equals(state.fallback) && upperCaseCode.equals(result)) {
                     // ICU4J seems to ignore DisplayContext.NO_SUBSTITUTE for currencies

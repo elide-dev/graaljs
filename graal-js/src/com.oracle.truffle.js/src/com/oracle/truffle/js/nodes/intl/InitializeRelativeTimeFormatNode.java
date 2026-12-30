@@ -43,8 +43,11 @@ package com.oracle.truffle.js.nodes.intl;
 import java.util.List;
 import java.util.MissingResourceException;
 
+import com.oracle.truffle.api.dsl.Bind;
+import com.oracle.truffle.api.dsl.Cached;
 import com.oracle.truffle.api.dsl.Specialization;
-import com.oracle.truffle.api.profiles.BranchProfile;
+import com.oracle.truffle.api.nodes.Node;
+import com.oracle.truffle.api.profiles.InlinedBranchProfile;
 import com.oracle.truffle.js.nodes.JavaScriptBaseNode;
 import com.oracle.truffle.js.runtime.Errors;
 import com.oracle.truffle.js.runtime.JSContext;
@@ -66,7 +69,6 @@ public abstract class InitializeRelativeTimeFormatNode extends JavaScriptBaseNod
 
     @Child GetStringOptionNode getStyleOption;
     @Child GetStringOptionNode getNumericOption;
-    private final BranchProfile errorBranch = BranchProfile.create();
 
     protected InitializeRelativeTimeFormatNode(JSContext context) {
         this.context = context;
@@ -85,7 +87,9 @@ public abstract class InitializeRelativeTimeFormatNode extends JavaScriptBaseNod
     }
 
     @Specialization
-    public JSRelativeTimeFormatObject initializeRelativeTimeFormat(JSRelativeTimeFormatObject relativeTimeFormatObj, Object localesArg, Object optionsArg) {
+    public JSRelativeTimeFormatObject initializeRelativeTimeFormat(JSRelativeTimeFormatObject relativeTimeFormatObj, Object localesArg, Object optionsArg,
+                    @Bind Node profileTarget,
+                    @Cached InlinedBranchProfile errorBranch) {
         try {
 
             JSRelativeTimeFormat.InternalState state = relativeTimeFormatObj.getInternalState();
@@ -96,7 +100,7 @@ public abstract class InitializeRelativeTimeFormatNode extends JavaScriptBaseNod
             getLocaleMatcherOption.executeValue(options);
             String numberingSystem = getNumberingSystemOption.executeValue(options);
             if (numberingSystem != null) {
-                IntlUtil.validateUnicodeLocaleIdentifierType(numberingSystem, errorBranch);
+                IntlUtil.validateUnicodeLocaleIdentifierType(numberingSystem, profileTarget, errorBranch);
                 numberingSystem = IntlUtil.normalizeUnicodeLocaleIdentifierType(numberingSystem);
             }
 
@@ -109,7 +113,7 @@ public abstract class InitializeRelativeTimeFormatNode extends JavaScriptBaseNod
             state.resolveLocaleAndNumberingSystem(context, locales, numberingSystem);
             state.initializeRelativeTimeFormatter();
         } catch (MissingResourceException e) {
-            errorBranch.enter();
+            errorBranch.enter(profileTarget);
             throw Errors.createICU4JDataError(e);
         }
 

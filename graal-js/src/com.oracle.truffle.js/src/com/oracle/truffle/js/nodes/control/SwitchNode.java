@@ -44,6 +44,7 @@ import java.util.Set;
 
 import com.oracle.truffle.api.CompilerAsserts;
 import com.oracle.truffle.api.CompilerDirectives.CompilationFinal;
+import com.oracle.truffle.api.CompilerDirectives.TruffleBoundary;
 import com.oracle.truffle.api.frame.VirtualFrame;
 import com.oracle.truffle.api.instrumentation.InstrumentableNode;
 import com.oracle.truffle.api.instrumentation.Tag;
@@ -129,6 +130,7 @@ public final class SwitchNode extends StatementNode implements ResumableNode.Wit
         return JSTags.createNodeObjectDescriptor("type", ControlFlowRootTag.Type.Conditional.name());
     }
 
+    @TruffleBoundary
     @Override
     public InstrumentableNode materializeInstrumentableNodes(Set<Class<? extends Tag>> materializedTags) {
         if (materializedTags.contains(ControlFlowRootTag.class) && needsMaterialization()) {
@@ -249,7 +251,7 @@ public final class SwitchNode extends StatementNode implements ResumableNode.Wit
             CompilerAsserts.partialEvaluationConstant(statementStartIndex);
             return statementStartIndex;
         } catch (YieldException e) {
-            setState(frame, stateSlot, new SwitchResumptionRecord(i, -1, null));
+            setState(frame, stateSlot, new SwitchResumptionRecord(i, -1, EMPTY));
             throw e;
         }
     }
@@ -286,6 +288,8 @@ public final class SwitchNode extends StatementNode implements ResumableNode.Wit
         Object result = EMPTY;
 
         int jumptableIdx;
+        CompilerAsserts.partialEvaluationConstant(caseExpressionsLocal);
+        CompilerAsserts.partialEvaluationConstant(statementsLocal);
         for (jumptableIdx = 0; jumptableIdx < caseExpressionsLocal.length; jumptableIdx++) {
             if (caseFound || executeConditionAsBoolean(frame, caseExpressionsLocal[jumptableIdx])) {
                 caseFound = true;

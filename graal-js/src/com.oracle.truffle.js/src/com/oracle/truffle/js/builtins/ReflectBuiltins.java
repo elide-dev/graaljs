@@ -42,13 +42,17 @@ package com.oracle.truffle.js.builtins;
 
 import java.util.List;
 
+import org.jspecify.annotations.Nullable;
+
 import com.oracle.truffle.api.HostCompilerDirectives.InliningCutoff;
+import com.oracle.truffle.api.dsl.Bind;
 import com.oracle.truffle.api.dsl.Cached;
 import com.oracle.truffle.api.dsl.Cached.Shared;
 import com.oracle.truffle.api.dsl.ImportStatic;
 import com.oracle.truffle.api.dsl.Specialization;
 import com.oracle.truffle.api.interop.InteropLibrary;
 import com.oracle.truffle.api.library.CachedLibrary;
+import com.oracle.truffle.api.nodes.Node;
 import com.oracle.truffle.api.profiles.BranchProfile;
 import com.oracle.truffle.api.profiles.InlinedBranchProfile;
 import com.oracle.truffle.api.profiles.InlinedConditionProfile;
@@ -142,7 +146,7 @@ public class ReflectBuiltins extends JSBuiltinsContainer.SwitchEnum<ReflectBuilt
     }
 
     @Override
-    protected Object createNode(JSContext context, JSBuiltin builtin, boolean construct, boolean newTarget, Reflect builtinEnum) {
+    protected @Nullable Object createNode(JSContext context, JSBuiltin builtin, boolean construct, boolean newTarget, Reflect builtinEnum) {
         assert context.getEcmaScriptVersion() >= 6;
         switch (builtinEnum) {
             case apply:
@@ -241,7 +245,8 @@ public class ReflectBuiltins extends JSBuiltinsContainer.SwitchEnum<ReflectBuilt
         @Specialization
         protected Object reflectConstruct(Object target, Object argumentsList, Object[] optionalArgs,
                         @Cached IsConstructorNode isConstructorNode,
-                        @Cached InlinedConditionProfile isNew) {
+                        @Cached InlinedConditionProfile isNew,
+                        @Bind Node profileTarget) {
             if (!isConstructorNode.executeBoolean(target)) {
                 errorBranch.enter();
                 throw Errors.createTypeErrorNotAConstructor(target, getContext());
@@ -263,7 +268,7 @@ public class ReflectBuiltins extends JSBuiltinsContainer.SwitchEnum<ReflectBuilt
             int maxApplyArgumentLength = getContext().getLanguageOptions().maxApplyArgumentLength();
             Object[] args = toObjectArray.executeObjectArray(argumentsList, maxApplyArgumentLength);
             assert args.length <= maxApplyArgumentLength;
-            if (isNew.profile(this, target == newTarget)) {
+            if (isNew.profile(profileTarget, target == newTarget)) {
                 Object[] passedOnArguments = JSArguments.create(JSFunction.CONSTRUCT, target, args);
                 return constructNew.executeCall(passedOnArguments);
             } else {
@@ -352,13 +357,14 @@ public class ReflectBuiltins extends JSBuiltinsContainer.SwitchEnum<ReflectBuilt
                         @Cached JSToPropertyKeyNode toPropertyKeyNode,
                         @Cached JSGetOwnPropertyNode getOwnPropertyNode,
                         @Cached FromPropertyDescriptorNode fromPropertyDescriptorNode,
-                        @Cached InlinedBranchProfile errorBranch) {
+                        @Cached InlinedBranchProfile errorBranch,
+                        @Bind Node profileTarget) {
             if (isObjectNode.executeBoolean(target)) {
                 Object propertyKey = toPropertyKeyNode.execute(key);
                 PropertyDescriptor desc = getOwnPropertyNode.execute(target, propertyKey);
                 return fromPropertyDescriptorNode.execute(desc, getContext());
             } else {
-                errorBranch.enter(this);
+                errorBranch.enter(profileTarget);
                 throw Errors.createTypeErrorCalledOnNonObject();
             }
         }

@@ -79,6 +79,6 @@ public abstract class ToArrayIndexWrapperNode extends JSUnaryNode {
 
     @Override
     protected JavaScriptNode copyUninitialized(Set<Class<? extends Tag>> materializedTags) {
-        return ToArrayIndexWrapperNodeGen.create(cloneUninitialized(getOperand(), materializedTags));
+        return ToArrayIndexWrapperNodeGen.create(cloneUninitializedOptional(getOperand(), materializedTags));
     }
 }

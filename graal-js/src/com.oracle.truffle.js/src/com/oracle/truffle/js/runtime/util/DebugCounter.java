@@ -58,6 +58,7 @@ public abstract class DebugCounter {
         return JSConfig.DebugCounters ? DebugCounterImpl.createImpl(name) : Dummy.INSTANCE;
     }
 
+    @SuppressWarnings("TruffleRestrictedApi") // Process-wide counters are also printed at VM shutdown.
     public static void dumpCounters() {
         if (JSConfig.DebugCounters) {
             DebugCounterImpl.dumpCounters(System.out);
@@ -68,9 +69,12 @@ public abstract class DebugCounter {
         private static final ArrayList<DebugCounter> allCounters = new ArrayList<>();
         static {
             assert JSConfig.DebugCounters;
-            Runtime.getRuntime().addShutdownHook(new Thread(() -> {
-                dumpCounters(System.out);
-            }));
+            registerShutdownHook();
+        }
+
+        @SuppressWarnings("TruffleRestrictedApi") // Process-wide diagnostics have no associated guest context.
+        private static void registerShutdownHook() {
+            Runtime.getRuntime().addShutdownHook(new Thread(DebugCounter::dumpCounters));
         }
 
         private final String name;

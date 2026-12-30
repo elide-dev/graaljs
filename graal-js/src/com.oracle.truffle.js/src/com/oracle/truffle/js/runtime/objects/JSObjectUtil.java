@@ -45,6 +45,8 @@ import java.util.List;
 import java.util.function.BiConsumer;
 import java.util.function.Consumer;
 
+import org.jspecify.annotations.Nullable;
+
 import com.oracle.truffle.api.CompilerAsserts;
 import com.oracle.truffle.api.CompilerDirectives.TruffleBoundary;
 import com.oracle.truffle.api.nodes.Node;
@@ -156,7 +158,7 @@ public final class JSObjectUtil {
     }
 
     @TruffleBoundary
-    public static void defineAccessorProperty(JSContext context, JSDynamicObject thisObj, Object key, JSDynamicObject getter, JSDynamicObject setter, int flags) {
+    public static void defineAccessorProperty(JSContext context, JSDynamicObject thisObj, Object key, @Nullable JSDynamicObject getter, @Nullable JSDynamicObject setter, int flags) {
         Accessor accessor = new Accessor(getter, setter);
         defineAccessorProperty(context, thisObj, key, accessor, flags);
     }
@@ -231,7 +233,7 @@ public final class JSObjectUtil {
     }
 
     @TruffleBoundary
-    public static void putBuiltinAccessorProperty(JSDynamicObject thisObj, Object key, JSDynamicObject getter, JSDynamicObject setter, int flags) {
+    public static void putBuiltinAccessorProperty(JSDynamicObject thisObj, Object key, @Nullable JSDynamicObject getter, @Nullable JSDynamicObject setter, int flags) {
         Accessor accessor = new Accessor(getter, setter);
         putBuiltinAccessorProperty(thisObj, key, accessor, flags);
     }
@@ -276,7 +278,7 @@ public final class JSObjectUtil {
      * Get or create a prototype child shape inheriting from this object, migrating the object to a
      * unique shape in the process. Creating unique shapes should be avoided in the fast path.
      */
-    public static Shape getProtoChildShape(JSDynamicObject obj, JSClass jsclass, JSContext context) {
+    public static Shape getProtoChildShape(@Nullable JSDynamicObject obj, JSClass jsclass, JSContext context) {
         CompilerAsserts.neverPartOfCompilation();
         if (obj == null) {
             return context.makeEmptyShapeWithPrototypeInObject(jsclass);
@@ -300,7 +302,7 @@ public final class JSObjectUtil {
         return getProtoChildShapeSlowPath(obj, jsclass, context);
     }
 
-    private static Shape getProtoChildShapeMaybe(JSDynamicObject obj, JSClass jsclass) {
+    private static @Nullable Shape getProtoChildShapeMaybe(JSDynamicObject obj, JSClass jsclass) {
         Shape protoChild = JSShape.getProtoChildTree(obj, jsclass);
         assert protoChild == null || JSShape.getJSClassNoCast(protoChild) == jsclass;
         return protoChild;
@@ -472,7 +474,7 @@ public final class JSObjectUtil {
         });
     }
 
-    public static void putHiddenProperty(JSDynamicObject obj, Object key, Object value) {
+    public static void putHiddenProperty(JSDynamicObject obj, Object key, @Nullable Object value) {
         assert key instanceof HiddenKey;
         Properties.putUncached(obj, key, value);
     }

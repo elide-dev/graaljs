@@ -45,6 +45,8 @@ import static com.oracle.truffle.js.runtime.builtins.JSArrayBufferView.typedArra
 import java.nio.ByteBuffer;
 import java.nio.ByteOrder;
 
+import org.jspecify.annotations.Nullable;
+
 import com.oracle.truffle.api.CompilerDirectives;
 import com.oracle.truffle.api.CompilerDirectives.TruffleBoundary;
 import com.oracle.truffle.api.interop.InteropLibrary;
@@ -115,7 +117,7 @@ public abstract class TypedArray extends ScriptArray {
     }
 
     @Override
-    public final TypedArray setLengthImpl(JSDynamicObject object, long len, Node node, SetLengthProfileAccess profile) {
+    public final TypedArray setLengthImpl(JSDynamicObject object, long len, @Nullable Node node, SetLengthProfileAccess profile) {
         return this;
     }
 
@@ -273,9 +275,9 @@ public abstract class TypedArray extends ScriptArray {
         return offset;
     }
 
-    public abstract Object getBufferElement(JSArrayBufferObject buffer, int index, boolean littleEndian, InteropLibrary interop);
+    public abstract Object getBufferElement(JSArrayBufferObject buffer, int index, boolean littleEndian, @Nullable InteropLibrary interop);
 
-    public abstract void setBufferElement(JSArrayBufferObject buffer, int index, boolean littleEndian, Object value, InteropLibrary interop);
+    public abstract void setBufferElement(JSArrayBufferObject buffer, int index, boolean littleEndian, Object value, @Nullable InteropLibrary interop);
 
     public static TypedArrayFactory[] factories() {
         return TypedArrayFactory.FACTORIES_ALL;
@@ -327,18 +329,18 @@ public abstract class TypedArray extends ScriptArray {
         public abstract void setIntImpl(JSArrayBufferObject buffer, int offset, int index, int value, InteropLibrary interop);
 
         @Override
-        public Object getBufferElement(JSArrayBufferObject buffer, int index, boolean littleEndian, InteropLibrary interop) {
+        public Object getBufferElement(JSArrayBufferObject buffer, int index, boolean littleEndian, @Nullable InteropLibrary interop) {
             return getBufferElementIntImpl(buffer, index, littleEndian, interop);
         }
 
-        public abstract int getBufferElementIntImpl(JSArrayBufferObject buffer, int index, boolean littleEndian, InteropLibrary interop);
+        public abstract int getBufferElementIntImpl(JSArrayBufferObject buffer, int index, boolean littleEndian, @Nullable InteropLibrary interop);
 
         @Override
-        public void setBufferElement(JSArrayBufferObject buffer, int index, boolean littleEndian, Object value, InteropLibrary interop) {
+        public void setBufferElement(JSArrayBufferObject buffer, int index, boolean littleEndian, Object value, @Nullable InteropLibrary interop) {
             setBufferElementIntImpl(buffer, index, littleEndian, JSRuntime.toInt32((Number) value), interop);
         }
 
-        public abstract void setBufferElementIntImpl(JSArrayBufferObject buffer, int index, boolean littleEndian, int value, InteropLibrary interop);
+        public abstract void setBufferElementIntImpl(JSArrayBufferObject buffer, int index, boolean littleEndian, int value, @Nullable InteropLibrary interop);
 
         @SuppressWarnings("unused")
         public int compareExchangeInt(JSTypedArrayObject typedArray, int index, int expectedValue, int newValue) {
@@ -400,12 +402,12 @@ public abstract class TypedArray extends ScriptArray {
         }
 
         @Override
-        public int getBufferElementIntImpl(JSArrayBufferObject buffer, int index, boolean littleEndian, InteropLibrary interop) {
+        public int getBufferElementIntImpl(JSArrayBufferObject buffer, int index, boolean littleEndian, @Nullable InteropLibrary interop) {
             return ByteArrayAccess.forOrder(littleEndian).getInt8(getByteArray(buffer), index);
         }
 
         @Override
-        public void setBufferElementIntImpl(JSArrayBufferObject buffer, int index, boolean littleEndian, int value, InteropLibrary interop) {
+        public void setBufferElementIntImpl(JSArrayBufferObject buffer, int index, boolean littleEndian, int value, @Nullable InteropLibrary interop) {
             ByteArrayAccess.forOrder(littleEndian).putInt8(getByteArray(buffer), index, value);
         }
 
@@ -427,12 +429,12 @@ public abstract class TypedArray extends ScriptArray {
         }
 
         @Override
-        public int getBufferElementIntImpl(JSArrayBufferObject buffer, int index, boolean littleEndian, InteropLibrary interop) {
+        public int getBufferElementIntImpl(JSArrayBufferObject buffer, int index, boolean littleEndian, @Nullable InteropLibrary interop) {
             return getDirectByteBuffer(buffer).get(index);
         }
 
         @Override
-        public void setBufferElementIntImpl(JSArrayBufferObject buffer, int index, boolean littleEndian, int value, InteropLibrary interop) {
+        public void setBufferElementIntImpl(JSArrayBufferObject buffer, int index, boolean littleEndian, int value, @Nullable InteropLibrary interop) {
             getDirectByteBuffer(buffer).put(index, (byte) value);
         }
 
@@ -473,12 +475,14 @@ public abstract class TypedArray extends ScriptArray {
         }
 
         @Override
-        public int getBufferElementIntImpl(JSArrayBufferObject buffer, int index, boolean littleEndian, InteropLibrary interop) {
+        public int getBufferElementIntImpl(JSArrayBufferObject buffer, int index, boolean littleEndian, @Nullable InteropLibrary interop) {
+            assert interop != null;
             return readBufferByte(buffer, index, interop);
         }
 
         @Override
-        public void setBufferElementIntImpl(JSArrayBufferObject buffer, int index, boolean littleEndian, int value, InteropLibrary interop) {
+        public void setBufferElementIntImpl(JSArrayBufferObject buffer, int index, boolean littleEndian, int value, @Nullable InteropLibrary interop) {
+            assert interop != null;
             writeBufferByte(buffer, index, (byte) value, interop);
         }
 
@@ -521,12 +525,12 @@ public abstract class TypedArray extends ScriptArray {
         }
 
         @Override
-        public int getBufferElementIntImpl(JSArrayBufferObject buffer, int index, boolean littleEndian, InteropLibrary interop) {
+        public int getBufferElementIntImpl(JSArrayBufferObject buffer, int index, boolean littleEndian, @Nullable InteropLibrary interop) {
             return ByteArrayAccess.forOrder(littleEndian).getUint8(getByteArray(buffer), index);
         }
 
         @Override
-        public void setBufferElementIntImpl(JSArrayBufferObject buffer, int index, boolean littleEndian, int value, InteropLibrary interop) {
+        public void setBufferElementIntImpl(JSArrayBufferObject buffer, int index, boolean littleEndian, int value, @Nullable InteropLibrary interop) {
             ByteArrayAccess.forOrder(littleEndian).putInt8(getByteArray(buffer), index, value);
         }
 
@@ -548,12 +552,12 @@ public abstract class TypedArray extends ScriptArray {
         }
 
         @Override
-        public int getBufferElementIntImpl(JSArrayBufferObject buffer, int index, boolean littleEndian, InteropLibrary interop) {
+        public int getBufferElementIntImpl(JSArrayBufferObject buffer, int index, boolean littleEndian, @Nullable InteropLibrary interop) {
             return getDirectByteBuffer(buffer).get(index) & 0xff;
         }
 
         @Override
-        public void setBufferElementIntImpl(JSArrayBufferObject buffer, int index, boolean littleEndian, int value, InteropLibrary interop) {
+        public void setBufferElementIntImpl(JSArrayBufferObject buffer, int index, boolean littleEndian, int value, @Nullable InteropLibrary interop) {
             getDirectByteBuffer(buffer).put(index, (byte) value);
         }
 
@@ -582,7 +586,7 @@ public abstract class TypedArray extends ScriptArray {
         }
 
         @Override
-        public int getBufferElementIntImpl(JSArrayBufferObject buffer, int index, boolean littleEndian, InteropLibrary interop) {
+        public int getBufferElementIntImpl(JSArrayBufferObject buffer, int index, boolean littleEndian, @Nullable InteropLibrary interop) {
             return super.getBufferElementIntImpl(buffer, index, littleEndian, interop) & 0xff;
         }
 
@@ -610,7 +614,7 @@ public abstract class TypedArray extends ScriptArray {
         }
 
         @Override
-        public final void setBufferElement(JSArrayBufferObject buffer, int index, boolean littleEndian, Object value, InteropLibrary interop) {
+        public final void setBufferElement(JSArrayBufferObject buffer, int index, boolean littleEndian, Object value, @Nullable InteropLibrary interop) {
             setBufferElementIntImpl(buffer, index, littleEndian, toInt(JSRuntime.toDouble((Number) value)), interop);
         }
 
@@ -632,12 +636,12 @@ public abstract class TypedArray extends ScriptArray {
         }
 
         @Override
-        public int getBufferElementIntImpl(JSArrayBufferObject buffer, int index, boolean littleEndian, InteropLibrary interop) {
+        public int getBufferElementIntImpl(JSArrayBufferObject buffer, int index, boolean littleEndian, @Nullable InteropLibrary interop) {
             return ByteArrayAccess.forOrder(littleEndian).getUint8(getByteArray(buffer), index);
         }
 
         @Override
-        public void setBufferElementIntImpl(JSArrayBufferObject buffer, int index, boolean littleEndian, int value, InteropLibrary interop) {
+        public void setBufferElementIntImpl(JSArrayBufferObject buffer, int index, boolean littleEndian, int value, @Nullable InteropLibrary interop) {
             ByteArrayAccess.forOrder(littleEndian).putInt8(getByteArray(buffer), index, uint8Clamp(value));
         }
     }
@@ -658,12 +662,12 @@ public abstract class TypedArray extends ScriptArray {
         }
 
         @Override
-        public int getBufferElementIntImpl(JSArrayBufferObject buffer, int index, boolean littleEndian, InteropLibrary interop) {
+        public int getBufferElementIntImpl(JSArrayBufferObject buffer, int index, boolean littleEndian, @Nullable InteropLibrary interop) {
             return getDirectByteBuffer(buffer).get(index) & 0xff;
         }
 
         @Override
-        public void setBufferElementIntImpl(JSArrayBufferObject buffer, int index, boolean littleEndian, int value, InteropLibrary interop) {
+        public void setBufferElementIntImpl(JSArrayBufferObject buffer, int index, boolean littleEndian, int value, @Nullable InteropLibrary interop) {
             getDirectByteBuffer(buffer).put(index, (byte) uint8Clamp(value));
         }
     }
@@ -684,12 +688,14 @@ public abstract class TypedArray extends ScriptArray {
         }
 
         @Override
-        public int getBufferElementIntImpl(JSArrayBufferObject buffer, int index, boolean littleEndian, InteropLibrary interop) {
+        public int getBufferElementIntImpl(JSArrayBufferObject buffer, int index, boolean littleEndian, @Nullable InteropLibrary interop) {
+            assert interop != null;
             return InteropInt8Array.readBufferByte(buffer, index, interop) & 0xff;
         }
 
         @Override
-        public void setBufferElementIntImpl(JSArrayBufferObject buffer, int index, boolean littleEndian, int value, InteropLibrary interop) {
+        public void setBufferElementIntImpl(JSArrayBufferObject buffer, int index, boolean littleEndian, int value, @Nullable InteropLibrary interop) {
+            assert interop != null;
             InteropInt8Array.writeBufferByte(buffer, index, (byte) uint8Clamp(value), interop);
         }
     }
@@ -712,12 +718,12 @@ public abstract class TypedArray extends ScriptArray {
         }
 
         @Override
-        public int getBufferElementIntImpl(JSArrayBufferObject buffer, int index, boolean littleEndian, InteropLibrary interop) {
+        public int getBufferElementIntImpl(JSArrayBufferObject buffer, int index, boolean littleEndian, @Nullable InteropLibrary interop) {
             return ByteArrayAccess.forOrder(littleEndian).getInt16(getByteArray(buffer), index);
         }
 
         @Override
-        public void setBufferElementIntImpl(JSArrayBufferObject buffer, int index, boolean littleEndian, int value, InteropLibrary interop) {
+        public void setBufferElementIntImpl(JSArrayBufferObject buffer, int index, boolean littleEndian, int value, @Nullable InteropLibrary interop) {
             ByteArrayAccess.forOrder(littleEndian).putInt16(getByteArray(buffer), index, value);
         }
 
@@ -739,12 +745,12 @@ public abstract class TypedArray extends ScriptArray {
         }
 
         @Override
-        public int getBufferElementIntImpl(JSArrayBufferObject buffer, int index, boolean littleEndian, InteropLibrary interop) {
+        public int getBufferElementIntImpl(JSArrayBufferObject buffer, int index, boolean littleEndian, @Nullable InteropLibrary interop) {
             return ByteBufferAccess.forOrder(littleEndian).getInt16(getDirectByteBuffer(buffer), index);
         }
 
         @Override
-        public void setBufferElementIntImpl(JSArrayBufferObject buffer, int index, boolean littleEndian, int value, InteropLibrary interop) {
+        public void setBufferElementIntImpl(JSArrayBufferObject buffer, int index, boolean littleEndian, int value, @Nullable InteropLibrary interop) {
             ByteBufferAccess.forOrder(littleEndian).putInt16(getDirectByteBuffer(buffer), index, (short) value);
         }
 
@@ -785,12 +791,14 @@ public abstract class TypedArray extends ScriptArray {
         }
 
         @Override
-        public int getBufferElementIntImpl(JSArrayBufferObject buffer, int index, boolean littleEndian, InteropLibrary interop) {
+        public int getBufferElementIntImpl(JSArrayBufferObject buffer, int index, boolean littleEndian, @Nullable InteropLibrary interop) {
+            assert interop != null;
             return readBufferShort(buffer, index, littleEndian ? ByteOrder.LITTLE_ENDIAN : ByteOrder.BIG_ENDIAN, interop);
         }
 
         @Override
-        public void setBufferElementIntImpl(JSArrayBufferObject buffer, int index, boolean littleEndian, int value, InteropLibrary interop) {
+        public void setBufferElementIntImpl(JSArrayBufferObject buffer, int index, boolean littleEndian, int value, @Nullable InteropLibrary interop) {
+            assert interop != null;
             writeBufferShort(buffer, index, (short) value, littleEndian ? ByteOrder.LITTLE_ENDIAN : ByteOrder.BIG_ENDIAN, interop);
         }
 
@@ -833,12 +841,12 @@ public abstract class TypedArray extends ScriptArray {
         }
 
         @Override
-        public int getBufferElementIntImpl(JSArrayBufferObject buffer, int index, boolean littleEndian, InteropLibrary interop) {
+        public int getBufferElementIntImpl(JSArrayBufferObject buffer, int index, boolean littleEndian, @Nullable InteropLibrary interop) {
             return ByteArrayAccess.forOrder(littleEndian).getUint16(getByteArray(buffer), index);
         }
 
         @Override
-        public void setBufferElementIntImpl(JSArrayBufferObject buffer, int index, boolean littleEndian, int value, InteropLibrary interop) {
+        public void setBufferElementIntImpl(JSArrayBufferObject buffer, int index, boolean littleEndian, int value, @Nullable InteropLibrary interop) {
             ByteArrayAccess.forOrder(littleEndian).putInt16(getByteArray(buffer), index, value);
         }
 
@@ -860,12 +868,12 @@ public abstract class TypedArray extends ScriptArray {
         }
 
         @Override
-        public int getBufferElementIntImpl(JSArrayBufferObject buffer, int index, boolean littleEndian, InteropLibrary interop) {
+        public int getBufferElementIntImpl(JSArrayBufferObject buffer, int index, boolean littleEndian, @Nullable InteropLibrary interop) {
             return ByteBufferAccess.forOrder(littleEndian).getUint16(getDirectByteBuffer(buffer), index);
         }
 
         @Override
-        public void setBufferElementIntImpl(JSArrayBufferObject buffer, int index, boolean littleEndian, int value, InteropLibrary interop) {
+        public void setBufferElementIntImpl(JSArrayBufferObject buffer, int index, boolean littleEndian, int value, @Nullable InteropLibrary interop) {
             ByteBufferAccess.forOrder(littleEndian).putInt16(getDirectByteBuffer(buffer), index, (char) value);
         }
 
@@ -894,7 +902,7 @@ public abstract class TypedArray extends ScriptArray {
         }
 
         @Override
-        public int getBufferElementIntImpl(JSArrayBufferObject buffer, int index, boolean littleEndian, InteropLibrary interop) {
+        public int getBufferElementIntImpl(JSArrayBufferObject buffer, int index, boolean littleEndian, @Nullable InteropLibrary interop) {
             return super.getBufferElementIntImpl(buffer, index, littleEndian, interop) & 0xffff;
         }
 
@@ -918,12 +926,12 @@ public abstract class TypedArray extends ScriptArray {
         }
 
         @Override
-        public int getBufferElementIntImpl(JSArrayBufferObject buffer, int index, boolean littleEndian, InteropLibrary interop) {
+        public int getBufferElementIntImpl(JSArrayBufferObject buffer, int index, boolean littleEndian, @Nullable InteropLibrary interop) {
             return ByteArrayAccess.forOrder(littleEndian).getInt32(getByteArray(buffer), index);
         }
 
         @Override
-        public void setBufferElementIntImpl(JSArrayBufferObject buffer, int index, boolean littleEndian, int value, InteropLibrary interop) {
+        public void setBufferElementIntImpl(JSArrayBufferObject buffer, int index, boolean littleEndian, int value, @Nullable InteropLibrary interop) {
             ByteArrayAccess.forOrder(littleEndian).putInt32(getByteArray(buffer), index, value);
         }
 
@@ -945,12 +953,12 @@ public abstract class TypedArray extends ScriptArray {
         }
 
         @Override
-        public int getBufferElementIntImpl(JSArrayBufferObject buffer, int index, boolean littleEndian, InteropLibrary interop) {
+        public int getBufferElementIntImpl(JSArrayBufferObject buffer, int index, boolean littleEndian, @Nullable InteropLibrary interop) {
             return ByteBufferAccess.forOrder(littleEndian).getInt32(getDirectByteBuffer(buffer), index);
         }
 
         @Override
-        public void setBufferElementIntImpl(JSArrayBufferObject buffer, int index, boolean littleEndian, int value, InteropLibrary interop) {
+        public void setBufferElementIntImpl(JSArrayBufferObject buffer, int index, boolean littleEndian, int value, @Nullable InteropLibrary interop) {
             ByteBufferAccess.forOrder(littleEndian).putInt32(getDirectByteBuffer(buffer), index, value);
         }
 
@@ -979,12 +987,14 @@ public abstract class TypedArray extends ScriptArray {
         }
 
         @Override
-        public int getBufferElementIntImpl(JSArrayBufferObject buffer, int index, boolean littleEndian, InteropLibrary interop) {
+        public int getBufferElementIntImpl(JSArrayBufferObject buffer, int index, boolean littleEndian, @Nullable InteropLibrary interop) {
+            assert interop != null;
             return readBufferInt(buffer, index, littleEndian ? ByteOrder.LITTLE_ENDIAN : ByteOrder.BIG_ENDIAN, interop);
         }
 
         @Override
-        public void setBufferElementIntImpl(JSArrayBufferObject buffer, int index, boolean littleEndian, int value, InteropLibrary interop) {
+        public void setBufferElementIntImpl(JSArrayBufferObject buffer, int index, boolean littleEndian, int value, @Nullable InteropLibrary interop) {
+            assert interop != null;
             writeBufferInt(buffer, index, value, littleEndian ? ByteOrder.LITTLE_ENDIAN : ByteOrder.BIG_ENDIAN, interop);
         }
 
@@ -1042,7 +1052,7 @@ public abstract class TypedArray extends ScriptArray {
         }
 
         @Override
-        public Object getBufferElement(JSArrayBufferObject buffer, int index, boolean littleEndian, InteropLibrary interop) {
+        public Object getBufferElement(JSArrayBufferObject buffer, int index, boolean littleEndian, @Nullable InteropLibrary interop) {
             return toUint32(getBufferElementIntImpl(buffer, index, littleEndian, interop));
         }
 
@@ -1064,12 +1074,12 @@ public abstract class TypedArray extends ScriptArray {
         }
 
         @Override
-        public int getBufferElementIntImpl(JSArrayBufferObject buffer, int index, boolean littleEndian, InteropLibrary interop) {
+        public int getBufferElementIntImpl(JSArrayBufferObject buffer, int index, boolean littleEndian, @Nullable InteropLibrary interop) {
             return ByteArrayAccess.forOrder(littleEndian).getInt32(getByteArray(buffer), index);
         }
 
         @Override
-        public void setBufferElementIntImpl(JSArrayBufferObject buffer, int index, boolean littleEndian, int value, InteropLibrary interop) {
+        public void setBufferElementIntImpl(JSArrayBufferObject buffer, int index, boolean littleEndian, int value, @Nullable InteropLibrary interop) {
             ByteArrayAccess.forOrder(littleEndian).putInt32(getByteArray(buffer), index, value);
         }
     }
@@ -1090,12 +1100,12 @@ public abstract class TypedArray extends ScriptArray {
         }
 
         @Override
-        public int getBufferElementIntImpl(JSArrayBufferObject buffer, int index, boolean littleEndian, InteropLibrary interop) {
+        public int getBufferElementIntImpl(JSArrayBufferObject buffer, int index, boolean littleEndian, @Nullable InteropLibrary interop) {
             return ByteBufferAccess.forOrder(littleEndian).getInt32(getDirectByteBuffer(buffer), index);
         }
 
         @Override
-        public void setBufferElementIntImpl(JSArrayBufferObject buffer, int index, boolean littleEndian, int value, InteropLibrary interop) {
+        public void setBufferElementIntImpl(JSArrayBufferObject buffer, int index, boolean littleEndian, int value, @Nullable InteropLibrary interop) {
             ByteBufferAccess.forOrder(littleEndian).putInt32(getDirectByteBuffer(buffer), index, value);
         }
 
@@ -1123,12 +1133,14 @@ public abstract class TypedArray extends ScriptArray {
         }
 
         @Override
-        public int getBufferElementIntImpl(JSArrayBufferObject buffer, int index, boolean littleEndian, InteropLibrary interop) {
+        public int getBufferElementIntImpl(JSArrayBufferObject buffer, int index, boolean littleEndian, @Nullable InteropLibrary interop) {
+            assert interop != null;
             return InteropInt32Array.readBufferInt(buffer, index, littleEndian ? ByteOrder.LITTLE_ENDIAN : ByteOrder.BIG_ENDIAN, interop);
         }
 
         @Override
-        public void setBufferElementIntImpl(JSArrayBufferObject buffer, int index, boolean littleEndian, int value, InteropLibrary interop) {
+        public void setBufferElementIntImpl(JSArrayBufferObject buffer, int index, boolean littleEndian, int value, @Nullable InteropLibrary interop) {
+            assert interop != null;
             InteropInt32Array.writeBufferInt(buffer, index, value, littleEndian ? ByteOrder.LITTLE_ENDIAN : ByteOrder.BIG_ENDIAN, interop);
         }
     }
@@ -1186,18 +1198,18 @@ public abstract class TypedArray extends ScriptArray {
         public abstract void setLongImpl(JSArrayBufferObject buffer, int offset, int index, long value, InteropLibrary interop);
 
         @Override
-        public Object getBufferElement(JSArrayBufferObject buffer, int index, boolean littleEndian, InteropLibrary interop) {
+        public Object getBufferElement(JSArrayBufferObject buffer, int index, boolean littleEndian, @Nullable InteropLibrary interop) {
             return BigInt.valueOf(getBufferElementLongImpl(buffer, index, littleEndian, interop));
         }
 
-        public abstract long getBufferElementLongImpl(JSArrayBufferObject buffer, int index, boolean littleEndian, InteropLibrary interop);
+        public abstract long getBufferElementLongImpl(JSArrayBufferObject buffer, int index, boolean littleEndian, @Nullable InteropLibrary interop);
 
         @Override
-        public final void setBufferElement(JSArrayBufferObject buffer, int index, boolean littleEndian, Object value, InteropLibrary interop) {
+        public final void setBufferElement(JSArrayBufferObject buffer, int index, boolean littleEndian, Object value, @Nullable InteropLibrary interop) {
             setBufferElementLongImpl(buffer, index, littleEndian, JSRuntime.toBigInt(value).longValue(), interop);
         }
 
-        public abstract void setBufferElementLongImpl(JSArrayBufferObject buffer, int index, boolean littleEndian, long value, InteropLibrary interop);
+        public abstract void setBufferElementLongImpl(JSArrayBufferObject buffer, int index, boolean littleEndian, long value, @Nullable InteropLibrary interop);
 
         @SuppressWarnings("unused")
         public long compareExchangeLong(JSTypedArrayObject typedArray, int index, long expectedValue, long newValue) {
@@ -1218,12 +1230,12 @@ public abstract class TypedArray extends ScriptArray {
         }
 
         @Override
-        public long getBufferElementLongImpl(JSArrayBufferObject buffer, int index, boolean littleEndian, InteropLibrary interop) {
+        public long getBufferElementLongImpl(JSArrayBufferObject buffer, int index, boolean littleEndian, @Nullable InteropLibrary interop) {
             return ByteArrayAccess.forOrder(littleEndian).getInt64(getByteArray(buffer), index);
         }
 
         @Override
-        public void setBufferElementLongImpl(JSArrayBufferObject buffer, int index, boolean littleEndian, long value, InteropLibrary interop) {
+        public void setBufferElementLongImpl(JSArrayBufferObject buffer, int index, boolean littleEndian, long value, @Nullable InteropLibrary interop) {
             ByteArrayAccess.forOrder(littleEndian).putInt64(getByteArray(buffer), index, value);
         }
 
@@ -1245,12 +1257,12 @@ public abstract class TypedArray extends ScriptArray {
         }
 
         @Override
-        public long getBufferElementLongImpl(JSArrayBufferObject buffer, int index, boolean littleEndian, InteropLibrary interop) {
+        public long getBufferElementLongImpl(JSArrayBufferObject buffer, int index, boolean littleEndian, @Nullable InteropLibrary interop) {
             return ByteBufferAccess.forOrder(littleEndian).getInt64(getDirectByteBuffer(buffer), index);
         }
 
         @Override
-        public void setBufferElementLongImpl(JSArrayBufferObject buffer, int index, boolean littleEndian, long value, InteropLibrary interop) {
+        public void setBufferElementLongImpl(JSArrayBufferObject buffer, int index, boolean littleEndian, long value, @Nullable InteropLibrary interop) {
             ByteBufferAccess.forOrder(littleEndian).putInt64(getDirectByteBuffer(buffer), index, value);
         }
 
@@ -1300,12 +1312,14 @@ public abstract class TypedArray extends ScriptArray {
         }
 
         @Override
-        public long getBufferElementLongImpl(JSArrayBufferObject buffer, int index, boolean littleEndian, InteropLibrary interop) {
+        public long getBufferElementLongImpl(JSArrayBufferObject buffer, int index, boolean littleEndian, @Nullable InteropLibrary interop) {
+            assert interop != null;
             return readBufferLong(buffer, index, littleEndian ? ByteOrder.LITTLE_ENDIAN : ByteOrder.BIG_ENDIAN, interop);
         }
 
         @Override
-        public void setBufferElementLongImpl(JSArrayBufferObject buffer, int index, boolean littleEndian, long value, InteropLibrary interop) {
+        public void setBufferElementLongImpl(JSArrayBufferObject buffer, int index, boolean littleEndian, long value, @Nullable InteropLibrary interop) {
+            assert interop != null;
             writeBufferLong(buffer, index, value, littleEndian ? ByteOrder.LITTLE_ENDIAN : ByteOrder.BIG_ENDIAN, interop);
         }
 
@@ -1338,7 +1352,7 @@ public abstract class TypedArray extends ScriptArray {
         }
 
         @Override
-        public Object getBufferElement(JSArrayBufferObject buffer, int index, boolean littleEndian, InteropLibrary interop) {
+        public Object getBufferElement(JSArrayBufferObject buffer, int index, boolean littleEndian, @Nullable InteropLibrary interop) {
             return BigInt.valueOfUnsigned(getBufferElementLongImpl(buffer, index, littleEndian, interop));
         }
 
@@ -1348,12 +1362,12 @@ public abstract class TypedArray extends ScriptArray {
         }
 
         @Override
-        public long getBufferElementLongImpl(JSArrayBufferObject buffer, int index, boolean littleEndian, InteropLibrary interop) {
+        public long getBufferElementLongImpl(JSArrayBufferObject buffer, int index, boolean littleEndian, @Nullable InteropLibrary interop) {
             return ByteArrayAccess.forOrder(littleEndian).getInt64(getByteArray(buffer), index);
         }
 
         @Override
-        public void setBufferElementLongImpl(JSArrayBufferObject buffer, int index, boolean littleEndian, long value, InteropLibrary interop) {
+        public void setBufferElementLongImpl(JSArrayBufferObject buffer, int index, boolean littleEndian, long value, @Nullable InteropLibrary interop) {
             ByteArrayAccess.forOrder(littleEndian).putInt64(getByteArray(buffer), index, value);
         }
 
@@ -1375,7 +1389,7 @@ public abstract class TypedArray extends ScriptArray {
         }
 
         @Override
-        public Object getBufferElement(JSArrayBufferObject buffer, int index, boolean littleEndian, InteropLibrary interop) {
+        public Object getBufferElement(JSArrayBufferObject buffer, int index, boolean littleEndian, @Nullable InteropLibrary interop) {
             return BigInt.valueOfUnsigned(getBufferElementLongImpl(buffer, index, littleEndian, interop));
         }
 
@@ -1385,12 +1399,12 @@ public abstract class TypedArray extends ScriptArray {
         }
 
         @Override
-        public long getBufferElementLongImpl(JSArrayBufferObject buffer, int index, boolean littleEndian, InteropLibrary interop) {
+        public long getBufferElementLongImpl(JSArrayBufferObject buffer, int index, boolean littleEndian, @Nullable InteropLibrary interop) {
             return ByteBufferAccess.forOrder(littleEndian).getInt64(getDirectByteBuffer(buffer), index);
         }
 
         @Override
-        public void setBufferElementLongImpl(JSArrayBufferObject buffer, int index, boolean littleEndian, long value, InteropLibrary interop) {
+        public void setBufferElementLongImpl(JSArrayBufferObject buffer, int index, boolean littleEndian, long value, @Nullable InteropLibrary interop) {
             ByteBufferAccess.forOrder(littleEndian).putInt64(getDirectByteBuffer(buffer), index, value);
         }
 
@@ -1428,7 +1442,7 @@ public abstract class TypedArray extends ScriptArray {
         }
 
         @Override
-        public Object getBufferElement(JSArrayBufferObject buffer, int index, boolean littleEndian, InteropLibrary interop) {
+        public Object getBufferElement(JSArrayBufferObject buffer, int index, boolean littleEndian, @Nullable InteropLibrary interop) {
             return BigInt.valueOfUnsigned(getBufferElementLongImpl(buffer, index, littleEndian, interop));
         }
 
@@ -1493,12 +1507,12 @@ public abstract class TypedArray extends ScriptArray {
         }
 
         @Override
-        public Number getBufferElement(JSArrayBufferObject buffer, int index, boolean littleEndian, InteropLibrary interop) {
+        public Number getBufferElement(JSArrayBufferObject buffer, int index, boolean littleEndian, @Nullable InteropLibrary interop) {
             return (double) Float.float16ToFloat(ByteArrayAccess.forOrder(littleEndian).getFloat16(getByteArray(buffer), index));
         }
 
         @Override
-        public void setBufferElement(JSArrayBufferObject buffer, int index, boolean littleEndian, Object value, InteropLibrary interop) {
+        public void setBufferElement(JSArrayBufferObject buffer, int index, boolean littleEndian, Object value, @Nullable InteropLibrary interop) {
             ByteArrayAccess.forOrder(littleEndian).putFloat16(getByteArray(buffer), index, JSRuntime.toFloat16((Number) value));
         }
 
@@ -1520,12 +1534,12 @@ public abstract class TypedArray extends ScriptArray {
         }
 
         @Override
-        public Number getBufferElement(JSArrayBufferObject buffer, int index, boolean littleEndian, InteropLibrary interop) {
+        public Number getBufferElement(JSArrayBufferObject buffer, int index, boolean littleEndian, @Nullable InteropLibrary interop) {
             return (double) Float.float16ToFloat(ByteBufferAccess.forOrder(littleEndian).getFloat16(getDirectByteBuffer(buffer), index));
         }
 
         @Override
-        public void setBufferElement(JSArrayBufferObject buffer, int index, boolean littleEndian, Object value, InteropLibrary interop) {
+        public void setBufferElement(JSArrayBufferObject buffer, int index, boolean littleEndian, Object value, @Nullable InteropLibrary interop) {
             ByteBufferAccess.forOrder(littleEndian).putFloat16(getDirectByteBuffer(buffer), index, JSRuntime.toFloat16((Number) value));
         }
 
@@ -1547,12 +1561,14 @@ public abstract class TypedArray extends ScriptArray {
         }
 
         @Override
-        public Number getBufferElement(JSArrayBufferObject buffer, int index, boolean littleEndian, InteropLibrary interop) {
+        public Number getBufferElement(JSArrayBufferObject buffer, int index, boolean littleEndian, @Nullable InteropLibrary interop) {
+            assert interop != null;
             return (double) readBufferFloat16(buffer, index, littleEndian ? ByteOrder.LITTLE_ENDIAN : ByteOrder.BIG_ENDIAN, interop);
         }
 
         @Override
-        public void setBufferElement(JSArrayBufferObject buffer, int index, boolean littleEndian, Object value, InteropLibrary interop) {
+        public void setBufferElement(JSArrayBufferObject buffer, int index, boolean littleEndian, Object value, @Nullable InteropLibrary interop) {
+            assert interop != null;
             writeBufferFloat16(buffer, index, JSRuntime.doubleValue((Number) value), littleEndian ? ByteOrder.LITTLE_ENDIAN : ByteOrder.BIG_ENDIAN, interop);
         }
 
@@ -1596,12 +1612,12 @@ public abstract class TypedArray extends ScriptArray {
         }
 
         @Override
-        public Number getBufferElement(JSArrayBufferObject buffer, int index, boolean littleEndian, InteropLibrary interop) {
+        public Number getBufferElement(JSArrayBufferObject buffer, int index, boolean littleEndian, @Nullable InteropLibrary interop) {
             return (double) ByteArrayAccess.forOrder(littleEndian).getFloat(getByteArray(buffer), index);
         }
 
         @Override
-        public void setBufferElement(JSArrayBufferObject buffer, int index, boolean littleEndian, Object value, InteropLibrary interop) {
+        public void setBufferElement(JSArrayBufferObject buffer, int index, boolean littleEndian, Object value, @Nullable InteropLibrary interop) {
             ByteArrayAccess.forOrder(littleEndian).putFloat(getByteArray(buffer), index, JSRuntime.floatValue((Number) value));
         }
 
@@ -1623,12 +1639,12 @@ public abstract class TypedArray extends ScriptArray {
         }
 
         @Override
-        public Number getBufferElement(JSArrayBufferObject buffer, int index, boolean littleEndian, InteropLibrary interop) {
+        public Number getBufferElement(JSArrayBufferObject buffer, int index, boolean littleEndian, @Nullable InteropLibrary interop) {
             return (double) ByteBufferAccess.forOrder(littleEndian).getFloat(getDirectByteBuffer(buffer), index);
         }
 
         @Override
-        public void setBufferElement(JSArrayBufferObject buffer, int index, boolean littleEndian, Object value, InteropLibrary interop) {
+        public void setBufferElement(JSArrayBufferObject buffer, int index, boolean littleEndian, Object value, @Nullable InteropLibrary interop) {
             ByteBufferAccess.forOrder(littleEndian).putFloat(getDirectByteBuffer(buffer), index, JSRuntime.floatValue((Number) value));
         }
 
@@ -1650,12 +1666,14 @@ public abstract class TypedArray extends ScriptArray {
         }
 
         @Override
-        public Number getBufferElement(JSArrayBufferObject buffer, int index, boolean littleEndian, InteropLibrary interop) {
+        public Number getBufferElement(JSArrayBufferObject buffer, int index, boolean littleEndian, @Nullable InteropLibrary interop) {
+            assert interop != null;
             return (double) readBufferFloat(buffer, index, littleEndian ? ByteOrder.LITTLE_ENDIAN : ByteOrder.BIG_ENDIAN, interop);
         }
 
         @Override
-        public void setBufferElement(JSArrayBufferObject buffer, int index, boolean littleEndian, Object value, InteropLibrary interop) {
+        public void setBufferElement(JSArrayBufferObject buffer, int index, boolean littleEndian, Object value, @Nullable InteropLibrary interop) {
+            assert interop != null;
             writeBufferFloat(buffer, index, JSRuntime.floatValue((Number) value), littleEndian ? ByteOrder.LITTLE_ENDIAN : ByteOrder.BIG_ENDIAN, interop);
         }
 
@@ -1699,12 +1717,12 @@ public abstract class TypedArray extends ScriptArray {
         }
 
         @Override
-        public Number getBufferElement(JSArrayBufferObject buffer, int index, boolean littleEndian, InteropLibrary interop) {
+        public Number getBufferElement(JSArrayBufferObject buffer, int index, boolean littleEndian, @Nullable InteropLibrary interop) {
             return ByteArrayAccess.forOrder(littleEndian).getDouble(getByteArray(buffer), index);
         }
 
         @Override
-        public void setBufferElement(JSArrayBufferObject buffer, int index, boolean littleEndian, Object value, InteropLibrary interop) {
+        public void setBufferElement(JSArrayBufferObject buffer, int index, boolean littleEndian, Object value, @Nullable InteropLibrary interop) {
             ByteArrayAccess.forOrder(littleEndian).putDouble(getByteArray(buffer), index, JSRuntime.doubleValue((Number) value));
         }
 
@@ -1726,12 +1744,12 @@ public abstract class TypedArray extends ScriptArray {
         }
 
         @Override
-        public Number getBufferElement(JSArrayBufferObject buffer, int index, boolean littleEndian, InteropLibrary interop) {
+        public Number getBufferElement(JSArrayBufferObject buffer, int index, boolean littleEndian, @Nullable InteropLibrary interop) {
             return ByteBufferAccess.forOrder(littleEndian).getDouble(getDirectByteBuffer(buffer), index);
         }
 
         @Override
-        public void setBufferElement(JSArrayBufferObject buffer, int index, boolean littleEndian, Object value, InteropLibrary interop) {
+        public void setBufferElement(JSArrayBufferObject buffer, int index, boolean littleEndian, Object value, @Nullable InteropLibrary interop) {
             ByteBufferAccess.forOrder(littleEndian).putDouble(getDirectByteBuffer(buffer), index, JSRuntime.doubleValue((Number) value));
         }
 
@@ -1753,12 +1771,14 @@ public abstract class TypedArray extends ScriptArray {
         }
 
         @Override
-        public Number getBufferElement(JSArrayBufferObject buffer, int index, boolean littleEndian, InteropLibrary interop) {
+        public Number getBufferElement(JSArrayBufferObject buffer, int index, boolean littleEndian, @Nullable InteropLibrary interop) {
+            assert interop != null;
             return readBufferDouble(buffer, index, littleEndian ? ByteOrder.LITTLE_ENDIAN : ByteOrder.BIG_ENDIAN, interop);
         }
 
         @Override
-        public void setBufferElement(JSArrayBufferObject buffer, int index, boolean littleEndian, Object value, InteropLibrary interop) {
+        public void setBufferElement(JSArrayBufferObject buffer, int index, boolean littleEndian, Object value, @Nullable InteropLibrary interop) {
+            assert interop != null;
             writeBufferDouble(buffer, index, JSRuntime.doubleValue((Number) value), littleEndian ? ByteOrder.LITTLE_ENDIAN : ByteOrder.BIG_ENDIAN, interop);
         }
 

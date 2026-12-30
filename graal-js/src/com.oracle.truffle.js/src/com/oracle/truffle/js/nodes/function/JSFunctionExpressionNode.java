@@ -42,7 +42,10 @@ package com.oracle.truffle.js.nodes.function;
 
 import java.util.Set;
 
+import org.jspecify.annotations.Nullable;
+
 import com.oracle.truffle.api.CompilerAsserts;
+import com.oracle.truffle.api.CompilerDirectives.TruffleBoundary;
 import com.oracle.truffle.api.frame.MaterializedFrame;
 import com.oracle.truffle.api.frame.VirtualFrame;
 import com.oracle.truffle.api.instrumentation.InstrumentableNode;
@@ -74,7 +77,7 @@ public abstract class JSFunctionExpressionNode extends JavaScriptNode implements
         return new AutonomousFunctionExpressionNode(function);
     }
 
-    public static JSFunctionExpressionNode create(JSFunctionData function, JSFrameSlot blockScopeSlot) {
+    public static JSFunctionExpressionNode create(JSFunctionData function, @Nullable JSFrameSlot blockScopeSlot) {
         if (function.needsParentFrame()) {
             return new ClosureFunctionExpressionNode(function, blockScopeSlot != null ? blockScopeSlot.getIndex() : -1);
         } else {
@@ -82,7 +85,7 @@ public abstract class JSFunctionExpressionNode extends JavaScriptNode implements
         }
     }
 
-    public static JSFunctionExpressionNode createLexicalThis(JSFunctionData function, JSFrameSlot blockScopeSlot, JavaScriptNode thisNode) {
+    public static JSFunctionExpressionNode createLexicalThis(JSFunctionData function, @Nullable JSFrameSlot blockScopeSlot, JavaScriptNode thisNode) {
         if (function.needsParentFrame()) {
             return new LexicalThisClosureFunctionExpressionNode(function, blockScopeSlot != null ? blockScopeSlot.getIndex() : -1, thisNode);
         } else {
@@ -122,6 +125,7 @@ public abstract class JSFunctionExpressionNode extends JavaScriptNode implements
         return descriptor;
     }
 
+    @TruffleBoundary
     @Override
     public InstrumentableNode materializeInstrumentableNodes(Set<Class<? extends Tag>> materializedTags) {
         if (JSConfig.LazyFunctionData && !materializedTags.isEmpty()) {

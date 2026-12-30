@@ -40,6 +40,8 @@
  */
 package com.oracle.truffle.js.nodes.temporal;
 
+import org.jspecify.annotations.Nullable;
+
 import com.oracle.truffle.api.dsl.Cached;
 import com.oracle.truffle.api.dsl.Specialization;
 import com.oracle.truffle.api.profiles.InlinedBranchProfile;
@@ -71,7 +73,7 @@ public abstract class TemporalAddZonedDateTimeNode extends JavaScriptBaseNode {
     public abstract BigInt execute(BigInt epochNanoseconds,
                     TruffleString timeZone, TruffleString calendar,
                     double years, double months, double weeks, double days, BigInt norm,
-                    JSTemporalPlainDateTimeObject precalculatedPlainDateTime, Overflow overflow);
+                    @Nullable JSTemporalPlainDateTimeObject precalculatedPlainDateTime, Overflow overflow);
 
     @Specialization
     protected BigInt addZonedDateTime(BigInt epochNanoseconds,

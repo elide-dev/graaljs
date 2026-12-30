@@ -40,10 +40,12 @@
  */
 package com.oracle.truffle.js.nodes.access;
 
+import com.oracle.truffle.api.dsl.Bind;
 import com.oracle.truffle.api.dsl.Cached;
 import com.oracle.truffle.api.dsl.GenerateUncached;
 import com.oracle.truffle.api.dsl.NeverDefault;
 import com.oracle.truffle.api.dsl.Specialization;
+import com.oracle.truffle.api.nodes.Node;
 import com.oracle.truffle.js.nodes.JavaScriptBaseNode;
 import com.oracle.truffle.js.nodes.cast.JSToBooleanNode;
 import com.oracle.truffle.js.runtime.JSRuntime;
@@ -63,9 +65,10 @@ public abstract class IteratorCompleteNode extends JavaScriptBaseNode {
     @Specialization
     protected boolean iteratorComplete(Object iterResult,
                     @Cached(value = "createGetDoneNode()", uncached = "getNullNode()") PropertyGetNode getDoneNode,
-                    @Cached(inline = true) JSToBooleanNode toBooleanNode) {
+                    @Cached(inline = true) JSToBooleanNode toBooleanNode,
+                    @Bind Node profileTarget) {
         Object done = (getDoneNode != null) ? getDoneNode.getValue(iterResult) : JSRuntime.get(iterResult, Strings.DONE);
-        return toBooleanNode.executeBoolean(this, done);
+        return toBooleanNode.executeBoolean(profileTarget, done);
     }
 
     @NeverDefault
@@ -73,6 +76,8 @@ public abstract class IteratorCompleteNode extends JavaScriptBaseNode {
         return IteratorCompleteNodeGen.create();
     }
 
+    // Factory for explicit uncached use by callers without an AST.
+    @SuppressWarnings("TruffleUncachedOnFastPath")
     @NeverDefault
     public static IteratorCompleteNode getUncached() {
         return IteratorCompleteNodeGen.getUncached();

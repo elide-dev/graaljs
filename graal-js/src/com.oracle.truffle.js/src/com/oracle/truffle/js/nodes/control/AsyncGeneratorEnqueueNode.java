@@ -42,6 +42,8 @@ package com.oracle.truffle.js.nodes.control;
 
 import java.util.ArrayDeque;
 
+import org.jspecify.annotations.Nullable;
+
 import com.oracle.truffle.api.CompilerDirectives;
 import com.oracle.truffle.api.profiles.ConditionProfile;
 import com.oracle.truffle.js.nodes.JavaScriptBaseNode;
@@ -59,7 +61,7 @@ import com.oracle.truffle.js.runtime.objects.PromiseCapabilityRecord;
 import com.oracle.truffle.js.runtime.objects.Undefined;
 
 public class AsyncGeneratorEnqueueNode extends JavaScriptBaseNode {
-    @Child private JSFunctionCallNode callPromiseRejectNode;
+    @Child private @Nullable JSFunctionCallNode callPromiseRejectNode;
     @Child private NewPromiseCapabilityNode newPromiseCapabilityNode;
     @Child private AsyncGeneratorResumeNextNode asyncGeneratorResumeNextNode;
     private final ConditionProfile notExecutingProf = ConditionProfile.create();
@@ -104,6 +106,7 @@ public class AsyncGeneratorEnqueueNode extends JavaScriptBaseNode {
     private Object badGeneratorError(PromiseCapabilityRecord promiseCapability) {
         Object badGeneratorError = Errors.createTypeErrorAsyncGeneratorObjectExpected().getErrorObject();
         Object reject = promiseCapability.getReject();
+        assert callPromiseRejectNode != null;
         callPromiseRejectNode.executeCall(JSArguments.createOneArg(Undefined.instance, reject, badGeneratorError));
         return promiseCapability.getPromise();
     }

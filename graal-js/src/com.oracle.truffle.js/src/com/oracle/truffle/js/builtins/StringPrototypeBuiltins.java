@@ -50,6 +50,7 @@ import java.util.List;
 import java.util.Locale;
 
 import org.graalvm.shadowed.com.ibm.icu.text.Normalizer2;
+import org.jspecify.annotations.Nullable;
 
 import com.oracle.truffle.api.CompilerDirectives;
 import com.oracle.truffle.api.CompilerDirectives.TruffleBoundary;
@@ -299,7 +300,7 @@ public final class StringPrototypeBuiltins extends JSBuiltinsContainer.SwitchEnu
     }
 
     @Override
-    protected Object createNode(JSContext context, JSBuiltin builtin, boolean construct, boolean newTarget, StringPrototype builtinEnum) {
+    protected @Nullable Object createNode(JSContext context, JSBuiltin builtin, boolean construct, boolean newTarget, StringPrototype builtinEnum) {
         switch (builtinEnum) {
             case charAt:
                 return JSStringCharAtNodeGen.create(context, builtin, args().withThis().fixedArgs(1).createArgumentNodes(context));
@@ -437,9 +438,9 @@ public final class StringPrototypeBuiltins extends JSBuiltinsContainer.SwitchEnu
             super(context, builtin);
         }
 
-        @Child private RequireObjectCoercibleNode requireObjectCoercibleNode;
-        @Child private JSToStringNode toStringNode;
-        @Child private JSToIntegerAsIntNode toIntegerNode;
+        @Child private @Nullable RequireObjectCoercibleNode requireObjectCoercibleNode;
+        @Child private @Nullable JSToStringNode toStringNode;
+        @Child private @Nullable JSToIntegerAsIntNode toIntegerNode;
 
         /** Retain only a short copied result, never the source or a view of its backing array. */
         @TruffleBoundary
@@ -520,12 +521,12 @@ public final class StringPrototypeBuiltins extends JSBuiltinsContainer.SwitchEnu
     }
 
     public abstract static class JSStringOperationWithRegExpArgument extends JSStringOperation {
-        @Child protected JSRegExpExecIntlNode regExpNode;
-        @Child protected JSRegExpExecIntlIgnoreLastIndexNode regExpIgnoreLastIndexNode;
+        @Child protected @Nullable JSRegExpExecIntlNode regExpNode;
+        @Child protected @Nullable JSRegExpExecIntlIgnoreLastIndexNode regExpIgnoreLastIndexNode;
 
-        @Child private JSFunctionCallNode callNode;
-        @Child private PropertyGetNode getSymbolNode;
-        @Child private GetMethodNode getMethodNode;
+        @Child private @Nullable JSFunctionCallNode callNode;
+        @Child private @Nullable PropertyGetNode getSymbolNode;
+        @Child private @Nullable GetMethodNode getMethodNode;
 
         public JSStringOperationWithRegExpArgument(JSContext context, JSBuiltin builtin) {
             super(context, builtin);
@@ -595,8 +596,9 @@ public final class StringPrototypeBuiltins extends JSBuiltinsContainer.SwitchEnu
 
         @Specialization
         protected TruffleString stringCharAt(TruffleString thisObj, int pos,
-                        @Shared @Cached InlinedConditionProfile indexOutOfBounds) {
-            if (indexOutOfBounds.profile(this, pos < 0 || pos >= Strings.length(thisObj))) {
+                        @Shared @Cached InlinedConditionProfile indexOutOfBounds,
+                        @Bind Node profileTarget) {
+            if (indexOutOfBounds.profile(profileTarget, pos < 0 || pos >= Strings.length(thisObj))) {
                 return Strings.EMPTY_STRING;
             } else {
                 return Strings.substring(getContext(), substringNode, thisObj, pos, 1);
@@ -605,9 +607,10 @@ public final class StringPrototypeBuiltins extends JSBuiltinsContainer.SwitchEnu
 
         @Specialization
         protected TruffleString charAt(Object thisObj, Object index,
-                        @Shared @Cached InlinedConditionProfile indexOutOfBounds) {
+                        @Shared @Cached InlinedConditionProfile indexOutOfBounds,
+                        @Bind Node profileTarget) {
             requireObjectCoercible(thisObj);
-            return stringCharAt(toString(thisObj), toIntegerAsInt(index), indexOutOfBounds);
+            return stringCharAt(toString(thisObj), toIntegerAsInt(index), indexOutOfBounds, profileTarget);
         }
 
         @Override
@@ -623,7 +626,8 @@ public final class StringPrototypeBuiltins extends JSBuiltinsContainer.SwitchEnu
             @Override
             @Specialization
             protected TruffleString charAt(Object thisObj, Object indexObj,
-                            @Shared @Cached InlinedConditionProfile indexOutOfBounds) {
+                            @Shared @Cached InlinedConditionProfile indexOutOfBounds,
+                            @Bind Node profileTarget) {
                 throw rewriteToCall();
             }
 
@@ -665,12 +669,13 @@ public final class StringPrototypeBuiltins extends JSBuiltinsContainer.SwitchEnu
         protected Object charCodeAtGeneric(Object thisObj, Object indexObj,
                         @Cached @Shared TruffleString.ReadCharUTF16Node readChar,
                         @Cached JSToNumberNode toNumberNode,
-                        @Cached InlinedConditionProfile indexOutOfBounds) {
+                        @Cached InlinedConditionProfile indexOutOfBounds,
+                        @Bind Node profileTarget) {
             requireObjectCoercible(thisObj);
             TruffleString s = toString(thisObj);
             Number index = toNumberNode.executeNumber(indexObj);
             long lIndex = JSRuntime.toInteger(index);
-            if (indexOutOfBounds.profile(this, 0 > lIndex || lIndex >= Strings.length(s))) {
+            if (indexOutOfBounds.profile(profileTarget, 0 > lIndex || lIndex >= Strings.length(s))) {
                 return Double.NaN;
             } else {
                 return Integer.valueOf(Strings.charAt(readChar, s, (int) lIndex));
@@ -692,7 +697,8 @@ public final class StringPrototypeBuiltins extends JSBuiltinsContainer.SwitchEnu
             protected Object charCodeAtGeneric(Object thisObj, Object indexObj,
                             @Cached @Shared TruffleString.ReadCharUTF16Node readChar,
                             @Cached JSToNumberNode toNumberNode,
-                            @Cached InlinedConditionProfile indexOutOfBounds) {
+                            @Cached InlinedConditionProfile indexOutOfBounds,
+                            @Bind Node profileTarget) {
                 throw rewriteToCall();
             }
 
@@ -760,18 +766,19 @@ public final class StringPrototypeBuiltins extends JSBuiltinsContainer.SwitchEnu
                         @Cached @Shared InlinedConditionProfile startUndefined,
                         @Cached @Shared InlinedConditionProfile endUndefined,
                         @Cached @Shared TruffleString.SubstringByteIndexNode substringNode,
-                        @Cached @Shared InlinedConditionProfile startLowerEnd) {
+                        @Cached @Shared InlinedConditionProfile startLowerEnd,
+                        @Bind Node profileTarget) {
             requireObjectCoercible(thisObj);
             TruffleString thisStr = toString(thisObj);
             int len = Strings.length(thisStr);
             int intStart;
             int intEnd;
-            if (startUndefined.profile(this, start == Undefined.instance)) {
+            if (startUndefined.profile(profileTarget, start == Undefined.instance)) {
                 intStart = 0;
             } else {
                 intStart = withinNumber(toNumberNode.executeNumber(start), 0, len);
             }
-            if (endUndefined.profile(this, end == Undefined.instance)) {
+            if (endUndefined.profile(profileTarget, end == Undefined.instance)) {
                 intEnd = len;
             } else {
                 intEnd = withinNumber(toNumber2Node.executeNumber(end), 0, len);
@@ -797,7 +804,8 @@ public final class StringPrototypeBuiltins extends JSBuiltinsContainer.SwitchEnu
                             @Cached @Shared InlinedConditionProfile startUndefined,
                             @Cached @Shared InlinedConditionProfile endUndefined,
                             @Cached @Shared TruffleString.SubstringByteIndexNode substringNode,
-                            @Cached @Shared InlinedConditionProfile startLowerEnd) {
+                            @Cached @Shared InlinedConditionProfile startLowerEnd,
+                            @Bind Node profileTarget) {
                 throw rewriteToCall();
             }
 
@@ -911,7 +919,8 @@ public final class StringPrototypeBuiltins extends JSBuiltinsContainer.SwitchEnu
                         @Cached JSToStringNode toString2Node,
                         @Cached JSToNumberNode toNumberNode,
                         @Cached InlinedConditionProfile posNaN,
-                        @Cached @Shared TruffleString.LastByteIndexOfStringNode lastIndexOfNode) {
+                        @Cached @Shared TruffleString.LastByteIndexOfStringNode lastIndexOfNode,
+                        @Bind Node profileTarget) {
             requireObjectCoercible(thisObj);
             TruffleString thisStr = toString(thisObj);
             TruffleString searchStr = toString2Node.executeString(searchString);
@@ -920,7 +929,7 @@ public final class StringPrototypeBuiltins extends JSBuiltinsContainer.SwitchEnu
             int pos;
 
             double dVal = JSRuntime.doubleValue(numPos);
-            if (posNaN.profile(this, Double.isNaN(dVal))) {
+            if (posNaN.profile(profileTarget, Double.isNaN(dVal))) {
                 pos = lastPos;
             } else {
                 pos = within((int) dVal, 0, lastPos);
@@ -938,11 +947,11 @@ public final class StringPrototypeBuiltins extends JSBuiltinsContainer.SwitchEnu
             super(context, builtin);
         }
 
-        @Child private JSToUInt32Node toUInt32Node;
-        @Child private JSToStringNode toString2Node;
+        @Child private @Nullable JSToUInt32Node toUInt32Node;
+        @Child private @Nullable JSToStringNode toString2Node;
 
-        @Child private TruffleString.SubstringByteIndexNode substringNode;
-        @Child private TruffleString.ByteIndexOfStringNode stringIndexOfNode;
+        @Child private TruffleString.@Nullable SubstringByteIndexNode substringNode;
+        @Child private TruffleString.@Nullable ByteIndexOfStringNode stringIndexOfNode;
 
         @Child private InteropReadBooleanMemberNode readIsMatch = InteropReadBooleanMemberNode.create();
         @Child private InvokeGetGroupBoundariesMethodNode getStartNode = InvokeGetGroupBoundariesMethodNode.create();
@@ -1001,19 +1010,20 @@ public final class StringPrototypeBuiltins extends JSBuiltinsContainer.SwitchEnu
                         @Cached @Shared StringSplitter stringSplitter,
                         @Cached @Shared RegExpSplitter regexpSplitter,
                         @Cached @Shared InlinedConditionProfile zeroLimit,
-                        @Cached @Shared TRegexUtil.InteropReadIntMemberNode readGroupCount) {
+                        @Cached @Shared TRegexUtil.InteropReadIntMemberNode readGroupCount,
+                        @Bind Node profileTarget) {
             requireObjectCoercible(thisObj);
             TruffleString thisStr = toString(thisObj);
             int limit = getLimit(limitObj);
             if (separator == Undefined.instance) {
-                isUndefinedBranch.enter(this);
+                isUndefinedBranch.enter(profileTarget);
                 return split(thisStr, limit, NOP_SPLITTER, null, 1, zeroLimit);
             } else if (separator instanceof JSRegExpObject regExp) {
-                isRegexpBranch.enter(this);
+                isRegexpBranch.enter(profileTarget);
                 int groupCount = TRegexCompiledRegexAccessor.groupCount(JSRegExp.getCompiledRegex(regExp), this, readGroupCount);
                 return split(thisStr, limit, regexpSplitter, regExp, groupCount, zeroLimit);
             } else {
-                isStringBranch.enter(this);
+                isStringBranch.enter(profileTarget);
                 TruffleString separatorStr = toString2(separator);
                 return split(thisStr, limit, stringSplitter, separatorStr, 1, zeroLimit);
             }
@@ -1029,7 +1039,7 @@ public final class StringPrototypeBuiltins extends JSBuiltinsContainer.SwitchEnu
         }
 
         @TruffleBoundary
-        protected static Object[] splitPair(TruffleString input, TruffleString separator) {
+        protected static Object @Nullable [] splitPair(TruffleString input, TruffleString separator) {
             int position = Strings.indexOf(input, separator);
             if (position < 0 || Strings.indexOf(input, separator, position + 1) >= 0) {
                 return null;
@@ -1062,11 +1072,12 @@ public final class StringPrototypeBuiltins extends JSBuiltinsContainer.SwitchEnu
                         @Cached @Shared StringSplitter stringSplitter,
                         @Cached @Shared InlinedConditionProfile zeroLimit,
                         @Cached @Shared InlinedConditionProfile isSpecialProfile,
-                        @Cached @Shared InlinedConditionProfile callSpecialProfile) {
+                        @Cached @Shared InlinedConditionProfile callSpecialProfile,
+                        @Bind Node profileTarget) {
             requireObjectCoercible(thisObj);
-            if (isSpecialProfile.profile(this, isObject.executeBoolean(separator))) {
+            if (isSpecialProfile.profile(profileTarget, isObject.executeBoolean(separator))) {
                 Object splitter = getMethod(separator, Symbol.SYMBOL_SPLIT);
-                if (callSpecialProfile.profile(this, splitter != Undefined.instance)) {
+                if (callSpecialProfile.profile(profileTarget, splitter != Undefined.instance)) {
                     return call(splitter, separator, new Object[]{thisObj, limit});
                 }
             }
@@ -1088,7 +1099,7 @@ public final class StringPrototypeBuiltins extends JSBuiltinsContainer.SwitchEnu
             return (limit == Undefined.instance) ? Integer.MAX_VALUE : toUInt32(limit);
         }
 
-        private <T> JSDynamicObject split(TruffleString thisStr, int limit, Splitter<T> splitter, T separator, int groupCount, InlinedConditionProfile zeroLimit) {
+        private <T extends @Nullable Object> JSDynamicObject split(TruffleString thisStr, int limit, Splitter<T> splitter, T separator, int groupCount, InlinedConditionProfile zeroLimit) {
             JSRealm realm = getRealm();
             if (zeroLimit.profile(this, limit == 0)) {
                 return JSArray.createEmptyZeroLength(getContext(), realm);
@@ -1097,16 +1108,18 @@ public final class StringPrototypeBuiltins extends JSBuiltinsContainer.SwitchEnu
             return JSArray.createConstant(getContext(), realm, splits);
         }
 
-        abstract static class Splitter<T> extends JavaScriptBaseNode {
+        abstract static class Splitter<T extends @Nullable Object> extends JavaScriptBaseNode {
             abstract Object[] execute(Node node, TruffleString input, int limit, T separator, int groupCount, JSStringSplitNode parent);
         }
 
-        private static final Splitter<Void> NOP_SPLITTER = new NoSeparatorSplitter();
+        // The no-separator splitter has no children or context state.
+        @SuppressWarnings("TruffleStaticContextState")
+        private static final Splitter<@Nullable Void> NOP_SPLITTER = new NoSeparatorSplitter();
 
-        static final class NoSeparatorSplitter extends Splitter<Void> {
+        static final class NoSeparatorSplitter extends Splitter<@Nullable Void> {
 
             @Override
-            Object[] execute(Node node, TruffleString input, int limit, Void separator, int groupCount, JSStringSplitNode parent) {
+            Object[] execute(Node node, TruffleString input, int limit, @Nullable Void separator, int groupCount, JSStringSplitNode parent) {
                 return new Object[]{input};
             }
 
@@ -1297,7 +1310,7 @@ public final class StringPrototypeBuiltins extends JSBuiltinsContainer.SwitchEnu
     }
 
     public abstract static class JSStringReplaceBaseNode extends JSStringOperationWithRegExpArgument {
-        @Child protected JSFunctionCallNode functionReplaceCallNode;
+        @Child protected @Nullable JSFunctionCallNode functionReplaceCallNode;
         protected final ConditionProfile functionalReplaceProfile = ConditionProfile.create();
         protected final ConditionProfile replaceNecessaryProfile = ConditionProfile.create();
         private final StringBuilderProfile stringBuilderProfile;
@@ -1316,7 +1329,7 @@ public final class StringPrototypeBuiltins extends JSBuiltinsContainer.SwitchEnu
         }
 
         protected static void appendSubstitution(TruffleStringBuilderUTF16 sb, TruffleString input, TruffleString replaceStr, TruffleString searchStr, int pos, JSStringReplaceBaseNode node,
-                        Node profileNode, InlinedBranchProfile dollarProfile) {
+                        @Nullable Node profileNode, InlinedBranchProfile dollarProfile) {
             ReplaceStringParser.process(node.getContext(), replaceStr, 0, false, new ReplaceStringConsumer(sb, input, replaceStr, searchStr, pos), node, profileNode, dollarProfile);
         }
 
@@ -1405,7 +1418,7 @@ public final class StringPrototypeBuiltins extends JSBuiltinsContainer.SwitchEnu
     @ImportStatic(JSStringIndexOfNode.class)
     public abstract static class JSStringReplaceNode extends JSStringReplaceBaseNode {
 
-        @Child private TruffleString.ByteIndexOfStringNode stringIndexOfNode;
+        @Child private TruffleString.@Nullable ByteIndexOfStringNode stringIndexOfNode;
 
         public JSStringReplaceNode(JSContext context, JSBuiltin builtin) {
             super(context, builtin);
@@ -1418,7 +1431,7 @@ public final class StringPrototypeBuiltins extends JSBuiltinsContainer.SwitchEnu
         }
 
         @TruffleBoundary
-        protected static TruffleString copyReplacingUnit(TruffleString input, TruffleString search, TruffleString replacement) {
+        protected static @Nullable TruffleString copyReplacingUnit(TruffleString input, TruffleString search, TruffleString replacement) {
             int position = Strings.indexOf(input, search);
             if (position < 0) {
                 return null;
@@ -1549,6 +1562,7 @@ public final class StringPrototypeBuiltins extends JSBuiltinsContainer.SwitchEnu
                 Object replValue = functionReplaceCall(replParam, Undefined.instance, new Object[]{searchString, pos, input});
                 append(sb, toString3Node.executeString(replValue));
             } else {
+                assert replaceString != null;
                 appendSubstitution(sb, input, replaceString, searchString, pos, this, node, dollarProfile);
             }
             append(sb, input, pos + Strings.length(searchString), Strings.length(input));
@@ -1562,7 +1576,7 @@ public final class StringPrototypeBuiltins extends JSBuiltinsContainer.SwitchEnu
             }
         }
 
-        private Object builtinReplaceString(TruffleString searchString, TruffleString replaceString, Object o, ReplaceStringParser.Token[] parsedReplaceParam, InlinedBranchProfile dollarProfile,
+        private Object builtinReplaceString(TruffleString searchString, TruffleString replaceString, Object o, ReplaceStringParser.Token @Nullable [] parsedReplaceParam, InlinedBranchProfile dollarProfile,
                         Node node) {
             TruffleString input = toString(o);
             int pos = indexOf(input, searchString);
@@ -1604,8 +1618,8 @@ public final class StringPrototypeBuiltins extends JSBuiltinsContainer.SwitchEnu
 
     public abstract static class JSStringReplaceAllNode extends JSStringReplaceBaseNode {
 
-        @Child private IsRegExpNode isRegExpNode;
-        @Child private PropertyGetNode getFlagsNode;
+        @Child private @Nullable IsRegExpNode isRegExpNode;
+        @Child private @Nullable PropertyGetNode getFlagsNode;
 
         public JSStringReplaceAllNode(JSContext context, JSBuiltin builtin) {
             super(context, builtin);
@@ -1636,7 +1650,7 @@ public final class StringPrototypeBuiltins extends JSBuiltinsContainer.SwitchEnu
                             this, stringIndexOfStringNode, isSearchValueEmpty, dollarProfile);
         }
 
-        protected Object performReplaceAll(TruffleString searchValue, TruffleString replaceValue, Object thisObj, ReplaceStringParser.Token[] parsedReplaceParam,
+        protected Object performReplaceAll(TruffleString searchValue, TruffleString replaceValue, Object thisObj, ReplaceStringParser.Token @Nullable [] parsedReplaceParam,
                         Node node, TruffleString.ByteIndexOfStringNode stringIndexOfStringNode, InlinedConditionProfile isSearchValueEmpty, InlinedBranchProfile dollarProfile) {
             TruffleString thisStr = toString(thisObj);
             if (isSearchValueEmpty.profile(node, Strings.isEmpty(searchValue))) {
@@ -1754,7 +1768,7 @@ public final class StringPrototypeBuiltins extends JSBuiltinsContainer.SwitchEnu
             }
         }
 
-        private void builtinReplaceString(TruffleString searchString, TruffleString replaceString, TruffleString input, ReplaceStringParser.Token[] parsedReplaceParam,
+        private void builtinReplaceString(TruffleString searchString, TruffleString replaceString, TruffleString input, ReplaceStringParser.Token @Nullable [] parsedReplaceParam,
                         int lastPosition, int curPosition, TruffleStringBuilderUTF16 sb,
                         Node node, InlinedBranchProfile dollarProfile) {
             if (replaceNecessaryProfile.profile(curPosition < 0)) {
@@ -1792,10 +1806,10 @@ public final class StringPrototypeBuiltins extends JSBuiltinsContainer.SwitchEnu
      * 15.5.4.11.
      */
     public abstract static class JSStringReplaceES5Node extends JSStringReplaceBaseNode {
-        @Child private PropertySetNode setLastIndexNode;
-        @Child private StringReplacer stringReplacerNode;
-        @Child private FunctionReplacer functionReplacerNode;
-        @Child private TruffleString.ByteIndexOfStringNode stringIndexOfNode;
+        @Child private @Nullable PropertySetNode setLastIndexNode;
+        @Child private @Nullable StringReplacer stringReplacerNode;
+        @Child private @Nullable FunctionReplacer functionReplacerNode;
+        @Child private TruffleString.@Nullable ByteIndexOfStringNode stringIndexOfNode;
         @Child TruffleString.SubstringByteIndexNode substringNode = TruffleString.SubstringByteIndexNode.create();
         @Child TRegexUtil.InvokeGetGroupBoundariesMethodNode getStart = TRegexUtil.InvokeGetGroupBoundariesMethodNode.create();
         @Child TRegexUtil.InvokeGetGroupBoundariesMethodNode getEnd = TRegexUtil.InvokeGetGroupBoundariesMethodNode.create();
@@ -1991,6 +2005,8 @@ public final class StringPrototypeBuiltins extends JSBuiltinsContainer.SwitchEnu
             }
 
             @Override
+            // The ES5 substitution helper is handwritten and has no DSL profile storage.
+            @SuppressWarnings("TruffleUncachedOnFastPath")
             void appendReplacementRegex(TruffleStringBuilderUTF16 sb, TruffleString input, Object result, int groupCount, TruffleString replaceStr, JSStringReplaceES5Node parent,
                             Object tRegexCompiledRegex, int matchStart, int matchEnd) {
                 if (emptyReplace.profile(!Strings.isEmpty(replaceStr))) {
@@ -2001,6 +2017,8 @@ public final class StringPrototypeBuiltins extends JSBuiltinsContainer.SwitchEnu
             }
 
             @Override
+            // The ES5 substitution helper is handwritten and has no DSL profile storage.
+            @SuppressWarnings("TruffleUncachedOnFastPath")
             void appendReplacementString(TruffleStringBuilderUTF16 sb, TruffleString input, TruffleString matchedString, int pos, TruffleString replaceValue, JSStringReplaceES5Node parent) {
                 JSStringReplaceNode.appendSubstitution(sb, input, replaceValue, matchedString, pos, parent, null, InlinedBranchProfile.getUncached());
             }
@@ -2148,10 +2166,11 @@ public final class StringPrototypeBuiltins extends JSBuiltinsContainer.SwitchEnu
                         @Shared @Cached TruffleString.FromJavaStringNode fromJavaString,
                         @Shared @Cached TruffleString.ToJavaStringNode toJavaString,
                         @Cached InlinedConditionProfile isAscii,
-                        @Cached InlinedConditionProfile isAlreadyLowerCase) {
-            if (isAscii.profile(this, codeRangeEquals.execute(thisStr, CodeRange.ASCII))) {
+                        @Cached InlinedConditionProfile isAlreadyLowerCase,
+                        @Bind Node profileTarget) {
+            if (isAscii.profile(profileTarget, codeRangeEquals.execute(thisStr, CodeRange.ASCII))) {
                 int firstUpperCase = indexOfCodePointSet.execute(thisStr, 0, thisStr.byteLength(TruffleString.Encoding.UTF_16), UPPER_CASE_ASCII_SET) >> 1;
-                if (isAlreadyLowerCase.profile(this, firstUpperCase < 0)) {
+                if (isAlreadyLowerCase.profile(profileTarget, firstUpperCase < 0)) {
                     return thisStr;
                 } else if (!locale) {
                     TruffleString ascii = switchEncodingNode.execute(thisStr, TruffleString.Encoding.US_ASCII);
@@ -2281,7 +2300,7 @@ public final class StringPrototypeBuiltins extends JSBuiltinsContainer.SwitchEnu
             }
         }
 
-        private static TruffleString trySimpleUpperCase(TruffleString str, boolean latin1, TruffleString.ReadCharUTF16Node readChar,
+        private static @Nullable TruffleString trySimpleUpperCase(TruffleString str, boolean latin1, TruffleString.ReadCharUTF16Node readChar,
                         TruffleString.FromByteArrayNode fromBytes, TruffleString.SwitchEncodingNode switchEncoding) {
             int length = Strings.length(str);
             byte[] result = null;
@@ -2325,10 +2344,11 @@ public final class StringPrototypeBuiltins extends JSBuiltinsContainer.SwitchEnu
                         @Shared @Cached TruffleString.FromJavaStringNode fromJavaString,
                         @Shared @Cached TruffleString.ToJavaStringNode toJavaString,
                         @Cached InlinedConditionProfile isAscii,
-                        @Cached InlinedConditionProfile isAlreadyUpperCase) {
-            if (isAscii.profile(this, codeRangeEquals.execute(thisStr, CodeRange.ASCII))) {
+                        @Cached InlinedConditionProfile isAlreadyUpperCase,
+                        @Bind Node profileTarget) {
+            if (isAscii.profile(profileTarget, codeRangeEquals.execute(thisStr, CodeRange.ASCII))) {
                 int firstLowerCase = indexOfCodePointSet.execute(thisStr, 0, thisStr.byteLength(TruffleString.Encoding.UTF_16), LOWER_CASE_ASCII_SET) >> 1;
-                if (isAlreadyUpperCase.profile(this, firstLowerCase < 0)) {
+                if (isAlreadyUpperCase.profile(profileTarget, firstLowerCase < 0)) {
                     return thisStr;
                 } else if (!locale) {
                     TruffleString ascii = switchEncodingNode.execute(thisStr, TruffleString.Encoding.US_ASCII);
@@ -2375,8 +2395,8 @@ public final class StringPrototypeBuiltins extends JSBuiltinsContainer.SwitchEnu
      * 21.1.3.15.
      */
     public abstract static class JSStringSearchNode extends JSStringOperationWithRegExpArgument {
-        @Child private CompileRegexNode compileRegexNode;
-        @Child private CreateRegExpNode createRegExpNode;
+        @Child private @Nullable CompileRegexNode compileRegexNode;
+        @Child private @Nullable CreateRegExpNode createRegExpNode;
 
         public JSStringSearchNode(JSContext context, JSBuiltin builtin) {
             super(context, builtin);
@@ -2386,12 +2406,13 @@ public final class StringPrototypeBuiltins extends JSBuiltinsContainer.SwitchEnu
         protected Object search(Object thisObj, Object regex,
                         @Cached IsObjectNode isObject,
                         @Cached InlinedConditionProfile isSpecialProfile,
-                        @Cached InlinedConditionProfile callSpecialProfile) {
+                        @Cached InlinedConditionProfile callSpecialProfile,
+                        @Bind Node profileTarget) {
             assert getContext().getEcmaScriptVersion() >= 6;
             requireObjectCoercible(thisObj);
-            if (isSpecialProfile.profile(this, isObject.executeBoolean(regex))) {
+            if (isSpecialProfile.profile(profileTarget, isObject.executeBoolean(regex))) {
                 Object searcher = getMethod(regex, Symbol.SYMBOL_SEARCH);
-                if (callSpecialProfile.profile(this, searcher != Undefined.instance)) {
+                if (callSpecialProfile.profile(profileTarget, searcher != Undefined.instance)) {
                     return call(searcher, regex, new Object[]{thisObj});
                 }
             }
@@ -2515,11 +2536,11 @@ public final class StringPrototypeBuiltins extends JSBuiltinsContainer.SwitchEnu
      * String.prototype.matchAll draft proposal.
      */
     public abstract static class JSStringMatchNode extends JSStringOperationWithRegExpArgument {
-        @Child private CompileRegexNode compileRegexNode;
-        @Child private CreateRegExpNode createRegExpNode;
-        @Child private IsRegExpNode isRegExpNode;
-        @Child private PropertyGetNode getFlagsNode;
-        @Child private TruffleString.ByteIndexOfCodePointNode stringIndexOfNode;
+        @Child private @Nullable CompileRegexNode compileRegexNode;
+        @Child private @Nullable CreateRegExpNode createRegExpNode;
+        @Child private @Nullable IsRegExpNode isRegExpNode;
+        @Child private @Nullable PropertyGetNode getFlagsNode;
+        @Child private TruffleString.@Nullable ByteIndexOfCodePointNode stringIndexOfNode;
         private final boolean matchAll;
 
         protected JSStringMatchNode(JSContext context, JSBuiltin builtin, boolean matchAll) {
@@ -2532,19 +2553,20 @@ public final class StringPrototypeBuiltins extends JSBuiltinsContainer.SwitchEnu
                         @Cached IsObjectNode isObject,
                         @Cached InlinedBranchProfile errorBranch,
                         @Cached InlinedConditionProfile isSpecialProfile,
-                        @Cached InlinedConditionProfile callSpecialProfile) {
+                        @Cached InlinedConditionProfile callSpecialProfile,
+                        @Bind Node profileTarget) {
             requireObjectCoercible(thisObj);
-            if (isSpecialProfile.profile(this, isObject.executeBoolean(regex))) {
+            if (isSpecialProfile.profile(profileTarget, isObject.executeBoolean(regex))) {
                 if (matchAll && getIsRegExpNode().executeBoolean(regex)) {
                     Object flags = getFlags(regex);
                     requireObjectCoercible(flags);
                     if (indexOf(toString(flags), 'g') == -1) {
-                        errorBranch.enter(this);
+                        errorBranch.enter(profileTarget);
                         throw Errors.createTypeError("Regular expression passed to matchAll() is missing 'g' flag.");
                     }
                 }
                 Object matcher = getMethod(regex, matchSymbol());
-                if (callSpecialProfile.profile(this, matcher != Undefined.instance)) {
+                if (callSpecialProfile.profile(profileTarget, matcher != Undefined.instance)) {
                     return call(matcher, regex, new Object[]{thisObj});
                 }
             }
@@ -2608,7 +2630,7 @@ public final class StringPrototypeBuiltins extends JSBuiltinsContainer.SwitchEnu
      * 15.5.4.10.
      */
     public abstract static class JSStringMatchES5Node extends JSStringOperationWithRegExpArgument {
-        @Child private PropertySetNode setLastIndexNode;
+        @Child private @Nullable PropertySetNode setLastIndexNode;
 
         public JSStringMatchES5Node(JSContext context, JSBuiltin builtin) {
             super(context, builtin);
@@ -2633,10 +2655,11 @@ public final class StringPrototypeBuiltins extends JSBuiltinsContainer.SwitchEnu
                         @Cached TRegexUtil.InteropReadBooleanMemberNode readIsMatch,
                         @Cached TRegexUtil.InvokeGetGroupBoundariesMethodNode getStart,
                         @Cached TRegexUtil.InvokeGetGroupBoundariesMethodNode getEnd,
-                        @Cached TRegexUtil.TRegexCompiledRegexSingleFlagAccessorNode getGlobalFlag) {
+                        @Cached TRegexUtil.TRegexCompiledRegexSingleFlagAccessorNode getGlobalFlag,
+                        @Bind Node profileTarget) {
             requireObjectCoercible(thisObj);
             TruffleString thisStr = toString(thisObj);
-            if (isGlobalRegExp.profile(this, searchObj instanceof JSRegExpObject searchRegExp && isGlobal(JSRegExp.getCompiledRegex(searchRegExp), getGlobalFlag))) {
+            if (isGlobalRegExp.profile(profileTarget, searchObj instanceof JSRegExpObject searchRegExp && isGlobal(JSRegExp.getCompiledRegex(searchRegExp), getGlobalFlag))) {
                 return matchGlobal(thisStr, (JSRegExpObject) searchObj,
                                 this, isMatch, substringNode, readIsMatch, getStart, getEnd);
             } else {
@@ -2717,14 +2740,15 @@ public final class StringPrototypeBuiltins extends JSBuiltinsContainer.SwitchEnu
                         @Cached TruffleString.SubstringByteIndexNode substringNode,
                         @Cached TruffleString.ReadCharUTF16Node readRawNode,
                         @Cached InlinedConditionProfile lengthExceeded,
-                        @Cached InlinedConditionProfile lengthZero) {
+                        @Cached InlinedConditionProfile lengthZero,
+                        @Bind Node profileTarget) {
             requireObjectCoercible(thisObj);
             TruffleString string = toString(thisObj);
 
             int firstIdx = JSRuntime.firstNonWhitespaceIndex(string, readRawNode);
-            if (lengthZero.profile(this, firstIdx == 0)) {
+            if (lengthZero.profile(profileTarget, firstIdx == 0)) {
                 return string;
-            } else if (lengthExceeded.profile(this, firstIdx >= Strings.length(string))) {
+            } else if (lengthExceeded.profile(profileTarget, firstIdx >= Strings.length(string))) {
                 return Strings.EMPTY_STRING;
             } else {
                 return Strings.substring(getContext(), substringNode, string, firstIdx);
@@ -2745,12 +2769,13 @@ public final class StringPrototypeBuiltins extends JSBuiltinsContainer.SwitchEnu
         protected final Object trimRight(Object thisObj,
                         @Cached TruffleString.ReadCharUTF16Node readRawNode,
                         @Cached TruffleString.SubstringByteIndexNode substringNode,
-                        @Cached InlinedConditionProfile lengthExceeded) {
+                        @Cached InlinedConditionProfile lengthExceeded,
+                        @Bind Node profileTarget) {
             requireObjectCoercible(thisObj);
             TruffleString string = toString(thisObj);
 
             int lastIdx = JSRuntime.lastNonWhitespaceIndex(string, readRawNode);
-            if (lengthExceeded.profile(this, lastIdx >= Strings.length(string))) {
+            if (lengthExceeded.profile(profileTarget, lastIdx >= Strings.length(string))) {
                 return string;
             } else {
                 return Strings.substring(getContext(), substringNode, string, 0, lastIdx + 1);
@@ -2918,7 +2943,7 @@ public final class StringPrototypeBuiltins extends JSBuiltinsContainer.SwitchEnu
             // Try one reindexing when the endpoints collide. Keep the same capacity and only
             // adopt a position if it separates every cached result and the incoming slice.
             @TruffleBoundary
-            synchronized TruffleString reindex(TruffleString str, int start, int length) {
+            synchronized @Nullable TruffleString reindex(TruffleString str, int start, int length) {
                 if (keyBit >= 0 || full) {
                     return null;
                 }
@@ -3028,11 +3053,12 @@ public final class StringPrototypeBuiltins extends JSBuiltinsContainer.SwitchEnu
         protected Object sliceStringIntInt(TruffleString thisObj, int start, int end,
                         @Cached @Shared InlinedConditionProfile offsetProfile1,
                         @Cached @Shared InlinedConditionProfile offsetProfile2,
-                        @Cached @Shared InlinedConditionProfile canReturnEmpty) {
+                        @Cached @Shared InlinedConditionProfile canReturnEmpty,
+                        @Bind Node profileTarget) {
             int len = Strings.length(thisObj);
-            int istart = JSRuntime.getOffset(start, len, this, offsetProfile1);
-            int iend = JSRuntime.getOffset(end, len, this, offsetProfile2);
-            if (canReturnEmpty.profile(this, iend > istart)) {
+            int istart = JSRuntime.getOffset(start, len, profileTarget, offsetProfile1);
+            int iend = JSRuntime.getOffset(end, len, profileTarget, offsetProfile2);
+            if (canReturnEmpty.profile(profileTarget, iend > istart)) {
                 return Strings.substring(getContext(), substringNode, thisObj, istart, iend - istart);
             } else {
                 return Strings.EMPTY_STRING;
@@ -3043,19 +3069,21 @@ public final class StringPrototypeBuiltins extends JSBuiltinsContainer.SwitchEnu
         protected Object sliceObjectIntInt(Object thisObj, int start, int end,
                         @Cached @Shared InlinedConditionProfile offsetProfile1,
                         @Cached @Shared InlinedConditionProfile offsetProfile2,
-                        @Cached @Shared InlinedConditionProfile canReturnEmpty) {
+                        @Cached @Shared InlinedConditionProfile canReturnEmpty,
+                        @Bind Node profileTarget) {
             requireObjectCoercible(thisObj);
             return sliceStringIntInt(toString(thisObj), start, end,
-                            offsetProfile1, offsetProfile2, canReturnEmpty);
+                            offsetProfile1, offsetProfile2, canReturnEmpty, profileTarget);
         }
 
         @Specialization(guards = "isUndefined(end)", replaces = "sliceShortTailMany")
         protected Object sliceStringIntUndefined(TruffleString str, int start, @SuppressWarnings("unused") Object end,
                         @Cached @Shared InlinedConditionProfile offsetProfile1,
-                        @Cached @Shared InlinedConditionProfile canReturnEmpty) {
+                        @Cached @Shared InlinedConditionProfile canReturnEmpty,
+                        @Bind Node profileTarget) {
             int len = Strings.length(str);
-            int istart = JSRuntime.getOffset(start, len, this, offsetProfile1);
-            if (canReturnEmpty.profile(this, len > istart)) {
+            int istart = JSRuntime.getOffset(start, len, profileTarget, offsetProfile1);
+            if (canReturnEmpty.profile(profileTarget, len > istart)) {
                 return Strings.substring(getContext(), substringNode, str, istart, len - istart);
             } else {
                 return Strings.EMPTY_STRING;
@@ -3067,16 +3095,17 @@ public final class StringPrototypeBuiltins extends JSBuiltinsContainer.SwitchEnu
                         @Cached @Shared InlinedConditionProfile isUndefined,
                         @Cached @Shared InlinedConditionProfile canReturnEmpty,
                         @Cached @Shared InlinedConditionProfile offsetProfile1,
-                        @Cached @Shared InlinedConditionProfile offsetProfile2) {
+                        @Cached @Shared InlinedConditionProfile offsetProfile2,
+                        @Bind Node profileTarget) {
             requireObjectCoercible(thisObj);
             TruffleString s = toString(thisObj);
 
             long len = Strings.length(s);
-            long istart = JSRuntime.getOffset(toIntegerAsInt(start), len, this, offsetProfile1);
-            long iend = isUndefined.profile(this, end == Undefined.instance)
+            long istart = JSRuntime.getOffset(toIntegerAsInt(start), len, profileTarget, offsetProfile1);
+            long iend = isUndefined.profile(profileTarget, end == Undefined.instance)
                             ? len
-                            : JSRuntime.getOffset(toIntegerAsInt(end), len, this, offsetProfile2);
-            if (canReturnEmpty.profile(this, iend > istart)) {
+                            : JSRuntime.getOffset(toIntegerAsInt(end), len, profileTarget, offsetProfile2);
+            if (canReturnEmpty.profile(profileTarget, iend > istart)) {
                 int begin = (int) istart;
                 return Strings.substring(getContext(), substringNode, s, begin, (int) iend - begin);
             } else {
@@ -3099,7 +3128,8 @@ public final class StringPrototypeBuiltins extends JSBuiltinsContainer.SwitchEnu
             protected Object sliceObjectIntInt(Object thisObj, int start, int end,
                             @Cached @Shared InlinedConditionProfile offsetProfile1,
                             @Cached @Shared InlinedConditionProfile offsetProfile2,
-                            @Cached @Shared InlinedConditionProfile canReturnEmpty) {
+                            @Cached @Shared InlinedConditionProfile canReturnEmpty,
+                            @Bind Node profileTarget) {
                 throw rewriteToCall();
             }
 
@@ -3109,7 +3139,8 @@ public final class StringPrototypeBuiltins extends JSBuiltinsContainer.SwitchEnu
                             @Cached @Shared InlinedConditionProfile isUndefined,
                             @Cached @Shared InlinedConditionProfile canReturnEmpty,
                             @Cached @Shared InlinedConditionProfile offsetProfile1,
-                            @Cached @Shared InlinedConditionProfile offsetProfile2) {
+                            @Cached @Shared InlinedConditionProfile offsetProfile2,
+                            @Bind Node profileTarget) {
                 throw rewriteToCall();
             }
 
@@ -3153,11 +3184,12 @@ public final class StringPrototypeBuiltins extends JSBuiltinsContainer.SwitchEnu
                         @Cached JSToStringNode toString2Node,
                         @Cached("create(getContext())") IsRegExpNode isRegExpNode,
                         @Cached @Shared TruffleString.RegionEqualByteIndexNode regionEqualsNode,
-                        @Cached InlinedBranchProfile noStringBranch) {
+                        @Cached InlinedBranchProfile noStringBranch,
+                        @Bind Node profileTarget) {
             requireObjectCoercible(thisObj);
             TruffleString thisStr = toString(thisObj);
             if (isRegExpNode.executeBoolean(searchString)) {
-                noStringBranch.enter(this);
+                noStringBranch.enter(profileTarget);
                 throw Errors.createTypeError("First argument to String.prototype.startsWith must not be a regular expression");
             }
             TruffleString searchStr = toString2Node.executeString(searchString);
@@ -3198,11 +3230,12 @@ public final class StringPrototypeBuiltins extends JSBuiltinsContainer.SwitchEnu
                         @Cached JSToStringNode toString2Node,
                         @Cached("create(getContext())") IsRegExpNode isRegExpNode,
                         @Cached @Shared TruffleString.RegionEqualByteIndexNode regionEqualsNode,
-                        @Cached InlinedBranchProfile noStringBranch) {
+                        @Cached InlinedBranchProfile noStringBranch,
+                        @Bind Node profileTarget) {
             requireObjectCoercible(thisObj);
             TruffleString thisStr = toString(thisObj);
             if (isRegExpNode.executeBoolean(searchString)) {
-                noStringBranch.enter(this);
+                noStringBranch.enter(profileTarget);
                 throw Errors.createTypeError("First argument to String.prototype.endsWith must not be a regular expression");
             }
             TruffleString searchStr = toString2Node.executeString(searchString);
@@ -3246,11 +3279,12 @@ public final class StringPrototypeBuiltins extends JSBuiltinsContainer.SwitchEnu
                         @Cached JSToStringNode toString2Node,
                         @Cached("create(getContext())") IsRegExpNode isRegExpNode,
                         @Cached @Shared TruffleString.ByteIndexOfStringNode indexOfStringNode,
-                        @Cached InlinedBranchProfile errorBranch) {
+                        @Cached InlinedBranchProfile errorBranch,
+                        @Bind Node profileTarget) {
             requireObjectCoercible(thisObj);
             TruffleString thisStr = toString(thisObj);
             if (isRegExpNode.executeBoolean(searchString)) {
-                errorBranch.enter(this);
+                errorBranch.enter(profileTarget);
                 throw Errors.createTypeError("First argument to String.prototype.includes must not be a regular expression");
             }
             TruffleString searchStr = toString2Node.executeString(searchString);
@@ -3272,13 +3306,14 @@ public final class StringPrototypeBuiltins extends JSBuiltinsContainer.SwitchEnu
         protected Object repeat(Object thisObj, Object count,
                         @Cached JSToNumberNode toNumberNode,
                         @Cached TruffleString.RepeatNode repeatNode,
-                        @Cached InlinedBranchProfile errorBranch) {
+                        @Cached InlinedBranchProfile errorBranch,
+                        @Bind Node profileTarget) {
             requireObjectCoercible(thisObj);
             TruffleString thisStr = toString(thisObj);
             Number repeatCountN = toNumberNode.executeNumber(count);
             long repeatCount = JSRuntime.toInteger(repeatCountN);
             if (repeatCount < 0 || (repeatCountN instanceof Double && Double.isInfinite(repeatCountN.doubleValue()))) {
-                errorBranch.enter(this);
+                errorBranch.enter(profileTarget);
                 throw Errors.createRangeError("illegal repeat count");
             }
             if (repeatCount == 1) {
@@ -3290,7 +3325,7 @@ public final class StringPrototypeBuiltins extends JSBuiltinsContainer.SwitchEnu
             }
             int repeatCountInt = (int) repeatCount;
             if (repeatCountInt != repeatCount || repeatCount * Strings.length(thisStr) > getContext().getStringLengthLimit()) {
-                errorBranch.enter(this);
+                errorBranch.enter(profileTarget);
                 throw Errors.createRangeErrorInvalidStringLength();
             }
             return repeatNode.execute(thisStr, repeatCountInt, TruffleString.Encoding.UTF_16);

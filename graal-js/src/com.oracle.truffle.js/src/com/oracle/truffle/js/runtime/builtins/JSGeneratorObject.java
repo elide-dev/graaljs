@@ -40,6 +40,8 @@
  */
 package com.oracle.truffle.js.runtime.builtins;
 
+import org.jspecify.annotations.Nullable;
+
 import com.oracle.truffle.api.CallTarget;
 import com.oracle.truffle.api.frame.MaterializedFrame;
 import com.oracle.truffle.api.object.Shape;
@@ -50,16 +52,17 @@ import com.oracle.truffle.js.runtime.objects.AsyncContext;
 
 public final class JSGeneratorObject extends JSNonProxyObject {
 
-    private JSFunction.GeneratorState generatorState;
-    private MaterializedFrame generatorContext;
-    private CallTarget generatorTarget;
-    private AsyncContext asyncContextMapping;
+    private JSFunction.@Nullable GeneratorState generatorState;
+    private @Nullable MaterializedFrame generatorContext;
+    private @Nullable CallTarget generatorTarget;
+    private @Nullable AsyncContext asyncContextMapping;
 
     protected JSGeneratorObject(Shape shape, JSDynamicObject proto) {
         super(shape, proto);
     }
 
     public JSFunction.GeneratorState getGeneratorState() {
+        assert generatorState != null;
         return generatorState;
     }
 
@@ -68,6 +71,7 @@ public final class JSGeneratorObject extends JSNonProxyObject {
     }
 
     public MaterializedFrame getGeneratorContext() {
+        assert generatorContext != null;
         return generatorContext;
     }
 
@@ -76,6 +80,7 @@ public final class JSGeneratorObject extends JSNonProxyObject {
     }
 
     public CallTarget getGeneratorTarget() {
+        assert generatorTarget != null;
         return generatorTarget;
     }
 
@@ -84,6 +89,7 @@ public final class JSGeneratorObject extends JSNonProxyObject {
     }
 
     public AsyncContext getAsyncContextMapping() {
+        assert asyncContextMapping != null;
         return asyncContextMapping;
     }
 

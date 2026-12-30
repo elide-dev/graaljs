@@ -40,6 +40,9 @@
  */
 package com.oracle.truffle.js.builtins.foreign;
 
+import org.jspecify.annotations.Nullable;
+
+import com.oracle.truffle.api.dsl.Bind;
 import com.oracle.truffle.api.dsl.Cached;
 import com.oracle.truffle.api.dsl.ImportStatic;
 import com.oracle.truffle.api.dsl.Specialization;
@@ -47,6 +50,7 @@ import com.oracle.truffle.api.interop.InteropLibrary;
 import com.oracle.truffle.api.interop.StopIterationException;
 import com.oracle.truffle.api.interop.UnsupportedMessageException;
 import com.oracle.truffle.api.library.CachedLibrary;
+import com.oracle.truffle.api.nodes.Node;
 import com.oracle.truffle.api.profiles.InlinedBranchProfile;
 import com.oracle.truffle.js.builtins.JSBuiltinsContainer;
 import com.oracle.truffle.js.builtins.foreign.ForeignIteratorPrototypeBuiltinsFactory.NextNodeGen;
@@ -87,7 +91,7 @@ public final class ForeignIteratorPrototypeBuiltins extends JSBuiltinsContainer.
     }
 
     @Override
-    protected Object createNode(JSContext context, JSBuiltin builtin, boolean construct, boolean newTarget, ForeignIteratorPrototype builtinEnum) {
+    protected @Nullable Object createNode(JSContext context, JSBuiltin builtin, boolean construct, boolean newTarget, ForeignIteratorPrototype builtinEnum) {
         switch (builtinEnum) {
             case next:
                 return NextNodeGen.create(context, builtin, args().withThis().createArgumentNodes(context));
@@ -107,9 +111,10 @@ public final class ForeignIteratorPrototypeBuiltins extends JSBuiltinsContainer.
                         @CachedLibrary(limit = "InteropLibraryLimit") InteropLibrary interop,
                         @Cached("create(getContext())") CreateIterResultObjectNode createIterResult,
                         @Cached ImportValueNode importValue,
-                        @Cached InlinedBranchProfile errorBranch) {
+                        @Cached InlinedBranchProfile errorBranch,
+                        @Bind Node profileTarget) {
             if (!interop.isIterator(target)) {
-                errorBranch.enter(this);
+                errorBranch.enter(profileTarget);
                 throw Errors.createTypeErrorNotIterator(target, this);
             }
 
@@ -117,7 +122,7 @@ public final class ForeignIteratorPrototypeBuiltins extends JSBuiltinsContainer.
             try {
                 hasNext = interop.hasIteratorNextElement(target);
             } catch (UnsupportedMessageException umex) {
-                errorBranch.enter(this);
+                errorBranch.enter(profileTarget);
                 throw Errors.createTypeErrorInteropException(target, umex, "hasIteratorNextElement", null);
             }
 
@@ -126,7 +131,7 @@ public final class ForeignIteratorPrototypeBuiltins extends JSBuiltinsContainer.
                 try {
                     nextValue = importValue.executeWithTarget(interop.getIteratorNextElement(target));
                 } catch (UnsupportedMessageException umex) {
-                    errorBranch.enter(this);
+                    errorBranch.enter(profileTarget);
                     throw Errors.createTypeErrorInteropException(target, umex, "getIteratorNextElement", null);
                 } catch (StopIterationException siex) {
                     hasNext = false;

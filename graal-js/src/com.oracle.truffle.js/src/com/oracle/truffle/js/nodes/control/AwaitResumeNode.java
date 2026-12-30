@@ -65,6 +65,8 @@ public class AwaitResumeNode extends JavaScriptBaseNode {
         return new AwaitResumeNode(rejected);
     }
 
+    // The multi-realm continuation must remain a separate compilation target.
+    @SuppressWarnings("TruffleUncachedOnFastPath")
     public Object execute(CallTarget asyncTarget, Object asyncContext, Object generator, Object result) {
         if (getLanguageOptions().bytecodeInterpreter()) {
             Completion resumptionValue = rejected ? Completion.forThrow(result) : Completion.forNormal(result);

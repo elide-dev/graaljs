@@ -42,8 +42,11 @@ package com.oracle.truffle.js.nodes.intl;
 
 import java.util.List;
 
+import com.oracle.truffle.api.dsl.Bind;
+import com.oracle.truffle.api.dsl.Cached;
 import com.oracle.truffle.api.dsl.Specialization;
-import com.oracle.truffle.api.profiles.BranchProfile;
+import com.oracle.truffle.api.nodes.Node;
+import com.oracle.truffle.api.profiles.InlinedBranchProfile;
 import com.oracle.truffle.api.strings.TruffleString;
 import com.oracle.truffle.js.nodes.JavaScriptBaseNode;
 import com.oracle.truffle.js.runtime.Errors;
@@ -62,7 +65,6 @@ public abstract class GetDurationUnitOptionsNode extends JavaScriptBaseNode {
     @Child GetStringOptionNode getStyleOption;
     @Child GetStringOptionNode getDisplayOption;
 
-    private final BranchProfile errorBranch = BranchProfile.create();
 
     public enum Unit {
         YEARS(IntlUtil.KEY_YEARS, IntlUtil.KEY_YEARS_DISPLAY),
@@ -99,7 +101,9 @@ public abstract class GetDurationUnitOptionsNode extends JavaScriptBaseNode {
     public abstract Pair<String, String> executeOptions(Object options, String baseStyle, String prevStyle, boolean twoDigitHours);
 
     @Specialization
-    public Pair<String, String> getOptions(Object options, String baseStyle, String prevStyle, boolean twoDigitHours) {
+    public Pair<String, String> getOptions(Object options, String baseStyle, String prevStyle, boolean twoDigitHours,
+                    @Bind Node profileTarget,
+                    @Cached InlinedBranchProfile errorBranch) {
         String style = getStyleOption.executeValue(options);
         String displayDefault = IntlUtil.ALWAYS;
         if (style == null) {
@@ -131,17 +135,17 @@ public abstract class GetDurationUnitOptionsNode extends JavaScriptBaseNode {
             display = displayDefault;
         }
         if (IntlUtil.ALWAYS.equals(display) && IntlUtil.FRACTIONAL.equals(style)) {
-            errorBranch.enter();
+            errorBranch.enter(profileTarget);
             throw Errors.createRangeErrorInvalidOptions(this);
         }
         if (IntlUtil.FRACTIONAL.equals(prevStyle)) {
             if (!IntlUtil.FRACTIONAL.equals(style)) {
-                errorBranch.enter();
+                errorBranch.enter(profileTarget);
                 throw Errors.createRangeErrorInvalidOptions(this);
             }
         } else if (IntlUtil.NUMERIC.equals(prevStyle) || IntlUtil._2_DIGIT.equals(prevStyle)) {
             if (!IntlUtil.FRACTIONAL.equals(style) && !IntlUtil.NUMERIC.equals(style) && !IntlUtil._2_DIGIT.equals(style)) {
-                errorBranch.enter();
+                errorBranch.enter(profileTarget);
                 throw Errors.createRangeErrorInvalidOptions(this);
             }
             if (unit == Unit.MINUTES || unit == Unit.SECONDS) {

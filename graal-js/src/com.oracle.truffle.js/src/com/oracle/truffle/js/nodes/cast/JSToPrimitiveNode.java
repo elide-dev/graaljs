@@ -40,6 +40,8 @@
  */
 package com.oracle.truffle.js.nodes.cast;
 
+import org.jspecify.annotations.Nullable;
+
 import com.oracle.truffle.api.CompilerDirectives.TruffleBoundary;
 import com.oracle.truffle.api.HostCompilerDirectives.InliningCutoff;
 import com.oracle.truffle.api.dsl.Bind;
@@ -204,6 +206,8 @@ public abstract class JSToPrimitiveNode extends ToPrimitiveBaseNode {
      */
     public abstract Object execute(Object value, Hint hint);
 
+    // This uncached check runs only with assertions enabled.
+    @SuppressWarnings("TruffleUncachedOnFastPath")
     @Specialization
     protected static Object doJSObject(JSObject object, JSToPrimitiveNode.Hint hint,
                     @Bind Node node,
@@ -225,6 +229,8 @@ public abstract class JSToPrimitiveNode extends ToPrimitiveBaseNode {
         return asPrimitiveNode.execute(node, result, hint);
     }
 
+    // This uncached check runs only with assertions enabled.
+    @SuppressWarnings("TruffleUncachedOnFastPath")
     @InliningCutoff
     @Specialization(guards = "isForeignObject(object)", limit = "InteropLibraryLimit")
     protected static Object doForeignObject(Object object, JSToPrimitiveNode.Hint hint,
@@ -266,7 +272,7 @@ public abstract class JSToPrimitiveNode extends ToPrimitiveBaseNode {
         return asPrimitiveNode.execute(node, result, hint);
     }
 
-    public static Object tryHostObjectToPrimitive(Object object, Hint hint, InteropLibrary interop) {
+    public static @Nullable Object tryHostObjectToPrimitive(Object object, Hint hint, InteropLibrary interop) {
         if (hint != Hint.String && JavaScriptLanguage.get(interop).getJSContext().isOptionNashornCompatibilityMode() &&
                         interop.isMemberInvocable(object, "doubleValue")) {
             try {
@@ -315,6 +321,8 @@ public abstract class JSToPrimitiveNode extends ToPrimitiveBaseNode {
         return JSToPrimitiveNodeGen.create();
     }
 
+    // Factory for explicit uncached use by callers without an AST.
+    @SuppressWarnings("TruffleUncachedOnFastPath")
     @NeverDefault
     public static JSToPrimitiveNode getUncached() {
         return JSToPrimitiveNodeGen.getUncached();

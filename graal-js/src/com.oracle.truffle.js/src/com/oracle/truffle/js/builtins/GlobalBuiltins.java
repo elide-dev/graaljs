@@ -55,7 +55,10 @@ import java.net.URL;
 import java.nio.ByteBuffer;
 import java.nio.charset.StandardCharsets;
 import java.util.EnumSet;
+import java.util.Objects;
 import java.util.StringTokenizer;
+
+import org.jspecify.annotations.Nullable;
 
 import com.oracle.truffle.api.CompilerAsserts;
 import com.oracle.truffle.api.CompilerDirectives;
@@ -72,7 +75,6 @@ import com.oracle.truffle.api.interop.ArityException;
 import com.oracle.truffle.api.interop.HeapIsolationException;
 import com.oracle.truffle.api.interop.InteropLibrary;
 import com.oracle.truffle.api.interop.InvalidArrayIndexException;
-import com.oracle.truffle.api.interop.TruffleObject;
 import com.oracle.truffle.api.interop.UnknownIdentifierException;
 import com.oracle.truffle.api.interop.UnsupportedMessageException;
 import com.oracle.truffle.api.interop.UnsupportedTypeException;
@@ -203,7 +205,7 @@ public class GlobalBuiltins extends JSBuiltinsContainer.SwitchEnum<GlobalBuiltin
     }
 
     @Override
-    protected Object createNode(JSContext context, JSBuiltin builtin, boolean construct, boolean newTarget, Global builtinEnum) {
+    protected @Nullable Object createNode(JSContext context, JSBuiltin builtin, boolean construct, boolean newTarget, Global builtinEnum) {
         switch (builtinEnum) {
             case isNaN:
                 return JSGlobalIsNaNNodeGen.create(context, builtin, args().fixedArgs(1).createArgumentNodes(context));
@@ -258,7 +260,7 @@ public class GlobalBuiltins extends JSBuiltinsContainer.SwitchEnum<GlobalBuiltin
         }
 
         @Override
-        protected Object createNode(JSContext context, JSBuiltin builtin, boolean construct, boolean newTarget, GlobalShell builtinEnum) {
+        protected @Nullable Object createNode(JSContext context, JSBuiltin builtin, boolean construct, boolean newTarget, GlobalShell builtinEnum) {
             switch (builtinEnum) {
                 case quit:
                     return JSGlobalExitNodeGen.create(context, builtin, args().fixedArgs(1).createArgumentNodes(context));
@@ -298,7 +300,7 @@ public class GlobalBuiltins extends JSBuiltinsContainer.SwitchEnum<GlobalBuiltin
         }
 
         @Override
-        protected Object createNode(JSContext context, JSBuiltin builtin, boolean construct, boolean newTarget, GlobalPrint builtinEnum) {
+        protected @Nullable Object createNode(JSContext context, JSBuiltin builtin, boolean construct, boolean newTarget, GlobalPrint builtinEnum) {
             boolean noNewline = context.getLanguageOptions().printNoNewline();
             switch (builtinEnum) {
                 case print:
@@ -335,7 +337,7 @@ public class GlobalBuiltins extends JSBuiltinsContainer.SwitchEnum<GlobalBuiltin
         }
 
         @Override
-        protected Object createNode(JSContext context, JSBuiltin builtin, boolean construct, boolean newTarget, GlobalLoad builtinEnum) {
+        protected @Nullable Object createNode(JSContext context, JSBuiltin builtin, boolean construct, boolean newTarget, GlobalLoad builtinEnum) {
             switch (builtinEnum) {
                 case load:
                     return JSGlobalLoadNodeGen.create(context, builtin, args().fixedArgs(1).varArgs().createArgumentNodes(context));
@@ -378,7 +380,7 @@ public class GlobalBuiltins extends JSBuiltinsContainer.SwitchEnum<GlobalBuiltin
         }
 
         @Override
-        protected Object createNode(JSContext context, JSBuiltin builtin, boolean construct, boolean newTarget, GlobalNashornScripting builtinEnum) {
+        protected @Nullable Object createNode(JSContext context, JSBuiltin builtin, boolean construct, boolean newTarget, GlobalNashornScripting builtinEnum) {
             switch (builtinEnum) {
                 case exit:
                 case quit:
@@ -423,7 +425,7 @@ public class GlobalBuiltins extends JSBuiltinsContainer.SwitchEnum<GlobalBuiltin
         }
 
         @Override
-        protected Object createNode(JSContext context, JSBuiltin builtin, boolean construct, boolean newTarget, GlobalWorker builtinEnum) {
+        protected @Nullable Object createNode(JSContext context, JSBuiltin builtin, boolean construct, boolean newTarget, GlobalWorker builtinEnum) {
             switch (builtinEnum) {
                 case close:
                     return JSGlobalCloseNodeGen.create(context, builtin, args().fixedArgs(0).createArgumentNodes(context));
@@ -468,7 +470,7 @@ public class GlobalBuiltins extends JSBuiltinsContainer.SwitchEnum<GlobalBuiltin
         }
 
         @TruffleBoundary
-        private Object execIntl(String cmd, String input) {
+        private Object execIntl(String cmd, @Nullable String input) {
             JSRealm realm = getRealm();
             TruffleLanguage.Env env = realm.getEnv();
             JSDynamicObject globalObj = realm.getGlobalObject();
@@ -544,7 +546,7 @@ public class GlobalBuiltins extends JSBuiltinsContainer.SwitchEnum<GlobalBuiltin
             super(context, builtin);
         }
 
-        @Child private JSToStringNode toString1Node;
+        @Child private @Nullable JSToStringNode toString1Node;
 
         protected final TruffleString toString1(Object target) {
             if (toString1Node == null) {
@@ -609,7 +611,7 @@ public class GlobalBuiltins extends JSBuiltinsContainer.SwitchEnum<GlobalBuiltin
         return file;
     }
 
-    private static TruffleFile tryResolveCallerRelativeFilePath(String path, TruffleLanguage.Env env) {
+    private static @Nullable TruffleFile tryResolveCallerRelativeFilePath(String path, TruffleLanguage.Env env) {
         CompilerAsserts.neverPartOfCompilation();
         Source callerSource = JSFunction.getCallerSource();
         if (callerSource != null) {
@@ -632,7 +634,7 @@ public class GlobalBuiltins extends JSBuiltinsContainer.SwitchEnum<GlobalBuiltin
             super(context, builtin);
         }
 
-        @Child private JSLoadNode loadNode;
+        @Child private @Nullable JSLoadNode loadNode;
 
         protected final Object runImpl(JSRealm realm, Source source) {
             if (loadNode == null) {
@@ -698,7 +700,7 @@ public class GlobalBuiltins extends JSBuiltinsContainer.SwitchEnum<GlobalBuiltin
         public static final String NASHORN_PARSER_JS = "nashorn:parser.js";
         public static final String NASHORN_MOZILLA_COMPAT_JS = "nashorn:mozilla_compat.js";
 
-        private Source sourceFromURI(String resource, JSRealm realm) {
+        private @Nullable Source sourceFromURI(String resource, JSRealm realm) {
             CompilerAsserts.neverPartOfCompilation();
             assert resource.indexOf(':') != -1;
             if (JSConfig.SubstrateVM) {
@@ -750,7 +752,7 @@ public class GlobalBuiltins extends JSBuiltinsContainer.SwitchEnum<GlobalBuiltin
             return null;
         }
 
-        private Source sourceFromResourceURL(String resource, JSRealm realm) {
+        private @Nullable Source sourceFromResourceURL(String resource, JSRealm realm) {
             CompilerAsserts.neverPartOfCompilation();
             assert getContext().isOptionNashornCompatibilityMode() || realm.getContextOptions().isLoadFromClasspath();
             InputStream stream = null;
@@ -843,9 +845,9 @@ public class GlobalBuiltins extends JSBuiltinsContainer.SwitchEnum<GlobalBuiltin
      * Implementation of ECMAScript 5.1 15.1.2.3 parseFloat() method.
      */
     public abstract static class JSGlobalParseFloatNode extends JSGlobalOperation {
-        @Child protected JSTrimWhitespaceNode trimWhitespaceNode;
-        @Child protected TruffleString.RegionEqualByteIndexNode regionEqualsNode;
-        @Child protected FloatParserNode floatParserNode;
+        @Child protected @Nullable JSTrimWhitespaceNode trimWhitespaceNode;
+        @Child protected TruffleString.@Nullable RegionEqualByteIndexNode regionEqualsNode;
+        @Child protected @Nullable FloatParserNode floatParserNode;
 
         private static final int INFINITY_LENGTH = "Infinity".length();
 
@@ -865,8 +867,9 @@ public class GlobalBuiltins extends JSBuiltinsContainer.SwitchEnum<GlobalBuiltin
 
         @Specialization
         protected double parseFloatDouble(double value,
-                        @Cached InlinedConditionProfile negativeZero) {
-            if (negativeZero.profile(this, JSRuntime.isNegativeZero(value))) {
+                        @Cached InlinedConditionProfile negativeZero,
+                        @Bind Node profileTarget) {
+            if (negativeZero.profile(profileTarget, JSRuntime.isNegativeZero(value))) {
                 return 0;
             }
             return value;
@@ -892,8 +895,8 @@ public class GlobalBuiltins extends JSBuiltinsContainer.SwitchEnum<GlobalBuiltin
             return parseFloatIntl(value);
         }
 
-        @Specialization(guards = {"!isJSNull(value)", "!isUndefined(value)", "!isString(value)"})
-        protected double parseFloat(TruffleObject value) {
+        @Specialization(guards = {"isTruffleObject(value)", "!isJSNull(value)", "!isUndefined(value)", "!isString(value)"})
+        protected double parseFloat(Object value) {
             return parseFloatIntl(toString1(value));
         }
 
@@ -950,16 +953,17 @@ public class GlobalBuiltins extends JSBuiltinsContainer.SwitchEnum<GlobalBuiltin
         protected Object parseIntInt(int value, Object radix0,
                         @Cached @Shared JSToInt32Node toInt32,
                         @Cached @Shared InlinedBranchProfile needsRadixConversion,
-                        @Cached @Shared InlinedBranchProfile needsNaN) {
+                        @Cached @Shared InlinedBranchProfile needsNaN,
+                        @Bind Node profileTarget) {
             int radix = toInt32.executeInt(radix0);
             if (radix == 10 || radix == 0) {
                 return value;
             }
             if (radix < 2 || radix > 36) {
-                needsNaN.enter(this);
+                needsNaN.enter(profileTarget);
                 return Double.NaN;
             }
-            needsRadixConversion.enter(this);
+            needsRadixConversion.enter(profileTarget);
             return convertToRadix(value, radix);
         }
 
@@ -988,19 +992,20 @@ public class GlobalBuiltins extends JSBuiltinsContainer.SwitchEnum<GlobalBuiltin
         protected double parseIntDouble(double value, Object radix0,
                         @Cached @Shared JSToInt32Node toInt32,
                         @Cached @Shared InlinedBranchProfile needsRadixConversion,
-                        @Cached @Shared InlinedBranchProfile needsNaN) {
+                        @Cached @Shared InlinedBranchProfile needsNaN,
+                        @Bind Node profileTarget) {
             int radix = toInt32.executeInt(radix0);
             if (radix == 0) {
                 radix = 10;
             } else if (radix < 2 || radix > 36) {
-                needsNaN.enter(this);
+                needsNaN.enter(profileTarget);
                 return Double.NaN;
             }
             double truncated = JSRuntime.truncateDouble(value);
             if (radix == 10) {
                 return truncated;
             } else {
-                needsRadixConversion.enter(this);
+                needsRadixConversion.enter(profileTarget);
                 return convertToRadix(truncated, value < 0, radix);
             }
         }
@@ -1396,14 +1401,15 @@ public class GlobalBuiltins extends JSBuiltinsContainer.SwitchEnum<GlobalBuiltin
                         @Cached TruffleStringBuilder.AppendCodePointNode appendCodePointNode,
                         @Cached TruffleStringBuilder.AppendStringNode appendStringNode,
                         @Cached TruffleStringBuilder.ToStringNode builderToStringNode,
-                        @Cached("createSymbolToString()") JSToStringNode valueToStringNode) {
+                        @Cached("createSymbolToString()") JSToStringNode valueToStringNode,
+                        @Bind Node profileTarget) {
             JSRealm realm = getRealm();
             TruffleStringBuilderUTF16 sb = builderProfile.newStringBuilder();
             JSConsoleUtil consoleUtil = realm.getConsoleUtil();
             if (consoleUtil.getConsoleIndentation() > 0) {
                 builderProfile.repeat(appendCodePointNode, sb, ' ', consoleUtil.getConsoleIndentation() * 2);
             }
-            if (argumentsCount.profile(this, arguments.length == 1)) {
+            if (argumentsCount.profile(profileTarget, arguments.length == 1)) {
                 builderProfile.append(appendStringNode, sb, valueToStringNode.executeString(arguments[0]));
             } else {
                 for (int i = 0; i < arguments.length; i++) {
@@ -1615,7 +1621,7 @@ public class GlobalBuiltins extends JSBuiltinsContainer.SwitchEnum<GlobalBuiltin
         }
 
         @TruffleBoundary
-        private Object doReadLine(TruffleString promptString, JSRealm realm) {
+        private Object doReadLine(@Nullable TruffleString promptString, JSRealm realm) {
             if (promptString != null) {
                 realm.getOutputWriter().print(Strings.toJavaString(promptString));
             }
@@ -1782,8 +1788,8 @@ public class GlobalBuiltins extends JSBuiltinsContainer.SwitchEnum<GlobalBuiltin
             @Override
             @TruffleBoundary
             public Object get(JSDynamicObject store) {
-                return JSInteropUtil.readMemberOrDefault(globalContextBindings, key, Undefined.instance, bindingsInterop,
-                                ImportValueNode.getUncached(), TruffleString.ToJavaStringNode.getUncached());
+                return Objects.requireNonNull(JSInteropUtil.readMemberOrDefault(globalContextBindings, key, Undefined.instance, bindingsInterop,
+                                ImportValueNode.getUncached(), TruffleString.ToJavaStringNode.getUncached()));
             }
 
             @TruffleBoundary

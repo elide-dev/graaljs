@@ -41,12 +41,14 @@
 
 package com.oracle.js.parser.ir;
 
+import org.jspecify.annotations.Nullable;
+
 /**
  * Common base class for jump statements (e.g. {@code break} and {@code continue}).
  */
 public abstract class JumpStatement extends Statement {
 
-    private final String labelName;
+    private final @Nullable String labelName;
 
     /**
      * Constructor
@@ -56,7 +58,7 @@ public abstract class JumpStatement extends Statement {
      * @param finish finish
      * @param labelName label name for break or null if none
      */
-    JumpStatement(final int lineNumber, final long token, final int finish, final String labelName) {
+    JumpStatement(final int lineNumber, final long token, final int finish, final @Nullable String labelName) {
         super(lineNumber, token, finish);
         this.labelName = labelName;
     }
@@ -81,7 +83,7 @@ public abstract class JumpStatement extends Statement {
      *
      * @return label name, or null if none
      */
-    public String getLabelName() {
+    public @Nullable String getLabelName() {
         return labelName;
     }
 

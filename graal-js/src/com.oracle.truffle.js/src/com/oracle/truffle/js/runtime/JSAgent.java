@@ -51,6 +51,7 @@ import java.util.concurrent.atomic.AtomicInteger;
 
 import org.graalvm.collections.EconomicSet;
 import org.graalvm.collections.Equivalence;
+import org.jspecify.annotations.Nullable;
 
 import com.oracle.truffle.api.CompilerDirectives.TruffleBoundary;
 import com.oracle.truffle.api.exception.AbstractTruffleException;
@@ -99,7 +100,7 @@ public abstract class JSAgent {
      * Used to keep alive objects from weak references in the current job. Made for specification
      * compliance.
      */
-    private EconomicSet<Object> weakRefTargets;
+    private @Nullable EconomicSet<Object> weakRefTargets;
 
     private final Deque<WeakReference<JSFinalizationRegistryObject>> finalizationRegistryQueue;
 
@@ -107,7 +108,7 @@ public abstract class JSAgent {
     // Infinite waits can be enqueued by another agent. Set before publication and never reset.
     private volatile boolean asyncWaiterSeen;
 
-    private PromiseRejectionTracker promiseRejectionTracker;
+    private @Nullable PromiseRejectionTracker promiseRejectionTracker;
 
     private AsyncContext asyncContextMapping = AsyncContext.empty();
 
@@ -137,7 +138,7 @@ public abstract class JSAgent {
      * handlerless reaction can still run. Return a queue token, or null for ordinary routing.
      * The token is host metadata only. Do not retain the callback or invoke guest code.
      */
-    public Object getPromiseReactionFallbackQueue(Object oppositeHandler, AsyncContext registrationContext) {
+    public @Nullable Object getPromiseReactionFallbackQueue(Object oppositeHandler, AsyncContext registrationContext) {
         return null;
     }
 
@@ -155,12 +156,12 @@ public abstract class JSAgent {
      * The host must schedule an accepted job exactly once, with no arguments and an undefined
      * receiver. At most one of reaction and then is present, according to the kind of job.
      */
-    protected boolean routePromiseJob(JSFunctionObject job, PromiseReactionRecord reaction, JobCallback then) {
+    protected boolean routePromiseJob(JSFunctionObject job, @Nullable PromiseReactionRecord reaction, @Nullable JobCallback then) {
         return false;
     }
 
     @TruffleBoundary
-    final void enqueueRoutedPromiseJob(JSFunctionObject job, PromiseReactionRecord reaction, JobCallback then) {
+    final void enqueueRoutedPromiseJob(JSFunctionObject job, @Nullable PromiseReactionRecord reaction, @Nullable JobCallback then) {
         if (!routePromiseJob(job, reaction, then)) {
             enqueuePromiseJob(job);
         }
@@ -293,6 +294,7 @@ public abstract class JSAgent {
                 wl.leaveCriticalSection();
             }
             if (isReadyToResolve) {
+                assert wr.getPromiseCapability() != null;
                 JSDynamicObject resolve = (JSDynamicObject) wr.getPromiseCapability().getResolve();
                 assert JSFunction.isJSFunction(resolve);
                 Object result = wr.getResult();
@@ -400,13 +402,13 @@ public abstract class JSAgent {
         return promiseRejectionTracker != null;
     }
 
-    protected final void setPromiseRejectionTracker(PromiseRejectionTracker tracker) {
+    protected final void setPromiseRejectionTracker(@Nullable PromiseRejectionTracker tracker) {
         this.promiseRejectionTracker = tracker;
     }
 
     @TruffleBoundary
     protected final void notifyPromiseRejectionTracker(JSPromiseObject promise, int operation, Object value) {
-        if (!hasPromiseRejectionTracker()) {
+        if (promiseRejectionTracker == null) {
             return;
         }
         switch (operation) {

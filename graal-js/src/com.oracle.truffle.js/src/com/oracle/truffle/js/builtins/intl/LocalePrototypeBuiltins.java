@@ -48,6 +48,7 @@ import org.graalvm.shadowed.com.ibm.icu.text.NumberingSystem;
 import org.graalvm.shadowed.com.ibm.icu.util.Calendar;
 import org.graalvm.shadowed.com.ibm.icu.util.TimeZone;
 import org.graalvm.shadowed.com.ibm.icu.util.ULocale;
+import org.jspecify.annotations.Nullable;
 
 import com.oracle.truffle.api.CompilerDirectives.TruffleBoundary;
 import com.oracle.truffle.api.dsl.Cached;
@@ -159,7 +160,7 @@ public final class LocalePrototypeBuiltins extends JSBuiltinsContainer.SwitchEnu
     }
 
     @Override
-    protected Object createNode(JSContext context, JSBuiltin builtin, boolean construct, boolean newTarget, LocalePrototype builtinEnum) {
+    protected @Nullable Object createNode(JSContext context, JSBuiltin builtin, boolean construct, boolean newTarget, LocalePrototype builtinEnum) {
         switch (builtinEnum) {
             case maximize:
                 return JSLocaleMaximizeNodeGen.create(context, builtin, args().withThis().createArgumentNodes(context));
@@ -703,7 +704,8 @@ public final class LocalePrototypeBuiltins extends JSBuiltinsContainer.SwitchEnu
                         @Cached InlinedBranchProfile growProfile) {
             Calendar.WeekData weekData = weekData(localeObject);
 
-            int fw = InitializeLocaleNode.stringToWeekdayValue(localeObject.getInternalState().getFirstDayOfWeek());
+            String weekday = localeObject.getInternalState().getFirstDayOfWeek();
+            int fw = weekday == null ? -1 : InitializeLocaleNode.stringToWeekdayValue(weekday);
             int firstDay;
             if (fw == -1) {
                 firstDay = calendarToECMAScriptDay(weekData.firstDayOfWeek);

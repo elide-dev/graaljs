@@ -40,6 +40,8 @@
  */
 package com.oracle.truffle.js.runtime.util;
 
+import org.jspecify.annotations.Nullable;
+
 import com.oracle.truffle.api.CompilerAsserts;
 import com.oracle.truffle.api.CompilerDirectives.TruffleBoundary;
 import com.oracle.truffle.api.object.Property;
@@ -80,18 +82,18 @@ public final class DefinePropertyUtil {
     /**
      * Implementation of OrdinaryDefineOwnProperty as defined in ECMAScript 2015, 9.1.6.1.
      */
-    public static boolean isCompatiblePropertyDescriptor(boolean extensible, PropertyDescriptor descriptor, PropertyDescriptor current) {
+    public static boolean isCompatiblePropertyDescriptor(boolean extensible, PropertyDescriptor descriptor, @Nullable PropertyDescriptor current) {
         return isCompatiblePropertyDescriptor(extensible, descriptor, current, false);
     }
 
-    public static boolean isCompatiblePropertyDescriptor(boolean extensible, PropertyDescriptor descriptor, PropertyDescriptor current, boolean doThrow) {
+    public static boolean isCompatiblePropertyDescriptor(boolean extensible, PropertyDescriptor descriptor, @Nullable PropertyDescriptor current, boolean doThrow) {
         return validateAndApplyPropertyDescriptor(Undefined.instance, Undefined.instance, extensible, descriptor, current, doThrow);
     }
 
     /**
      * Implementation of ValidateAndApplyPropertyDescriptor as defined in ECMAScript 2015, 9.1.6.3.
      */
-    public static boolean validateAndApplyPropertyDescriptor(JSDynamicObject thisObj, Object propertyKey, boolean extensible, PropertyDescriptor descriptor, PropertyDescriptor current,
+    public static boolean validateAndApplyPropertyDescriptor(JSDynamicObject thisObj, Object propertyKey, boolean extensible, PropertyDescriptor descriptor, @Nullable PropertyDescriptor current,
                     boolean doThrow) {
         CompilerAsserts.neverPartOfCompilation();
         if (current == null) {
@@ -205,18 +207,18 @@ public final class DefinePropertyUtil {
         if (JSProperty.isProxy(currentProperty) && descriptor.isDataDescriptor()) {
             if (currentProperty.getFlags() != newAttr) {
                 if (descriptor.hasValue()) {
-                    JSObjectUtil.defineDataProperty(thisObj, key, descriptor.getValue(), newAttr);
+                    JSObjectUtil.defineDataProperty(thisObj, key, descriptor.getValueRequired(), newAttr);
                 } else {
                     JSObjectUtil.changePropertyFlags(thisObj, key, newAttr);
                 }
             } else if (descriptor.hasValue()) {
-                JSObject.set(thisObj, key, descriptor.getValue(), doThrow, null);
+                JSObject.set(thisObj, key, descriptor.getValueRequired(), doThrow, null);
             }
             return true;
         } else {
             if (currentDesc.isDataDescriptor() && descriptor.isDataDescriptor() && currentProperty.getFlags() == newAttr) {
                 if (descriptor.hasValue()) {
-                    boolean present = Properties.putIfPresentUncached(thisObj, key, descriptor.getValue());
+                    boolean present = Properties.putIfPresentUncached(thisObj, key, descriptor.getValueRequired());
                     assert present : key;
                 }
             } else if (currentDesc.isAccessorDescriptor() && descriptor.isAccessorDescriptor()) {
@@ -252,9 +254,9 @@ public final class DefinePropertyUtil {
             } else if (descriptor.isDataDescriptor()) {
                 Object value;
                 if (descriptor.hasValue()) {
-                    value = descriptor.getValue();
+                    value = descriptor.getValueRequired();
                 } else if (currentDesc.isDataDescriptor()) {
-                    value = currentDesc.getValue();
+                    value = currentDesc.getValueRequired();
                 } else {
                     value = Undefined.instance;
                 }
@@ -307,23 +309,23 @@ public final class DefinePropertyUtil {
 
         int attributes = JSAttributes.fromConfigurableEnumerableWritable(configurable, enumerable, writable);
         if (descriptor.hasValue()) {
-            JSObjectUtil.defineDataProperty(context, thisObj, key, descriptor.getValue(), attributes);
+            JSObjectUtil.defineDataProperty(context, thisObj, key, descriptor.getValueRequired(), attributes);
         } else {
             JSObjectUtil.defineConstantDataProperty(context, thisObj, key, Undefined.instance, attributes);
         }
         return true;
     }
 
-    private static Accessor getAccessorFromDescriptor(PropertyDescriptor descriptor, boolean doThrow) {
+    private static @Nullable Accessor getAccessorFromDescriptor(PropertyDescriptor descriptor, boolean doThrow) {
         if (descriptor.hasValue()) {
             reject(doThrow, "Invalid property. A property cannot both have accessors and be writable or have a value");
             return null;
         }
-        if (descriptor.hasSet() && (descriptor.getSet() != Undefined.instance && !JSRuntime.isCallable(descriptor.getSet()))) {
+        if (descriptor.hasSet() && (descriptor.getSet() != Undefined.instance && !JSRuntime.isCallable(descriptor.getSetterRequired()))) {
             reject(doThrow, "setter cannot be called");
             return null;
         }
-        if (descriptor.hasGet() && (descriptor.getGet() != Undefined.instance && !JSRuntime.isCallable(descriptor.getGet()))) {
+        if (descriptor.hasGet() && (descriptor.getGet() != Undefined.instance && !JSRuntime.isCallable(descriptor.getGetterRequired()))) {
             reject(doThrow, "getter cannot be called");
             return null;
         }

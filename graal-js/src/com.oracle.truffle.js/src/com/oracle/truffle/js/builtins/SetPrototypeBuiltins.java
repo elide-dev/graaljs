@@ -40,10 +40,15 @@
  */
 package com.oracle.truffle.js.builtins;
 
+import org.jspecify.annotations.Nullable;
+
 import com.oracle.truffle.api.CompilerDirectives;
+import com.oracle.truffle.api.TruffleSafepoint;
+import com.oracle.truffle.api.dsl.Bind;
 import com.oracle.truffle.api.dsl.Cached;
 import com.oracle.truffle.api.dsl.Cached.Shared;
 import com.oracle.truffle.api.dsl.Specialization;
+import com.oracle.truffle.api.nodes.Node;
 import com.oracle.truffle.api.profiles.InlinedBranchProfile;
 import com.oracle.truffle.js.builtins.SetPrototypeBuiltinsFactory.CreateSetIteratorNodeGen;
 import com.oracle.truffle.js.builtins.SetPrototypeBuiltinsFactory.JSSetAddNodeGen;
@@ -128,7 +133,7 @@ public final class SetPrototypeBuiltins extends JSBuiltinsContainer.SwitchEnum<S
     }
 
     @Override
-    protected Object createNode(JSContext context, JSBuiltin builtin, boolean construct, boolean newTarget, SetPrototype builtinEnum) {
+    protected @Nullable Object createNode(JSContext context, JSBuiltin builtin, boolean construct, boolean newTarget, SetPrototype builtinEnum) {
         switch (builtinEnum) {
             case clear:
                 return JSSetClearNodeGen.create(context, builtin, args().withThis().createArgumentNodes(context));
@@ -180,7 +185,7 @@ public final class SetPrototypeBuiltins extends JSBuiltinsContainer.SwitchEnum<S
         }
 
         @Override
-        protected Object createNode(JSContext context, JSBuiltin builtin, boolean construct, boolean newTarget, NewSetPrototype builtinEnum) {
+        protected @Nullable Object createNode(JSContext context, JSBuiltin builtin, boolean construct, boolean newTarget, NewSetPrototype builtinEnum) {
             switch (builtinEnum) {
                 case union:
                     return JSSetUnionNodeGen.create(context, builtin, args().withThis().fixedArgs(1).createArgumentNodes(context));
@@ -202,8 +207,8 @@ public final class SetPrototypeBuiltins extends JSBuiltinsContainer.SwitchEnum<S
     }
 
     public abstract static class JSSetOperation extends JSBuiltinNode {
-        @Child private JSCollectionsNormalizeNode normalizeNode;
-        @Child private JSCollectionsHashCodeNode hashCodeNode;
+        @Child private @Nullable JSCollectionsNormalizeNode normalizeNode;
+        @Child private @Nullable JSCollectionsHashCodeNode hashCodeNode;
 
         public JSSetOperation(JSContext context, JSBuiltin builtin) {
             super(context, builtin);
@@ -335,7 +340,7 @@ public final class SetPrototypeBuiltins extends JSBuiltinsContainer.SwitchEnum<S
         @Child protected IteratorStepNode iteratorStepNode;
         @Child protected IteratorValueNode iteratorValueNode;
         @Child protected IteratorCloseNode iteratorCloseNode;
-        @Child protected JSFunctionCallNode callFunctionNode;
+        @Child protected @Nullable JSFunctionCallNode callFunctionNode;
 
         protected JSSetNewOperation(JSContext context, JSBuiltin builtin) {
             super(context, builtin);
@@ -371,6 +376,7 @@ public final class SetPrototypeBuiltins extends JSBuiltinsContainer.SwitchEnum<S
             IteratorRecord keysIter = getIteratorFromMethodNode.execute(this, otherRec.set(), otherRec.keys());
             JSSetObject resultSet = JSSet.create(getContext(), JSRealm.get(this), set);
             while (true) {
+                TruffleSafepoint.poll(this);
                 Object next = iteratorStepNode.execute(keysIter);
                 if (next == Boolean.FALSE) {
                     break;
@@ -403,17 +409,19 @@ public final class SetPrototypeBuiltins extends JSBuiltinsContainer.SwitchEnum<S
                         @Cached("create(getContext())") GetSetRecordNode getSetRecordNode,
                         @Cached(inline = true) JSToBooleanNode toBooleanNode,
                         @Cached GetIteratorFromMethodNode getIteratorFromMethodNode,
-                        @Cached InlinedBranchProfile thisSetSmallerProfile) {
+                        @Cached InlinedBranchProfile thisSetSmallerProfile,
+                        @Bind Node profileTarget) {
             SetRecord otherRec = getSetRecordNode.execute(other);
             JSSetObject resultSet = JSSet.create(getContext(), JSRealm.get(this));
             int thisSize = set.size();
             if (thisSize <= otherRec.size()) {
-                thisSetSmallerProfile.enter(this);
+                thisSetSmallerProfile.enter(profileTarget);
                 JSHashMap.Cursor cursor = set.getEntries();
                 while (cursor.advance()) {
+                    TruffleSafepoint.poll(this);
                     Object e = cursor.getKey();
                     Object inOtherObj = call(otherRec.has(), otherRec.set(), e);
-                    boolean inOther = toBooleanNode.executeBoolean(this, inOtherObj);
+                    boolean inOther = toBooleanNode.executeBoolean(profileTarget, inOtherObj);
                     if (inOther) {
                         resultSet.add(e, hashCode(e));
                     }
@@ -421,6 +429,7 @@ public final class SetPrototypeBuiltins extends JSBuiltinsContainer.SwitchEnum<S
             } else {
                 IteratorRecord keysIter = getIteratorFromMethodNode.execute(this, otherRec.set(), otherRec.keys());
                 while (true) {
+                    TruffleSafepoint.poll(this);
                     Object next = iteratorStepNode.execute(keysIter);
                     if (next == Boolean.FALSE) {
                         break;
@@ -457,17 +466,19 @@ public final class SetPrototypeBuiltins extends JSBuiltinsContainer.SwitchEnum<S
                         @Cached("create(getContext())") GetSetRecordNode getSetRecordNode,
                         @Cached(inline = true) JSToBooleanNode toBooleanNode,
                         @Cached GetIteratorFromMethodNode getIteratorFromMethodNode,
-                        @Cached InlinedBranchProfile thisSetSmallerProfile) {
+                        @Cached InlinedBranchProfile thisSetSmallerProfile,
+                        @Bind Node profileTarget) {
             SetRecord otherRec = getSetRecordNode.execute(other);
             JSSetObject resultSet = JSSet.create(getContext(), JSRealm.get(this), set);
             int thisSize = set.size();
             if (thisSize <= otherRec.size()) {
-                thisSetSmallerProfile.enter(this);
+                thisSetSmallerProfile.enter(profileTarget);
                 JSHashMap.Cursor cursor = resultSet.getEntries();
                 while (cursor.advance()) {
+                    TruffleSafepoint.poll(this);
                     Object e = cursor.getKey();
                     Object inOtherObj = call(otherRec.has(), otherRec.set(), e);
-                    boolean inOther = toBooleanNode.executeBoolean(this, inOtherObj);
+                    boolean inOther = toBooleanNode.executeBoolean(profileTarget, inOtherObj);
                     if (inOther) {
                         resultSet.remove(e, hashCode(e));
                     }
@@ -475,6 +486,7 @@ public final class SetPrototypeBuiltins extends JSBuiltinsContainer.SwitchEnum<S
             } else {
                 IteratorRecord keysIter = getIteratorFromMethodNode.execute(this, otherRec.set(), otherRec.keys());
                 while (true) {
+                    TruffleSafepoint.poll(this);
                     Object next = iteratorStepNode.execute(keysIter);
                     if (next == Boolean.FALSE) {
                         break;
@@ -511,6 +523,7 @@ public final class SetPrototypeBuiltins extends JSBuiltinsContainer.SwitchEnum<S
             IteratorRecord keysIter = getIteratorFromMethodNode.execute(this, otherRec.set(), otherRec.keys());
             JSSetObject resultSet = JSSet.create(getContext(), JSRealm.get(this), set);
             while (true) {
+                TruffleSafepoint.poll(this);
                 Object next = iteratorStepNode.execute(keysIter);
                 if (next == Boolean.FALSE) {
                     break;
@@ -545,7 +558,8 @@ public final class SetPrototypeBuiltins extends JSBuiltinsContainer.SwitchEnum<S
         @Specialization
         protected boolean isSubsetOf(JSSetObject set, Object other,
                         @Cached("create(getContext())") GetSetRecordNode getSetRecordNode,
-                        @Cached(inline = true) JSToBooleanNode toBooleanNode) {
+                        @Cached(inline = true) JSToBooleanNode toBooleanNode,
+                        @Bind Node profileTarget) {
             SetRecord otherRec = getSetRecordNode.execute(other);
             int thisSize = set.size();
             if (thisSize > otherRec.size()) {
@@ -553,8 +567,9 @@ public final class SetPrototypeBuiltins extends JSBuiltinsContainer.SwitchEnum<S
             }
             JSHashMap.Cursor cursor = set.getEntries();
             while (cursor.advance()) {
+                TruffleSafepoint.poll(this);
                 Object e = cursor.getKey();
-                boolean inOther = toBooleanNode.executeBoolean(this, call(otherRec.has(), otherRec.set(), e));
+                boolean inOther = toBooleanNode.executeBoolean(profileTarget, call(otherRec.has(), otherRec.set(), e));
                 if (!inOther) {
                     return false;
                 }
@@ -589,6 +604,7 @@ public final class SetPrototypeBuiltins extends JSBuiltinsContainer.SwitchEnum<S
             }
             IteratorRecord keysIter = getIteratorFromMethodNode.execute(this, otherRec.set(), otherRec.keys());
             while (true) {
+                TruffleSafepoint.poll(this);
                 Object next = iteratorStepNode.execute(keysIter);
                 if (next == Boolean.FALSE) {
                     break;
@@ -624,15 +640,17 @@ public final class SetPrototypeBuiltins extends JSBuiltinsContainer.SwitchEnum<S
                         @Cached("create(getContext())") GetSetRecordNode getSetRecordNode,
                         @Cached(inline = true) JSToBooleanNode toBooleanNode,
                         @Cached GetIteratorFromMethodNode getIteratorFromMethodNode,
-                        @Cached InlinedBranchProfile thisSetSmallerProfile) {
+                        @Cached InlinedBranchProfile thisSetSmallerProfile,
+                        @Bind Node profileTarget) {
             SetRecord otherRec = getSetRecordNode.execute(other);
             int thisSize = set.size();
             if (thisSize <= otherRec.size()) {
-                thisSetSmallerProfile.enter(this);
+                thisSetSmallerProfile.enter(profileTarget);
                 JSHashMap.Cursor cursor = set.getEntries();
                 while (cursor.advance()) {
+                    TruffleSafepoint.poll(this);
                     Object e = cursor.getKey();
-                    boolean inOther = toBooleanNode.executeBoolean(this, call(otherRec.has(), otherRec.set(), e));
+                    boolean inOther = toBooleanNode.executeBoolean(profileTarget, call(otherRec.has(), otherRec.set(), e));
                     if (inOther) {
                         return false;
                     }
@@ -640,6 +658,7 @@ public final class SetPrototypeBuiltins extends JSBuiltinsContainer.SwitchEnum<S
             } else {
                 IteratorRecord keysIter = getIteratorFromMethodNode.execute(this, otherRec.set(), otherRec.keys());
                 while (true) {
+                    TruffleSafepoint.poll(this);
                     Object next = iteratorStepNode.execute(keysIter);
                     if (next == Boolean.FALSE) {
                         break;
@@ -674,6 +693,7 @@ public final class SetPrototypeBuiltins extends JSBuiltinsContainer.SwitchEnum<S
                         @Cached("createCall()") JSFunctionCallNode callNode) {
             JSHashMap.Cursor cursor = thisObj.getEntries();
             while (cursor.advance()) {
+                TruffleSafepoint.poll(this);
                 Object key = cursor.getKey();
                 callNode.executeCall(JSArguments.create(thisArg, callback, key, key, thisObj));
             }

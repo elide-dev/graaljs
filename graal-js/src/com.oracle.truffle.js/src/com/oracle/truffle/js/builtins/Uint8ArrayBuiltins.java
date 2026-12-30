@@ -43,6 +43,9 @@ package com.oracle.truffle.js.builtins;
 import java.nio.ByteBuffer;
 import java.util.Arrays;
 import java.util.Base64;
+import java.util.Objects;
+
+import org.jspecify.annotations.Nullable;
 
 import com.oracle.truffle.api.CompilerAsserts;
 import com.oracle.truffle.api.CompilerDirectives;
@@ -196,16 +199,17 @@ public final class Uint8ArrayBuiltins {
             JSArrayBufferObject arrayBuffer = into.getArrayBuffer();
             ByteBuffer rawBuffer;
             if (arrayBuffer instanceof JSArrayBufferObject.Heap heapBuffer) {
-                rawBuffer = Boundaries.byteBufferWrap(heapBuffer.getByteArray());
+                rawBuffer = Boundaries.byteBufferWrap(Objects.requireNonNull(heapBuffer.getByteArray()));
             } else {
                 rawBuffer = ((JSArrayBufferObject.DirectBase) arrayBuffer).getByteBuffer();
             }
+            assert rawBuffer != null;
             Boundaries.byteBufferPutArray(rawBuffer, into.getByteOffset(), bytes, 0, resultLength);
             reportLoopCount(this, resultLength);
         }
 
         @CompilerDirectives.ValueType
-        protected record EncodeResult(int read, int written, byte[] bytes, JSException error) {
+        protected record EncodeResult(int read, int written, byte[] bytes, @Nullable JSException error) {
         }
 
         /** The Base64 Alphabet according to RFC 4648. */
@@ -489,7 +493,7 @@ public final class Uint8ArrayBuiltins {
 
         @Child private CreateDataPropertyNode createReadDataPropertyNode;
         @Child private CreateDataPropertyNode createWrittenDataPropertyNode;
-        @Child private InteropLibrary interopLibrary;
+        @Child private @Nullable InteropLibrary interopLibrary;
 
         protected SetFromBaseNode(JSContext context, JSBuiltin builtin) {
             super(context, builtin);

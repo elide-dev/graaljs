@@ -41,6 +41,8 @@
 
 package com.oracle.js.parser.ir;
 
+import org.jspecify.annotations.Nullable;
+
 import com.oracle.js.parser.ir.visitor.NodeVisitor;
 import com.oracle.js.parser.ir.visitor.TranslatorNodeVisitor;
 
@@ -55,7 +57,7 @@ public final class IfNode extends Statement {
     private final Block pass;
 
     /** Fail statements. */
-    private final Block fail;
+    private final @Nullable Block fail;
 
     /**
      * Constructor
@@ -67,14 +69,14 @@ public final class IfNode extends Statement {
      * @param pass block to execute when test passes
      * @param fail block to execute when test fails or null
      */
-    public IfNode(final int lineNumber, final long token, final int finish, final Expression test, final Block pass, final Block fail) {
+    public IfNode(final int lineNumber, final long token, final int finish, final Expression test, final Block pass, final @Nullable Block fail) {
         super(lineNumber, token, finish);
         this.test = test;
         this.pass = pass;
         this.fail = fail;
     }
 
-    private IfNode(final IfNode ifNode, final Expression test, final Block pass, final Block fail) {
+    private IfNode(final IfNode ifNode, final Expression test, final Block pass, final @Nullable Block fail) {
         super(ifNode);
         this.test = test;
         this.pass = pass;
@@ -117,11 +119,11 @@ public final class IfNode extends Statement {
      *
      * @return the else block, or null if none exists
      */
-    public Block getFail() {
+    public @Nullable Block getFail() {
         return fail;
     }
 
-    private IfNode setFail(final Block fail) {
+    private IfNode setFail(final @Nullable Block fail) {
         if (this.fail == fail) {
             return this;
         }

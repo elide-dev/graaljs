@@ -66,7 +66,7 @@ public abstract class IsIdenticalUndefinedNode extends IsIdenticalBaseNode {
 
     @Override
     protected JavaScriptNode copyUninitialized(Set<Class<? extends Tag>> materializedTags) {
-        return create(cloneUninitialized(getOperand(), materializedTags), leftConstant);
+        return create(cloneUninitialized(getRequiredOperand(), materializedTags), leftConstant);
     }
 
     @Override

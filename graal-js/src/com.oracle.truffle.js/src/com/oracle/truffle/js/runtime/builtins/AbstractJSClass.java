@@ -43,6 +43,8 @@ package com.oracle.truffle.js.runtime.builtins;
 import java.util.Collections;
 import java.util.List;
 
+import org.jspecify.annotations.Nullable;
+
 import com.oracle.truffle.api.CompilerDirectives.TruffleBoundary;
 import com.oracle.truffle.api.nodes.Node;
 import com.oracle.truffle.js.runtime.Errors;
@@ -55,28 +57,28 @@ public abstract class AbstractJSClass extends JSClass {
 
     @TruffleBoundary
     @Override
-    public Object getOwnHelper(JSDynamicObject store, Object thisObj, Object name, Node encapsulatingNode) {
+    public @Nullable Object getOwnHelper(JSDynamicObject store, Object thisObj, Object name, @Nullable Node encapsulatingNode) {
         throw Errors.createTypeErrorCannotGetProperty(name, thisObj, false, encapsulatingNode);
     }
 
     @TruffleBoundary
     @Override
-    public Object getOwnHelper(JSDynamicObject store, Object thisObj, long index, Node encapsulatingNode) {
+    public @Nullable Object getOwnHelper(JSDynamicObject store, Object thisObj, long index, @Nullable Node encapsulatingNode) {
         throw Errors.createTypeErrorCannotGetProperty(Strings.fromLong(index), thisObj, false, encapsulatingNode);
     }
 
     @Override
-    public Object getMethodHelper(JSDynamicObject store, Object thisObj, Object key, Node encapsulatingNode) {
+    public @Nullable Object getMethodHelper(JSDynamicObject store, Object thisObj, Object key, @Nullable Node encapsulatingNode) {
         return getHelper(store, thisObj, key, encapsulatingNode);
     }
 
     @Override
-    public Object getHelper(JSDynamicObject store, Object thisObj, Object key, Node encapsulatingNode) {
+    public @Nullable Object getHelper(JSDynamicObject store, Object thisObj, Object key, @Nullable Node encapsulatingNode) {
         return getOwnHelper(store, thisObj, key, encapsulatingNode);
     }
 
     @Override
-    public Object getHelper(JSDynamicObject store, Object thisObj, long index, Node encapsulatingNode) {
+    public @Nullable Object getHelper(JSDynamicObject store, Object thisObj, long index, @Nullable Node encapsulatingNode) {
         return getOwnHelper(store, thisObj, index, encapsulatingNode);
     }
 
@@ -102,13 +104,13 @@ public abstract class AbstractJSClass extends JSClass {
 
     @TruffleBoundary
     @Override
-    public boolean set(JSDynamicObject thisObj, Object key, Object value, Object receiver, boolean isStrict, Node encapsulatingNode) {
+    public boolean set(JSDynamicObject thisObj, Object key, Object value, Object receiver, boolean isStrict, @Nullable Node encapsulatingNode) {
         throw Errors.createTypeErrorCannotSetProperty(key, thisObj, encapsulatingNode);
     }
 
     @TruffleBoundary
     @Override
-    public boolean set(JSDynamicObject thisObj, long index, Object value, Object receiver, boolean isStrict, Node encapsulatingNode) {
+    public boolean set(JSDynamicObject thisObj, long index, Object value, Object receiver, boolean isStrict, @Nullable Node encapsulatingNode) {
         throw Errors.createTypeErrorCannotSetProperty(Strings.fromLong(index), thisObj, encapsulatingNode);
     }
 
@@ -173,7 +175,7 @@ public abstract class AbstractJSClass extends JSClass {
     }
 
     @Override
-    public PropertyDescriptor getOwnProperty(JSDynamicObject thisObj, Object key) {
+    public @Nullable PropertyDescriptor getOwnProperty(JSDynamicObject thisObj, Object key) {
         throw Errors.createTypeErrorNotAnObject(thisObj);
     }
 }

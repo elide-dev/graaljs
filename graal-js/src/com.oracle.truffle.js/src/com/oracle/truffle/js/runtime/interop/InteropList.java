@@ -57,7 +57,7 @@ public final class InteropList implements TruffleObject {
         this.list = list;
     }
 
-    public static TruffleObject create(List<? extends Object> list) {
+    public static Object create(List<? extends Object> list) {
         return new InteropList(list);
     }
 

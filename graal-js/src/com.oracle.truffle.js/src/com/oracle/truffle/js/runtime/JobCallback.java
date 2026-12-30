@@ -40,12 +40,14 @@
  */
 package com.oracle.truffle.js.runtime;
 
+import org.jspecify.annotations.Nullable;
+
 import com.oracle.truffle.js.runtime.objects.AsyncContext;
 
 /**
  * Represents a promise job callback (ES: JobCallback record).
  */
-public record JobCallback(Object callback, AsyncContext asyncContextSnapshot, Object hostDefined) {
+public record JobCallback(Object callback, AsyncContext asyncContextSnapshot, @Nullable Object hostDefined) {
     public JobCallback(Object callback, AsyncContext asyncContextSnapshot) {
         this(callback, asyncContextSnapshot, null);
     }

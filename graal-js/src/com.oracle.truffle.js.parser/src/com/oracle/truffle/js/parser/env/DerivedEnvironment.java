@@ -40,6 +40,8 @@
  */
 package com.oracle.truffle.js.parser.env;
 
+import org.jspecify.annotations.Nullable;
+
 import com.oracle.truffle.js.nodes.JSFrameDescriptor;
 import com.oracle.truffle.js.nodes.JSFrameSlot;
 import com.oracle.truffle.js.nodes.NodeFactory;
@@ -78,7 +80,7 @@ public abstract class DerivedEnvironment extends Environment {
     }
 
     @Override
-    public final JSFrameSlot getCurrentBlockScopeSlot() {
+    public final @Nullable JSFrameSlot getCurrentBlockScopeSlot() {
         return block().getCurrentBlockScopeSlot();
     }
 

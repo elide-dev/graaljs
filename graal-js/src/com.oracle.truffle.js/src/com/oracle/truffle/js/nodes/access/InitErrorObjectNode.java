@@ -40,6 +40,8 @@
  */
 package com.oracle.truffle.js.nodes.access;
 
+import org.jspecify.annotations.Nullable;
+
 import com.oracle.truffle.api.CompilerDirectives;
 import com.oracle.truffle.api.dsl.Cached;
 import com.oracle.truffle.api.dsl.NeverDefault;
@@ -66,14 +68,14 @@ import com.oracle.truffle.js.runtime.objects.Undefined;
 
 public final class InitErrorObjectNode extends JavaScriptBaseNode {
     private final JSContext context;
-    @Child private DynamicObject.PutNode setException;
+    @Child private DynamicObject.@Nullable PutNode setException;
     @Child private DynamicObject.PutNode setFormattedStack;
     @Child private DynamicObject.PutNode setMessage;
-    @Child private DynamicObject.PutNode setErrors;
+    @Child private DynamicObject.@Nullable PutNode setErrors;
     @Child private DefineStackPropertyNode defineStackProperty;
-    @Child private CreateMethodPropertyNode setLineNumber;
-    @Child private CreateMethodPropertyNode setColumnNumber;
-    @Child private InstallErrorCauseNode installErrorCauseNode;
+    @Child private @Nullable CreateMethodPropertyNode setLineNumber;
+    @Child private @Nullable CreateMethodPropertyNode setColumnNumber;
+    @Child private @Nullable InstallErrorCauseNode installErrorCauseNode;
 
     private InitErrorObjectNode(JSContext context) {
         this.context = context;
@@ -96,27 +98,27 @@ public final class InitErrorObjectNode extends JavaScriptBaseNode {
         return new InitErrorObjectNode(context);
     }
 
-    public JSObject executeForCaptureStackTrace(JSObject errorObj, GraalJSException exception, TruffleString messageOpt) {
+    public JSObject executeForCaptureStackTrace(JSObject errorObj, GraalJSException exception, @Nullable TruffleString messageOpt) {
         return execute(errorObj, exception, messageOpt, null, Undefined.instance, false, true);
     }
 
-    public JSObject execute(JSObject errorObj, GraalJSException exception, TruffleString messageOpt, boolean defaultColumnNumber) {
+    public JSObject execute(JSObject errorObj, GraalJSException exception, @Nullable TruffleString messageOpt, boolean defaultColumnNumber) {
         return execute(errorObj, exception, messageOpt, null, Undefined.instance, defaultColumnNumber);
     }
 
-    public JSObject execute(JSObject errorObj, GraalJSException exception, TruffleString messageOpt, JSObject errorsOpt) {
+    public JSObject execute(JSObject errorObj, GraalJSException exception, @Nullable TruffleString messageOpt, JSObject errorsOpt) {
         return execute(errorObj, exception, messageOpt, errorsOpt, Undefined.instance);
     }
 
-    public JSObject execute(JSObject errorObj, GraalJSException exception, TruffleString messageOpt, JSObject errorsOpt, Object options) {
+    public JSObject execute(JSObject errorObj, GraalJSException exception, @Nullable TruffleString messageOpt, @Nullable JSObject errorsOpt, Object options) {
         return execute(errorObj, exception, messageOpt, errorsOpt, options, false);
     }
 
-    public JSObject execute(JSObject errorObj, GraalJSException exception, TruffleString messageOpt, JSObject errorsOpt, Object options, boolean defaultColumnNumber) {
+    public JSObject execute(JSObject errorObj, GraalJSException exception, @Nullable TruffleString messageOpt, @Nullable JSObject errorsOpt, Object options, boolean defaultColumnNumber) {
         return execute(errorObj, exception, messageOpt, errorsOpt, options, defaultColumnNumber, false);
     }
 
-    private JSObject execute(JSObject errorObj, GraalJSException exception, TruffleString messageOpt, JSObject errorsOpt, Object options, boolean defaultColumnNumber, boolean defineOwnStackProperty) {
+    private JSObject execute(JSObject errorObj, GraalJSException exception, @Nullable TruffleString messageOpt, @Nullable JSObject errorsOpt, Object options, boolean defaultColumnNumber, boolean defineOwnStackProperty) {
         if (messageOpt != null) {
             Properties.putWithFlags(setMessage, errorObj, JSError.MESSAGE, messageOpt, JSError.MESSAGE_ATTRIBUTES);
         }
@@ -139,6 +141,7 @@ public final class InitErrorObjectNode extends JavaScriptBaseNode {
             if (jsStackTrace.length > 0) {
                 JSStackTraceElement topStackTraceElement = jsStackTrace[0];
                 setLineNumber.executeVoid(errorObj, topStackTraceElement.getLineNumber());
+                assert setColumnNumber != null;
                 setColumnNumber.executeVoid(errorObj, defaultColumnNumber ? JSError.DEFAULT_COLUMN_NUMBER : topStackTraceElement.getColumnNumber());
             }
         }
@@ -170,7 +173,8 @@ public final class InitErrorObjectNode extends JavaScriptBaseNode {
         DynamicObject.PutNode errorsLib = setErrors;
         if (errorsLib == null) {
             CompilerDirectives.transferToInterpreterAndInvalidate();
-            setErrors = errorsLib = insert(DynamicObject.PutNode.create());
+            setErrors = insert(DynamicObject.PutNode.create());
+            errorsLib = setErrors;
         }
         return errorsLib;
     }

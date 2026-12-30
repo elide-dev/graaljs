@@ -40,9 +40,11 @@
  */
 package com.oracle.truffle.js.nodes.temporal;
 
+import com.oracle.truffle.api.dsl.Bind;
 import com.oracle.truffle.api.dsl.Cached;
 import com.oracle.truffle.api.dsl.ImportStatic;
 import com.oracle.truffle.api.dsl.Specialization;
+import com.oracle.truffle.api.nodes.Node;
 import com.oracle.truffle.api.profiles.InlinedBranchProfile;
 import com.oracle.truffle.js.nodes.JavaScriptBaseNode;
 import com.oracle.truffle.js.nodes.access.PropertyGetNode;
@@ -60,7 +62,8 @@ public abstract class GetRoundingIncrementOptionNode extends JavaScriptBaseNode 
     protected final int toTemporalRoundingIncrement(Object options,
                     @Cached("create(ROUNDING_INCREMENT, getJSContext())") PropertyGetNode getRoundingIncrement,
                     @Cached JSToDoubleNode toDouble,
-                    @Cached InlinedBranchProfile errorBranch) {
+                    @Cached InlinedBranchProfile errorBranch,
+                    @Bind Node profileTarget) {
         Object value = getRoundingIncrement.getValue(options);
         if (value == Undefined.instance) {
             return 1;
@@ -68,7 +71,7 @@ public abstract class GetRoundingIncrementOptionNode extends JavaScriptBaseNode 
         double doubleValue = toDouble.executeDouble(value);
         double increment = Math.floor(doubleValue);
         if (!Double.isFinite(doubleValue) || increment < 1 || increment > 1e9) {
-            errorBranch.enter(this);
+            errorBranch.enter(profileTarget);
             throw Errors.createRangeError("Increment out of range.");
         }
         return (int) increment;

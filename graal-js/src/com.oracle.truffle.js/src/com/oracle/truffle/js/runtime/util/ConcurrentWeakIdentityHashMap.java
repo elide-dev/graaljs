@@ -48,6 +48,8 @@ import java.util.Set;
 import java.util.concurrent.ConcurrentHashMap;
 import java.util.function.BiConsumer;
 
+import org.jspecify.annotations.Nullable;
+
 import com.oracle.truffle.api.CompilerDirectives.TruffleBoundary;
 
 /**
@@ -95,7 +97,7 @@ public final class ConcurrentWeakIdentityHashMap<K, V> implements Map<K, V> {
     }
 
     @Override
-    public V get(Object key) {
+    public @Nullable V get(Object key) {
         removeStaleReferences();
         return map.get(lookupKey(key));
     }
@@ -147,7 +149,7 @@ public final class ConcurrentWeakIdentityHashMap<K, V> implements Map<K, V> {
     }
 
     @Override
-    public V remove(Object key) {
+    public @Nullable V remove(Object key) {
         removeStaleReferences();
         return map.remove(lookupKey(key));
     }

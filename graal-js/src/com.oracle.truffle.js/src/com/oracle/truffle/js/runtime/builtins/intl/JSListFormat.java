@@ -48,6 +48,7 @@ import java.util.Locale;
 import org.graalvm.shadowed.com.ibm.icu.text.ConstrainedFieldPosition;
 import org.graalvm.shadowed.com.ibm.icu.text.ListFormatter;
 import org.graalvm.shadowed.com.ibm.icu.util.ULocale;
+import org.jspecify.annotations.Nullable;
 
 import com.oracle.truffle.api.CompilerDirectives.TruffleBoundary;
 import com.oracle.truffle.api.object.Shape;
@@ -102,7 +103,7 @@ public final class JSListFormat extends JSNonProxy implements JSConstructorFacto
     }
 
     @Override
-    public Shape makeInitialShape(JSContext ctx, JSDynamicObject prototype) {
+    public Shape makeInitialShape(JSContext ctx, @Nullable JSDynamicObject prototype) {
         Shape initialShape = JSObjectUtil.getProtoChildShape(prototype, INSTANCE, ctx);
         return initialShape;
     }
@@ -138,6 +139,7 @@ public final class JSListFormat extends JSNonProxy implements JSConstructorFacto
     }
 
     public static ListFormatter getListFormatterProperty(JSListFormatObject obj) {
+        assert obj.getInternalState().listFormatter != null;
         return obj.getInternalState().listFormatter;
     }
 
@@ -175,16 +177,17 @@ public final class JSListFormat extends JSNonProxy implements JSConstructorFacto
     }
 
     public static class InternalState {
-        private ListFormatter listFormatter;
+        private @Nullable ListFormatter listFormatter;
 
-        private String locale;
-        private Locale javaLocale;
+        private @Nullable String locale;
+        private @Nullable Locale javaLocale;
 
         private String type = IntlUtil.CONJUNCTION;
         private String style = IntlUtil.LONG;
 
         JSObject toResolvedOptionsObject(JSContext context, JSRealm realm) {
             JSObject result = JSOrdinary.create(context, realm);
+            assert locale != null;
             JSObjectUtil.putDataProperty(result, IntlUtil.KEY_LOCALE, Strings.fromJavaString(locale), JSAttributes.getDefault());
             JSObjectUtil.putDataProperty(result, IntlUtil.KEY_TYPE, Strings.fromJavaString(type), JSAttributes.getDefault());
             JSObjectUtil.putDataProperty(result, IntlUtil.KEY_STYLE, Strings.fromJavaString(style), JSAttributes.getDefault());

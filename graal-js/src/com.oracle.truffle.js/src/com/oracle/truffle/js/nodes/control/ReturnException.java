@@ -40,26 +40,28 @@
  */
 package com.oracle.truffle.js.nodes.control;
 
+import org.jspecify.annotations.Nullable;
+
 import com.oracle.truffle.api.nodes.ControlFlowException;
 
 @SuppressWarnings("serial")
 public final class ReturnException extends ControlFlowException {
 
-    private final Object result;
+    private final @Nullable Object result;
 
     /**
      * Creates the exception with the result of the JavaScript function.
      *
      * @param result the alternative result
      */
-    public ReturnException(Object result) {
+    public ReturnException(@Nullable Object result) {
         this.result = result;
     }
 
     /**
      * @return the unexpected result
      */
-    public Object getResult() {
+    public @Nullable Object getResult() {
         return result;
     }
 }

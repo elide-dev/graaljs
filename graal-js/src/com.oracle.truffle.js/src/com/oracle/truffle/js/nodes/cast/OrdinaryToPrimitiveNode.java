@@ -40,6 +40,8 @@
  */
 package com.oracle.truffle.js.nodes.cast;
 
+import org.jspecify.annotations.Nullable;
+
 import com.oracle.truffle.api.HostCompilerDirectives.InliningCutoff;
 import com.oracle.truffle.api.dsl.Bind;
 import com.oracle.truffle.api.dsl.Cached;
@@ -208,7 +210,7 @@ public abstract class OrdinaryToPrimitiveNode extends JavaScriptBaseNode {
     }
 
     @InliningCutoff
-    private static Object tryInvokeForeignMethod(Object object, String methodName, InteropLibrary interop, IsPrimitiveNode isPrimitiveNode) {
+    private static @Nullable Object tryInvokeForeignMethod(Object object, String methodName, InteropLibrary interop, IsPrimitiveNode isPrimitiveNode) {
         if (interop.hasMembers(object) && interop.isMemberInvocable(object, methodName)) {
             // Avoid calling toString() on Java arrays; use Array.prototype.toString() instead.
             if (isJavaArray(object, interop)) {

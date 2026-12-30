@@ -40,8 +40,12 @@
  */
 package com.oracle.truffle.js.builtins;
 
+import org.jspecify.annotations.Nullable;
+
+import com.oracle.truffle.api.dsl.Bind;
 import com.oracle.truffle.api.dsl.Cached;
 import com.oracle.truffle.api.dsl.Specialization;
+import com.oracle.truffle.api.nodes.Node;
 import com.oracle.truffle.api.profiles.InlinedBranchProfile;
 import com.oracle.truffle.js.builtins.DisposableStackPrototypeBuiltinsFactory.DisposableStackAdoptNodeGen;
 import com.oracle.truffle.js.builtins.DisposableStackPrototypeBuiltinsFactory.DisposableStackDeferNodeGen;
@@ -95,7 +99,7 @@ public final class DisposableStackPrototypeBuiltins extends JSBuiltinsContainer.
     }
 
     @Override
-    protected Object createNode(JSContext context, JSBuiltin builtin, boolean construct, boolean newTarget, DisposableStackPrototype builtinEnum) {
+    protected @Nullable Object createNode(JSContext context, JSBuiltin builtin, boolean construct, boolean newTarget, DisposableStackPrototype builtinEnum) {
         switch (builtinEnum) {
             case use:
                 return DisposableStackUseNodeGen.create(context, builtin, args().withThis().fixedArgs(1).createArgumentNodes(context));
@@ -162,11 +166,12 @@ public final class DisposableStackPrototypeBuiltins extends JSBuiltinsContainer.
         protected Object adopt(Object thisObj, Object value, Object onDispose,
                         @Cached IsCallableNode isCallableNode,
                         @Cached InlinedBranchProfile errorProfile,
-                        @Cached InlinedBranchProfile growProfile) {
+                        @Cached InlinedBranchProfile growProfile,
+                        @Bind Node profileTarget) {
             JSDisposableStackObject stack = requireDisposableStack(thisObj, errorProfile);
             ensureNotDisposed(stack, errorProfile);
             if (!isCallableNode.executeBoolean(onDispose)) {
-                errorProfile.enter(this);
+                errorProfile.enter(profileTarget);
                 throw Errors.createTypeErrorNotAFunction(onDispose, this);
             }
             AddDisposableResourceNode.addCallback(stack.getDisposeCapability(), onDispose, value, false, this, growProfile);
@@ -183,11 +188,12 @@ public final class DisposableStackPrototypeBuiltins extends JSBuiltinsContainer.
         protected Object defer(Object thisObj, Object onDispose,
                         @Cached IsCallableNode isCallableNode,
                         @Cached InlinedBranchProfile errorProfile,
-                        @Cached InlinedBranchProfile growProfile) {
+                        @Cached InlinedBranchProfile growProfile,
+                        @Bind Node profileTarget) {
             JSDisposableStackObject stack = requireDisposableStack(thisObj, errorProfile);
             ensureNotDisposed(stack, errorProfile);
             if (!isCallableNode.executeBoolean(onDispose)) {
-                errorProfile.enter(this);
+                errorProfile.enter(profileTarget);
                 throw Errors.createTypeErrorNotAFunction(onDispose, this);
             }
             AddDisposableResourceNode.addCallback(stack.getDisposeCapability(), onDispose, null, false, this, growProfile);

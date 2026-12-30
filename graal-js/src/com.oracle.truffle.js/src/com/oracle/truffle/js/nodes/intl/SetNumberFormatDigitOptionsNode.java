@@ -42,8 +42,11 @@ package com.oracle.truffle.js.nodes.intl;
 
 import java.util.List;
 
+import com.oracle.truffle.api.dsl.Bind;
+import com.oracle.truffle.api.dsl.Cached;
 import com.oracle.truffle.api.dsl.Specialization;
-import com.oracle.truffle.api.profiles.BranchProfile;
+import com.oracle.truffle.api.nodes.Node;
+import com.oracle.truffle.api.profiles.InlinedBranchProfile;
 import com.oracle.truffle.js.nodes.JavaScriptBaseNode;
 import com.oracle.truffle.js.nodes.access.PropertyGetNode;
 import com.oracle.truffle.js.runtime.Errors;
@@ -75,7 +78,6 @@ public abstract class SetNumberFormatDigitOptionsNode extends JavaScriptBaseNode
     @Child GetStringOptionNode getRoundingModeOption;
     @Child GetStringOptionNode getRoundingPriorityOption;
     @Child GetStringOptionNode getTrailingZeroDisplayOption;
-    private final BranchProfile errorBranch = BranchProfile.create();
 
     protected SetNumberFormatDigitOptionsNode(JSContext context) {
         this.getMinIntDigitsOption = GetNumberOptionNode.create(context, IntlUtil.KEY_MINIMUM_INTEGER_DIGITS);
@@ -100,7 +102,9 @@ public abstract class SetNumberFormatDigitOptionsNode extends JavaScriptBaseNode
     public abstract Object execute(JSNumberFormat.BasicInternalState intlObj, Object options, int mnfdDefault, int mxfdDefault, boolean compactNotation);
 
     @Specialization
-    public Object setNumberFormatDigitOptions(JSNumberFormat.BasicInternalState intlObj, Object options, int mnfdDefault, int mxfdDefaultParam, boolean compactNotation) {
+    public Object setNumberFormatDigitOptions(JSNumberFormat.BasicInternalState intlObj, Object options, int mnfdDefault, int mxfdDefaultParam, boolean compactNotation,
+                    @Bind Node profileTarget,
+                    @Cached InlinedBranchProfile errorBranch) {
         int mnid = getMinIntDigitsOption.executeInt(options, 1, 21, 1);
         Object mnfdValue = getMinFracDigitsOption.getValue(options);
         Object mxfdValue = getMaxFracDigitsOption.getValue(options);
@@ -110,7 +114,7 @@ public abstract class SetNumberFormatDigitOptionsNode extends JavaScriptBaseNode
 
         int roundingIncrement = getRoundingIncrementOption.executeInt(options, 1, 5000, 1);
         if (!isValidRoundingIncrement(roundingIncrement)) {
-            errorBranch.enter();
+            errorBranch.enter(profileTarget);
             throw Errors.createRangeError("roundingIncrement value is out of range.");
         }
 
@@ -149,7 +153,7 @@ public abstract class SetNumberFormatDigitOptionsNode extends JavaScriptBaseNode
                 } else if (mxfd == -1) {
                     mxfd = Math.max(mxfdDefault, mnfd);
                 } else if (mnfd > mxfd) {
-                    errorBranch.enter();
+                    errorBranch.enter(profileTarget);
                     throw Errors.createRangeError("minimumFractionDigits higher than maximumFractionDigits");
                 }
                 intlObj.setMinimumFractionDigits(mnfd);
@@ -177,11 +181,12 @@ public abstract class SetNumberFormatDigitOptionsNode extends JavaScriptBaseNode
 
         if (roundingIncrement != 1) {
             if (!IntlUtil.FRACTION_DIGITS.equals(intlObj.getRoundingType())) {
-                errorBranch.enter();
+                errorBranch.enter(profileTarget);
                 throw Errors.createTypeError("roundingIncrement can be used with fractionDigits rounding type only");
             }
+            assert intlObj.getMinimumFractionDigits() != null && intlObj.getMaximumFractionDigits() != null;
             if (intlObj.getMinimumFractionDigits().intValue() != intlObj.getMaximumFractionDigits().intValue()) {
-                errorBranch.enter();
+                errorBranch.enter(profileTarget);
                 throw Errors.createRangeError("roundingIncrement can be used when minimumFractionDigits and maximumFractionDigits are equal only");
             }
         }

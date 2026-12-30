@@ -46,6 +46,8 @@ import java.time.LocalDate;
 import java.time.LocalTime;
 import java.time.ZoneId;
 
+import org.jspecify.annotations.Nullable;
+
 import com.oracle.truffle.api.CompilerDirectives.TruffleBoundary;
 import com.oracle.truffle.api.interop.InteropLibrary;
 import com.oracle.truffle.api.interop.UnsupportedMessageException;
@@ -103,7 +105,7 @@ public final class JSTemporalZonedDateTimeObject extends JSTemporalCalendarHolde
     }
 
     @TruffleBoundary
-    private ZoneId getZoneIdIntl() {
+    private @Nullable ZoneId getZoneIdIntl() {
         String id = timeZone.toJavaStringUncached();
         ZoneId zoneId;
         try {

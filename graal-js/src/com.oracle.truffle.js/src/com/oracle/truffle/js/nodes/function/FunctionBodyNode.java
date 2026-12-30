@@ -42,6 +42,7 @@ package com.oracle.truffle.js.nodes.function;
 
 import java.util.Set;
 
+import com.oracle.truffle.api.CompilerDirectives.TruffleBoundary;
 import com.oracle.truffle.api.frame.FrameDescriptor;
 import com.oracle.truffle.api.frame.VirtualFrame;
 import com.oracle.truffle.api.instrumentation.InstrumentableNode;
@@ -75,12 +76,15 @@ public class FunctionBodyNode extends AbstractBodyNode {
         return create(cloneUninitialized(body, materializedTags));
     }
 
+    @TruffleBoundary
     @Override
     public InstrumentableNode materializeInstrumentableNodes(Set<Class<? extends Tag>> materializedTags) {
         if (materializedTags.contains(DeclareTag.class) && !DeclareTagProvider.isMaterializedFrameProvider(this)) {
             FrameDescriptor frameDescriptor = getRootNode().getFrameDescriptor();
             JavaScriptNode materialized = DeclareTagProvider.createMaterializedFunctionBodyNode(this, cloneUninitialized(body, materializedTags), frameDescriptor);
-            materialized.setSourceSection(getSourceSection());
+            if (getSourceSection() != null) {
+                materialized.setSourceSection(getSourceSection());
+            }
             return materialized;
         } else {
             return this;

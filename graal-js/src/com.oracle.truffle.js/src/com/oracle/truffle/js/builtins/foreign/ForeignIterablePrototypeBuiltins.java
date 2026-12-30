@@ -40,12 +40,16 @@
  */
 package com.oracle.truffle.js.builtins.foreign;
 
+import org.jspecify.annotations.Nullable;
+
+import com.oracle.truffle.api.dsl.Bind;
 import com.oracle.truffle.api.dsl.Cached;
 import com.oracle.truffle.api.dsl.ImportStatic;
 import com.oracle.truffle.api.dsl.Specialization;
 import com.oracle.truffle.api.interop.InteropLibrary;
 import com.oracle.truffle.api.interop.UnsupportedMessageException;
 import com.oracle.truffle.api.library.CachedLibrary;
+import com.oracle.truffle.api.nodes.Node;
 import com.oracle.truffle.api.profiles.InlinedBranchProfile;
 import com.oracle.truffle.js.builtins.JSBuiltinsContainer;
 import com.oracle.truffle.js.builtins.foreign.ForeignIterablePrototypeBuiltinsFactory.IteratorNodeGen;
@@ -96,7 +100,7 @@ public final class ForeignIterablePrototypeBuiltins extends JSBuiltinsContainer.
     }
 
     @Override
-    protected Object createNode(JSContext context, JSBuiltin builtin, boolean construct, boolean newTarget, ForeignIterablePrototype builtinEnum) {
+    protected @Nullable Object createNode(JSContext context, JSBuiltin builtin, boolean construct, boolean newTarget, ForeignIterablePrototype builtinEnum) {
         switch (builtinEnum) {
             case _iterator:
                 return IteratorNodeGen.create(context, builtin, args().withThis().createArgumentNodes(context));
@@ -116,16 +120,17 @@ public final class ForeignIterablePrototypeBuiltins extends JSBuiltinsContainer.
         @Specialization
         protected JSDynamicObject iterator(Object target,
                         @CachedLibrary(limit = "InteropLibraryLimit") InteropLibrary interop,
-                        @Cached InlinedBranchProfile errorBranch) {
+                        @Cached InlinedBranchProfile errorBranch,
+                        @Bind Node profileTarget) {
             if (!interop.hasIterator(target)) {
-                errorBranch.enter(this);
+                errorBranch.enter(profileTarget);
                 throw Errors.createTypeErrorNotIterable(target, null);
             }
             Object iterator;
             try {
                 iterator = interop.getIterator(target);
             } catch (UnsupportedMessageException e) {
-                errorBranch.enter(this);
+                errorBranch.enter(profileTarget);
                 throw Errors.createTypeErrorInteropException(target, e, "getIterator", null);
             }
             JSObject iteratorObj = JSOrdinary.create(getContext(), getContext().getEnumerateIteratorFactory(), getRealm());

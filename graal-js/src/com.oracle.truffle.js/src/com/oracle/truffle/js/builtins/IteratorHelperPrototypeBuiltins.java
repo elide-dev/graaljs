@@ -40,13 +40,17 @@
  */
 package com.oracle.truffle.js.builtins;
 
+import org.jspecify.annotations.Nullable;
+
 import com.oracle.truffle.api.CompilerDirectives;
+import com.oracle.truffle.api.dsl.Bind;
 import com.oracle.truffle.api.dsl.Cached;
 import com.oracle.truffle.api.dsl.Cached.Exclusive;
 import com.oracle.truffle.api.dsl.Cached.Shared;
 import com.oracle.truffle.api.dsl.ImportStatic;
 import com.oracle.truffle.api.dsl.Specialization;
 import com.oracle.truffle.api.exception.AbstractTruffleException;
+import com.oracle.truffle.api.nodes.Node;
 import com.oracle.truffle.api.profiles.InlinedBranchProfile;
 import com.oracle.truffle.api.strings.TruffleString;
 import com.oracle.truffle.js.nodes.access.CreateIterResultObjectNode;
@@ -93,7 +97,7 @@ public class IteratorHelperPrototypeBuiltins extends JSBuiltinsContainer.SwitchE
     }
 
     @Override
-    protected Object createNode(JSContext context, JSBuiltin builtin, boolean construct, boolean newTarget, IteratorHelperPrototypeBuiltins.HelperIteratorPrototype builtinEnum) {
+    protected @Nullable Object createNode(JSContext context, JSBuiltin builtin, boolean construct, boolean newTarget, IteratorHelperPrototypeBuiltins.HelperIteratorPrototype builtinEnum) {
         switch (builtinEnum) {
             case next:
                 return IteratorHelperPrototypeBuiltinsFactory.IteratorHelperNextNodeGen.create(context, builtin, args().withThis().createArgumentNodes(context));
@@ -197,7 +201,7 @@ public class IteratorHelperPrototypeBuiltins extends JSBuiltinsContainer.SwitchE
 
     @ImportStatic({IteratorHelperPrototypeBuiltins.class})
     public abstract static class IteratorHelperNextNode extends JSBuiltinNode {
-        @Child private CreateIterResultObjectNode createIterResultObjectNode;
+        @Child private @Nullable CreateIterResultObjectNode createIterResultObjectNode;
         @Child private JSFunctionCallNode callNode;
 
         protected IteratorHelperNextNode(JSContext context, JSBuiltin builtin) {
@@ -209,14 +213,15 @@ public class IteratorHelperPrototypeBuiltins extends JSBuiltinsContainer.SwitchE
         @Specialization
         public Object next(JSIteratorHelperObject thisObj,
                         @Cached InlinedBranchProfile executingProfile,
-                        @Cached InlinedBranchProfile completedProfile) {
+                        @Cached InlinedBranchProfile completedProfile,
+                        @Bind Node profileTarget) {
             var state = thisObj.getGeneratorState();
             if (state == JSFunction.GeneratorState.Executing) {
-                executingProfile.enter(this);
+                executingProfile.enter(profileTarget);
                 throw Errors.createTypeError("generator is already executing");
             }
             if (state == JSFunction.GeneratorState.Completed) {
-                completedProfile.enter(this);
+                completedProfile.enter(profileTarget);
                 if (createIterResultObjectNode == null) {
                     CompilerDirectives.transferToInterpreterAndInvalidate();
                     createIterResultObjectNode = insert(CreateIterResultObjectNode.create(getContext()));

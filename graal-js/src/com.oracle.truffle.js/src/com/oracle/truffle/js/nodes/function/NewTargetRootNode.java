@@ -40,6 +40,8 @@
  */
 package com.oracle.truffle.js.nodes.function;
 
+import org.jspecify.annotations.Nullable;
+
 import com.oracle.truffle.api.CallTarget;
 import com.oracle.truffle.api.CompilerDirectives;
 import com.oracle.truffle.api.CompilerDirectives.TruffleBoundary;
@@ -56,7 +58,7 @@ import com.oracle.truffle.js.runtime.objects.Undefined;
 public abstract class NewTargetRootNode extends JavaScriptRootNode {
     protected final CallTarget callTarget;
 
-    @Child protected DirectCallNode callNode;
+    @Child protected @Nullable DirectCallNode callNode;
 
     protected NewTargetRootNode(JavaScriptLanguage lang, CallTarget callTarget) {
         super(lang, ((RootCallTarget) callTarget).getRootNode().getSourceSection(), null);
@@ -142,6 +144,7 @@ public abstract class NewTargetRootNode extends JavaScriptRootNode {
             Object[] arguments = frame.getArguments();
             Object newTarget = construct ? JSArguments.getFunctionObject(frame.getArguments()) : Undefined.instance;
             Object[] newArguments = copyAndInsertArgument(arguments, JSArguments.RUNTIME_ARGUMENT_COUNT, newTarget);
+            assert callNode != null;
             return callNode.call(newArguments);
         }
 
@@ -167,6 +170,7 @@ public abstract class NewTargetRootNode extends JavaScriptRootNode {
         protected Object doCall(VirtualFrame frame) {
             Object[] arguments = frame.getArguments();
             Object[] newArguments = copyAndDropArgument(arguments, JSArguments.RUNTIME_ARGUMENT_COUNT, 1);
+            assert callNode != null;
             return callNode.call(newArguments);
         }
 

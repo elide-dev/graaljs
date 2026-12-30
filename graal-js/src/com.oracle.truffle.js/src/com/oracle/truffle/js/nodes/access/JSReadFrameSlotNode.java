@@ -42,6 +42,8 @@ package com.oracle.truffle.js.nodes.access;
 
 import java.util.Set;
 
+import org.jspecify.annotations.Nullable;
+
 import com.oracle.truffle.api.dsl.Executed;
 import com.oracle.truffle.api.dsl.ImportStatic;
 import com.oracle.truffle.api.dsl.Specialization;
@@ -112,7 +114,7 @@ public abstract class JSReadFrameSlotNode extends FrameSlotNode implements Repea
     }
 
     @Override
-    public Object getNodeObject() {
+    public @Nullable Object getNodeObject() {
         if (getIdentifier() instanceof TruffleString ident) {
             TruffleString name = JSFrameUtil.getPublicName(ident);
             NodeObjectDescriptor descriptor = JSTags.createNodeObjectDescriptor("name", name);
@@ -123,7 +125,7 @@ public abstract class JSReadFrameSlotNode extends FrameSlotNode implements Repea
     }
 
     @Override
-    public String expressionToString() {
+    public @Nullable String expressionToString() {
         if (getIdentifier() instanceof TruffleString ident) {
             return Strings.toJavaString(JSFrameUtil.getPublicName(ident));
         }

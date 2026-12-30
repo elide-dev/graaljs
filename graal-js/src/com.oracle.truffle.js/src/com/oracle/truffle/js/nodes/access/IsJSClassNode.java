@@ -42,6 +42,8 @@ package com.oracle.truffle.js.nodes.access;
 
 import java.util.Set;
 
+import org.jspecify.annotations.Nullable;
+
 import com.oracle.truffle.api.dsl.Cached;
 import com.oracle.truffle.api.dsl.Specialization;
 import com.oracle.truffle.api.instrumentation.Tag;
@@ -86,13 +88,13 @@ public abstract class IsJSClassNode extends JSUnaryNode {
         return create(clazz, null);
     }
 
-    public static IsJSClassNode create(JSClass clazz, JavaScriptNode operand) {
+    public static IsJSClassNode create(JSClass clazz, @Nullable JavaScriptNode operand) {
         return IsJSClassNodeGen.create(clazz, operand);
     }
 
     @Override
     protected JavaScriptNode copyUninitialized(Set<Class<? extends Tag>> materializedTags) {
-        return create(jsclass, cloneUninitialized(getOperand(), materializedTags));
+        return create(jsclass, cloneUninitializedOptional(getOperand(), materializedTags));
     }
 
     @Override

@@ -44,6 +44,8 @@ import java.util.List;
 import java.util.Map;
 import java.util.Set;
 
+import org.jspecify.annotations.Nullable;
+
 import com.oracle.js.parser.ir.Module.ImportPhase;
 import com.oracle.js.parser.ir.Module.ModuleRequest;
 import com.oracle.truffle.api.CompilerDirectives;
@@ -98,21 +100,21 @@ public class ImportCallNode extends JavaScriptNode {
     private static final HiddenKey LINK_AND_EVALUATE_KEY = new HiddenKey("%linkAndEvaluate");
 
     private final ImportPhase phase;
-    @Child private JavaScriptNode argRefNode;
-    @Child private JavaScriptNode optionsRefNode;
-    private final ScriptOrModule activeScriptOrModule;
+    @Child private @Nullable JavaScriptNode argRefNode;
+    @Child private @Nullable JavaScriptNode optionsRefNode;
+    private final @Nullable ScriptOrModule activeScriptOrModule;
     @Child private NewPromiseCapabilityNode newPromiseCapabilityNode;
     @Child private JSToStringNode toStringNode;
 
     // lazily initialized
-    @Child private JSFunctionCallNode callRejectNode;
-    @Child private TryCatchNode.GetErrorObjectNode getErrorObjectNode;
-    @Child private EnumerableOwnPropertyNamesNode enumerableOwnPropertyNamesNode;
-    @Child private PropertyGetNode getWithNode;
+    @Child private @Nullable JSFunctionCallNode callRejectNode;
+    @Child private TryCatchNode.@Nullable GetErrorObjectNode getErrorObjectNode;
+    @Child private @Nullable EnumerableOwnPropertyNamesNode enumerableOwnPropertyNamesNode;
+    @Child private @Nullable PropertyGetNode getWithNode;
 
     private final JSContext context;
 
-    protected ImportCallNode(JSContext context, ImportPhase phase, JavaScriptNode argRefNode, JavaScriptNode optionsRefNode, ScriptOrModule activeScriptOrModule) {
+    protected ImportCallNode(JSContext context, ImportPhase phase, @Nullable JavaScriptNode argRefNode, @Nullable JavaScriptNode optionsRefNode, @Nullable ScriptOrModule activeScriptOrModule) {
         this.context = context;
         this.phase = phase;
         this.argRefNode = argRefNode;
@@ -123,7 +125,7 @@ public class ImportCallNode extends JavaScriptNode {
     }
 
     @NeverDefault
-    public static ImportCallNode create(JSContext context, ImportPhase phase, JavaScriptNode specifierRefNode, JavaScriptNode optionsRefNode, ScriptOrModule activeScriptOrModule) {
+    public static ImportCallNode create(JSContext context, ImportPhase phase, @Nullable JavaScriptNode specifierRefNode, @Nullable JavaScriptNode optionsRefNode, @Nullable ScriptOrModule activeScriptOrModule) {
         return new ImportCallNode(context, phase, specifierRefNode, optionsRefNode, activeScriptOrModule);
     }
 
@@ -134,6 +136,7 @@ public class ImportCallNode extends JavaScriptNode {
 
     @Override
     public Object execute(VirtualFrame frame) {
+        assert argRefNode != null;
         Object specifier = argRefNode.execute(frame);
         Object options = Undefined.instance;
         if (optionsRefNode != null) {
@@ -168,7 +171,7 @@ public class ImportCallNode extends JavaScriptNode {
     }
 
     @SuppressWarnings("unchecked")
-    private Map.Entry<TruffleString, TruffleString>[] getAttributes(JSObject options) {
+    private Map.Entry<TruffleString, TruffleString> @Nullable [] getAttributes(JSObject options) {
         Object attributesObj = Undefined.instance;
         if (context.getLanguageOptions().importAttributes()) {
             if (getWithNode == null) {
@@ -207,7 +210,7 @@ public class ImportCallNode extends JavaScriptNode {
         return attributes;
     }
 
-    private JSDynamicObject hostImportModuleDynamicallyWithSite(ScriptOrModule referrer, ModuleRequest moduleRequest, PromiseCapabilityRecord promiseCapability) {
+    private JSDynamicObject hostImportModuleDynamicallyWithSite(@Nullable ScriptOrModule referrer, ModuleRequest moduleRequest, PromiseCapabilityRecord promiseCapability) {
         EncapsulatingNodeReference current = EncapsulatingNodeReference.getCurrent();
         Node prev = current.set(this);
         try {
@@ -222,7 +225,7 @@ public class ImportCallNode extends JavaScriptNode {
         return ModuleRequest.create(specifierString, attributes, phase);
     }
 
-    public final JSDynamicObject hostImportModuleDynamically(ScriptOrModule referencingScriptOrModule, ModuleRequest moduleRequest, PromiseCapabilityRecord promiseCapability) {
+    public final JSDynamicObject hostImportModuleDynamically(@Nullable ScriptOrModule referencingScriptOrModule, ModuleRequest moduleRequest, PromiseCapabilityRecord promiseCapability) {
         JSRealm realm = getRealm();
         if (context.hasImportModuleDynamicallyCallbackBeenSet()) {
             JSDynamicObject promise = context.hostImportModuleDynamically(realm, referencingScriptOrModule, moduleRequest);
@@ -347,13 +350,13 @@ public class ImportCallNode extends JavaScriptNode {
             @Child private PropertySetNode setCaptures = PropertySetNode.createSetHidden(LINK_AND_EVALUATE_KEY, context);
 
             @Child private PerformPromiseThenNode promiseThenNode = PerformPromiseThenNode.create();
-            @Child private JSFunctionCallNode callPromiseReject;
-            @Child private TryCatchNode.GetErrorObjectNode getErrorObjectNode;
+            @Child private @Nullable JSFunctionCallNode callPromiseReject;
+            @Child private TryCatchNode.@Nullable GetErrorObjectNode getErrorObjectNode;
 
             // import.defer only, lazily initialized.
-            @Child private JSFunctionCallNode callOnFulfilled;
-            @Child private NewPromiseCapabilityNode newPromiseCapabilityNode;
-            @Child private PerformPromiseAllNode performPromiseAllNode;
+            @Child private @Nullable JSFunctionCallNode callOnFulfilled;
+            @Child private @Nullable NewPromiseCapabilityNode newPromiseCapabilityNode;
+            @Child private @Nullable PerformPromiseAllNode performPromiseAllNode;
 
             protected LinkAndEvaluateRootNode(JavaScriptLanguage lang) {
                 super(lang);
@@ -471,6 +474,6 @@ public class ImportCallNode extends JavaScriptNode {
 
     @Override
     protected JavaScriptNode copyUninitialized(Set<Class<? extends Tag>> materializedTags) {
-        return ImportCallNode.create(context, phase, cloneUninitialized(argRefNode, materializedTags), cloneUninitialized(optionsRefNode, materializedTags), activeScriptOrModule);
+        return ImportCallNode.create(context, phase, cloneUninitializedOptional(argRefNode, materializedTags), cloneUninitializedOptional(optionsRefNode, materializedTags), activeScriptOrModule);
     }
 }

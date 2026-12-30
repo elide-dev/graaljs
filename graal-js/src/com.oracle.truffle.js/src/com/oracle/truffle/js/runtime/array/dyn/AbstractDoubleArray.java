@@ -47,6 +47,8 @@ import static com.oracle.truffle.js.runtime.builtins.JSAbstractArray.arrayGetArr
 import static com.oracle.truffle.js.runtime.builtins.JSAbstractArray.arrayGetArrayOffset;
 import static com.oracle.truffle.js.runtime.builtins.JSAbstractArray.arraySetArray;
 
+import org.jspecify.annotations.Nullable;
+
 import com.oracle.truffle.api.CompilerDirectives;
 import com.oracle.truffle.api.nodes.Node;
 import com.oracle.truffle.js.runtime.JSConfig;
@@ -118,14 +120,14 @@ public abstract class AbstractDoubleArray extends AbstractWritableArray {
         }
     }
 
-    public final void setInBounds(JSDynamicObject object, int index, double value, Node node, SetSupportedProfileAccess profile) {
+    public final void setInBounds(JSDynamicObject object, int index, double value, @Nullable Node node, SetSupportedProfileAccess profile) {
         getArray(object)[prepareInBounds(object, index, node, profile)] = value;
         if (JSConfig.TraceArrayWrites) {
             traceWriteValue("InBounds", index, value);
         }
     }
 
-    public final void setSupported(JSDynamicObject object, int index, double value, Node node, SetSupportedProfileAccess profile) {
+    public final void setSupported(JSDynamicObject object, int index, double value, @Nullable Node node, SetSupportedProfileAccess profile) {
         int preparedIndex = prepareSupported(object, index, node, profile);
         getArray(object)[preparedIndex] = value;
         if (JSConfig.TraceArrayWrites) {

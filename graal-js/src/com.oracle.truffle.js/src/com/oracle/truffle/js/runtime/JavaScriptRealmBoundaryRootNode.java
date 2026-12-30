@@ -40,6 +40,8 @@
  */
 package com.oracle.truffle.js.runtime;
 
+import org.jspecify.annotations.Nullable;
+
 import com.oracle.truffle.api.CompilerAsserts;
 import com.oracle.truffle.api.CompilerDirectives;
 import com.oracle.truffle.api.frame.FrameDescriptor;
@@ -55,7 +57,7 @@ import com.oracle.truffle.js.runtime.builtins.JSFunction;
  */
 public abstract class JavaScriptRealmBoundaryRootNode extends JavaScriptRootNode {
 
-    protected JavaScriptRealmBoundaryRootNode(JavaScriptLanguage lang, SourceSection sourceSection, FrameDescriptor frameDescriptor) {
+    protected JavaScriptRealmBoundaryRootNode(JavaScriptLanguage lang, @Nullable SourceSection sourceSection, @Nullable FrameDescriptor frameDescriptor) {
         super(lang, sourceSection, frameDescriptor);
     }
 
@@ -68,6 +70,7 @@ public abstract class JavaScriptRealmBoundaryRootNode extends JavaScriptRootNode
     }
 
     @Override
+    @SuppressWarnings("TruffleGenericCatch") // Only StackOverflowError is converted to a JS RangeError.
     public final Object execute(VirtualFrame frame) {
         final JSContext context = getLanguage().getJSContext();
         CompilerAsserts.partialEvaluationConstant(context);
@@ -88,6 +91,7 @@ public abstract class JavaScriptRealmBoundaryRootNode extends JavaScriptRootNode
         JSRealm prevRealm = null;
         JSRealm mainRealm = null;
         if (enterRealm) {
+            assert functionRealm != null;
             mainRealm = JSRealm.getMain(this);
             prevRealm = mainRealm.enterRealm(this, functionRealm);
         }
@@ -99,6 +103,7 @@ public abstract class JavaScriptRealmBoundaryRootNode extends JavaScriptRootNode
             throw Errors.createRangeErrorStackOverflow(ex, this);
         } finally {
             if (enterRealm) {
+                assert mainRealm != null && prevRealm != null;
                 mainRealm.leaveRealm(this, prevRealm);
             }
         }

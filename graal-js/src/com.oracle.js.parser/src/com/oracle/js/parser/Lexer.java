@@ -72,6 +72,8 @@ import java.math.BigInteger;
 import java.util.HashMap;
 import java.util.Map;
 
+import org.jspecify.annotations.Nullable;
+
 import com.oracle.truffle.api.strings.TruffleString;
 
 /**
@@ -140,8 +142,8 @@ public final class Lexer extends Scanner implements StringPool {
     private final Map<String, TruffleString> internedStrings;
 
     // Avoid creating and hashing a substring for each repeated identifier in this source.
-    private final String[] identifierNames;
-    private final TruffleString[] identifierValues;
+    private final String @Nullable [] identifierNames;
+    private final TruffleString @Nullable [] identifierValues;
     private int recentSlot;
 
     private static final int JAVASCRIPT_WHITESPACE_HIGH_START = '\u1680'; // Ogham space mark
@@ -663,7 +665,7 @@ public final class Lexer extends Scanner implements StringPool {
      * @param lir LineInfoReceiver that receives line info for multi-line string literals.
      * @return True if a literal beginning with startToken was found and scanned.
      */
-    protected boolean scanLiteral(final long token, final TokenType startTokenType, final LineInfoReceiver lir) {
+    protected boolean scanLiteral(final long token, final TokenType startTokenType, final @Nullable LineInfoReceiver lir) {
         // Check if it can be a literal.
         if (!canStartLiteral(startTokenType)) {
             return false;
@@ -939,7 +941,7 @@ public final class Lexer extends Scanner implements StringPool {
      * @param convertUnicode convert Unicode symbols in the Ident string.
      * @return Ident string or null if an error.
      */
-    private TruffleString valueOfIdent(final int start, final int length, final boolean convertUnicode) {
+    private @Nullable TruffleString valueOfIdent(final int start, final int length, final boolean convertUnicode) {
         if (!convertUnicode || length == 0) {
             return stringIntern(source.getString(start, length));
         }
@@ -948,6 +950,7 @@ public final class Lexer extends Scanner implements StringPool {
             return decodeIdent(source.getString(start, length), start, length);
         }
 
+        assert identifierValues != null;
         // Check the entire raw spelling before allocating either representation.
         int hash = length * 31 + 7 * content.charAt(start) + content.charAt(start + length - 1);
         int slot = hash & (identifierNames.length - 1);
@@ -970,6 +973,7 @@ public final class Lexer extends Scanner implements StringPool {
     // A Unicode escape always takes more UTF-16 code units than the decoded character.
     String spelling(TruffleString value) {
         if (identifierValues != null && identifierValues[recentSlot] == value) {
+            assert identifierNames != null;
             String raw = identifierNames[recentSlot];
             if (raw.length() == (value.byteLength(TruffleString.Encoding.UTF_16) >> 1)) {
                 return raw;
@@ -978,7 +982,7 @@ public final class Lexer extends Scanner implements StringPool {
         return value.toJavaStringUncached();
     }
 
-    private TruffleString decodeIdent(final String name, final int start, final int length) {
+    private @Nullable TruffleString decodeIdent(final String name, final int start, final int length) {
         if (name.indexOf('\\') < 0) {
             return stringIntern(name);
         }
@@ -1716,7 +1720,7 @@ public final class Lexer extends Scanner implements StringPool {
      *
      * @return true if is a here string.
      */
-    private boolean scanHereString(final LineInfoReceiver lir, final State oldState) {
+    private boolean scanHereString(final @Nullable LineInfoReceiver lir, final State oldState) {
         assert ch0 == '<' && ch1 == '<';
         if (scripting) {
             // Record beginning of here string.
@@ -1792,6 +1796,7 @@ public final class Lexer extends Scanner implements StringPool {
             }
 
             // notify last line information
+            assert lir != null;
             lir.lineInfo(lastLine, lastLinePosition);
 
             // Record end of string.
@@ -1941,7 +1946,7 @@ public final class Lexer extends Scanner implements StringPool {
      * @param token Token descriptor.
      * @return JavaScript value.
      */
-    Object getValueOf(final long token, final boolean strict) {
+    @Nullable Object getValueOf(final long token, final boolean strict) {
         return getValueOf(token, strict, true);
     }
 
@@ -1952,7 +1957,7 @@ public final class Lexer extends Scanner implements StringPool {
      * @param convertUnicode Perform Unicode conversion.
      * @return JavaScript value.
      */
-    Object getValueOf(final long token, final boolean strict, final boolean convertUnicode) {
+    @Nullable Object getValueOf(final long token, final boolean strict, final boolean convertUnicode) {
         final int start = Token.descPosition(token);
         final int len = Token.descLength(token);
 
@@ -2018,7 +2023,7 @@ public final class Lexer extends Scanner implements StringPool {
      * @return Template Value if the value is string, returns {@code null} otherwise (i.e. if the
      *         value is undefined).
      */
-    TruffleString valueOfTaggedTemplateString(final long token) {
+    @Nullable TruffleString valueOfTaggedTemplateString(final long token) {
         final int savePosition = position;
 
         try {

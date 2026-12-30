@@ -73,7 +73,7 @@ public abstract class JSNotNode extends JSUnaryNode {
         if (JSConfig.UseSuperOperations && operand instanceof JSNotNode) {
             // optimize "!!operand", but retain conversion to boolean if operand != boolean
             JSNotNode childNode = (JSNotNode) operand;
-            JavaScriptNode childOperand = childNode.getOperand();
+            JavaScriptNode childOperand = childNode.getRequiredOperand();
             if (!childOperand.hasSourceSection() && childNode.hasSourceSection()) {
                 // Expressions like `(x !== y)` are represented as `!(x === y)`, so the source
                 // section and expression tag is on the `!` node. When eliminating `!!`,
@@ -85,12 +85,12 @@ public abstract class JSNotNode extends JSUnaryNode {
             } else {
                 return JSToBooleanUnaryNode.create(childOperand);
             }
-        } else if (JSConfig.UseSuperOperations && operand instanceof JSConstantBooleanNode) {
-            boolean value = (boolean) operand.execute(null);
+        } else if (JSConfig.UseSuperOperations && operand instanceof JSConstantBooleanNode constant) {
+            boolean value = (boolean) constant.getValue();
             return JSConstantNode.createBoolean(!value);
-        } else if (JSConfig.UseSuperOperations && operand instanceof JSConstantIntegerNode) {
+        } else if (JSConfig.UseSuperOperations && operand instanceof JSConstantIntegerNode constant) {
             // used by minifiers, "!0" is shorter than "true"
-            int value = (int) operand.execute(null);
+            int value = (int) constant.getValue();
             return JSConstantNode.createBoolean(value == 0); // negating it
         }
         return JSNotNodeGen.create(operand);
@@ -114,8 +114,9 @@ public abstract class JSNotNode extends JSUnaryNode {
 
     @Override
     public InstrumentableNode materializeInstrumentableNodes(Set<Class<? extends Tag>> materializedTags) {
-        if (!getOperand().hasSourceSection()) {
-            transferSourceSectionAndTags(this, getOperand());
+        JavaScriptNode operand = getOperand();
+        if (operand != null && !operand.hasSourceSection()) {
+            transferSourceSectionAndTags(this, operand);
         }
         return this;
     }
@@ -144,6 +145,6 @@ public abstract class JSNotNode extends JSUnaryNode {
 
     @Override
     protected JavaScriptNode copyUninitialized(Set<Class<? extends Tag>> materializedTags) {
-        return JSNotNodeGen.create(cloneUninitialized(getOperand(), materializedTags));
+        return JSNotNodeGen.create(cloneUninitializedOptional(getOperand(), materializedTags));
     }
 }

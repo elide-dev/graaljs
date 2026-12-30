@@ -43,6 +43,8 @@ package com.oracle.truffle.js.nodes.function;
 import java.lang.reflect.Modifier;
 import java.util.Set;
 
+import org.jspecify.annotations.Nullable;
+
 import com.oracle.truffle.api.CompilerDirectives.TruffleBoundary;
 import com.oracle.truffle.api.TruffleLanguage;
 import com.oracle.truffle.api.dsl.Bind;
@@ -131,6 +133,7 @@ public abstract class JSNewNode extends JavaScriptNode {
         return this;
     }
 
+    @TruffleBoundary
     private boolean materializationNeeded(Set<Class<? extends Tag>> materializedTags) {
         if (materializedTags.contains(ObjectAllocationTag.class)) {
             return (!getTarget().hasSourceSection() && !JSNodeUtil.isInputGeneratingNode(getTarget()));
@@ -174,7 +177,7 @@ public abstract class JSNewNode extends JavaScriptNode {
         super.executeVoid(frame);
     }
 
-    protected abstract Object executeWithTarget(VirtualFrame frame, Object target, int stateSlot, ArgumentsState state);
+    protected abstract Object executeWithTarget(VirtualFrame frame, Object target, int stateSlot, @Nullable ArgumentsState state);
 
     @Specialization(guards = "isJSFunction(target)")
     public Object doNewReturnThis(VirtualFrame frame, JSDynamicObject target, int stateSlot, ArgumentsState state,
@@ -208,7 +211,8 @@ public abstract class JSNewNode extends JavaScriptNode {
         throw Errors.createTypeErrorClassNotFound(target.getPackageName());
     }
 
-    @SuppressWarnings("truffle-static-method")
+    // Class.getModifiers and Class.isArray are compiler intrinsics.
+    @SuppressWarnings({"truffle-static-method", "TruffleMissingBoundary"})
     @Specialization(guards = {"isForeignObject(target)"})
     public Object doNewForeignObject(VirtualFrame frame, Object target, int stateSlot, ArgumentsState state,
                     @Bind Node node,
@@ -309,6 +313,7 @@ public abstract class JSNewNode extends JavaScriptNode {
             if (stateSlot == NO_STATE_SLOT) {
                 return super.evaluateArguments(frame, target, offset, stateSlot, state);
             }
+            assert arguments.getSpreadArgumentNodes() != null;
             return JSFunctionArgumentsNode.resumeSpreadArguments(frame, arguments.getSpreadArgumentNodes(), target, JSFunction.CONSTRUCT, offset, this, stateSlot, state);
         }
     }

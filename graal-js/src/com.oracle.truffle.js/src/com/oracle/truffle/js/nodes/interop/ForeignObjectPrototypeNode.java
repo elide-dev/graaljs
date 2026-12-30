@@ -40,6 +40,8 @@
  */
 package com.oracle.truffle.js.nodes.interop;
 
+import org.jspecify.annotations.Nullable;
+
 import com.oracle.truffle.api.dsl.GenerateUncached;
 import com.oracle.truffle.api.dsl.ImportStatic;
 import com.oracle.truffle.api.dsl.NeverDefault;
@@ -106,7 +108,7 @@ public abstract class ForeignObjectPrototypeNode extends JavaScriptBaseNode {
      * Returns the prototype registered with {@link JSRealm#registerForeignPrototype} for the
      * meta-object of {@code truffleObject}, or {@code null} if none.
      */
-    public static JSDynamicObject getRegisteredPrototype(Object truffleObject, InteropLibrary interop, JSRealm realm) {
+    public static @Nullable JSDynamicObject getRegisteredPrototype(Object truffleObject, InteropLibrary interop, JSRealm realm) {
         if (realm.hasRegisteredForeignPrototypes() && interop.hasMetaObject(truffleObject)) {
             try {
                 return realm.getRegisteredForeignPrototype(interop.getMetaObject(truffleObject));
@@ -122,6 +124,8 @@ public abstract class ForeignObjectPrototypeNode extends JavaScriptBaseNode {
         return ForeignObjectPrototypeNodeGen.create();
     }
 
+    // Factory for explicit uncached use by callers without an AST.
+    @SuppressWarnings("TruffleUncachedOnFastPath")
     public static ForeignObjectPrototypeNode getUncached() {
         return ForeignObjectPrototypeNodeGen.getUncached();
     }

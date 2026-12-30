@@ -43,6 +43,8 @@ package com.oracle.truffle.js.builtins;
 import java.util.List;
 import java.util.Map;
 
+import org.jspecify.annotations.Nullable;
+
 import com.oracle.truffle.api.CompilerDirectives.TruffleBoundary;
 import com.oracle.truffle.api.dsl.Cached;
 import com.oracle.truffle.api.dsl.Specialization;
@@ -93,7 +95,7 @@ public class MapFunctionBuiltins extends JSBuiltinsContainer.SwitchEnum<MapFunct
     }
 
     @Override
-    protected Object createNode(JSContext context, JSBuiltin builtin, boolean construct, boolean newTarget, MapFunction builtinEnum) {
+    protected @Nullable Object createNode(JSContext context, JSBuiltin builtin, boolean construct, boolean newTarget, MapFunction builtinEnum) {
         switch (builtinEnum) {
             case groupBy:
                 return MapGroupByNodeGen.create(context, builtin, args().fixedArgs(2).createArgumentNodes(context));

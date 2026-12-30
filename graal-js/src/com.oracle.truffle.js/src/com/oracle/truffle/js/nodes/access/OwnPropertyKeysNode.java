@@ -125,6 +125,8 @@ public abstract class OwnPropertyKeysNode extends JavaScriptBaseNode {
         return OwnPropertyKeysNodeGen.create();
     }
 
+    // Factory for explicit uncached use by callers without an AST.
+    @SuppressWarnings("TruffleUncachedOnFastPath")
     @NeverDefault
     public static OwnPropertyKeysNode getUncached() {
         return OwnPropertyKeysNodeGen.getUncached();

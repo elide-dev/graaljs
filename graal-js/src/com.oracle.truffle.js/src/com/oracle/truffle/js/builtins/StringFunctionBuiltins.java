@@ -43,8 +43,11 @@ package com.oracle.truffle.js.builtins;
 import java.util.Arrays;
 import java.util.Map;
 
+import org.jspecify.annotations.Nullable;
+
 import com.oracle.truffle.api.CompilerDirectives;
 import com.oracle.truffle.api.CompilerDirectives.TruffleBoundary;
+import com.oracle.truffle.api.TruffleSafepoint;
 import com.oracle.truffle.api.dsl.Bind;
 import com.oracle.truffle.api.dsl.Cached;
 import com.oracle.truffle.api.dsl.Cached.Shared;
@@ -145,7 +148,7 @@ public final class StringFunctionBuiltins extends JSBuiltinsContainer.SwitchEnum
     }
 
     @Override
-    protected Object createNode(JSContext context, JSBuiltin builtin, boolean construct, boolean newTarget, StringFunction builtinEnum) {
+    protected @Nullable Object createNode(JSContext context, JSBuiltin builtin, boolean construct, boolean newTarget, StringFunction builtinEnum) {
         switch (builtinEnum) {
             case fromCharCode:
                 return JSFromCharCodeNodeGen.create(context, builtin, args().createArgumentNodes(context));
@@ -170,7 +173,8 @@ public final class StringFunctionBuiltins extends JSBuiltinsContainer.SwitchEnum
                         @Cached InlinedConditionProfile surrogatePair,
                         @Cached JSToUInt16Node toUint16,
                         @Cached TruffleString.FromCodePointNode fromCodePointNode,
-                        @Cached TruffleString.FromCharArrayUTF16Node fromCharArrayNode) {
+                        @Cached TruffleString.FromCharArrayUTF16Node fromCharArrayNode,
+                        @Bind Node profileTarget) {
             Object[] args = frame.getArguments();
             int length = JSArguments.getUserArgumentCount(args);
             if (length == 0) {
@@ -181,7 +185,7 @@ public final class StringFunctionBuiltins extends JSBuiltinsContainer.SwitchEnum
                 char first = toUint16.executeChar(JSArguments.getUserArgument(args, 0));
                 char second = toUint16.executeChar(JSArguments.getUserArgument(args, 1));
                 // A complete surrogate pair needs neither a temporary array nor a UTF-16 scan.
-                if (surrogatePair.profile(this, Character.isSurrogatePair(first, second))) {
+                if (surrogatePair.profile(profileTarget, Character.isSurrogatePair(first, second))) {
                     return Strings.fromCodePoint(fromCodePointNode, Character.toCodePoint(first, second));
                 }
                 return Strings.fromCharArray(fromCharArrayNode, new char[]{first, second});
@@ -264,13 +268,14 @@ public final class StringFunctionBuiltins extends JSBuiltinsContainer.SwitchEnum
 
         @Specialization
         protected Object raw(Object template, Object[] substitutions,
-                        @Cached InlinedConditionProfile emptyProf) {
+                        @Cached InlinedConditionProfile emptyProf,
+                        @Bind Node profileTarget) {
             int numberOfSubstitutions = substitutions.length;
             Object cooked = templateToObjectNode.execute(template);
             Object raw = rawToObjectNode.execute(getRawNode.getValue(cooked));
 
             long literalSegments = getRawLengthNode.executeLong(raw);
-            if (emptyProf.profile(this, literalSegments <= 0)) {
+            if (emptyProf.profile(profileTarget, literalSegments <= 0)) {
                 return Strings.EMPTY_STRING;
             }
 
@@ -698,6 +703,7 @@ public final class StringFunctionBuiltins extends JSBuiltinsContainer.SwitchEnum
                         InlinedBranchProfile errorBranch) {
             var partialResult = Strings.builderCreate();
             while (iterator.hasNext()) {
+                TruffleSafepoint.poll(this);
                 int ch = iteratorNextNode.execute(iterator, TruffleString.Encoding.UTF_16);
                 if (ch == '\\') {
                     if (!iterator.hasNext()) {
@@ -820,6 +826,7 @@ public final class StringFunctionBuiltins extends JSBuiltinsContainer.SwitchEnum
             int value = 0;
             boolean firstIteration = true;
             while (iterator.hasNext()) {
+                TruffleSafepoint.poll(this);
                 ch = iteratorNextNode.execute(iterator, TruffleString.Encoding.UTF_16);
                 if (ch == '}') {
                     if (!firstIteration) {

@@ -45,6 +45,8 @@ import static com.oracle.truffle.js.runtime.builtins.JSAbstractArray.arrayGetArr
 
 import java.util.List;
 
+import org.jspecify.annotations.Nullable;
+
 import com.oracle.truffle.api.nodes.Node;
 import com.oracle.truffle.js.builtins.helper.ListGetNode;
 import com.oracle.truffle.js.runtime.Boundaries;
@@ -90,7 +92,7 @@ public class LazyArray extends AbstractConstantLazyArray {
     }
 
     @Override
-    public AbstractWritableArray createWriteableObject(JSDynamicObject object, long index, Object value, Node node, CreateWritableProfileAccess profile) {
+    public AbstractWritableArray createWriteableObject(JSDynamicObject object, long index, @Nullable Object value, @Nullable Node node, CreateWritableProfileAccess profile) {
         // enumerate the whole array
         int len = lengthInt(object);
         Object[] array = new Object[len];

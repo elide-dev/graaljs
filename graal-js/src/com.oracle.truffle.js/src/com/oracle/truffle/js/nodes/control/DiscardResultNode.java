@@ -72,17 +72,17 @@ public class DiscardResultNode extends JSUnaryNode {
 
     @Override
     protected JavaScriptNode copyUninitialized(Set<Class<? extends Tag>> materializedTags) {
-        return new DiscardResultNode(cloneUninitialized(getOperand(), materializedTags));
+        return new DiscardResultNode(cloneUninitialized(getRequiredOperand(), materializedTags));
     }
 
     @Override
     public Object execute(VirtualFrame frame) {
-        operandNode.execute(frame);
+        getRequiredOperand().execute(frame);
         return Undefined.instance;
     }
 
     @Override
     public void executeVoid(VirtualFrame frame) {
-        operandNode.executeVoid(frame);
+        getRequiredOperand().executeVoid(frame);
     }
 }

@@ -64,12 +64,14 @@ import javax.lang.model.type.TypeKind;
 import javax.lang.model.type.TypeMirror;
 import javax.tools.JavaFileObject;
 
+import org.jspecify.annotations.Nullable;
+
 import com.oracle.truffle.api.dsl.GeneratedBy;
 import com.oracle.truffle.js.annotations.GenerateDecoder;
 import com.oracle.truffle.js.codec.NodeDecoder;
 
 public class GenerateDecoderProcessor extends AbstractFactoryProcessor {
-    private TypeMirror objectTypeMirror;
+    private @Nullable TypeMirror objectTypeMirror;
 
     @Override
     public Set<String> getSupportedAnnotationTypes() {

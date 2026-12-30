@@ -277,7 +277,10 @@ public final class JavaScriptLanguage extends TruffleLanguage<JSRealm> {
                 }
                 if (functionData != null && (functionData.getRootNode() != null || functionData.hasLazyInit()) && seen.add(functionData)) {
                     functionData.getCallTarget();
-                    roots.add(functionData.getRootNode());
+                    RootNode functionRoot = functionData.getRootNode();
+                    if (functionRoot != null) {
+                        roots.add(functionRoot);
+                    }
                 }
                 return true;
             });

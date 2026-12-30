@@ -41,6 +41,8 @@
 
 package com.oracle.js.parser.ir;
 
+import java.util.Objects;
+
 import com.oracle.js.parser.ir.visitor.NodeVisitor;
 import com.oracle.js.parser.ir.visitor.TranslatorNodeVisitor;
 
@@ -81,6 +83,11 @@ public final class WhileNode extends LoopNode {
     }
 
     @Override
+    public JoinPredecessorExpression getTest() {
+        return Objects.requireNonNull(test);
+    }
+
+    @Override
     public boolean hasGoto() {
         return test == null;
     }
@@ -92,10 +99,10 @@ public final class WhileNode extends LoopNode {
             if (isDoWhile()) {
                 return visitor.leaveWhileNode(
                         setBody(lc, (Block) body.accept(visitor)).
-                        setTest(lc, (JoinPredecessorExpression) test.accept(visitor)));
+                        setTest(lc, (JoinPredecessorExpression) getTest().accept(visitor)));
             }
             return visitor.leaveWhileNode(
-                    setTest(lc, (JoinPredecessorExpression) test.accept(visitor)).
+                    setTest(lc, (JoinPredecessorExpression) getTest().accept(visitor)).
                     setBody(lc, (Block) body.accept(visitor)));
             //@formatter:on
         }
@@ -125,7 +132,7 @@ public final class WhileNode extends LoopNode {
         if (this.body == body) {
             return this;
         }
-        return Node.replaceInLexicalContext(lc, this, new WhileNode(this, test, body, controlFlowEscapes));
+        return Node.replaceInLexicalContext(lc, this, new WhileNode(this, getTest(), body, controlFlowEscapes));
     }
 
     @Override
@@ -133,7 +140,7 @@ public final class WhileNode extends LoopNode {
         if (this.controlFlowEscapes == controlFlowEscapes) {
             return this;
         }
-        return Node.replaceInLexicalContext(lc, this, new WhileNode(this, test, body, controlFlowEscapes));
+        return Node.replaceInLexicalContext(lc, this, new WhileNode(this, getTest(), body, controlFlowEscapes));
     }
 
     /**
@@ -148,7 +155,7 @@ public final class WhileNode extends LoopNode {
     @Override
     public void toString(final StringBuilder sb, final boolean printType) {
         sb.append("while (");
-        test.toString(sb, printType);
+        getTest().toString(sb, printType);
         sb.append(')');
     }
 

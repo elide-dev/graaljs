@@ -43,6 +43,9 @@ package com.oracle.truffle.js.nodes.binary;
 import java.util.Objects;
 import java.util.Set;
 
+import org.jspecify.annotations.Nullable;
+
+import com.oracle.truffle.api.CompilerDirectives.TruffleBoundary;
 import com.oracle.truffle.api.HostCompilerDirectives.InliningCutoff;
 import com.oracle.truffle.api.dsl.Cached;
 import com.oracle.truffle.api.dsl.Specialization;
@@ -98,12 +101,13 @@ public abstract class JSRightShiftConstantNode extends JSUnaryNode {
         }
     }
 
+    @TruffleBoundary
     @Override
     public InstrumentableNode materializeInstrumentableNodes(Set<Class<? extends Tag>> materializedTags) {
         if (materializedTags.contains(BinaryOperationTag.class)) {
             // need to call the generated factory directly to avoid constant optimizations
             JSConstantNode constantNode = JSConstantNode.createInt(shiftValue);
-            JavaScriptNode node = JSRightShiftNodeGen.create(cloneUninitialized(getOperand(), materializedTags), constantNode);
+            JavaScriptNode node = JSRightShiftNodeGen.create(cloneUninitializedOptional(getOperand(), materializedTags), constantNode);
             transferSourceSectionAddExpressionTag(this, constantNode);
             transferSourceSectionAndTags(this, node);
             return node;
@@ -159,12 +163,13 @@ public abstract class JSRightShiftConstantNode extends JSUnaryNode {
     }
 
     @Override
-    protected JavaScriptNode copyUninitialized(Set<Class<? extends Tag>> materializedTags) {
-        return JSRightShiftConstantNodeGen.create(cloneUninitialized(getOperand(), materializedTags), shiftValue);
+    protected JavaScriptNode copyUninitialized(@Nullable Set<Class<? extends Tag>> materializedTags) {
+        return JSRightShiftConstantNodeGen.create(cloneUninitializedOptional(getOperand(), materializedTags), shiftValue);
     }
 
+    @TruffleBoundary
     @Override
-    public String expressionToString() {
+    public @Nullable String expressionToString() {
         if (getOperand() != null) {
             return "(" + Objects.toString(getOperand().expressionToString(), INTERMEDIATE_VALUE) + " >> " + shiftValue + ")";
         }

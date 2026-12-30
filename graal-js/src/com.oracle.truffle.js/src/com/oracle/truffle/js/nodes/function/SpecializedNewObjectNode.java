@@ -40,6 +40,8 @@
  */
 package com.oracle.truffle.js.nodes.function;
 
+import org.jspecify.annotations.Nullable;
+
 import com.oracle.truffle.api.CompilerAsserts;
 import com.oracle.truffle.api.CompilerDirectives.TruffleBoundary;
 import com.oracle.truffle.api.dsl.Cached;
@@ -76,7 +78,7 @@ public abstract class SpecializedNewObjectNode extends JavaScriptBaseNode {
     protected final boolean isConstructor;
     protected final boolean isGenerator;
     protected final boolean isAsyncGenerator;
-    @Child private JSTargetableNode getPrototypeNode;
+    @Child private @Nullable JSTargetableNode getPrototypeNode;
     protected final JSNonProxy instanceLayout;
 
     public SpecializedNewObjectNode(JSContext context, boolean isBuiltin, boolean isConstructor, boolean isGenerator, boolean isAsyncGenerator, JSNonProxy instanceLayout) {
@@ -113,7 +115,7 @@ public abstract class SpecializedNewObjectNode extends JavaScriptBaseNode {
     }
 
     @TruffleBoundary
-    JSObjectFactory makeBoundObjectFactory(Object prototype) {
+    @Nullable JSObjectFactory makeBoundObjectFactory(Object prototype) {
         if (prototype instanceof JSObject jsproto) {
             return JSObjectFactory.createBound(context, jsproto, JSObjectUtil.getProtoChildShape(jsproto, instanceLayout, context));
         }

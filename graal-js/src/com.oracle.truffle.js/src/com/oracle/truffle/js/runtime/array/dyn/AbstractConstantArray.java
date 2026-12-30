@@ -40,6 +40,8 @@
  */
 package com.oracle.truffle.js.runtime.array.dyn;
 
+import org.jspecify.annotations.Nullable;
+
 import com.oracle.truffle.api.nodes.Node;
 import com.oracle.truffle.js.runtime.JSRuntime;
 import com.oracle.truffle.js.runtime.array.DynamicArray;
@@ -116,13 +118,13 @@ public abstract class AbstractConstantArray extends DynamicArray {
         return firstElementIndex(object) <= index && index <= lastElementIndex(object);
     }
 
-    public abstract AbstractWritableArray createWriteableDouble(JSDynamicObject object, long index, double value, Node node, CreateWritableProfileAccess profile);
+    public abstract AbstractWritableArray createWriteableDouble(JSDynamicObject object, long index, double value, @Nullable Node node, CreateWritableProfileAccess profile);
 
-    public abstract AbstractWritableArray createWriteableInt(JSDynamicObject object, long index, int value, Node node, CreateWritableProfileAccess profile);
+    public abstract AbstractWritableArray createWriteableInt(JSDynamicObject object, long index, int value, @Nullable Node node, CreateWritableProfileAccess profile);
 
-    public abstract AbstractWritableArray createWriteableObject(JSDynamicObject object, long index, Object value, Node node, CreateWritableProfileAccess profile);
+    public abstract AbstractWritableArray createWriteableObject(JSDynamicObject object, long index, @Nullable Object value, @Nullable Node node, CreateWritableProfileAccess profile);
 
-    public abstract AbstractWritableArray createWriteableJSObject(JSDynamicObject object, long index, JSDynamicObject value, Node node, CreateWritableProfileAccess profile);
+    public abstract AbstractWritableArray createWriteableJSObject(JSDynamicObject object, long index, JSDynamicObject value, @Nullable Node node, CreateWritableProfileAccess profile);
 
     @Override
     public boolean hasHoles(JSDynamicObject object) {

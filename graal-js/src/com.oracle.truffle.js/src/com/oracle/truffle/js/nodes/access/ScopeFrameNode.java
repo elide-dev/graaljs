@@ -40,6 +40,9 @@
  */
 package com.oracle.truffle.js.nodes.access;
 
+import org.jspecify.annotations.Nullable;
+
+import com.oracle.truffle.api.CompilerAsserts;
 import com.oracle.truffle.api.frame.Frame;
 import com.oracle.truffle.api.frame.FrameDescriptor;
 import com.oracle.truffle.api.frame.MaterializedFrame;
@@ -65,7 +68,7 @@ public abstract class ScopeFrameNode extends JavaScriptBaseNode {
         return create(frameLevel, 0, null);
     }
 
-    public static ScopeFrameNode create(int frameLevel, int scopeLevel, JSFrameSlot blockScopeSlot) {
+    public static ScopeFrameNode create(int frameLevel, int scopeLevel, @Nullable JSFrameSlot blockScopeSlot) {
         if (frameLevel == 0) {
             if (scopeLevel == 0) {
                 if (blockScopeSlot != null) {
@@ -83,19 +86,22 @@ public abstract class ScopeFrameNode extends JavaScriptBaseNode {
         return new EnclosingFunctionScopeFrameNode(frameLevel, scopeLevel);
     }
 
-    public static boolean isBlockScopeFrame(Frame frame) {
+    public static boolean isBlockScopeFrame(@Nullable Frame frame) {
+        if (frame == null) {
+            return false;
+        }
         FrameDescriptor desc = frame.getFrameDescriptor();
         return desc.getNumberOfSlots() > PARENT_SCOPE_SLOT_INDEX && PARENT_SCOPE_IDENTIFIER.equals(desc.getSlotName(PARENT_SCOPE_SLOT_INDEX));
     }
 
-    public static Frame getBlockScopeParentFrame(Frame frame) {
-        if (isBlockScopeFrame(frame)) {
+    public static @Nullable Frame getBlockScopeParentFrame(@Nullable Frame frame) {
+        if (frame != null && isBlockScopeFrame(frame)) {
             return (Frame) frame.getObject(PARENT_SCOPE_SLOT_INDEX);
         }
         return null;
     }
 
-    public static Frame getNonBlockScopeParentFrame(Frame frame) {
+    public static @Nullable Frame getNonBlockScopeParentFrame(Frame frame) {
         Frame parent = frame;
         while (isBlockScopeFrame(parent)) {
             parent = getBlockScopeParentFrame(parent);
@@ -112,6 +118,8 @@ public abstract class ScopeFrameNode extends JavaScriptBaseNode {
 
     private static final class CurrentFrameNode extends ScopeFrameNode {
 
+        // Stateless non-adoptable singleton shared across contexts.
+        @SuppressWarnings("TruffleStaticContextState")
         private static final ScopeFrameNode INSTANCE = new CurrentFrameNode();
 
         private CurrentFrameNode() {
@@ -209,6 +217,7 @@ public abstract class ScopeFrameNode extends JavaScriptBaseNode {
             MaterializedFrame retFrame = JSFrameUtil.castMaterializedFrame(JSArguments.getEnclosingFrame(frame.getArguments()));
             int level = frameLevel;
             if (level > 1) {
+                CompilerAsserts.partialEvaluationConstant(level);
                 for (int i = 1; i < level; i++) {
                     retFrame = JSFrameUtil.castMaterializedFrame(JSArguments.getEnclosingFrame(retFrame.getArguments()));
                 }

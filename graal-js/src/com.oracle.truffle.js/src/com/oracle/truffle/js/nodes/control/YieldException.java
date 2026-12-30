@@ -40,6 +40,8 @@
  */
 package com.oracle.truffle.js.nodes.control;
 
+import org.jspecify.annotations.Nullable;
+
 import com.oracle.truffle.api.nodes.ControlFlowException;
 
 @SuppressWarnings("serial")
@@ -48,13 +50,13 @@ public final class YieldException extends ControlFlowException {
     public static final YieldException YIELD_NULL = new YieldException(null);
     public static final YieldException AWAIT_NULL = new YieldException(null);
 
-    private final Object result;
+    private final @Nullable Object result;
 
-    public YieldException(Object result) {
+    public YieldException(@Nullable Object result) {
         this.result = result;
     }
 
-    public Object getResult() {
+    public @Nullable Object getResult() {
         return result;
     }
 

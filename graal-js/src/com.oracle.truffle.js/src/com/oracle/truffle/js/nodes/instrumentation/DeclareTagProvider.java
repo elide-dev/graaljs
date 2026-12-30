@@ -138,7 +138,7 @@ public final class DeclareTagProvider {
 
         @Override
         protected JavaScriptNode copyUninitialized(Set<Class<? extends Tag>> materializedTags) {
-            return new MaterializedFrameBlockScopeNode(cloneUninitialized(block, materializedTags),
+            return new MaterializedFrameBlockScopeNode(cloneUninitialized(getBlock(), materializedTags),
                             blockScopeSlot, frameDescriptor, parentSlot, functionBlock, captureFunctionFrame, generatorFunctionBlock, hasParentBlock, start, end,
                             cloneUninitialized(declarations, materializedTags));
         }

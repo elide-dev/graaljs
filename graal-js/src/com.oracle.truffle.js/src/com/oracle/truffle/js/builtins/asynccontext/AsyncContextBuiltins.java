@@ -40,6 +40,8 @@
  */
 package com.oracle.truffle.js.builtins.asynccontext;
 
+import org.jspecify.annotations.Nullable;
+
 import com.oracle.truffle.api.dsl.Cached;
 import com.oracle.truffle.api.dsl.ImportStatic;
 import com.oracle.truffle.api.dsl.Specialization;
@@ -104,7 +106,7 @@ public final class AsyncContextBuiltins extends JSBuiltinsContainer.SwitchEnum<A
     }
 
     @Override
-    protected Object createNode(JSContext context, JSBuiltin builtin, boolean construct, boolean newTarget, AsyncContext builtinEnum) {
+    protected @Nullable Object createNode(JSContext context, JSBuiltin builtin, boolean construct, boolean newTarget, AsyncContext builtinEnum) {
         switch (builtinEnum) {
             case Snapshot:
                 if (construct) {

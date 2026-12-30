@@ -41,6 +41,8 @@
 
 package com.oracle.js.parser.ir;
 
+import org.jspecify.annotations.Nullable;
+
 import com.oracle.js.parser.ir.visitor.NodeVisitor;
 import com.oracle.js.parser.ir.visitor.TranslatorNodeVisitor;
 import com.oracle.truffle.api.strings.TruffleString;
@@ -90,7 +92,7 @@ public final class IdentNode extends Expression implements PropertyKey, Function
 
     private final int flags;
 
-    private Symbol symbol;
+    private @Nullable Symbol symbol;
 
     /**
      * Constructor
@@ -176,7 +178,7 @@ public final class IdentNode extends Expression implements PropertyKey, Function
      *
      * @return the symbol
      */
-    public Symbol getSymbol() {
+    public @Nullable Symbol getSymbol() {
         return symbol;
     }
 

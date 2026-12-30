@@ -42,6 +42,7 @@ package com.oracle.truffle.js.nodes.access;
 
 import java.util.Set;
 
+import com.oracle.truffle.api.CompilerDirectives.TruffleBoundary;
 import com.oracle.truffle.api.dsl.Bind;
 import com.oracle.truffle.api.dsl.Cached;
 import com.oracle.truffle.api.dsl.Executed;
@@ -300,6 +301,7 @@ abstract class LocalVarPostfixIncNode extends LocalVarIncNode {
         super(op, slot, identifier, hasTemporalDeadZone, scopeFrameNode);
     }
 
+    @TruffleBoundary
     @Override
     public InstrumentableNode materializeInstrumentableNodes(Set<Class<? extends Tag>> materializedTags) {
         if (materializedTags.contains(ReadVariableTag.class) ||
@@ -448,6 +450,7 @@ abstract class LocalVarPrefixIncNode extends LocalVarIncNode {
         super(op, slot, identifier, hasTemporalDeadZone, scopeFrameNode);
     }
 
+    @TruffleBoundary
     @Override
     public InstrumentableNode materializeInstrumentableNodes(Set<Class<? extends Tag>> materializedTags) {
         if (materializedTags.contains(ReadVariableTag.class) ||

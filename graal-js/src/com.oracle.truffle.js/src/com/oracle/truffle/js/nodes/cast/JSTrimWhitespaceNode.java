@@ -40,6 +40,7 @@
  */
 package com.oracle.truffle.js.nodes.cast;
 
+import com.oracle.truffle.api.dsl.Bind;
 import com.oracle.truffle.api.dsl.Cached;
 import com.oracle.truffle.api.dsl.Cached.Shared;
 import com.oracle.truffle.api.dsl.GenerateUncached;
@@ -93,19 +94,20 @@ public abstract class JSTrimWhitespaceNode extends JavaScriptBaseNode {
                     @Cached TruffleString.SubstringByteIndexNode substringNode,
                     @Cached @Shared InlinedBranchProfile startsWithWhitespaceBranch,
                     @Cached @Shared InlinedBranchProfile endsWithWhitespaceBranch,
-                    @Cached @Shared InlinedConditionProfile isEmpty) {
+                    @Cached @Shared InlinedConditionProfile isEmpty,
+                    @Bind Node profileTarget) {
         int len = Strings.length(string);
         int firstIdx = 0;
         if (isWhiteSpace(readRawNode, string, 0, this, isFastNonWhitespace, isFastWhitespace)) {
-            startsWithWhitespaceBranch.enter(this);
+            startsWithWhitespaceBranch.enter(profileTarget);
             firstIdx = JSRuntime.firstNonWhitespaceIndex(string, readRawNode);
         }
         int lastIdx = len - 1;
         if (isWhiteSpace(readRawNode, string, len - 1, this, isFastNonWhitespace, isFastWhitespace)) {
-            endsWithWhitespaceBranch.enter(this);
+            endsWithWhitespaceBranch.enter(profileTarget);
             lastIdx = JSRuntime.lastNonWhitespaceIndex(string, readRawNode);
         }
-        if (isEmpty.profile(this, firstIdx > lastIdx)) {
+        if (isEmpty.profile(profileTarget, firstIdx > lastIdx)) {
             return Strings.EMPTY_STRING;
         } else {
             return Strings.substring(JavaScriptLanguage.get(this).getJSContext(), substringNode, string, firstIdx, lastIdx + 1 - firstIdx);

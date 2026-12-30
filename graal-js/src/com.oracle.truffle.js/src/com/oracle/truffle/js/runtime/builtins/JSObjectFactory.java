@@ -42,6 +42,8 @@ package com.oracle.truffle.js.runtime.builtins;
 
 import java.util.Objects;
 
+import org.jspecify.annotations.Nullable;
+
 import com.oracle.truffle.api.CompilerAsserts;
 import com.oracle.truffle.api.CompilerDirectives;
 import com.oracle.truffle.api.CompilerDirectives.CompilationFinal;
@@ -61,7 +63,7 @@ import com.oracle.truffle.js.runtime.util.CompilableBiFunction;
 public abstract class JSObjectFactory {
     protected final JSContext context;
     private final boolean inObjectProto;
-    @CompilationFinal private DynamicObject.PutNode setProto;
+    @CompilationFinal private DynamicObject.@Nullable PutNode setProto;
 
     public static JSObjectFactory.UnboundProto createUnbound(JSContext context, Shape factory) {
         return new JSObjectFactory.UnboundProto(context, factory);
@@ -171,7 +173,11 @@ public abstract class JSObjectFactory {
 
     protected void setPrototype(JSDynamicObject obj, JSDynamicObject prototype) {
         if (setProto == null) {
-            CompilerDirectives.transferToInterpreterAndInvalidate();
+            if (CompilerDirectives.isPartialEvaluationConstant(this)) {
+                CompilerDirectives.transferToInterpreterAndInvalidate();
+            } else {
+                CompilerDirectives.transferToInterpreter();
+            }
             setProto = context.adoptNode(DynamicObject.PutNode.create());
         }
         Properties.put(setProto, obj, JSObject.HIDDEN_PROTO, prototype);
@@ -227,7 +233,7 @@ public abstract class JSObjectFactory {
     }
 
     private abstract static class Lazy extends JSObjectFactory {
-        @CompilationFinal private Shape sharedShape;
+        @CompilationFinal private @Nullable Shape sharedShape;
         private final int slot;
 
         protected Lazy(JSContext context, int slot) {
@@ -261,7 +267,7 @@ public abstract class JSObjectFactory {
             return initialShape;
         }
 
-        protected abstract Shape makeInitialShape(JSDynamicObject prototype);
+        protected abstract Shape makeInitialShape(@Nullable JSDynamicObject prototype);
     }
 
     private static final class LazySupplier extends Lazy {
@@ -280,7 +286,7 @@ public abstract class JSObjectFactory {
         }
 
         @Override
-        protected Shape makeInitialShape(JSDynamicObject prototype) {
+        protected Shape makeInitialShape(@Nullable JSDynamicObject prototype) {
             return shapeSupplier.apply(context, prototype);
         }
     }
@@ -299,7 +305,7 @@ public abstract class JSObjectFactory {
         }
 
         @Override
-        protected Shape makeInitialShape(JSDynamicObject prototype) {
+        protected Shape makeInitialShape(@Nullable JSDynamicObject prototype) {
             return jsclass.makeInitialShape(context, prototype);
         }
     }

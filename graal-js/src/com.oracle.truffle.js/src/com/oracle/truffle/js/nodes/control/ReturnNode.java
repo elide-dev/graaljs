@@ -62,8 +62,8 @@ public abstract class ReturnNode extends StatementNode {
     }
 
     public static ReturnNode create(JavaScriptNode expression) {
-        if (expression instanceof JSConstantNode) {
-            return new ConstantReturnNode(expression);
+        if (expression instanceof JSConstantNode constant) {
+            return new ConstantReturnNode(constant);
         } else {
             assert !(expression instanceof EmptyNode);
             return new ReturnValueInExceptionNode(expression);
@@ -97,6 +97,8 @@ public abstract class ReturnNode extends StatementNode {
     @Override
     public abstract void executeVoid(VirtualFrame frame);
 
+    // The new copy is adopted by its caller once all child links have been populated.
+    @SuppressWarnings("TruffleChildWriteWithoutInsert")
     @Override
     protected JavaScriptNode copyUninitialized(Set<Class<? extends Tag>> materializedTags) {
         ReturnNode copy = (ReturnNode) copy();
@@ -130,9 +132,9 @@ public abstract class ReturnNode extends StatementNode {
 
         private final ReturnException exception;
 
-        protected ConstantReturnNode(JavaScriptNode expression) {
+        protected ConstantReturnNode(JSConstantNode expression) {
             super(expression);
-            this.exception = new ReturnException(expression.execute(null));
+            this.exception = new ReturnException(expression.getValue());
         }
 
         @Override

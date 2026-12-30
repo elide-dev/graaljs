@@ -42,6 +42,8 @@ package com.oracle.truffle.js.runtime.array.dyn;
 
 import java.util.List;
 
+import org.jspecify.annotations.Nullable;
+
 import com.oracle.truffle.api.CompilerDirectives;
 import com.oracle.truffle.api.nodes.Node;
 import com.oracle.truffle.js.runtime.JSConfig;
@@ -121,7 +123,7 @@ public abstract class AbstractConstantEmptyArray extends AbstractConstantArray {
     }
 
     @Override
-    public AbstractIntArray createWriteableInt(JSDynamicObject object, long index, int value, Node node, CreateWritableProfileAccess profile) {
+    public AbstractIntArray createWriteableInt(JSDynamicObject object, long index, int value, @Nullable Node node, CreateWritableProfileAccess profile) {
         assert index >= 0; // corner case, length would not be int then
         int capacity = lengthInt(object);
         AbstractIntArray newArray;
@@ -139,7 +141,7 @@ public abstract class AbstractConstantEmptyArray extends AbstractConstantArray {
         return newArray;
     }
 
-    private AbstractIntArray createWritableIntContiguous(JSDynamicObject object, int capacity, long index, int[] initialArray, Node node, CreateWritableProfileAccess profile) {
+    private AbstractIntArray createWritableIntContiguous(JSDynamicObject object, int capacity, long index, int[] initialArray, @Nullable Node node, CreateWritableProfileAccess profile) {
         int arrayOffset = 0;
         long indexOffset = index;
         if (profile.indexLessThanLength(node, index < initialArray.length)) {
@@ -149,7 +151,7 @@ public abstract class AbstractConstantEmptyArray extends AbstractConstantArray {
         return ContiguousIntArray.makeContiguousIntArray(object, capacity, initialArray, indexOffset, arrayOffset, 0, integrityLevel);
     }
 
-    private static int calcNewArraySize(int capacity, Node node, CreateWritableProfileAccess profile) {
+    private static int calcNewArraySize(int capacity, @Nullable Node node, CreateWritableProfileAccess profile) {
         if (profile.newArrayLengthZero(node, capacity == 0)) {
             return JSConfig.InitialArraySize;
         } else if (profile.newArrayLengthBelowLimit(node, capacity < JSConfig.MaxFlatArraySize)) {
@@ -159,7 +161,7 @@ public abstract class AbstractConstantEmptyArray extends AbstractConstantArray {
         }
     }
 
-    private static int calcNewArraySize(int capacity, long index, Node node, CreateWritableProfileAccess profile) {
+    private static int calcNewArraySize(int capacity, long index, @Nullable Node node, CreateWritableProfileAccess profile) {
         long length = Math.max(Math.max(capacity, index + 1), JSConfig.InitialArraySize);
         if (profile.newArrayLengthBelowLimit(node, length < JSConfig.MaxFlatArraySize)) {
             return (int) length;
@@ -169,7 +171,7 @@ public abstract class AbstractConstantEmptyArray extends AbstractConstantArray {
     }
 
     @Override
-    public AbstractDoubleArray createWriteableDouble(JSDynamicObject object, long index, double value, Node node, CreateWritableProfileAccess profile) {
+    public AbstractDoubleArray createWriteableDouble(JSDynamicObject object, long index, double value, @Nullable Node node, CreateWritableProfileAccess profile) {
         int capacity = lengthInt(object);
         AbstractDoubleArray newArray;
         if (profile.indexZero(node, index == 0)) {
@@ -186,7 +188,7 @@ public abstract class AbstractConstantEmptyArray extends AbstractConstantArray {
         return newArray;
     }
 
-    private AbstractDoubleArray createWritableDoubleContiguous(JSDynamicObject object, int capacity, long index, double[] initialArray, Node node, CreateWritableProfileAccess profile) {
+    private AbstractDoubleArray createWritableDoubleContiguous(JSDynamicObject object, int capacity, long index, double[] initialArray, @Nullable Node node, CreateWritableProfileAccess profile) {
         int arrayOffset = 0;
         long indexOffset = index;
         if (profile.indexLessThanLength(node, index < initialArray.length)) {
@@ -197,7 +199,7 @@ public abstract class AbstractConstantEmptyArray extends AbstractConstantArray {
     }
 
     @Override
-    public AbstractJSObjectArray createWriteableJSObject(JSDynamicObject object, long index, JSDynamicObject value, Node node, CreateWritableProfileAccess profile) {
+    public AbstractJSObjectArray createWriteableJSObject(JSDynamicObject object, long index, JSDynamicObject value, @Nullable Node node, CreateWritableProfileAccess profile) {
         int capacity = lengthInt(object);
         AbstractJSObjectArray newArray;
         if (profile.indexZero(node, index == 0)) {
@@ -214,7 +216,7 @@ public abstract class AbstractConstantEmptyArray extends AbstractConstantArray {
         return newArray;
     }
 
-    private AbstractJSObjectArray createWritableJSObjectContiguous(JSDynamicObject object, int capacity, long index, JSDynamicObject[] initialArray, Node node, CreateWritableProfileAccess profile) {
+    private AbstractJSObjectArray createWritableJSObjectContiguous(JSDynamicObject object, int capacity, long index, JSDynamicObject[] initialArray, @Nullable Node node, CreateWritableProfileAccess profile) {
         int arrayOffset = 0;
         long indexOffset = index;
         if (profile.indexLessThanLength(node, index < initialArray.length)) {
@@ -225,7 +227,7 @@ public abstract class AbstractConstantEmptyArray extends AbstractConstantArray {
     }
 
     @Override
-    public AbstractObjectArray createWriteableObject(JSDynamicObject object, long index, Object value, Node node, CreateWritableProfileAccess profile) {
+    public AbstractObjectArray createWriteableObject(JSDynamicObject object, long index, @Nullable Object value, @Nullable Node node, CreateWritableProfileAccess profile) {
         int capacity = lengthInt(object);
         AbstractObjectArray newArray;
         if (profile.indexZero(node, index == 0)) {
@@ -242,7 +244,7 @@ public abstract class AbstractConstantEmptyArray extends AbstractConstantArray {
         return newArray;
     }
 
-    private AbstractObjectArray createWritableObjectContiguous(JSDynamicObject object, int capacity, long index, Object[] initialArray, Node node, CreateWritableProfileAccess profile) {
+    private AbstractObjectArray createWritableObjectContiguous(JSDynamicObject object, int capacity, long index, Object[] initialArray, @Nullable Node node, CreateWritableProfileAccess profile) {
         int arrayOffset = 0;
         long indexOffset = index;
         if (profile.indexLessThanLength(node, index < initialArray.length)) {
@@ -253,7 +255,7 @@ public abstract class AbstractConstantEmptyArray extends AbstractConstantArray {
     }
 
     @Override
-    public ScriptArray setLengthImpl(JSDynamicObject object, long length, Node node, SetLengthProfileAccess profile) {
+    public ScriptArray setLengthImpl(JSDynamicObject object, long length, @Nullable Node node, SetLengthProfileAccess profile) {
         setCapacity(object, length);
         return this;
     }

@@ -41,6 +41,8 @@
 
 package com.oracle.js.parser.ir;
 
+import org.jspecify.annotations.Nullable;
+
 import com.oracle.js.parser.ir.visitor.NodeVisitor;
 import com.oracle.js.parser.ir.visitor.TranslatorNodeVisitor;
 
@@ -49,13 +51,13 @@ import com.oracle.js.parser.ir.visitor.TranslatorNodeVisitor;
  */
 public final class CatchNode extends Statement {
     /** Exception identifier. */
-    private final IdentNode exception;
+    private final @Nullable IdentNode exception;
 
     /** Exception destructuring pattern. */
-    private final Expression pattern;
+    private final @Nullable Expression pattern;
 
     /** Exception condition. */
-    private final Expression exceptionCondition;
+    private final @Nullable Expression exceptionCondition;
 
     /** Catch body. */
     private final Block body;
@@ -74,8 +76,8 @@ public final class CatchNode extends Statement {
      * @param body catch body
      * @param isSyntheticRethrow true if this node is a synthetically generated rethrow node.
      */
-    public CatchNode(final int lineNumber, final long token, final int finish, final IdentNode exception,
-                    final Expression pattern, final Expression exceptionCondition, final Block body, final boolean isSyntheticRethrow) {
+    public CatchNode(final int lineNumber, final long token, final int finish, final @Nullable IdentNode exception,
+                    final @Nullable Expression pattern, final @Nullable Expression exceptionCondition, final Block body, final boolean isSyntheticRethrow) {
         super(lineNumber, token, finish);
         this.exception = exception == null ? null : exception.setIsInitializedHere();
         this.pattern = pattern;
@@ -84,8 +86,8 @@ public final class CatchNode extends Statement {
         this.isSyntheticRethrow = isSyntheticRethrow;
     }
 
-    private CatchNode(final CatchNode catchNode, final IdentNode exception, final Expression pattern,
-                    final Expression exceptionCondition, final Block body, final boolean isSyntheticRethrow) {
+    private CatchNode(final CatchNode catchNode, final @Nullable IdentNode exception, final @Nullable Expression pattern,
+                    final @Nullable Expression exceptionCondition, final Block body, final boolean isSyntheticRethrow) {
         super(catchNode);
         this.exception = exception;
         this.pattern = pattern;
@@ -126,11 +128,15 @@ public final class CatchNode extends Statement {
 
     @Override
     public void toString(final StringBuilder sb, final boolean printTypes) {
+        if (exception == null && pattern == null) {
+            sb.append(" catch");
+            return;
+        }
         sb.append(" catch (");
 
         if (pattern != null) {
             pattern.toString(sb, printTypes);
-        } else {
+        } else if (exception != null) {
             exception.toString(sb, printTypes);
         }
 
@@ -146,7 +152,7 @@ public final class CatchNode extends Statement {
      *
      * @return the exception identifier
      */
-    public Expression getException() {
+    public @Nullable Expression getException() {
         return exception;
     }
 
@@ -155,7 +161,7 @@ public final class CatchNode extends Statement {
      *
      * @return the exception condition
      */
-    public Expression getExceptionCondition() {
+    public @Nullable Expression getExceptionCondition() {
         return exceptionCondition;
     }
 
@@ -165,7 +171,7 @@ public final class CatchNode extends Statement {
      * @param exceptionCondition the new exception condition
      * @return new or same CatchNode
      */
-    public CatchNode setExceptionCondition(final Expression exceptionCondition) {
+    public CatchNode setExceptionCondition(final @Nullable Expression exceptionCondition) {
         if (this.exceptionCondition == exceptionCondition) {
             return this;
         }
@@ -187,7 +193,7 @@ public final class CatchNode extends Statement {
      * @param exception new exception
      * @return new catch node if changed, same otherwise
      */
-    public CatchNode setException(final IdentNode exception) {
+    public CatchNode setException(final @Nullable IdentNode exception) {
         if (this.exception == exception) {
             return this;
         }
@@ -199,7 +205,7 @@ public final class CatchNode extends Statement {
      *
      * @return the destructuring pattern
      */
-    public Expression getDestructuringPattern() {
+    public @Nullable Expression getDestructuringPattern() {
         return pattern;
     }
 
@@ -209,7 +215,7 @@ public final class CatchNode extends Statement {
      * @param pattern new pattern
      * @return new catch node if changed, same otherwise
      */
-    public CatchNode setDestructuringPattern(final Expression pattern) {
+    public CatchNode setDestructuringPattern(final @Nullable Expression pattern) {
         if (this.pattern == pattern) {
             return this;
         }

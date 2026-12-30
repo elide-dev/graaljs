@@ -40,6 +40,8 @@
  */
 package com.oracle.truffle.js.builtins.testing;
 
+import org.jspecify.annotations.Nullable;
+
 import com.oracle.truffle.api.CompilerDirectives.TruffleBoundary;
 import com.oracle.truffle.api.dsl.Specialization;
 import com.oracle.truffle.api.nodes.IndirectCallNode;
@@ -107,7 +109,7 @@ public final class RealmFunctionBuiltins extends JSBuiltinsContainer.SwitchEnum<
     }
 
     @Override
-    protected Object createNode(JSContext context, JSBuiltin builtin, boolean construct, boolean newTarget, RealmFunction builtinEnum) {
+    protected @Nullable Object createNode(JSContext context, JSBuiltin builtin, boolean construct, boolean newTarget, RealmFunction builtinEnum) {
         switch (builtinEnum) {
             case create:
             case createAllowCrossRealmAccess:
@@ -189,6 +191,7 @@ public final class RealmFunctionBuiltins extends JSBuiltinsContainer.SwitchEnum<
             JSRealm topLevelRealm = topLevelRealm(this);
             int realmIndex = toRealmIndexOrThrow(topLevelRealm, index);
             JSRealm jsrealm = topLevelRealm.getFromRealmList(realmIndex);
+            assert jsrealm != null;
             return jsrealm.getGlobalObject();
         }
 
@@ -221,6 +224,7 @@ public final class RealmFunctionBuiltins extends JSBuiltinsContainer.SwitchEnum<
             JSRealm topLevelRealm = topLevelRealm(this);
             int realmIndex = toRealmIndexOrThrow(topLevelRealm, index);
             JSRealm selectedRealm = topLevelRealm.getFromRealmList(realmIndex);
+            assert selectedRealm != null;
             String sourceText = JSRuntime.toJavaString(code);
             Source source = Source.newBuilder(JavaScriptLanguage.ID, sourceText, Evaluator.EVAL_SOURCE_NAME).build();
             JSRealm currentV8Realm = topLevelRealm.getCurrentV8Realm();
@@ -250,11 +254,14 @@ public final class RealmFunctionBuiltins extends JSBuiltinsContainer.SwitchEnum<
                 throw Errors.createError("Invalid argument");
             }
             JSRealm topLevelRealm = topLevelRealm(this);
+            if (realm == null) {
+                return Undefined.instance;
+            }
             int index = topLevelRealm.getIndexFromRealmList(realm);
             return (index == -1) ? Undefined.instance : index;
         }
 
-        private static JSRealm creationRealm(JSObject object) {
+        private static @Nullable JSRealm creationRealm(JSObject object) {
             if (object instanceof JSFunctionObject function) {
                 return JSFunction.getRealm(function);
             } else {
@@ -262,14 +269,14 @@ public final class RealmFunctionBuiltins extends JSBuiltinsContainer.SwitchEnum<
             }
         }
 
-        private static JSRealm creationRealmFromConstructor(JSObject object) {
+        private static @Nullable JSRealm creationRealmFromConstructor(JSObject object) {
             Object nonProxy = JSProxy.getTargetNonProxy(object);
             if (nonProxy instanceof JSObject) {
                 JSDynamicObject prototype = JSObject.getPrototype((JSDynamicObject) nonProxy);
                 if (prototype != Null.instance) {
                     Object constructor = JSRuntime.getDataProperty(prototype, JSObject.CONSTRUCTOR);
-                    if (JSFunction.isJSFunction(constructor)) {
-                        return JSFunction.getRealm((JSFunctionObject) constructor);
+                    if (constructor instanceof JSFunctionObject function) {
+                        return JSFunction.getRealm(function);
                     }
                 }
             }
@@ -290,6 +297,7 @@ public final class RealmFunctionBuiltins extends JSBuiltinsContainer.SwitchEnum<
             JSRealm topLevelRealm = topLevelRealm(this);
             int realmIndex = toRealmIndexOrThrow(topLevelRealm, index);
             JSRealm realm = topLevelRealm.getFromRealmList(realmIndex);
+            assert realm != null;
             JSObject.setPrototype(realm.getGlobalObject(), Null.instance);
             realm.setGlobalObject(Undefined.instance);
             return Undefined.instance;
@@ -308,6 +316,7 @@ public final class RealmFunctionBuiltins extends JSBuiltinsContainer.SwitchEnum<
             JSRealm topLevelRealm = topLevelRealm(this);
             int realmIndex = toRealmIndexOrThrow(topLevelRealm, index);
             JSRealm realm = topLevelRealm.getFromRealmList(realmIndex);
+            assert realm != null;
 
             // detachGlobal(index)
             JSObject.setPrototype(realm.getGlobalObject(), Null.instance);

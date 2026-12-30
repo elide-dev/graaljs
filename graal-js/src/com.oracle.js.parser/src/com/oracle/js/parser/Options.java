@@ -41,6 +41,8 @@
 
 package com.oracle.js.parser;
 
+import org.jspecify.annotations.Nullable;
+
 /**
  * Manages global runtime options.
  */
@@ -58,7 +60,7 @@ final class Options {
      * @param defValue default value of boolean property
      * @return true if set to true, default value if unset or set to false
      */
-    public static boolean getBooleanProperty(final String name, final Boolean defValue) {
+    public static boolean getBooleanProperty(final String name, final @Nullable Boolean defValue) {
         try {
             final String property = System.getProperty(OPTION_NAME_PREFIX + name);
             if (property == null && defValue != null) {

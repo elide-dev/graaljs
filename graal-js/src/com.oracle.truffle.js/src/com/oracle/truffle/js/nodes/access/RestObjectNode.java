@@ -42,6 +42,8 @@ package com.oracle.truffle.js.nodes.access;
 
 import java.util.Set;
 
+import org.jspecify.annotations.Nullable;
+
 import com.oracle.truffle.api.dsl.Cached;
 import com.oracle.truffle.api.dsl.Executed;
 import com.oracle.truffle.api.dsl.Specialization;
@@ -66,7 +68,7 @@ public abstract class RestObjectNode extends JavaScriptNode {
         this.copyDataPropertiesNode = CopyDataPropertiesNode.create(context);
     }
 
-    public static JavaScriptNode create(JSContext context, JavaScriptNode targetNode, JavaScriptNode sourceNode, JavaScriptNode excludedNode) {
+    public static JavaScriptNode create(JSContext context, JavaScriptNode targetNode, JavaScriptNode sourceNode, @Nullable JavaScriptNode excludedNode) {
         if (excludedNode == null) {
             return RestObjectNodeGen.create(context, targetNode, sourceNode);
         } else {

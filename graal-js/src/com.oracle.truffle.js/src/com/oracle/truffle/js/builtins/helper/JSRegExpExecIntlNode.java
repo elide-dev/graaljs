@@ -40,6 +40,8 @@
  */
 package com.oracle.truffle.js.builtins.helper;
 
+import org.jspecify.annotations.Nullable;
+
 import com.oracle.truffle.api.CompilerDirectives;
 import com.oracle.truffle.api.CompilerDirectives.TruffleBoundary;
 import com.oracle.truffle.api.dsl.Bind;
@@ -99,11 +101,11 @@ public abstract class JSRegExpExecIntlNode extends JavaScriptBaseNode {
 
     protected final JSContext context;
     protected final boolean testOnly;
-    @Child private PropertyGetNode getExecNode;
-    @Child private IsJSObjectNode isJSObjectNode;
-    @Child private IsPristineObjectNode isPristineObjectNode;
+    @Child private @Nullable PropertyGetNode getExecNode;
+    @Child private @Nullable IsJSObjectNode isJSObjectNode;
+    @Child private @Nullable IsPristineObjectNode isPristineObjectNode;
     @Child private IsCallableNode isCallableNode = IsCallableNode.create();
-    @Child private JSFunctionCallNode specialCallNode;
+    @Child private @Nullable JSFunctionCallNode specialCallNode;
 
     JSRegExpExecIntlNode(JSContext context, boolean testOnly) {
         this.context = context;
@@ -128,13 +130,14 @@ public abstract class JSRegExpExecIntlNode extends JavaScriptBaseNode {
                     @Cached("create(context, testOnly)") JSRegExpExecBuiltinNode builtinExec,
                     @Cached @Shared InlinedConditionProfile isPristineProfile,
                     @Cached @Shared InlinedConditionProfile isCallableProfile,
-                    @Cached @Shared InlinedConditionProfile validResultProfile) {
+                    @Cached @Shared InlinedConditionProfile validResultProfile,
+                    @Bind Node profileTarget) {
         if (context.getEcmaScriptVersion() >= 6) {
-            if (isPristineProfile.profile(this, isPristine(regExp))) {
+            if (isPristineProfile.profile(profileTarget, isPristine(regExp))) {
                 return builtinExec.execute(regExp, input);
             } else {
                 Object exec = getExecProperty(regExp);
-                if (isCallableProfile.profile(this, isCallable(exec))) {
+                if (isCallableProfile.profile(profileTarget, isCallable(exec))) {
                     return callJSFunction(regExp, input, exec, validResultProfile);
                 }
             }
@@ -145,10 +148,11 @@ public abstract class JSRegExpExecIntlNode extends JavaScriptBaseNode {
     @Fallback
     protected final Object doOther(Object regExp, TruffleString input,
                     @Cached @Shared InlinedConditionProfile isCallableProfile,
-                    @Cached @Shared InlinedConditionProfile validResultProfile) {
+                    @Cached @Shared InlinedConditionProfile validResultProfile,
+                    @Bind Node profileTarget) {
         assert !JSRegExp.isJSRegExp(regExp);
         Object exec = getExecProperty(regExp);
-        if (isCallableProfile.profile(this, isCallable(exec))) {
+        if (isCallableProfile.profile(profileTarget, isCallable(exec))) {
             return callJSFunction(regExp, input, exec, validResultProfile);
         }
         throw Errors.createTypeError("RegExp expected");
@@ -299,7 +303,7 @@ public abstract class JSRegExpExecIntlNode extends JavaScriptBaseNode {
             return doIt(getRealm(), JSRegExp.getGroupsFactory(regExp), regexResult, inputOrIndices);
         }
 
-        private static JSDynamicObject doIt(JSRealm realm, JSObjectFactory groupsFactory, Object regexResult, Object inputOrIndices) {
+        private static JSDynamicObject doIt(JSRealm realm, @Nullable JSObjectFactory groupsFactory, Object regexResult, Object inputOrIndices) {
             if (groupsFactory == null) {
                 return Undefined.instance;
             } else {
@@ -315,19 +319,19 @@ public abstract class JSRegExpExecIntlNode extends JavaScriptBaseNode {
 
         private final JSContext context;
         private final boolean testOnly;
-        @Child private PropertySetNode setRegexResultNode;
-        @Child private PropertySetNode setRegexOriginalInputNode;
-        @Child private DynamicObject.PutNode setInputNode;
-        @Child private DynamicObject.PutConstantNode setIndexNode;
-        @Child private DynamicObject.PutNode setGroupsNode;
-        @Child private DynamicObject.PutNode setIndicesNode;
-        @Child private DynamicObject.PutNode setIndicesRegexResultNode;
-        @Child private DynamicObject.PutNode setIndicesGroupsNode;
+        @Child private @Nullable PropertySetNode setRegexResultNode;
+        @Child private @Nullable PropertySetNode setRegexOriginalInputNode;
+        @Child private DynamicObject.@Nullable PutNode setInputNode;
+        @Child private DynamicObject.@Nullable PutConstantNode setIndexNode;
+        @Child private DynamicObject.@Nullable PutNode setGroupsNode;
+        @Child private DynamicObject.@Nullable PutNode setIndicesNode;
+        @Child private DynamicObject.@Nullable PutNode setIndicesRegexResultNode;
+        @Child private DynamicObject.@Nullable PutNode setIndicesGroupsNode;
         private final int ecmaScriptVersion;
         @Child private JSToLengthNode toLengthNode;
         @Child private PropertyGetNode getLastIndexNode;
-        @Child private PropertySetNode setLastIndexNode;
-        @Child private BuildGroupsObjectNode groupsBuilder;
+        @Child private @Nullable PropertySetNode setLastIndexNode;
+        @Child private @Nullable BuildGroupsObjectNode groupsBuilder;
 
         JSRegExpExecBuiltinNode(JSContext context, boolean testOnly) {
             this.context = context;
@@ -474,6 +478,7 @@ public abstract class JSRegExpExecIntlNode extends JavaScriptBaseNode {
         private JSArrayObject getMatchResult(JSRegExpObject regExp, Object regexResult, int groupCount, TruffleString inputStr, boolean hasIndices, JSRealm realm) {
             JSDynamicObject groups = getGroupsObject(regExp, regexResult, inputStr);
             JSArrayObject resultArray = JSArray.createLazyRegexArray(context, realm, groupCount);
+            assert setRegexResultNode != null && setRegexOriginalInputNode != null && setIndexNode != null && setInputNode != null && setGroupsNode != null;
             setRegexResultNode.setValue(resultArray, regexResult);
             setRegexOriginalInputNode.setValue(resultArray, inputStr);
             setIndexNode.executeWithFlags(resultArray, JSRegExp.INDEX, JSRegExp.LAZY_INDEX_PROXY, JSAttributes.getDefault() | JSProperty.PROXY);
@@ -482,6 +487,7 @@ public abstract class JSRegExpExecIntlNode extends JavaScriptBaseNode {
             if (context.isOptionRegexpMatchIndices() && hasIndices) {
                 JSArrayObject indicesArray = JSArray.createLazyRegexIndicesArray(context, realm, groupCount);
                 JSDynamicObject indicesGroups = getGroupsObject(regExp, regexResult, JSArray.arrayGetArray(indicesArray));
+                assert setIndicesRegexResultNode != null && setIndicesGroupsNode != null && setIndicesNode != null;
                 setIndicesRegexResultNode.execute(indicesArray, JSRegExp.GROUPS_RESULT_ID, regexResult);
                 setIndicesGroupsNode.execute(indicesArray, JSRegExp.GROUPS, indicesGroups);
                 setIndicesNode.execute(resultArray, JSRegExp.INDICES, indicesArray);

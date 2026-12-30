@@ -42,6 +42,8 @@ package com.oracle.truffle.js.builtins.json;
 
 import java.util.List;
 
+import org.jspecify.annotations.Nullable;
+
 import com.oracle.truffle.api.CompilerDirectives;
 import com.oracle.truffle.api.CompilerDirectives.TruffleBoundary;
 import com.oracle.truffle.api.dsl.NeverDefault;
@@ -85,19 +87,21 @@ import com.oracle.truffle.js.runtime.util.StringBuilderProfile;
 
 public abstract class JSONStringifyStringNode extends JavaScriptBaseNode {
 
-    @Child private PropertyGetNode getToJSONProperty;
-    @Child private JSFunctionCallNode callToJSONFunction;
-    @Child private JSFunctionCallNode callReplacerFunction;
+    @Child private @Nullable PropertyGetNode getToJSONProperty;
+    @Child private @Nullable JSFunctionCallNode callToJSONFunction;
+    @Child private @Nullable JSFunctionCallNode callReplacerFunction;
 
     @Child private TruffleStringBuilder.ToStringNode builderToStringNode = TruffleStringBuilder.ToStringNode.create();
 
     private final StringBuilderProfile stringBuilderProfile;
 
+    @Child private InteropLibrary foreignInterop = InteropLibrary.getFactory().createDispatched(3);
+
     protected JSONStringifyStringNode(JSContext context) {
         this.stringBuilderProfile = StringBuilderProfile.create(context.getStringLengthLimit());
     }
 
-    public abstract Object execute(Object data, Object root, JSObject holder);
+    public abstract Object execute(Object data, Object root, @Nullable JSObject holder);
 
     @NeverDefault
     public static JSONStringifyStringNode create(JSContext context) {
@@ -105,7 +109,9 @@ public abstract class JSONStringifyStringNode extends JavaScriptBaseNode {
     }
 
     @Specialization
-    public Object jsonStrMain(Object jsonData, Object root, JSObject holder) {
+    // ECMAScript requires translating recursive serialization overflow into a guest RangeError.
+    @SuppressWarnings("TruffleGenericCatch")
+    public Object jsonStrMain(Object jsonData, Object root, @Nullable JSObject holder) {
         try {
             assert jsonData instanceof JSONData;
             JSONData data = (JSONData) jsonData;
@@ -117,8 +123,7 @@ public abstract class JSONStringifyStringNode extends JavaScriptBaseNode {
             serializeJSONPropertyValue(sb, data, value);
             return builderToString(sb);
         } catch (StackOverflowError ex) {
-            throwStackError();
-            return null;
+            throw stackError();
         }
     }
 
@@ -168,6 +173,7 @@ public abstract class JSONStringifyStringNode extends JavaScriptBaseNode {
         return Errors.createTypeError("Do not know how to serialize a value of type " + (value == null ? "null" : value.getClass().getTypeName()));
     }
 
+    @TruffleBoundary
     private void serializeForeignObject(TruffleStringBuilderUTF16 sb, JSONData data, Object obj) {
         assert JSGuards.isForeignObjectOrNumber(obj);
         InteropLibrary interop = InteropLibrary.getFactory().getUncached(obj);
@@ -271,11 +277,11 @@ public abstract class JSONStringifyStringNode extends JavaScriptBaseNode {
      *
      * @see #serializeJSONPropertyValue
      */
-    private Object prepareJSONPropertyValue(JSONData data, TruffleString key, Object holder, Object value) {
+    private Object prepareJSONPropertyValue(JSONData data, TruffleString key, @Nullable Object holder, Object value) {
         return prepareJSONPropertyValue(data, key, -1, holder, value);
     }
 
-    private Object prepareJSONPropertyValue(JSONData data, TruffleString key, int index, Object holder, Object valueArg) {
+    private Object prepareJSONPropertyValue(JSONData data, @Nullable TruffleString key, int index, @Nullable Object holder, Object valueArg) {
         // Indexed reads need a string key only if a toJSON method or replacer will receive it.
         assert (key == null) == (index >= 0);
         Object value = valueArg;
@@ -283,7 +289,7 @@ public abstract class JSONStringifyStringNode extends JavaScriptBaseNode {
         if (JSRuntime.isObject(value) || JSRuntime.isBigInt(value)) {
             tryToJSON = true;
         } else if (JSRuntime.isForeignObject(value)) {
-            InteropLibrary interop = InteropLibrary.getUncached(value);
+            InteropLibrary interop = foreignInterop;
             tryToJSON = interop.hasMembers(value) && !interop.isNull(value) && !JSInteropUtil.isBoxedPrimitive(value, interop);
         }
         if (tryToJSON) {
@@ -297,6 +303,7 @@ public abstract class JSONStringifyStringNode extends JavaScriptBaseNode {
         }
 
         if (data.getReplacerFnObj() != null) {
+            assert holder != null;
             if (key == null) {
                 key = JSONData.indexKey(index);
             }
@@ -404,6 +411,7 @@ public abstract class JSONStringifyStringNode extends JavaScriptBaseNode {
         }
     }
 
+    @TruffleBoundary
     private void serializeForeignObjectProperties(TruffleStringBuilderUTF16 sb, JSONData data, Object obj, int indent) {
         try {
             InteropLibrary objInterop = InteropLibrary.getFactory().getUncached(obj);
@@ -538,12 +546,12 @@ public abstract class JSONStringifyStringNode extends JavaScriptBaseNode {
 
     private static void checkStackDepth(JSONData data) {
         if (data.stackTooDeep()) {
-            throwStackError();
+            throw stackError();
         }
     }
 
-    private static void throwStackError() {
-        throw Errors.createRangeError("cannot stringify objects nested that deep");
+    private static RuntimeException stackError() {
+        return Errors.createRangeError("cannot stringify objects nested that deep");
     }
 
     private void concatStart(TruffleStringBuilderUTF16 builder, char c) {
@@ -623,6 +631,7 @@ public abstract class JSONStringifyStringNode extends JavaScriptBaseNode {
         }
     }
 
+    @TruffleBoundary
     private TruffleStringBuilder jsonQuote(TruffleStringBuilderUTF16 builder, TruffleString valueStr) {
         return jsonQuote(stringBuilderProfile, builder, valueStr,
                         TruffleString.GetCodeRangeNode.getUncached(),
@@ -633,6 +642,8 @@ public abstract class JSONStringifyStringNode extends JavaScriptBaseNode {
                         TruffleStringBuilder.AppendSubstringByteIndexNode.getUncached());
     }
 
+    // This loop scans UTF-16 code units without invoking guest code.
+    @SuppressWarnings("TruffleGuestLoop")
     public static TruffleStringBuilder jsonQuote(StringBuilderProfile stringBuilderProfile, TruffleStringBuilderUTF16 sb, TruffleString valueStr,
                     TruffleString.GetCodeRangeNode getCodeRangeNode,
                     TruffleString.ByteIndexOfCodePointSetNode indexOfEscapedCharNode,
@@ -765,6 +776,7 @@ public abstract class JSONStringifyStringNode extends JavaScriptBaseNode {
         stringBuilderProfile.append(appendCharNode, sb, Character.forDigit(c & 0xF, 16));
     }
 
+    @TruffleBoundary
     private Object truffleGetSize(Object obj) {
         return JSInteropUtil.getArraySize(obj, InteropLibrary.getUncached(), this);
     }
@@ -777,18 +789,22 @@ public abstract class JSONStringifyStringNode extends JavaScriptBaseNode {
         return JSInteropUtil.readArrayElementOrDefault(obj, index, Undefined.instance);
     }
 
+    @TruffleBoundary
     private void append(TruffleStringBuilderUTF16 sb, TruffleString s) {
         stringBuilderProfile.append(TruffleStringBuilder.AppendStringNode.getUncached(), sb, s);
     }
 
+    @TruffleBoundary
     private void append(TruffleStringBuilderUTF16 sb, char value) {
         stringBuilderProfile.append(TruffleStringBuilder.AppendCharUTF16Node.getUncached(), sb, value);
     }
 
+    @TruffleBoundary
     private void append(TruffleStringBuilderUTF16 sb, int value) {
         stringBuilderProfile.append(TruffleStringBuilder.AppendIntNumberNode.getUncached(), sb, value);
     }
 
+    @TruffleBoundary
     private void append(TruffleStringBuilderUTF16 sb, long value) {
         stringBuilderProfile.append(TruffleStringBuilder.AppendLongNumberNode.getUncached(), sb, value);
     }

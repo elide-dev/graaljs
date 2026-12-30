@@ -42,9 +42,11 @@ package com.oracle.truffle.js.nodes.temporal;
 
 import static com.oracle.truffle.js.nodes.JSGuards.isUndefined;
 
+import com.oracle.truffle.api.dsl.Bind;
 import com.oracle.truffle.api.dsl.Cached;
 import com.oracle.truffle.api.dsl.ImportStatic;
 import com.oracle.truffle.api.dsl.Specialization;
+import com.oracle.truffle.api.nodes.Node;
 import com.oracle.truffle.api.profiles.InlinedBranchProfile;
 import com.oracle.truffle.js.nodes.JavaScriptBaseNode;
 import com.oracle.truffle.js.nodes.access.IsObjectNode;
@@ -79,9 +81,10 @@ public abstract class ToTemporalPartialDurationRecordNode extends JavaScriptBase
                     @Cached("create(NANOSECONDS, getJSContext())") PropertyGetNode getNanoseconds,
                     @Cached("create(SECONDS, getJSContext())") PropertyGetNode getSeconds,
                     @Cached("create(WEEKS, getJSContext())") PropertyGetNode getWeeks,
-                    @Cached("create(YEARS, getJSContext())") PropertyGetNode getYears) {
+                    @Cached("create(YEARS, getJSContext())") PropertyGetNode getYears,
+                    @Bind Node profileTarget) {
         if (!isObjectNode.executeBoolean(temporalDurationLike)) {
-            errorBranch.enter(this);
+            errorBranch.enter(profileTarget);
             throw Errors.createTypeError("Given duration like is not a object.");
         }
         Object daysValue = getDays.getValue(temporalDurationLike);
@@ -114,7 +117,7 @@ public abstract class ToTemporalPartialDurationRecordNode extends JavaScriptBase
                         isUndefined(millisecondsValue) &&
                         isUndefined(microsecondsValue) &&
                         isUndefined(nanosecondsValue)) {
-            errorBranch.enter(this);
+            errorBranch.enter(profileTarget);
             throw Errors.createTypeError("Given duration like object has no duration properties.");
         }
         return JSTemporalDurationRecord.createWeeks(years, months, weeks, days, hours, minutes, seconds, milliseconds, microseconds, nanoseconds);

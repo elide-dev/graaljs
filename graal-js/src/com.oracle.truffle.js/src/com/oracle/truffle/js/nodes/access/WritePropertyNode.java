@@ -42,9 +42,12 @@ package com.oracle.truffle.js.nodes.access;
 
 import java.util.Set;
 
+import org.jspecify.annotations.Nullable;
+
 import com.oracle.truffle.api.CompilerAsserts;
 import com.oracle.truffle.api.CompilerDirectives;
 import com.oracle.truffle.api.CompilerDirectives.CompilationFinal;
+import com.oracle.truffle.api.CompilerDirectives.TruffleBoundary;
 import com.oracle.truffle.api.frame.VirtualFrame;
 import com.oracle.truffle.api.instrumentation.InstrumentableNode;
 import com.oracle.truffle.api.instrumentation.StandardTags;
@@ -65,8 +68,8 @@ import com.oracle.truffle.js.runtime.objects.JSDynamicObject;
 
 public class WritePropertyNode extends JSTargetableWriteNode {
 
-    @Child protected JavaScriptNode targetNode;
-    @Child protected JavaScriptNode rhsNode;
+    @Child protected @Nullable JavaScriptNode targetNode;
+    @Child protected @Nullable JavaScriptNode rhsNode;
     @Child protected PropertySetNode cache;
 
     @CompilationFinal private byte valueState;
@@ -74,11 +77,12 @@ public class WritePropertyNode extends JSTargetableWriteNode {
     private static final byte VALUE_DOUBLE = 2;
     private static final byte VALUE_OBJECT = 3;
 
+    private static final Object UNRESOLVABLE_REFERENCE = new Object();
     private final boolean verifyHasProperty;
     @CompilationFinal private boolean referenceErrorBranchEntered;
-    @Child protected HasPropertyCacheNode hasProperty;
+    @Child protected @Nullable HasPropertyCacheNode hasProperty;
 
-    protected WritePropertyNode(JavaScriptNode target, JavaScriptNode rhs, Object propertyKey, boolean isGlobal, JSContext context, boolean isStrict, boolean verifyHasProperty) {
+    protected WritePropertyNode(@Nullable JavaScriptNode target, @Nullable JavaScriptNode rhs, Object propertyKey, boolean isGlobal, JSContext context, boolean isStrict, boolean verifyHasProperty) {
         this.targetNode = target;
         this.rhsNode = rhs;
         boolean superProperty = target instanceof SuperPropertyReferenceNode;
@@ -92,11 +96,11 @@ public class WritePropertyNode extends JSTargetableWriteNode {
         }
     }
 
-    public static WritePropertyNode create(JavaScriptNode target, Object propertyKey, JavaScriptNode rhs, JSContext ctx, boolean isStrict) {
+    public static WritePropertyNode create(@Nullable JavaScriptNode target, Object propertyKey, @Nullable JavaScriptNode rhs, JSContext ctx, boolean isStrict) {
         return create(target, propertyKey, rhs, ctx, isStrict, false, false);
     }
 
-    public static WritePropertyNode create(JavaScriptNode target, Object propertyKey, JavaScriptNode rhs, JSContext ctx, boolean isStrict, boolean isGlobal, boolean verifyHasProperty) {
+    public static WritePropertyNode create(@Nullable JavaScriptNode target, Object propertyKey, @Nullable JavaScriptNode rhs, JSContext ctx, boolean isStrict, boolean isGlobal, boolean verifyHasProperty) {
         return new WritePropertyNode(target, rhs, propertyKey, isGlobal, ctx, isStrict, verifyHasProperty);
     }
 
@@ -136,6 +140,7 @@ public class WritePropertyNode extends JSTargetableWriteNode {
         return descriptor;
     }
 
+    @TruffleBoundary
     @Override
     public InstrumentableNode materializeInstrumentableNodes(Set<Class<? extends Tag>> materializedTags) {
         if (materializedTags.contains(WritePropertyTag.class) && !isScopeAccess()) {
@@ -148,10 +153,10 @@ public class WritePropertyNode extends JSTargetableWriteNode {
                     return this;
                 }
                 if (clonedTarget == targetNode) {
-                    clonedTarget = cloneUninitialized(targetNode, materializedTags);
+                    clonedTarget = cloneUninitializedOptional(targetNode, materializedTags);
                 }
                 if (clonedRhs == rhsNode) {
-                    clonedRhs = cloneUninitialized(rhsNode, materializedTags);
+                    clonedRhs = cloneUninitializedOptional(rhsNode, materializedTags);
                 }
                 WritePropertyNode clone = copyWith(clonedTarget, clonedRhs);
                 transferSourceSectionAndTags(this, clone);
@@ -167,11 +172,12 @@ public class WritePropertyNode extends JSTargetableWriteNode {
 
     @Override
     public final JavaScriptNode getTarget() {
+        assert targetNode != null;
         return targetNode;
     }
 
     @Override
-    public final JavaScriptNode getRhs() {
+    public final @Nullable JavaScriptNode getRhs() {
         return rhsNode;
     }
 
@@ -210,7 +216,7 @@ public class WritePropertyNode extends JSTargetableWriteNode {
     public final Object execute(VirtualFrame frame) {
         Object target = evaluateTarget(frame);
         Object receiver = evaluateReceiver(targetNode, frame, target);
-        Object value = rhsNode.execute(frame);
+        Object value = getRequiredRhs().execute(frame);
         executeEvaluated(target, value, receiver);
         return value;
     }
@@ -220,7 +226,7 @@ public class WritePropertyNode extends JSTargetableWriteNode {
         Object target = evaluateTarget(frame);
         Object receiver = evaluateReceiver(targetNode, frame, target);
         try {
-            int value = rhsNode.executeInt(frame);
+            int value = getRequiredRhs().executeInt(frame);
             return executeIntEvaluated(target, value, receiver);
         } catch (UnexpectedResultException e) {
             executeEvaluated(target, e.getResult(), receiver);
@@ -233,7 +239,7 @@ public class WritePropertyNode extends JSTargetableWriteNode {
         Object target = evaluateTarget(frame);
         Object receiver = evaluateReceiver(targetNode, frame, target);
         try {
-            double value = rhsNode.executeDouble(frame);
+            double value = getRequiredRhs().executeDouble(frame);
             return executeDoubleEvaluated(target, value, receiver);
         } catch (UnexpectedResultException e) {
             executeEvaluated(target, e.getResult(), receiver);
@@ -253,7 +259,7 @@ public class WritePropertyNode extends JSTargetableWriteNode {
         }
         if (vs == VALUE_INT) {
             try {
-                int value = rhsNode.executeInt(frame);
+                int value = getRequiredRhs().executeInt(frame);
                 executeIntEvaluated(target, value, receiver);
             } catch (UnexpectedResultException e) {
                 valueState = VALUE_OBJECT;
@@ -261,7 +267,7 @@ public class WritePropertyNode extends JSTargetableWriteNode {
             }
         } else if (vs == VALUE_DOUBLE) {
             try {
-                double value = rhsNode.executeDouble(frame);
+                double value = getRequiredRhs().executeDouble(frame);
                 executeDoubleEvaluated(target, value, receiver);
             } catch (UnexpectedResultException e) {
                 valueState = VALUE_OBJECT;
@@ -269,14 +275,14 @@ public class WritePropertyNode extends JSTargetableWriteNode {
             }
         } else {
             assert vs == VALUE_OBJECT;
-            Object value = rhsNode.execute(frame);
+            Object value = getRequiredRhs().execute(frame);
             executeEvaluated(target, value, receiver);
         }
     }
 
     private void executeAndSpecialize(VirtualFrame frame, Object target, Object receiver) {
         CompilerAsserts.neverPartOfCompilation();
-        Object value = rhsNode.execute(frame);
+        Object value = getRequiredRhs().execute(frame);
         if (value instanceof Integer) {
             valueState = VALUE_INT;
             executeIntEvaluated(target, (int) value, receiver);
@@ -298,15 +304,15 @@ public class WritePropertyNode extends JSTargetableWriteNode {
 
     @Override
     public final Object executeWithTarget(VirtualFrame frame, Object target) {
-        Object value = rhsNode.execute(frame);
+        Object value = getRequiredRhs().execute(frame);
         executeEvaluated(target, value, target);
         return value;
     }
 
     @Override
     public final Object evaluateTarget(VirtualFrame frame) {
-        Object target = targetNode.execute(frame);
-        return (verifyHasProperty && isUnresolvableReference(target)) ? null : target;
+        Object target = getTarget().execute(frame);
+        return (verifyHasProperty && isUnresolvableReference(target)) ? UNRESOLVABLE_REFERENCE : target;
     }
 
     /**
@@ -323,8 +329,8 @@ public class WritePropertyNode extends JSTargetableWriteNode {
      * checks that the binding still exists and throws a ReferenceError in strict mode otherwise.
      */
     protected void verifyBinding(Object target) {
-        // target == null corresponds to IsUnresolvableReference() branch in PutValue()
-        if (verifyHasProperty && (target == null || !bindingExists(target))) {
+        // UNRESOLVABLE_REFERENCE corresponds to IsUnresolvableReference() branch in PutValue()
+        if (verifyHasProperty && (target == UNRESOLVABLE_REFERENCE || !bindingExists(target))) {
             unresolvablePropertyInStrictMode(target);
         }
     }
@@ -348,22 +354,22 @@ public class WritePropertyNode extends JSTargetableWriteNode {
             CompilerDirectives.transferToInterpreterAndInvalidate();
             referenceErrorBranchEntered = true;
         }
-        assert !cache.isGlobal() || (thisObj == null) || (JSDynamicObject.isJSDynamicObject(thisObj) && thisObj == getRealm().getGlobalObject());
+        assert !cache.isGlobal() || (thisObj == UNRESOLVABLE_REFERENCE) || (JSDynamicObject.isJSDynamicObject(thisObj) && thisObj == getRealm().getGlobalObject());
         throw Errors.createReferenceErrorNotDefined(getKey(), this);
     }
 
     @Override
     protected JavaScriptNode copyUninitialized(Set<Class<? extends Tag>> materializedTags) {
-        return copyWith(cloneUninitialized(targetNode, materializedTags), cloneUninitialized(rhsNode, materializedTags));
+        return copyWith(cloneUninitializedOptional(targetNode, materializedTags), cloneUninitializedOptional(rhsNode, materializedTags));
     }
 
-    protected WritePropertyNode copyWith(JavaScriptNode target, JavaScriptNode rhs) {
+    protected WritePropertyNode copyWith(@Nullable JavaScriptNode target, @Nullable JavaScriptNode rhs) {
         return create(target, cache.getKey(), rhs, cache.getContext(), cache.isStrict(), cache.isGlobal(), verifyHasProperty);
     }
 
     @Override
     public boolean isResultAlwaysOfType(Class<?> clazz) {
-        return getRhs().isResultAlwaysOfType(clazz);
+        return rhsNode != null && rhsNode.isResultAlwaysOfType(clazz);
     }
 
     /** Checks a global lexical binding's TDZ after evaluating the RHS. */
@@ -381,7 +387,8 @@ public class WritePropertyNode extends JSTargetableWriteNode {
         }
 
         @Override
-        protected WritePropertyNode copyWith(JavaScriptNode target, JavaScriptNode rhs) {
+        protected WritePropertyNode copyWith(@Nullable JavaScriptNode target, @Nullable JavaScriptNode rhs) {
+            assert target != null && rhs != null;
             return new WriteGlobalLexicalVariableWithTDZCheckNode(target, (TruffleString) getKey(), rhs,
                             cache.getContext(), cache.isGlobal());
         }

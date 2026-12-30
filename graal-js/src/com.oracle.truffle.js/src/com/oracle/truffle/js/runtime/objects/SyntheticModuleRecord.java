@@ -49,6 +49,8 @@ import java.util.OptionalInt;
 import java.util.Set;
 import java.util.function.Consumer;
 
+import org.jspecify.annotations.Nullable;
+
 import com.oracle.truffle.api.CompilerAsserts;
 import com.oracle.truffle.api.CompilerDirectives.TruffleBoundary;
 import com.oracle.truffle.api.Truffle;
@@ -78,9 +80,9 @@ import com.oracle.truffle.js.runtime.util.Pair;
 public final class SyntheticModuleRecord extends AbstractModuleRecord {
 
     private final List<TruffleString> exportedNames;
-    private Consumer<SyntheticModuleRecord> evaluationSteps;
+    private @Nullable Consumer<SyntheticModuleRecord> evaluationSteps;
     private CyclicModuleRecord.Status status = CyclicModuleRecord.Status.New;
-    private AbstractTruffleException evaluationError;
+    private @Nullable AbstractTruffleException evaluationError;
 
     public SyntheticModuleRecord(JSContext context, Source source, Object hostDefined,
                     List<TruffleString> exportedNames, Consumer<SyntheticModuleRecord> evaluationSteps) {
@@ -139,6 +141,7 @@ public final class SyntheticModuleRecord extends AbstractModuleRecord {
         assert status == CyclicModuleRecord.Status.Linked : status;
         try {
             status = CyclicModuleRecord.Status.Evaluating;
+            assert evaluationSteps != null;
             evaluationSteps.accept(this);
         } catch (AbstractTruffleException e) {
             evaluationError = e;
@@ -182,6 +185,7 @@ public final class SyntheticModuleRecord extends AbstractModuleRecord {
     @TruffleBoundary
     public void setSyntheticModuleExport(TruffleString exportName, Object exportValue) {
         MaterializedFrame frame = getEnvironment();
+        assert frame != null;
         FrameDescriptor frameDescriptor = frame.getFrameDescriptor();
         OptionalInt frameSlot = JSFrameUtil.findOptionalFrameSlotIndex(frameDescriptor, exportName);
         if (!frameSlot.isPresent()) {
@@ -205,7 +209,7 @@ public final class SyntheticModuleRecord extends AbstractModuleRecord {
     }
 
     @Override
-    public AbstractTruffleException getEvaluationError() {
+    public @Nullable AbstractTruffleException getEvaluationError() {
         return evaluationError;
     }
 

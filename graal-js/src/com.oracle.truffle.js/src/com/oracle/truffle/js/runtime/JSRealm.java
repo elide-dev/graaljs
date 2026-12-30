@@ -74,6 +74,7 @@ import org.graalvm.shadowed.com.ibm.icu.util.Calendar;
 import org.graalvm.shadowed.com.ibm.icu.util.GregorianCalendar;
 import org.graalvm.shadowed.com.ibm.icu.util.TimeZone;
 import org.graalvm.shadowed.com.ibm.icu.util.ULocale;
+import org.jspecify.annotations.Nullable;
 
 import com.oracle.truffle.api.CompilerAsserts;
 import com.oracle.truffle.api.CompilerDirectives;
@@ -291,8 +292,8 @@ public class JSRealm {
     private final JSDynamicObject booleanPrototype;
     private final JSFunctionObject numberConstructor;
     private final JSDynamicObject numberPrototype;
-    private final JSFunctionObject bigIntConstructor;
-    private final JSDynamicObject bigIntPrototype;
+    private final @Nullable JSFunctionObject bigIntConstructor;
+    private final @Nullable JSDynamicObject bigIntPrototype;
     private final JSFunctionObject stringConstructor;
     private final JSDynamicObject stringPrototype;
     private final JSFunctionObject regExpConstructor;
@@ -315,13 +316,13 @@ public class JSRealm {
     private final JSDynamicObject displayNamesPrototype;
     private final JSFunctionObject localeConstructor;
     private final JSDynamicObject localePrototype;
-    private final JSFunctionObject durationFormatConstructor;
-    private final JSDynamicObject durationFormatPrototype;
+    private final @Nullable JSFunctionObject durationFormatConstructor;
+    private final @Nullable JSDynamicObject durationFormatPrototype;
     private final JSFunctionObject dateConstructor;
     private final JSDynamicObject datePrototype;
     @CompilationFinal(dimensions = 1) private final JSFunctionObject[] errorConstructors;
     @CompilationFinal(dimensions = 1) private final JSDynamicObject[] errorPrototypes;
-    @CompilationFinal private JSConstructor callSiteClass;
+    @CompilationFinal private @Nullable JSConstructor callSiteClass;
 
     private final JSDynamicObject foreignArrayPrototype;
     private final JSDynamicObject foreignDatePrototype;
@@ -346,151 +347,151 @@ public class JSRealm {
     }
 
     private final Shape initialRegExpPrototypeShape;
-    private final JSObjectFactory.RealmData objectFactories;
+    private final JSObjectFactory.@Nullable RealmData objectFactories;
 
-    private final JSFunctionObject temporalPlainTimeConstructor;
-    private final JSDynamicObject temporalPlainTimePrototype;
-    private final JSFunctionObject temporalPlainDateConstructor;
-    private final JSDynamicObject temporalPlainDatePrototype;
-    private final JSFunctionObject temporalPlainDateTimeConstructor;
-    private final JSDynamicObject temporalPlainDateTimePrototype;
-    private final JSFunctionObject temporalDurationConstructor;
-    private final JSDynamicObject temporalDurationPrototype;
-    private final JSFunctionObject temporalPlainYearMonthConstructor;
-    private final JSDynamicObject temporalPlainYearMonthPrototype;
-    private final JSFunctionObject temporalPlainMonthDayConstructor;
-    private final JSDynamicObject temporalPlainMonthDayPrototype;
-    private final JSFunctionObject temporalInstantConstructor;
-    private final JSDynamicObject temporalInstantPrototype;
-    private final JSFunctionObject temporalZonedDateTimeConstructor;
-    private final JSDynamicObject temporalZonedDateTimePrototype;
+    private final @Nullable JSFunctionObject temporalPlainTimeConstructor;
+    private final @Nullable JSDynamicObject temporalPlainTimePrototype;
+    private final @Nullable JSFunctionObject temporalPlainDateConstructor;
+    private final @Nullable JSDynamicObject temporalPlainDatePrototype;
+    private final @Nullable JSFunctionObject temporalPlainDateTimeConstructor;
+    private final @Nullable JSDynamicObject temporalPlainDateTimePrototype;
+    private final @Nullable JSFunctionObject temporalDurationConstructor;
+    private final @Nullable JSDynamicObject temporalDurationPrototype;
+    private final @Nullable JSFunctionObject temporalPlainYearMonthConstructor;
+    private final @Nullable JSDynamicObject temporalPlainYearMonthPrototype;
+    private final @Nullable JSFunctionObject temporalPlainMonthDayConstructor;
+    private final @Nullable JSDynamicObject temporalPlainMonthDayPrototype;
+    private final @Nullable JSFunctionObject temporalInstantConstructor;
+    private final @Nullable JSDynamicObject temporalInstantPrototype;
+    private final @Nullable JSFunctionObject temporalZonedDateTimeConstructor;
+    private final @Nullable JSDynamicObject temporalZonedDateTimePrototype;
 
     // ES6:
-    private final JSFunctionObject symbolConstructor;
-    private final JSDynamicObject symbolPrototype;
-    private final JSFunctionObject mapConstructor;
-    private final JSDynamicObject mapPrototype;
-    private final JSFunctionObject setConstructor;
-    private final JSDynamicObject setPrototype;
-    private final JSFunctionObject weakRefConstructor;
-    private final JSDynamicObject weakRefPrototype;
-    private final JSFunctionObject weakMapConstructor;
-    private final JSDynamicObject weakMapPrototype;
-    private final JSFunctionObject weakSetConstructor;
-    private final JSDynamicObject weakSetPrototype;
+    private final @Nullable JSFunctionObject symbolConstructor;
+    private final @Nullable JSDynamicObject symbolPrototype;
+    private final @Nullable JSFunctionObject mapConstructor;
+    private final @Nullable JSDynamicObject mapPrototype;
+    private final @Nullable JSFunctionObject setConstructor;
+    private final @Nullable JSDynamicObject setPrototype;
+    private final @Nullable JSFunctionObject weakRefConstructor;
+    private final @Nullable JSDynamicObject weakRefPrototype;
+    private final @Nullable JSFunctionObject weakMapConstructor;
+    private final @Nullable JSDynamicObject weakMapPrototype;
+    private final @Nullable JSFunctionObject weakSetConstructor;
+    private final @Nullable JSDynamicObject weakSetPrototype;
 
     private final JSDynamicObject mathObject;
-    private JSDynamicObject realmBuiltinObject;
-    private Object evalFunctionObject;
+    private @Nullable JSDynamicObject realmBuiltinObject;
+    private @Nullable Object evalFunctionObject;
     private final Object applyFunctionObject;
     private final Object callFunctionObject;
     private final Object objectToStringFunctionObject;
     private final Object errorToStringFunctionObject;
-    private Object reflectApplyFunctionObject;
-    private Object reflectConstructFunctionObject;
-    private Object commonJSRequireFunctionObject;
+    private @Nullable Object reflectApplyFunctionObject;
+    private @Nullable Object reflectConstructFunctionObject;
+    private @Nullable Object commonJSRequireFunctionObject;
 
     /**
      * The optional globals defined during context pre-initialization, if
      * {@link JSContextOptions#PREINIT_OPTIONAL_GLOBALS} is set; null otherwise and once patched.
      */
-    private EnumSet<OptionalGlobal> preinitOptionalGlobals;
-    private Object jsonParseFunctionObject;
+    private @Nullable EnumSet<OptionalGlobal> preinitOptionalGlobals;
+    private @Nullable Object jsonParseFunctionObject;
 
     private final JSFunctionObject arrayBufferConstructor;
     private final JSDynamicObject arrayBufferPrototype;
-    private final JSFunctionObject sharedArrayBufferConstructor;
-    private final JSDynamicObject sharedArrayBufferPrototype;
+    private final @Nullable JSFunctionObject sharedArrayBufferConstructor;
+    private final @Nullable JSDynamicObject sharedArrayBufferPrototype;
 
     @CompilationFinal(dimensions = 1) private final JSFunctionObject[] typedArrayConstructors;
     @CompilationFinal(dimensions = 1) private final JSDynamicObject[] typedArrayPrototypes;
     private final JSFunctionObject dataViewConstructor;
     private final JSDynamicObject dataViewPrototype;
-    private final JSFunctionObject jsAdapterConstructor;
-    private final JSDynamicObject jsAdapterPrototype;
-    private final JSFunctionObject javaImporterConstructor;
-    private final JSDynamicObject javaImporterPrototype;
-    private final JSFunctionObject proxyConstructor;
-    private final JSDynamicObject proxyPrototype;
-    private final JSFunctionObject finalizationRegistryConstructor;
-    private final JSDynamicObject finalizationRegistryPrototype;
-    private final JSFunctionObject disposableStackConstructor;
-    private final JSDynamicObject disposableStackPrototype;
-    private final JSFunctionObject asyncDisposableStackConstructor;
-    private final JSDynamicObject asyncDisposableStackPrototype;
+    private final @Nullable JSFunctionObject jsAdapterConstructor;
+    private final @Nullable JSDynamicObject jsAdapterPrototype;
+    private final @Nullable JSFunctionObject javaImporterConstructor;
+    private final @Nullable JSDynamicObject javaImporterPrototype;
+    private final @Nullable JSFunctionObject proxyConstructor;
+    private final @Nullable JSDynamicObject proxyPrototype;
+    private final @Nullable JSFunctionObject finalizationRegistryConstructor;
+    private final @Nullable JSDynamicObject finalizationRegistryPrototype;
+    private final @Nullable JSFunctionObject disposableStackConstructor;
+    private final @Nullable JSDynamicObject disposableStackPrototype;
+    private final @Nullable JSFunctionObject asyncDisposableStackConstructor;
+    private final @Nullable JSDynamicObject asyncDisposableStackPrototype;
 
-    private final JSFunctionObject iteratorConstructor;
+    private final @Nullable JSFunctionObject iteratorConstructor;
     private final JSDynamicObject iteratorPrototype;
-    private final JSDynamicObject wrapForIteratorPrototype;
-    private final JSDynamicObject wrapForAsyncIteratorPrototype;
-    private final JSDynamicObject arrayIteratorPrototype;
-    private final JSDynamicObject setIteratorPrototype;
-    private final JSDynamicObject mapIteratorPrototype;
-    private final JSDynamicObject asyncIteratorHelperPrototype;
-    private final JSDynamicObject iteratorHelperPrototype;
+    private final @Nullable JSDynamicObject wrapForIteratorPrototype;
+    private final @Nullable JSDynamicObject wrapForAsyncIteratorPrototype;
+    private final @Nullable JSDynamicObject arrayIteratorPrototype;
+    private final @Nullable JSDynamicObject setIteratorPrototype;
+    private final @Nullable JSDynamicObject mapIteratorPrototype;
+    private final @Nullable JSDynamicObject asyncIteratorHelperPrototype;
+    private final @Nullable JSDynamicObject iteratorHelperPrototype;
     private final JSDynamicObject segmentsPrototype;
     private final JSDynamicObject segmentIteratorPrototype;
-    private final JSDynamicObject stringIteratorPrototype;
-    private final JSDynamicObject regExpStringIteratorPrototype;
+    private final @Nullable JSDynamicObject stringIteratorPrototype;
+    private final @Nullable JSDynamicObject regExpStringIteratorPrototype;
     private final JSDynamicObject enumerateIteratorPrototype;
     private final JSDynamicObject forInIteratorPrototype;
 
-    private final JSFunctionObject generatorFunctionConstructor;
-    private final JSDynamicObject generatorFunctionPrototype;
-    private final JSDynamicObject generatorObjectPrototype;
+    private final @Nullable JSFunctionObject generatorFunctionConstructor;
+    private final @Nullable JSDynamicObject generatorFunctionPrototype;
+    private final @Nullable JSDynamicObject generatorObjectPrototype;
 
-    private final JSFunctionObject asyncFunctionConstructor;
-    private final JSDynamicObject asyncFunctionPrototype;
+    private final @Nullable JSFunctionObject asyncFunctionConstructor;
+    private final @Nullable JSDynamicObject asyncFunctionPrototype;
 
-    private final JSFunctionObject asyncIteratorConstructor;
-    private final JSDynamicObject asyncIteratorPrototype;
-    private final JSDynamicObject asyncFromSyncIteratorPrototype;
-    private final JSDynamicObject asyncGeneratorObjectPrototype;
-    private final JSFunctionObject asyncGeneratorFunctionConstructor;
-    private final JSDynamicObject asyncGeneratorFunctionPrototype;
+    private final @Nullable JSFunctionObject asyncIteratorConstructor;
+    private final @Nullable JSDynamicObject asyncIteratorPrototype;
+    private final @Nullable JSDynamicObject asyncFromSyncIteratorPrototype;
+    private final @Nullable JSDynamicObject asyncGeneratorObjectPrototype;
+    private final @Nullable JSFunctionObject asyncGeneratorFunctionConstructor;
+    private final @Nullable JSDynamicObject asyncGeneratorFunctionPrototype;
 
     private final JSFunctionObject throwTypeErrorFunction;
     private final Accessor throwerAccessor;
 
-    private final JSFunctionObject promiseConstructor;
-    private final JSDynamicObject promisePrototype;
+    private final @Nullable JSFunctionObject promiseConstructor;
+    private final @Nullable JSDynamicObject promisePrototype;
     /** Promise combinator function objects, null when unavailable in the selected ECMAScript version. */
-    private JSFunctionObject promiseAllFunctionObject;
-    private JSFunctionObject promiseAllSettledFunctionObject;
-    private JSFunctionObject promiseAllKeyedFunctionObject;
-    private JSFunctionObject promiseAllSettledKeyedFunctionObject;
+    private @Nullable JSFunctionObject promiseAllFunctionObject;
+    private @Nullable JSFunctionObject promiseAllSettledFunctionObject;
+    private @Nullable JSFunctionObject promiseAllKeyedFunctionObject;
+    private @Nullable JSFunctionObject promiseAllSettledKeyedFunctionObject;
     /** Promise.resolve function object, null in ES5 mode. */
-    private JSFunctionObject promiseResolveFunctionObject;
-    @CompilationFinal private JSFunctionObject promiseReactionJob;
-    @CompilationFinal private JSFunctionObject preparedThenableJob;
-    private Object unhandledPromiseRejectionHandler;
+    private @Nullable JSFunctionObject promiseResolveFunctionObject;
+    @CompilationFinal private @Nullable JSFunctionObject promiseReactionJob;
+    @CompilationFinal private @Nullable JSFunctionObject preparedThenableJob;
+    private @Nullable Object unhandledPromiseRejectionHandler;
 
     private final JSDynamicObject ordinaryHasInstanceFunction;
     // Unlike well-known symbols, the ECMA-402 [[FallbackSymbol]] is realm-specific.
     private final Symbol intlFallbackSymbol;
 
-    @CompilationFinal private JSDynamicObject javaPackageToPrimitiveFunction;
+    @CompilationFinal private @Nullable JSDynamicObject javaPackageToPrimitiveFunction;
 
     private final JSDynamicObject arrayProtoValuesIterator;
-    private final JSFunctionObject arrayIteratorNextMethod;
+    private final @Nullable JSFunctionObject arrayIteratorNextMethod;
     @CompilationFinal private JSFunctionObject typedArrayConstructor;
     @CompilationFinal private JSDynamicObject typedArrayPrototype;
 
-    @CompilationFinal private JSObject cryptoObject;
+    @CompilationFinal private @Nullable JSObject cryptoObject;
 
-    private JSDynamicObject preinitIntlObject;
-    private JSDynamicObject preinitConsoleBuiltinObject;
-    private JSFunctionObject preinitCryptoFunctionObject;
-    private JSObject preinitCryptoObject;
-    private JSObject preinitPerformanceObject;
-    private JSObject performanceObject;
+    private @Nullable JSDynamicObject preinitIntlObject;
+    private @Nullable JSDynamicObject preinitConsoleBuiltinObject;
+    private @Nullable JSFunctionObject preinitCryptoFunctionObject;
+    private @Nullable JSObject preinitCryptoObject;
+    private @Nullable JSObject preinitPerformanceObject;
+    private @Nullable JSObject performanceObject;
 
-    private volatile Map<Object, JSArrayObject> templateRegistry;
-    private volatile Map<Object, JSArrayObject> dedentMap;
+    private volatile @Nullable Map<Object, JSArrayObject> templateRegistry;
+    private volatile @Nullable Map<Object, JSArrayObject> dedentMap;
 
     private final JSDynamicObject globalScope;
 
-    private final JSDynamicObject scriptEngineImportScope;
+    private final @Nullable JSDynamicObject scriptEngineImportScope;
 
     @CompilationFinal private TopScopeObject topScope;
 
@@ -504,83 +505,83 @@ public class JSRealm {
     /**
      * Slot for Realm-specific data of the embedder of the JS engine.
      */
-    private Object embedderData;
+    private @Nullable Object embedderData;
 
     /** Support for RegExp.$1. */
-    private Object staticRegexResult;
+    private @Nullable Object staticRegexResult;
     private TruffleString staticRegexResultInputString = Strings.EMPTY_STRING;
-    private Object staticRegexResultCompiledRegex;
+    private @Nullable Object staticRegexResultCompiledRegex;
     private boolean staticRegexResultInvalidated;
     private long staticRegexResultFromIndex;
-    private TruffleString staticRegexResultOriginalInputString;
+    private @Nullable TruffleString staticRegexResultOriginalInputString;
 
     private final JSFunctionObject abstractModuleSourceConstructor;
     private final JSDynamicObject abstractModuleSourcePrototype;
 
     /** WebAssembly support, resolved from the wasm language on first use. */
-    @CompilationFinal private WasmFunctions wasmFunctions;
-    @CompilationFinal private JSWebAssemblyTagObject wasmJSTag;
+    @CompilationFinal private @Nullable WasmFunctions wasmFunctions;
+    @CompilationFinal private @Nullable JSWebAssemblyTagObject wasmJSTag;
 
-    private final JSDynamicObject webAssemblyObject;
-    private final JSFunctionObject webAssemblyGlobalConstructor;
-    private final JSDynamicObject webAssemblyGlobalPrototype;
-    private final JSFunctionObject webAssemblyInstanceConstructor;
-    private final JSDynamicObject webAssemblyInstancePrototype;
-    private final JSFunctionObject webAssemblyMemoryConstructor;
-    private final JSDynamicObject webAssemblyMemoryPrototype;
-    private final JSFunctionObject webAssemblyModuleConstructor;
-    private final JSDynamicObject webAssemblyModulePrototype;
-    private final JSFunctionObject webAssemblyTableConstructor;
-    private final JSDynamicObject webAssemblyTablePrototype;
-    private final JSFunctionObject webAssemblyTagConstructor;
-    private final JSDynamicObject webAssemblyTagPrototype;
-    private final JSFunctionObject webAssemblyExceptionConstructor;
-    private final JSDynamicObject webAssemblyExceptionPrototype;
+    private final @Nullable JSDynamicObject webAssemblyObject;
+    private final @Nullable JSFunctionObject webAssemblyGlobalConstructor;
+    private final @Nullable JSDynamicObject webAssemblyGlobalPrototype;
+    private final @Nullable JSFunctionObject webAssemblyInstanceConstructor;
+    private final @Nullable JSDynamicObject webAssemblyInstancePrototype;
+    private final @Nullable JSFunctionObject webAssemblyMemoryConstructor;
+    private final @Nullable JSDynamicObject webAssemblyMemoryPrototype;
+    private final @Nullable JSFunctionObject webAssemblyModuleConstructor;
+    private final @Nullable JSDynamicObject webAssemblyModulePrototype;
+    private final @Nullable JSFunctionObject webAssemblyTableConstructor;
+    private final @Nullable JSDynamicObject webAssemblyTablePrototype;
+    private final @Nullable JSFunctionObject webAssemblyTagConstructor;
+    private final @Nullable JSDynamicObject webAssemblyTagPrototype;
+    private final @Nullable JSFunctionObject webAssemblyExceptionConstructor;
+    private final @Nullable JSDynamicObject webAssemblyExceptionPrototype;
 
-    private final JSFunctionObject shadowRealmConstructor;
-    private final JSDynamicObject shadowRealmPrototype;
+    private final @Nullable JSFunctionObject shadowRealmConstructor;
+    private final @Nullable JSDynamicObject shadowRealmPrototype;
 
-    private final JSFunctionObject workerConstructor;
-    private final JSDynamicObject workerPrototype;
+    private final @Nullable JSFunctionObject workerConstructor;
+    private final @Nullable JSDynamicObject workerPrototype;
 
-    private final JSFunctionObject asyncContextSnapshotConstructor;
-    private final JSDynamicObject asyncContextSnapshotPrototype;
-    private final JSFunctionObject asyncContextVariableConstructor;
-    private final JSDynamicObject asyncContextVariablePrototype;
+    private final @Nullable JSFunctionObject asyncContextSnapshotConstructor;
+    private final @Nullable JSDynamicObject asyncContextSnapshotPrototype;
+    private final @Nullable JSFunctionObject asyncContextVariableConstructor;
+    private final @Nullable JSDynamicObject asyncContextVariablePrototype;
 
     /** Foreign object prototypes. */
     private final JSDynamicObject foreignIterablePrototype;
     private final JSDynamicObject foreignIteratorPrototype;
 
-    private final JSFunctionObject textDecoderConstructor;
-    private final JSDynamicObject textDecoderPrototype;
-    private final JSFunctionObject textEncoderConstructor;
-    private final JSDynamicObject textEncoderPrototype;
+    private final @Nullable JSFunctionObject textDecoderConstructor;
+    private final @Nullable JSDynamicObject textDecoderPrototype;
+    private final @Nullable JSFunctionObject textEncoderConstructor;
+    private final @Nullable JSDynamicObject textEncoderPrototype;
 
     /**
      * Local time zone ID. Initialized lazily. May be reinitialized by {@link #setLocalTimeZone}.
      */
-    private ZoneId localTimeZoneId;
-    private TimeZone localTimeZone;
+    private @Nullable ZoneId localTimeZoneId;
+    private @Nullable TimeZone localTimeZone;
 
     // local time zone independent formats; initialized once
-    @CompilationFinal private DateFormat jsDateFormat;
-    @CompilationFinal private DateFormat jsDateFormatBeforeYear0;
-    @CompilationFinal private DateFormat jsDateFormatAfterYear9999;
-    @CompilationFinal private DateFormat jsDateFormatISO;
+    @CompilationFinal private @Nullable DateFormat jsDateFormat;
+    @CompilationFinal private @Nullable DateFormat jsDateFormatBeforeYear0;
+    @CompilationFinal private @Nullable DateFormat jsDateFormatAfterYear9999;
+    @CompilationFinal private @Nullable DateFormat jsDateFormatISO;
     // local time zone dependent formats; may be reset multiple times
-    private DateFormat jsShortDateFormat;
-    private DateFormat jsShortDateLocalFormat;
-    private DateFormat jsShortTimeFormat;
-    private DateFormat jsShortTimeLocalFormat;
-    private DateFormat jsDateToStringFormat;
+    private @Nullable DateFormat jsShortDateFormat;
+    private @Nullable DateFormat jsShortDateLocalFormat;
+    private @Nullable DateFormat jsShortTimeFormat;
+    private @Nullable DateFormat jsShortTimeLocalFormat;
+    private @Nullable DateFormat jsDateToStringFormat;
 
     private record LocaleCacheEntry<T>(Object locales, T value) {
         private LocaleCacheEntry {
             assert locales == Undefined.instance || locales instanceof TruffleString;
         }
 
-        private static <T> T lookup(LocaleCacheEntry<T> entry, Object locales, TruffleString.EqualNode equalsNode) {
+        private static <T> @Nullable T lookup(@Nullable LocaleCacheEntry<T> entry, Object locales, TruffleString.EqualNode equalsNode) {
             assert locales == Undefined.instance || locales instanceof TruffleString;
             if (entry != null && (entry.locales() == locales ||
                             (entry.locales() instanceof TruffleString cachedLocale && locales instanceof TruffleString locale && Strings.equals(equalsNode, cachedLocale, locale)))) {
@@ -591,7 +592,7 @@ public class JSRealm {
     }
 
     /** String.prototype.localeCompare collator with undefined options for the last cacheable locale. */
-    private LocaleCacheEntry<JSCollatorObject> collatorCache;
+    private @Nullable LocaleCacheEntry<JSCollatorObject> collatorCache;
 
     public enum DateTimeFormatCacheType {
         DATE,
@@ -600,14 +601,14 @@ public class JSRealm {
     }
 
     /** Date.prototype.toLocale*String formatters with undefined options, one locale per type. */
-    private LocaleCacheEntry<JSDateTimeFormatObject>[] dateTimeFormatCache;
+    private LocaleCacheEntry<JSDateTimeFormatObject> @Nullable [] dateTimeFormatCache;
 
     public static final long NANOSECONDS_PER_MILLISECOND = 1000000;
     public static final long NANOSECONDS_PER_SECOND = 1000 * NANOSECONDS_PER_MILLISECOND;
-    private SplittableRandom splittableRandom;
+    private @Nullable SplittableRandom splittableRandom;
     private long seededRandomState;
     private long nanoToZeroTimeOffset;
-    private TruffleJSONParser jsonParser;
+    private @Nullable TruffleJSONParser jsonParser;
 
     @TruffleBoundary
     public Object parseJSON(TruffleString input) {
@@ -625,13 +626,13 @@ public class JSRealm {
         }
     }
 
-    private record RealmSources(JSClock clock, LongSupplier randomSeeds) {
+    private record RealmSources(JSClock clock, @Nullable LongSupplier randomSeeds) {
     }
 
     // One-shot handoff during build/initialize. Consumed on this thread and restored in finally.
     @SuppressWarnings("TruffleStaticContextState")
     private static final ThreadLocal<RealmSources> INITIAL_SOURCES = new ThreadLocal<>();
-    private RealmSources sources;
+    private @Nullable RealmSources sources;
     private long nanoTimeOrigin;
 
     /**
@@ -639,36 +640,36 @@ public class JSRealm {
      * `SecureRandom` reachable (and with that the {@link java.security} package) when
      * {@link ImageBuildTimeOptionsSupport#ALLOW_IO} is set to 'false'.
      */
-    private Random secureRandom;
+    private @Nullable Random secureRandom;
 
     private final Charset charset;
     private final PrintWriterWrapper outputWriter;
     private final PrintWriterWrapper errorWriter;
 
     private final JSConsoleUtil consoleUtil;
-    private JSModuleLoader moduleLoader;
+    private @Nullable JSModuleLoader moduleLoader;
     private long lastAsyncEvaluationOrder;
 
     /**
      * ECMA2017 8.7 Agent object.
      */
-    @CompilationFinal private JSAgent agent;
+    @CompilationFinal private @Nullable JSAgent agent;
 
     /**
      * List of realms (for V8 Realm built-in). The list is available in top-level realm only (not in
      * child realms).
      */
-    private List<JSRealm> realmList;
+    private @Nullable List<@Nullable JSRealm> realmList;
 
     /**
      * Parent realm (for a child realm) or {@code null} for a top-level realm.
      */
-    private final JSRealm parentRealm;
+    private final @Nullable JSRealm parentRealm;
 
     /**
      * Currently active realm in this context.
      */
-    private JSRealm currentRealm;
+    private @Nullable JSRealm currentRealm;
 
     /**
      * Current realm (as returned by {@code Realm.current()} V8 built-in). Not always the same as
@@ -684,12 +685,12 @@ public class JSRealm {
     /**
      * Used to the pass call site source location for caller sensitive built-in functions.
      */
-    private JavaScriptBaseNode callNode;
+    private @Nullable JavaScriptBaseNode callNode;
 
     /**
      * Per-realm CommonJs `require` cache.
      */
-    private final Map<TruffleFile, JSObject> commonJSRequireCache;
+    private final @Nullable Map<TruffleFile, JSObject> commonJSRequireCache;
 
     /**
      * Stack of receivers of (Typed)Array.prototype.join. Used to avoid cyclic calls.
@@ -699,23 +700,23 @@ public class JSRealm {
     /**
      * Cache of least recently compiled compiled regular expressions.
      */
-    private Map<Source, Object> compiledRegexCache;
+    private @Nullable Map<Source, Object> compiledRegexCache;
 
     /**
      * Private MLE-only custom Path resolution callback for ESM.
      */
-    private Object customEsmPathMappingCallback;
+    private @Nullable Object customEsmPathMappingCallback;
 
     /**
      * Helper field for PromiseHook.TYPE_INIT event (stores the parent promise).
      */
-    private JSDynamicObject parentPromise;
+    private @Nullable JSDynamicObject parentPromise;
 
     /** 0 = Number, 1 = BigInt, 2 = String. */
     private int operatorCounter = 3;
 
     @SuppressWarnings("this-escape")
-    protected JSRealm(JSContext context, TruffleLanguage.Env env, JSRealm parentRealm) {
+    protected JSRealm(JSContext context, TruffleLanguage.Env env, @Nullable JSRealm parentRealm) {
         this.context = context;
         this.contextOptions = JSContextOptions.fromOptionValues(context.getLanguage().getSandboxPolicy(), env.getOptions());
         this.truffleLanguageEnv = env;
@@ -890,7 +891,7 @@ public class JSRealm {
         }
 
         this.arrayIteratorPrototype = es6 ? JSArrayIterator.INSTANCE.createPrototype(this, iteratorConstructor) : null;
-        this.arrayIteratorNextMethod = es6 ? (JSFunctionObject) JSDynamicObject.getOrDefault(arrayIteratorPrototype, Strings.NEXT, null) : null;
+        this.arrayIteratorNextMethod = arrayIteratorPrototype != null ? (JSFunctionObject) JSDynamicObject.getOrDefault(arrayIteratorPrototype, Strings.NEXT, null) : null;
         this.setIteratorPrototype = es6 ? JSSetIterator.INSTANCE.createPrototype(this, iteratorConstructor) : null;
         this.mapIteratorPrototype = es6 ? JSMapIterator.INSTANCE.createPrototype(this, iteratorConstructor) : null;
         this.stringIteratorPrototype = es6 ? JSStringIterator.INSTANCE.createPrototype(this, iteratorConstructor) : null;
@@ -1226,12 +1227,13 @@ public class JSRealm {
         return context;
     }
 
-    public static JSRealm getMain(Node node) {
+    public static JSRealm getMain(@Nullable Node node) {
         return REFERENCE.get(node);
     }
 
-    public static JSRealm get(Node node) {
+    public static JSRealm get(@Nullable Node node) {
         JSRealm mainRealm = REFERENCE.get(node);
+        assert mainRealm.currentRealm != null;
         // We can skip the indirection as long as the single realm assumption is valid.
         // In the interpreter, checking the assumption would incur more overhead than the
         // indirection, so we do that only in compiled code.
@@ -1256,32 +1258,33 @@ public class JSRealm {
 
     // A profile guard can deoptimize back to the lookup or transition that triggered it.
     // Record the child on interpreter reentry even if execution skipped the compiled guard.
-    private static void reportChildRealm(Node node) {
+    private static void reportChildRealm(@Nullable Node node) {
         if (node != null && node.getRootNode() instanceof JavaScriptRootNode root) {
             root.reportChildRealm();
         }
     }
 
-    private boolean allowEnterLeave(Node node, JSRealm otherRealm) {
+    private boolean allowEnterLeave(@Nullable Node node, JSRealm otherRealm) {
         assert isMainRealm() && getMain(node) == this;
         // single realm assumption must be invalidated before an attempt to enter another realm
         assert !JavaScriptLanguage.get(node).getJSContext().isSingleRealm() || currentRealm == otherRealm;
         return true;
     }
 
-    public JSRealm enterRealm(Node node, JSRealm childRealm) {
+    public JSRealm enterRealm(@Nullable Node node, JSRealm childRealm) {
         assert allowEnterLeave(node, childRealm);
         // Keep the enter/restore pair out of compiled paths that have only used the main
         // realm. The first real transition invalidates the profile before changing any state.
         if (CompilerDirectives.inInterpreter() || CompilerDirectives.isPartialEvaluationConstant(node)) {
             reportChildRealm(node);
         }
+        assert this.currentRealm != null;
         JSRealm prev = this.currentRealm;
         this.currentRealm = childRealm;
         return prev;
     }
 
-    public void leaveRealm(Node node, JSRealm prevRealm) {
+    public void leaveRealm(@Nullable Node node, JSRealm prevRealm) {
         assert allowEnterLeave(node, prevRealm);
         this.currentRealm = prevRealm;
     }
@@ -1396,10 +1399,12 @@ public class JSRealm {
     }
 
     public final JSFunctionObject getBigIntConstructor() {
+        assert bigIntConstructor != null;
         return bigIntConstructor;
     }
 
     public final JSDynamicObject getBigIntPrototype() {
+        assert bigIntPrototype != null;
         return bigIntPrototype;
     }
 
@@ -1500,82 +1505,102 @@ public class JSRealm {
     }
 
     public final JSFunctionObject getDurationFormatConstructor() {
+        assert durationFormatConstructor != null;
         return durationFormatConstructor;
     }
 
     public final JSDynamicObject getDurationFormatPrototype() {
+        assert durationFormatPrototype != null;
         return durationFormatPrototype;
     }
 
     public final JSFunctionObject getSymbolConstructor() {
+        assert symbolConstructor != null;
         return symbolConstructor;
     }
 
     public final JSDynamicObject getSymbolPrototype() {
+        assert symbolPrototype != null;
         return symbolPrototype;
     }
 
     public final JSFunctionObject getMapConstructor() {
+        assert mapConstructor != null;
         return mapConstructor;
     }
 
     public final JSDynamicObject getMapPrototype() {
+        assert mapPrototype != null;
         return mapPrototype;
     }
 
     public final JSFunctionObject getSetConstructor() {
+        assert setConstructor != null;
         return setConstructor;
     }
 
     public final JSDynamicObject getSetPrototype() {
+        assert setPrototype != null;
         return setPrototype;
     }
 
     public final JSFunctionObject getWeakRefConstructor() {
+        assert weakRefConstructor != null;
         return weakRefConstructor;
     }
 
     public final JSDynamicObject getWeakRefPrototype() {
+        assert weakRefPrototype != null;
         return weakRefPrototype;
     }
 
     public final JSFunctionObject getFinalizationRegistryConstructor() {
+        assert finalizationRegistryConstructor != null;
         return finalizationRegistryConstructor;
     }
 
     public final JSDynamicObject getFinalizationRegistryPrototype() {
+        assert finalizationRegistryPrototype != null;
         return finalizationRegistryPrototype;
     }
 
     public final JSFunctionObject getDisposableStackConstructor() {
+        assert disposableStackConstructor != null;
         return disposableStackConstructor;
     }
 
     public final JSDynamicObject getDisposableStackPrototype() {
+        assert disposableStackPrototype != null;
         return disposableStackPrototype;
     }
 
     public final JSFunctionObject getAsyncDisposableStackConstructor() {
+        assert asyncDisposableStackConstructor != null;
         return asyncDisposableStackConstructor;
     }
 
     public final JSDynamicObject getAsyncDisposableStackPrototype() {
+        assert asyncDisposableStackPrototype != null;
         return asyncDisposableStackPrototype;
     }
 
     public final JSFunctionObject getWeakMapConstructor() {
+        assert weakMapConstructor != null;
         return weakMapConstructor;
     }
 
     public final JSDynamicObject getWeakMapPrototype() {
+        assert weakMapPrototype != null;
         return weakMapPrototype;
     }
 
     public final JSFunctionObject getWeakSetConstructor() {
+        assert weakSetConstructor != null;
         return weakSetConstructor;
     }
 
     public final JSDynamicObject getWeakSetPrototype() {
+        assert weakSetPrototype != null;
         return weakSetPrototype;
     }
 
@@ -1593,11 +1618,13 @@ public class JSRealm {
 
     public final JSFunctionObject getSharedArrayBufferConstructor() {
         assert context.isOptionSharedArrayBuffer();
+        assert sharedArrayBufferConstructor != null;
         return sharedArrayBufferConstructor;
     }
 
     public final JSDynamicObject getSharedArrayBufferPrototype() {
         assert context.isOptionSharedArrayBuffer();
+        assert sharedArrayBufferPrototype != null;
         return sharedArrayBufferPrototype;
     }
 
@@ -1625,39 +1652,47 @@ public class JSRealm {
         return typedArrayPrototype;
     }
 
-    public final JSDynamicObject getRealmBuiltinObject() {
+    public final @Nullable JSDynamicObject getRealmBuiltinObject() {
         return realmBuiltinObject;
     }
 
     public final JSFunctionObject getProxyConstructor() {
+        assert proxyConstructor != null;
         return proxyConstructor;
     }
 
     public final JSDynamicObject getProxyPrototype() {
+        assert proxyPrototype != null;
         return proxyPrototype;
     }
 
     public final JSFunctionObject getGeneratorFunctionConstructor() {
+        assert generatorFunctionConstructor != null;
         return generatorFunctionConstructor;
     }
 
     public final JSDynamicObject getGeneratorFunctionPrototype() {
+        assert generatorFunctionPrototype != null;
         return generatorFunctionPrototype;
     }
 
     public final JSFunctionObject getAsyncFunctionConstructor() {
+        assert asyncFunctionConstructor != null;
         return asyncFunctionConstructor;
     }
 
     public final JSDynamicObject getAsyncFunctionPrototype() {
+        assert asyncFunctionPrototype != null;
         return asyncFunctionPrototype;
     }
 
     public final JSFunctionObject getAsyncGeneratorFunctionConstructor() {
+        assert asyncGeneratorFunctionConstructor != null;
         return asyncGeneratorFunctionConstructor;
     }
 
     public final JSDynamicObject getAsyncGeneratorFunctionPrototype() {
+        assert asyncGeneratorFunctionPrototype != null;
         return asyncGeneratorFunctionPrototype;
     }
 
@@ -1670,18 +1705,22 @@ public class JSRealm {
     }
 
     public final JSDynamicObject getGeneratorObjectPrototype() {
+        assert generatorObjectPrototype != null;
         return generatorObjectPrototype;
     }
 
     public final JSDynamicObject getAsyncGeneratorObjectPrototype() {
+        assert asyncGeneratorObjectPrototype != null;
         return asyncGeneratorObjectPrototype;
     }
 
     public final JSFunctionObject getJavaImporterConstructor() {
+        assert javaImporterConstructor != null;
         return javaImporterConstructor;
     }
 
     public final JSDynamicObject getJavaImporterPrototype() {
+        assert javaImporterPrototype != null;
         return javaImporterPrototype;
     }
 
@@ -1691,66 +1730,82 @@ public class JSRealm {
     }
 
     public final JSFunctionObject getTemporalPlainTimeConstructor() {
+        assert temporalPlainTimeConstructor != null;
         return temporalPlainTimeConstructor;
     }
 
     public final JSDynamicObject getTemporalPlainTimePrototype() {
+        assert temporalPlainTimePrototype != null;
         return temporalPlainTimePrototype;
     }
 
     public final JSFunctionObject getTemporalPlainDateConstructor() {
+        assert temporalPlainDateConstructor != null;
         return temporalPlainDateConstructor;
     }
 
     public final JSDynamicObject getTemporalPlainDatePrototype() {
+        assert temporalPlainDatePrototype != null;
         return temporalPlainDatePrototype;
     }
 
     public final JSFunctionObject getTemporalPlainDateTimeConstructor() {
+        assert temporalPlainDateTimeConstructor != null;
         return temporalPlainDateTimeConstructor;
     }
 
     public final JSDynamicObject getTemporalPlainDateTimePrototype() {
+        assert temporalPlainDateTimePrototype != null;
         return temporalPlainDateTimePrototype;
     }
 
     public final JSFunctionObject getTemporalDurationConstructor() {
+        assert temporalDurationConstructor != null;
         return temporalDurationConstructor;
     }
 
     public final JSDynamicObject getTemporalDurationPrototype() {
+        assert temporalDurationPrototype != null;
         return temporalDurationPrototype;
     }
 
     public final JSFunctionObject getTemporalPlainYearMonthConstructor() {
+        assert temporalPlainYearMonthConstructor != null;
         return temporalPlainYearMonthConstructor;
     }
 
     public JSDynamicObject getTemporalPlainYearMonthPrototype() {
+        assert temporalPlainYearMonthPrototype != null;
         return temporalPlainYearMonthPrototype;
     }
 
     public JSFunctionObject getTemporalPlainMonthDayConstructor() {
+        assert temporalPlainMonthDayConstructor != null;
         return temporalPlainMonthDayConstructor;
     }
 
     public JSDynamicObject getTemporalPlainMonthDayPrototype() {
+        assert temporalPlainMonthDayPrototype != null;
         return temporalPlainMonthDayPrototype;
     }
 
     public JSFunctionObject getTemporalInstantConstructor() {
+        assert temporalInstantConstructor != null;
         return temporalInstantConstructor;
     }
 
     public JSDynamicObject getTemporalInstantPrototype() {
+        assert temporalInstantPrototype != null;
         return temporalInstantPrototype;
     }
 
     public JSFunctionObject getTemporalZonedDateTimeConstructor() {
+        assert temporalZonedDateTimeConstructor != null;
         return temporalZonedDateTimeConstructor;
     }
 
     public JSDynamicObject getTemporalZonedDateTimePrototype() {
+        assert temporalZonedDateTimePrototype != null;
         return temporalZonedDateTimePrototype;
     }
 
@@ -1805,14 +1860,14 @@ public class JSRealm {
      * @param prototype the prototype, or {@code null} to remove the registration
      */
     @TruffleBoundary
-    public void registerForeignPrototype(Object metaObject, JSDynamicObject prototype) {
+    public void registerForeignPrototype(Object metaObject, @Nullable JSDynamicObject prototype) {
         Objects.requireNonNull(metaObject, "metaObject");
         if (metaObject instanceof JSDynamicObject) {
             throw new IllegalArgumentException("metaObject must not be a JavaScript object");
         }
         Object hostClass = getHostClass(metaObject);
         boolean hostKey = hostClass != null;
-        Object key = hostKey ? hostClass : metaObject;
+        Object key = hostClass != null ? hostClass : metaObject;
         ForeignPrototypeEntry[] entries = foreignPrototypeEntries;
         List<ForeignPrototypeEntry> newEntries = new ArrayList<>(entries.length + 1);
         boolean newHostKeys = false;
@@ -1847,7 +1902,7 @@ public class JSRealm {
      * Returns the prototype registered for the interop meta-object {@code metaObject}, or
      * {@code null} if none.
      */
-    public JSDynamicObject getRegisteredForeignPrototype(Object metaObject) {
+    public @Nullable JSDynamicObject getRegisteredForeignPrototype(Object metaObject) {
         ForeignPrototypeEntry[] entries = foreignPrototypeEntries;
         for (int i = 0; i < entries.length; i++) {
             if (entries[i].key() == metaObject) {
@@ -1861,7 +1916,7 @@ public class JSRealm {
     }
 
     @TruffleBoundary
-    private JSDynamicObject getRegisteredForeignPrototypeForHostObject(Object metaObject) {
+    private @Nullable JSDynamicObject getRegisteredForeignPrototypeForHostObject(Object metaObject) {
         Object hostClass = getHostClass(metaObject);
         if (hostClass != null) {
             for (ForeignPrototypeEntry entry : foreignPrototypeEntries) {
@@ -1878,7 +1933,7 @@ public class JSRealm {
      * not identity-stable (a new wrapper may be returned for every
      * {@link InteropLibrary#getMetaObject} call), so they are keyed by the class.
      */
-    private static Object getHostClass(Object metaObject) {
+    private static @Nullable Object getHostClass(Object metaObject) {
         InteropLibrary interop = InteropLibrary.getUncached(metaObject);
         if (interop.isHostObject(metaObject)) {
             try {
@@ -1897,6 +1952,7 @@ public class JSRealm {
         if (templateRegistry == null) {
             createTemplateRegistry();
         }
+        assert templateRegistry != null;
         return templateRegistry;
     }
 
@@ -1911,6 +1967,7 @@ public class JSRealm {
         if (dedentMap == null) {
             createDedentMap();
         }
+        assert dedentMap != null;
         return dedentMap;
     }
 
@@ -1922,6 +1979,7 @@ public class JSRealm {
     }
 
     public final Object getEvalFunctionObject() {
+        assert evalFunctionObject != null;
         return evalFunctionObject;
     }
 
@@ -1941,39 +1999,46 @@ public class JSRealm {
         return errorToStringFunctionObject;
     }
 
-    public final Object getReflectApplyFunctionObject() {
+    public final @Nullable Object getReflectApplyFunctionObject() {
         return reflectApplyFunctionObject;
     }
 
-    public final Object getReflectConstructFunctionObject() {
+    public final @Nullable Object getReflectConstructFunctionObject() {
         return reflectConstructFunctionObject;
     }
 
     public final Object getCommonJSRequireFunctionObject() {
+        assert commonJSRequireFunctionObject != null;
         return commonJSRequireFunctionObject;
     }
 
     public final Object getJsonParseFunctionObject() {
+        assert jsonParseFunctionObject != null;
         return jsonParseFunctionObject;
     }
 
     public final JSFunctionObject getPromiseAllFunctionObject() {
+        assert promiseAllFunctionObject != null;
         return promiseAllFunctionObject;
     }
 
     public final JSFunctionObject getPromiseAllSettledFunctionObject() {
+        assert promiseAllSettledFunctionObject != null;
         return promiseAllSettledFunctionObject;
     }
 
     public final JSFunctionObject getPromiseAllKeyedFunctionObject() {
+        assert promiseAllKeyedFunctionObject != null;
         return promiseAllKeyedFunctionObject;
     }
 
     public final JSFunctionObject getPromiseAllSettledKeyedFunctionObject() {
+        assert promiseAllSettledKeyedFunctionObject != null;
         return promiseAllSettledKeyedFunctionObject;
     }
 
     public final JSFunctionObject getPromiseResolveFunctionObject() {
+        assert promiseResolveFunctionObject != null;
         return promiseResolveFunctionObject;
     }
 
@@ -2009,12 +2074,13 @@ public class JSRealm {
         return preparedThenableJob = JSFunction.create(this, data);
     }
 
-    public final Object getUnhandledPromiseRejectionHandler() {
+    public final @Nullable Object getUnhandledPromiseRejectionHandler() {
         return unhandledPromiseRejectionHandler;
     }
 
     private static void putProtoAccessorProperty(final JSRealm realm) {
         JSContext context = realm.getContext();
+        assert context.protoGetterFunctionData != null && context.protoSetterFunctionData != null;
         JSDynamicObject getProto = JSFunction.create(realm, context.protoGetterFunctionData);
         JSDynamicObject setProto = JSFunction.create(realm, context.protoSetterFunctionData);
 
@@ -2033,10 +2099,12 @@ public class JSRealm {
     }
 
     public JSFunctionObject getIteratorConstructor() {
+        assert iteratorConstructor != null;
         return iteratorConstructor;
     }
 
     public JSFunctionObject getAsyncIteratorConstructor() {
+        assert asyncIteratorConstructor != null;
         return asyncIteratorConstructor;
     }
 
@@ -2045,46 +2113,57 @@ public class JSRealm {
     }
 
     public JSDynamicObject getWrapForIteratorPrototype() {
+        assert wrapForIteratorPrototype != null;
         return wrapForIteratorPrototype;
     }
 
     public JSDynamicObject getWrapForAsyncIteratorPrototype() {
+        assert wrapForAsyncIteratorPrototype != null;
         return wrapForAsyncIteratorPrototype;
     }
 
     public JSDynamicObject getAsyncIteratorPrototype() {
+        assert asyncIteratorPrototype != null;
         return asyncIteratorPrototype;
     }
 
     public JSDynamicObject getAsyncFromSyncIteratorPrototype() {
+        assert asyncFromSyncIteratorPrototype != null;
         return asyncFromSyncIteratorPrototype;
     }
 
     public JSDynamicObject getArrayIteratorPrototype() {
+        assert arrayIteratorPrototype != null;
         return arrayIteratorPrototype;
     }
 
     public JSDynamicObject getSetIteratorPrototype() {
+        assert setIteratorPrototype != null;
         return setIteratorPrototype;
     }
 
     public JSDynamicObject getMapIteratorPrototype() {
+        assert mapIteratorPrototype != null;
         return mapIteratorPrototype;
     }
 
     public JSDynamicObject getIteratorHelperPrototype() {
+        assert iteratorHelperPrototype != null;
         return iteratorHelperPrototype;
     }
 
     public JSDynamicObject getAsyncIteratorHelperPrototype() {
+        assert asyncIteratorHelperPrototype != null;
         return asyncIteratorHelperPrototype;
     }
 
     public JSDynamicObject getStringIteratorPrototype() {
+        assert stringIteratorPrototype != null;
         return stringIteratorPrototype;
     }
 
     public JSDynamicObject getRegExpStringIteratorPrototype() {
+        assert regExpStringIteratorPrototype != null;
         return regExpStringIteratorPrototype;
     }
 
@@ -2111,46 +2190,57 @@ public class JSRealm {
     }
 
     public JSFunctionObject getPromiseConstructor() {
+        assert promiseConstructor != null;
         return promiseConstructor;
     }
 
     public JSDynamicObject getPromisePrototype() {
+        assert promisePrototype != null;
         return promisePrototype;
     }
 
     public final JSObjectFactory.RealmData getObjectFactories() {
+        assert objectFactories != null;
         return objectFactories;
     }
 
     public final JSFunctionObject getShadowRealmConstructor() {
+        assert shadowRealmConstructor != null;
         return shadowRealmConstructor;
     }
 
     public final JSDynamicObject getShadowRealmPrototype() {
+        assert shadowRealmPrototype != null;
         return shadowRealmPrototype;
     }
 
     public final JSFunctionObject getWorkerConstructor() {
+        assert workerConstructor != null;
         return workerConstructor;
     }
 
     public final JSDynamicObject getWorkerPrototype() {
+        assert workerPrototype != null;
         return workerPrototype;
     }
 
     public final JSFunctionObject getAsyncContextSnapshotConstructor() {
+        assert asyncContextSnapshotConstructor != null;
         return asyncContextSnapshotConstructor;
     }
 
     public final JSDynamicObject getAsyncContextSnapshotPrototype() {
+        assert asyncContextSnapshotPrototype != null;
         return asyncContextSnapshotPrototype;
     }
 
     public final JSFunctionObject getAsyncContexVariableConstructor() {
+        assert asyncContextVariableConstructor != null;
         return asyncContextVariableConstructor;
     }
 
     public final JSDynamicObject getAsyncContextVariablePrototype() {
+        assert asyncContextVariablePrototype != null;
         return asyncContextVariablePrototype;
     }
 
@@ -2191,6 +2281,7 @@ public class JSRealm {
                 case LinkError:
                 case RuntimeError:
                     if (webassembly) {
+                        assert webAssemblyObject != null;
                         JSObjectUtil.putDataProperty(webAssemblyObject, Strings.fromJavaString(type.name()), getErrorConstructor(type), JSAttributes.getDefaultNotEnumerable());
                     }
                     break;
@@ -2226,7 +2317,8 @@ public class JSRealm {
         }
         if (getContextOptions().isScriptEngineGlobalScopeImport()) {
             TruffleString builtin = Strings.IMPORT_SCRIPT_ENGINE_GLOBAL_BINDINGS;
-            JSObjectUtil.putDataProperty(getScriptEngineImportScope(), builtin, lookupFunction(GlobalBuiltins.GLOBAL_NASHORN_EXTENSIONS, builtin),
+            assert scriptEngineImportScope != null;
+            JSObjectUtil.putDataProperty(scriptEngineImportScope, builtin, lookupFunction(GlobalBuiltins.GLOBAL_NASHORN_EXTENSIONS, builtin),
                             JSAttributes.notConfigurableNotEnumerableNotWritable());
         }
         if (getContextOptions().isPolyglotBuiltin() && (getEnv().isPolyglotEvalAllowed(null) || getEnv().isPolyglotBindingsAccessAllowed())) {
@@ -2304,13 +2396,21 @@ public class JSRealm {
             putGraalObject();
         }
         if (webassembly) {
+            assert webAssemblyObject != null;
             putGlobalProperty(JSWebAssembly.CLASS_NAME, webAssemblyObject);
+            assert webAssemblyGlobalConstructor != null;
             JSObjectUtil.putDataProperty(webAssemblyObject, JSFunction.getName(webAssemblyGlobalConstructor), webAssemblyGlobalConstructor, JSAttributes.getDefaultNotEnumerable());
+            assert webAssemblyInstanceConstructor != null;
             JSObjectUtil.putDataProperty(webAssemblyObject, JSFunction.getName(webAssemblyInstanceConstructor), webAssemblyInstanceConstructor, JSAttributes.getDefaultNotEnumerable());
+            assert webAssemblyMemoryConstructor != null;
             JSObjectUtil.putDataProperty(webAssemblyObject, JSFunction.getName(webAssemblyMemoryConstructor), webAssemblyMemoryConstructor, JSAttributes.getDefaultNotEnumerable());
+            assert webAssemblyModuleConstructor != null;
             JSObjectUtil.putDataProperty(webAssemblyObject, JSFunction.getName(webAssemblyModuleConstructor), webAssemblyModuleConstructor, JSAttributes.getDefaultNotEnumerable());
+            assert webAssemblyTableConstructor != null;
             JSObjectUtil.putDataProperty(webAssemblyObject, JSFunction.getName(webAssemblyTableConstructor), webAssemblyTableConstructor, JSAttributes.getDefaultNotEnumerable());
+            assert webAssemblyTagConstructor != null;
             JSObjectUtil.putDataProperty(webAssemblyObject, JSFunction.getName(webAssemblyTagConstructor), webAssemblyTagConstructor, JSAttributes.getDefaultNotEnumerable());
+            assert webAssemblyExceptionConstructor != null;
             JSObjectUtil.putDataProperty(webAssemblyObject, JSFunction.getName(webAssemblyExceptionConstructor), webAssemblyExceptionConstructor, JSAttributes.getDefaultNotEnumerable());
         }
         if (getContextOptions().isOperatorOverloading()) {
@@ -2329,6 +2429,7 @@ public class JSRealm {
             putGlobalProperty(JSAsyncContext.CLASS_NAME, JSAsyncContext.create(this));
         }
         if (getContextOptions().isTextEncoding()) {
+            assert textEncoderConstructor != null && textDecoderConstructor != null;
             putGlobalProperty(JSTextEncoder.CLASS_NAME, textEncoderConstructor);
             putGlobalProperty(JSTextDecoder.CLASS_NAME, textDecoderConstructor);
         }
@@ -2340,6 +2441,7 @@ public class JSRealm {
 
     private void initGlobalNashornExtensions() {
         assert getContext().isOptionNashornCompatibilityMode();
+        assert jsAdapterConstructor != null;
         putGlobalProperty(JSAdapter.CLASS_NAME, jsAdapterConstructor);
         putGlobalProperty(Strings.EXIT, lookupFunction(GlobalBuiltins.GLOBAL_NASHORN_EXTENSIONS, Strings.EXIT));
         if (!getContextOptions().isShell()) {
@@ -2424,6 +2526,7 @@ public class JSRealm {
                 theCryptoFunctionObject = CryptoBuiltins.createCryptoFunction(this, cryptoPrototype);
                 theCryptoObject = CryptoBuiltins.createCryptoObject(this, cryptoPrototype);
             }
+            assert theCryptoObject != null;
             putGlobalProperty(CryptoBuiltins.FUNCTION_NAME, theCryptoFunctionObject);
             putGlobalProperty(CryptoBuiltins.OBJECT_NAME, theCryptoObject);
             cryptoObject = theCryptoObject;
@@ -2445,7 +2548,7 @@ public class JSRealm {
         }
     }
 
-    public final Object getPerformanceObject() {
+    public final @Nullable Object getPerformanceObject() {
         return performanceObject;
     }
 
@@ -2718,7 +2821,6 @@ public class JSRealm {
         JSFunctionObject segmenterFn = getSegmenterConstructor();
         JSFunctionObject displayNamesFn = getDisplayNamesConstructor();
         JSFunctionObject localeFn = getLocaleConstructor();
-        JSFunctionObject durationFormatFn = getDurationFormatConstructor();
         JSObjectUtil.putDataProperty(intlObject, JSFunction.getName(collatorFn), collatorFn, JSAttributes.getDefaultNotEnumerable());
         JSObjectUtil.putDataProperty(intlObject, JSFunction.getName(numberFormatFn), numberFormatFn, JSAttributes.getDefaultNotEnumerable());
         JSObjectUtil.putDataProperty(intlObject, JSFunction.getName(dateTimeFormatFn), dateTimeFormatFn, JSAttributes.getDefaultNotEnumerable());
@@ -2729,6 +2831,7 @@ public class JSRealm {
         JSObjectUtil.putDataProperty(intlObject, JSFunction.getName(displayNamesFn), displayNamesFn, JSAttributes.getDefaultNotEnumerable());
         JSObjectUtil.putDataProperty(intlObject, JSFunction.getName(localeFn), localeFn, JSAttributes.getDefaultNotEnumerable());
         if (getContextOptions().getEcmaScriptVersion() >= JSConfig.ECMAScript2025) {
+            JSFunctionObject durationFormatFn = getDurationFormatConstructor();
             JSObjectUtil.putDataProperty(intlObject, JSFunction.getName(durationFormatFn), durationFormatFn, JSAttributes.getDefaultNotEnumerable());
         }
         return intlObject;
@@ -2954,6 +3057,7 @@ public class JSRealm {
     }
 
     private JSDynamicObject createAsyncIteratorHelperPrototype() {
+        assert this.asyncIteratorPrototype != null;
         JSObject prototype = JSObjectUtil.createOrdinaryPrototypeObject(this, this.asyncIteratorPrototype);
         JSObjectUtil.putFunctionsFromContainer(this, prototype, AsyncIteratorHelperPrototypeBuiltins.BUILTINS);
         JSObjectUtil.putToStringTag(prototype, AsyncIteratorHelperPrototypeBuiltins.TO_STRING_TAG);
@@ -3006,7 +3110,7 @@ public class JSRealm {
         return arrayProtoValuesIterator;
     }
 
-    public JSFunctionObject getArrayIteratorNextMethod() {
+    public @Nullable JSFunctionObject getArrayIteratorNextMethod() {
         return arrayIteratorNextMethod;
     }
 
@@ -3054,7 +3158,7 @@ public class JSRealm {
         return globalScope;
     }
 
-    public JSDynamicObject getScriptEngineImportScope() {
+    public @Nullable JSDynamicObject getScriptEngineImportScope() {
         return scriptEngineImportScope;
     }
 
@@ -3177,11 +3281,11 @@ public class JSRealm {
         }
     }
 
-    private void putRegExpStaticPropertyAccessor(BuiltinFunctionKey builtinKey, TruffleString getterName) {
+    private void putRegExpStaticPropertyAccessor(@Nullable BuiltinFunctionKey builtinKey, TruffleString getterName) {
         putRegExpStaticPropertyAccessor(builtinKey, getterName, getterName);
     }
 
-    private void putRegExpStaticPropertyAccessor(BuiltinFunctionKey builtinKey, TruffleString getterName, TruffleString propertyName) {
+    private void putRegExpStaticPropertyAccessor(@Nullable BuiltinFunctionKey builtinKey, TruffleString getterName, TruffleString propertyName) {
         Pair<JSBuiltin, JSBuiltin> pair = RegExpBuiltins.BUILTINS.lookupAccessorByKey(getterName);
         JSBuiltin getterBuiltin = pair.getLeft();
         JSDynamicObject getter = JSFunction.create(this, getterBuiltin.createFunctionData(context));
@@ -3194,6 +3298,7 @@ public class JSRealm {
         } else if (context.isOptionV8CompatibilityMode()) {
             // set empty setter for V8 compatibility, see testv8/mjsunit/regress/regress-5566.js
             TruffleString setterName = Strings.concat(Strings.SET_SPC, getterName);
+            assert builtinKey != null;
             JSFunctionData setterData = context.getOrCreateBuiltinFunctionData(builtinKey,
                             (c) -> JSFunctionData.createCallOnly(c, context.getEmptyFunctionCallTarget(), 1, setterName));
             setter = JSFunction.create(this, setterData);
@@ -3220,10 +3325,12 @@ public class JSRealm {
     }
 
     public final JSFunctionObject getJSAdapterConstructor() {
+        assert jsAdapterConstructor != null;
         return jsAdapterConstructor;
     }
 
     public final JSDynamicObject getJSAdapterPrototype() {
+        assert jsAdapterPrototype != null;
         return jsAdapterPrototype;
     }
 
@@ -3337,7 +3444,7 @@ public class JSRealm {
         return getEnv().getContext();
     }
 
-    public final Object getEmbedderData() {
+    public final @Nullable Object getEmbedderData() {
         return embedderData;
     }
 
@@ -3351,6 +3458,7 @@ public class JSRealm {
         if (staticRegexResultCompiledRegex != null && ctx.getRegExpStaticResultUnusedAssumption().isValid()) {
             // switch from lazy to eager static RegExp result
             ctx.getRegExpStaticResultUnusedAssumption().invalidate();
+            assert staticRegexResultOriginalInputString != null;
             staticRegexResult = TRegexCompiledRegexAccessor.exec(staticRegexResultCompiledRegex, staticRegexResultOriginalInputString, staticRegexResultFromIndex, node, invokeExec);
         }
         if (staticRegexResult == null) {
@@ -3364,7 +3472,7 @@ public class JSRealm {
      * globally. Instead, we store the values needed to calculate the result on demand, under the
      * assumption that this non-standard feature is often not used at all.
      */
-    public void setStaticRegexResult(JSContext ctx, Object compiledRegex, TruffleString input, long fromIndex, Object result) {
+    public void setStaticRegexResult(JSContext ctx, Object compiledRegex, TruffleString input, long fromIndex, @Nullable Object result) {
         CompilerAsserts.partialEvaluationConstant(ctx);
         assert ctx.isOptionRegexpStaticResult();
         staticRegexResultInvalidated = false;
@@ -3374,7 +3482,7 @@ public class JSRealm {
         if (ctx.getRegExpStaticResultUnusedAssumption().isValid()) {
             staticRegexResultFromIndex = fromIndex;
         } else {
-            assert TRegexUtil.InteropReadBooleanMemberNode.getUncached().execute(null, result, TRegexUtil.Props.RegexResult.IS_MATCH);
+            assert result != null && TRegexUtil.InteropReadBooleanMemberNode.getUncached().execute(null, result, TRegexUtil.Props.RegexResult.IS_MATCH);
             staticRegexResult = result;
         }
     }
@@ -3387,7 +3495,7 @@ public class JSRealm {
         return staticRegexResultInvalidated;
     }
 
-    public Object getStaticRegexResultCompiledRegex() {
+    public @Nullable Object getStaticRegexResultCompiledRegex() {
         return staticRegexResultCompiledRegex;
     }
 
@@ -3399,7 +3507,7 @@ public class JSRealm {
         staticRegexResultInputString = inputString;
     }
 
-    public TruffleString getStaticRegexResultOriginalInputString() {
+    public @Nullable TruffleString getStaticRegexResultOriginalInputString() {
         return staticRegexResultOriginalInputString;
     }
 
@@ -3483,6 +3591,7 @@ public class JSRealm {
         if (moduleLoader == null) {
             createModuleLoader();
         }
+        assert moduleLoader != null;
         return moduleLoader;
     }
 
@@ -3571,7 +3680,7 @@ public class JSRealm {
     }
 
     @SuppressWarnings("TruffleHostInterop") // Host-only factory for an embedder-supplied clock.
-    public static Context createContextWithClock(Context.Builder builder, JSClock clock, LongSupplier randomSeeds) {
+    public static Context createContextWithClock(Context.Builder builder, JSClock clock, @Nullable LongSupplier randomSeeds) {
         // A restored realm is patched during build(), a fresh one during initialize().
         RealmSources previous = INITIAL_SOURCES.get();
         INITIAL_SOURCES.set(new RealmSources(Objects.requireNonNull(clock), randomSeeds));
@@ -3632,6 +3741,7 @@ public class JSRealm {
     }
 
     public final SecureRandom getSecureRandom() {
+        assert secureRandom != null;
         return (SecureRandom) secureRandom;
     }
 
@@ -3660,7 +3770,7 @@ public class JSRealm {
         return (bits >>> 11) * 0x1.0p-53;
     }
 
-    public JSRealm getParent() {
+    public @Nullable JSRealm getParent() {
         return parentRealm;
     }
 
@@ -3668,11 +3778,11 @@ public class JSRealm {
         return getParent() == null;
     }
 
-    public JavaScriptBaseNode getCallNode() {
+    public @Nullable JavaScriptBaseNode getCallNode() {
         return callNode;
     }
 
-    public void setCallNode(JavaScriptBaseNode callNode) {
+    public void setCallNode(@Nullable JavaScriptBaseNode callNode) {
         this.callNode = callNode;
     }
 
@@ -3685,31 +3795,34 @@ public class JSRealm {
     void addToRealmList(JSRealm newRealm) {
         CompilerAsserts.neverPartOfCompilation();
         assert isMainRealm();
+        assert realmList != null;
         assert !realmList.contains(newRealm);
         realmList.add(newRealm);
     }
 
-    public JSRealm getFromRealmList(int idx) {
+    public @Nullable JSRealm getFromRealmList(int idx) {
         CompilerAsserts.neverPartOfCompilation();
         assert isMainRealm();
+        assert realmList != null;
         return (0 <= idx && idx < realmList.size()) ? realmList.get(idx) : null;
     }
 
     public void setInRealmList(int idx, JSRealm realm) {
         CompilerAsserts.neverPartOfCompilation();
-        assert isMainRealm();
+        assert isMainRealm() && realmList != null;
         realmList.set(idx, realm);
     }
 
     public int getIndexFromRealmList(JSRealm rlm) {
         CompilerAsserts.neverPartOfCompilation();
         assert isMainRealm();
+        assert realmList != null;
         return realmList.indexOf(rlm);
     }
 
     public void removeFromRealmList(int idx) {
         CompilerAsserts.neverPartOfCompilation();
-        assert isMainRealm();
+        assert isMainRealm() && realmList != null;
         realmList.set(idx, null);
     }
 
@@ -3732,7 +3845,7 @@ public class JSRealm {
         this.customEsmPathMappingCallback = callback;
     }
 
-    public TruffleString getCustomEsmPathMapping(TruffleString refPath, TruffleString specifier) {
+    public @Nullable TruffleString getCustomEsmPathMapping(@Nullable TruffleString refPath, TruffleString specifier) {
         CompilerAsserts.neverPartOfCompilation();
         if (getContext().isOptionMleBuiltin() && customEsmPathMappingCallback != null) {
             Object[] args = new Object[]{JSRuntime.toJSNull(refPath), specifier};
@@ -3782,6 +3895,7 @@ public class JSRealm {
 
     public final Map<TruffleFile, JSObject> getCommonJSRequireCache() {
         assert getContextOptions().isCommonJSRequire();
+        assert commonJSRequireCache != null;
         return commonJSRequireCache;
     }
 
@@ -3895,7 +4009,7 @@ public class JSRealm {
      * WebAssembly is disabled: interop buffer conversion falls back without it, as it did before
      * wasm was initialized lazily.
      */
-    public Object getWASMMemAsByteBuffer() {
+    public @Nullable Object getWASMMemAsByteBuffer() {
         if (!context.getLanguageOptions().webAssembly()) {
             return null;
         }
@@ -4049,42 +4163,52 @@ public class JSRealm {
     }
 
     public JSFunctionObject getWebAssemblyModuleConstructor() {
+        assert webAssemblyModuleConstructor != null;
         return webAssemblyModuleConstructor;
     }
 
     public JSDynamicObject getWebAssemblyModulePrototype() {
+        assert webAssemblyModulePrototype != null;
         return webAssemblyModulePrototype;
     }
 
     public JSDynamicObject getWebAssemblyInstancePrototype() {
+        assert webAssemblyInstancePrototype != null;
         return webAssemblyInstancePrototype;
     }
 
     public JSDynamicObject getWebAssemblyMemoryPrototype() {
+        assert webAssemblyMemoryPrototype != null;
         return webAssemblyMemoryPrototype;
     }
 
     public JSDynamicObject getWebAssemblyTablePrototype() {
+        assert webAssemblyTablePrototype != null;
         return webAssemblyTablePrototype;
     }
 
     public JSDynamicObject getWebAssemblyGlobalPrototype() {
+        assert webAssemblyGlobalPrototype != null;
         return webAssemblyGlobalPrototype;
     }
 
     public JSDynamicObject getWebAssemblyTagPrototype() {
+        assert webAssemblyTagPrototype != null;
         return webAssemblyTagPrototype;
     }
 
     public JSDynamicObject getWebAssemblyExceptionPrototype() {
+        assert webAssemblyExceptionPrototype != null;
         return webAssemblyExceptionPrototype;
     }
 
     public JSDynamicObject getTextDecoderPrototype() {
+        assert textDecoderPrototype != null;
         return textDecoderPrototype;
     }
 
     public JSDynamicObject getTextEncoderPrototype() {
+        assert textEncoderPrototype != null;
         return textEncoderPrototype;
     }
 
@@ -4096,7 +4220,7 @@ public class JSRealm {
         return foreignIteratorPrototype;
     }
 
-    public JSCollatorObject getCachedCollator(Object locales, TruffleString.EqualNode equalsNode) {
+    public @Nullable JSCollatorObject getCachedCollator(Object locales, TruffleString.EqualNode equalsNode) {
         return LocaleCacheEntry.lookup(collatorCache, locales, equalsNode);
     }
 
@@ -4104,7 +4228,7 @@ public class JSRealm {
         collatorCache = new LocaleCacheEntry<>(locales, collator);
     }
 
-    public JSDateTimeFormatObject getCachedDateTimeFormat(DateTimeFormatCacheType type, Object locales, TruffleString.EqualNode equalsNode) {
+    public @Nullable JSDateTimeFormatObject getCachedDateTimeFormat(DateTimeFormatCacheType type, Object locales, TruffleString.EqualNode equalsNode) {
         LocaleCacheEntry<JSDateTimeFormatObject> entry = dateTimeFormatCache == null ? null : dateTimeFormatCache[type.ordinal()];
         return LocaleCacheEntry.lookup(entry, locales, equalsNode);
     }
@@ -4289,7 +4413,7 @@ public class JSRealm {
     }
 
     @TruffleBoundary
-    public Object getCachedCompiledRegex(Source regexSource) {
+    public @Nullable Object getCachedCompiledRegex(Source regexSource) {
         int regexCacheSize = getContextOptions().getRegexCacheSize();
         if (regexCacheSize > 0) {
             if (compiledRegexCache != null) {

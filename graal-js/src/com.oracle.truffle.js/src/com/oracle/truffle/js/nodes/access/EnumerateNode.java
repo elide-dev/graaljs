@@ -42,6 +42,8 @@ package com.oracle.truffle.js.nodes.access;
 
 import java.util.Set;
 
+import org.jspecify.annotations.Nullable;
+
 import com.oracle.truffle.api.CompilerDirectives;
 import com.oracle.truffle.api.HostCompilerDirectives.InliningCutoff;
 import com.oracle.truffle.api.dsl.Bind;
@@ -89,7 +91,7 @@ public abstract class EnumerateNode extends JavaScriptNode {
     private final boolean requireIterable;
     protected final JSContext context;
     @Child @Executed protected JavaScriptNode targetNode;
-    @Child private PropertySetNode setEnumerateIteratorNode;
+    @Child private @Nullable PropertySetNode setEnumerateIteratorNode;
 
     protected EnumerateNode(JSContext context, boolean values, boolean requireIterable, JavaScriptNode targetNode) {
         this.context = context;
@@ -154,7 +156,8 @@ public abstract class EnumerateNode extends JavaScriptNode {
         return create(context, true, false);
     }
 
-    @SuppressWarnings("truffle-static-method")
+    // This uncached check runs only with assertions enabled.
+    @SuppressWarnings({"truffle-static-method", "TruffleUncachedOnFastPath"})
     @InliningCutoff
     @Specialization(guards = {"isForeignObject(iteratedObject)"}, limit = "InteropLibraryLimit")
     protected JSObject doEnumerateTruffleObject(Object iteratedObject,

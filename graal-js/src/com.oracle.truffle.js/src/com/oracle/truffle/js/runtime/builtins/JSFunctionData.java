@@ -43,6 +43,8 @@ package com.oracle.truffle.js.runtime.builtins;
 import java.util.Objects;
 import java.util.concurrent.atomic.AtomicReferenceFieldUpdater;
 
+import org.jspecify.annotations.Nullable;
+
 import com.oracle.truffle.api.CallTarget;
 import com.oracle.truffle.api.CompilerAsserts;
 import com.oracle.truffle.api.CompilerDirectives;
@@ -56,11 +58,11 @@ import com.oracle.truffle.js.runtime.JSContext;
 public final class JSFunctionData {
 
     /** [[Call]]. */
-    @CompilationFinal private volatile CallTarget callTarget;
+    @CompilationFinal private volatile @Nullable CallTarget callTarget;
     /** [[Construct]] without {@code newTarget}. */
-    @CompilationFinal private volatile CallTarget constructTarget;
+    @CompilationFinal private volatile @Nullable CallTarget constructTarget;
     /** [[Construct]] with {@code newTarget}. */
-    @CompilationFinal private volatile CallTarget constructNewTarget;
+    @CompilationFinal private volatile @Nullable CallTarget constructNewTarget;
 
     private final JSContext context;
     @CompilationFinal private TruffleString name;
@@ -94,20 +96,20 @@ public final class JSFunctionData {
     private static final int IS_MODULE = 1 << 11;
 
     /** Innermost root node used for lazy creation of the actual call targets. */
-    private volatile RootNode rootNode;
+    private volatile @Nullable RootNode rootNode;
     /** Lazy initialization function. */
-    private volatile Initializer lazyInit;
+    private volatile @Nullable Initializer lazyInit;
 
-    private static final AtomicReferenceFieldUpdater<JSFunctionData, CallTarget> UPDATER_CALL_TARGET = //
+    private static final AtomicReferenceFieldUpdater<JSFunctionData, @Nullable CallTarget> UPDATER_CALL_TARGET = //
                     AtomicReferenceFieldUpdater.newUpdater(JSFunctionData.class, CallTarget.class, "callTarget");
-    private static final AtomicReferenceFieldUpdater<JSFunctionData, CallTarget> UPDATER_CONSTRUCT_TARGET = //
+    private static final AtomicReferenceFieldUpdater<JSFunctionData, @Nullable CallTarget> UPDATER_CONSTRUCT_TARGET = //
                     AtomicReferenceFieldUpdater.newUpdater(JSFunctionData.class, CallTarget.class, "constructTarget");
-    private static final AtomicReferenceFieldUpdater<JSFunctionData, CallTarget> UPDATER_CONSTRUCT_NEW_TARGET = //
+    private static final AtomicReferenceFieldUpdater<JSFunctionData, @Nullable CallTarget> UPDATER_CONSTRUCT_NEW_TARGET = //
                     AtomicReferenceFieldUpdater.newUpdater(JSFunctionData.class, CallTarget.class, "constructNewTarget");
-    private static final AtomicReferenceFieldUpdater<JSFunctionData, RootNode> UPDATER_ROOT_TARGET = //
+    private static final AtomicReferenceFieldUpdater<JSFunctionData, @Nullable RootNode> UPDATER_ROOT_TARGET = //
                     AtomicReferenceFieldUpdater.newUpdater(JSFunctionData.class, RootNode.class, "rootNode");
 
-    private JSFunctionData(JSContext context, CallTarget callTarget, CallTarget constructTarget, CallTarget constructNewTarget, int length, TruffleString name, int flags) {
+    private JSFunctionData(JSContext context, @Nullable CallTarget callTarget, @Nullable CallTarget constructTarget, @Nullable CallTarget constructNewTarget, int length, TruffleString name, int flags) {
         this.context = context;
         this.callTarget = callTarget;
         this.constructTarget = constructTarget;
@@ -117,18 +119,18 @@ public final class JSFunctionData {
         this.flags = flags;
     }
 
-    public static JSFunctionData create(JSContext context, CallTarget callTarget, CallTarget constructTarget, CallTarget constructNewTarget, int length, TruffleString name, int flags) {
+    public static JSFunctionData create(JSContext context, @Nullable CallTarget callTarget, @Nullable CallTarget constructTarget, @Nullable CallTarget constructNewTarget, int length, TruffleString name, int flags) {
         return new JSFunctionData(context, callTarget, constructTarget, constructNewTarget, length, name, flags);
     }
 
-    public static JSFunctionData create(JSContext context, CallTarget callTarget, CallTarget constructTarget, CallTarget constructNewTarget, int length, TruffleString name, boolean isConstructor,
+    public static JSFunctionData create(JSContext context, @Nullable CallTarget callTarget, @Nullable CallTarget constructTarget, @Nullable CallTarget constructNewTarget, int length, TruffleString name, boolean isConstructor,
                     boolean isDerived, boolean isStrict, boolean isBuiltin, boolean needsParentFrame, boolean isGenerator, boolean isAsync, boolean isClassConstructor,
                     boolean strictFunctionProperties, boolean needsNewTarget, boolean isBound) {
         return create(context, callTarget, constructTarget, constructNewTarget, length, name, isConstructor, isDerived, isStrict, isBuiltin, needsParentFrame, isGenerator, isAsync,
                         isClassConstructor, strictFunctionProperties, needsNewTarget, isBound, false);
     }
 
-    public static JSFunctionData create(JSContext context, CallTarget callTarget, CallTarget constructTarget, CallTarget constructNewTarget, int length, TruffleString name, boolean isConstructor,
+    public static JSFunctionData create(JSContext context, @Nullable CallTarget callTarget, @Nullable CallTarget constructTarget, @Nullable CallTarget constructNewTarget, int length, TruffleString name, boolean isConstructor,
                     boolean isDerived, boolean isStrict, boolean isBuiltin, boolean needsParentFrame, boolean isGenerator, boolean isAsync, boolean isClassConstructor,
                     boolean strictFunctionProperties, boolean needsNewTarget, boolean isBound, boolean isModule) {
         int flags = (isConstructor ? IS_CONSTRUCTOR : 0) | (isDerived ? IS_DERIVED : 0) | (isStrict ? IS_STRICT : 0) | (isBuiltin ? IS_BUILTIN : 0) |
@@ -145,7 +147,7 @@ public final class JSFunctionData {
                         hasStrictProperties(context, strictMode, isBuiltin), false, false);
     }
 
-    public static JSFunctionData createCallOnly(JSContext context, CallTarget callTarget, int length, TruffleString name) {
+    public static JSFunctionData createCallOnly(JSContext context, @Nullable CallTarget callTarget, int length, TruffleString name) {
         assert callTarget != null;
         CallTarget constructTarget = context.getNotConstructibleCallTarget();
         return create(context, callTarget, constructTarget, length, name, false, false, false, true);
@@ -341,10 +343,11 @@ public final class JSFunctionData {
     }
 
     public CallTarget getRootTarget() {
+        assert rootNode != null;
         return rootNode.getCallTarget();
     }
 
-    public RootNode getRootNode() {
+    public @Nullable RootNode getRootNode() {
         return rootNode;
     }
 
@@ -354,17 +357,17 @@ public final class JSFunctionData {
         if (UPDATER_ROOT_TARGET.compareAndSet(this, null, rootNode)) {
             return rootNode;
         } else {
-            return UPDATER_ROOT_TARGET.get(this);
+            return Objects.requireNonNull(UPDATER_ROOT_TARGET.get(this));
         }
     }
 
-    private CallTarget setAndGetCallTarget(AtomicReferenceFieldUpdater<JSFunctionData, CallTarget> updater, CallTarget newTarget) {
+    private CallTarget setAndGetCallTarget(AtomicReferenceFieldUpdater<JSFunctionData, @Nullable CallTarget> updater, CallTarget newTarget) {
         CompilerAsserts.neverPartOfCompilation();
         Objects.requireNonNull(newTarget);
         if (updater.compareAndSet(this, null, newTarget)) {
             return newTarget;
         } else {
-            return updater.get(this);
+            return Objects.requireNonNull(updater.get(this));
         }
     }
 
@@ -399,10 +402,11 @@ public final class JSFunctionData {
         RootNode root = rootNode;
         if (root == null) {
             // any necessary synchronization needs to be performed by the initializer itself
+            assert init != null;
             init.initializeRoot(this);
             root = Objects.requireNonNull(rootNode);
         }
-        AtomicReferenceFieldUpdater<JSFunctionData, CallTarget> updater = target.getUpdater();
+        AtomicReferenceFieldUpdater<JSFunctionData, @Nullable CallTarget> updater = target.getUpdater();
         CallTarget result = updater.get(this);
         if (result != null) {
             return result;
@@ -426,6 +430,7 @@ public final class JSFunctionData {
             // lazy translation
             Initializer init = lazyInit;
             // any necessary synchronization needs to be performed by the initializer itself
+            assert init != null;
             init.initializeRoot(this);
             root = Objects.requireNonNull(rootNode);
         }
@@ -438,13 +443,13 @@ public final class JSFunctionData {
         Construct(UPDATER_CONSTRUCT_TARGET),
         ConstructNewTarget(UPDATER_CONSTRUCT_NEW_TARGET);
 
-        private final AtomicReferenceFieldUpdater<JSFunctionData, CallTarget> updater;
+        private final AtomicReferenceFieldUpdater<JSFunctionData, @Nullable CallTarget> updater;
 
-        Target(AtomicReferenceFieldUpdater<JSFunctionData, CallTarget> updater) {
+        Target(AtomicReferenceFieldUpdater<JSFunctionData, @Nullable CallTarget> updater) {
             this.updater = updater;
         }
 
-        AtomicReferenceFieldUpdater<JSFunctionData, CallTarget> getUpdater() {
+        AtomicReferenceFieldUpdater<JSFunctionData, @Nullable CallTarget> getUpdater() {
             return updater;
         }
     }
@@ -463,7 +468,7 @@ public final class JSFunctionData {
 
         default void initializeCallTargets(JSFunctionData functionData) {
             // RootNode must already be initialized at this point
-            CallTarget rootTarget = functionData.rootNode.getCallTarget();
+            CallTarget rootTarget = functionData.getRootTarget();
             initializeCallTarget(functionData, Target.Call, rootTarget);
             initializeCallTarget(functionData, Target.Construct, rootTarget);
             initializeCallTarget(functionData, Target.ConstructNewTarget, rootTarget);

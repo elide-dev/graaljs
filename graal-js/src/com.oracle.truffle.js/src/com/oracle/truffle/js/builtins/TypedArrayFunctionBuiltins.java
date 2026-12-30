@@ -40,6 +40,8 @@
  */
 package com.oracle.truffle.js.builtins;
 
+import org.jspecify.annotations.Nullable;
+
 import com.oracle.truffle.api.dsl.Cached;
 import com.oracle.truffle.api.dsl.Fallback;
 import com.oracle.truffle.api.dsl.Specialization;
@@ -95,7 +97,7 @@ public final class TypedArrayFunctionBuiltins extends JSBuiltinsContainer.Switch
     }
 
     @Override
-    protected Object createNode(JSContext context, JSBuiltin builtin, boolean construct, boolean newTarget, TypedArrayFunction builtinEnum) {
+    protected @Nullable Object createNode(JSContext context, JSBuiltin builtin, boolean construct, boolean newTarget, TypedArrayFunction builtinEnum) {
         switch (builtinEnum) {
             case of:
                 return TypedArrayOfNodeGen.create(context, builtin, args().withThis().varArgs().createArgumentNodes(context));
@@ -131,6 +133,8 @@ public final class TypedArrayFunctionBuiltins extends JSBuiltinsContainer.Switch
 
     public abstract static class TypedArrayFromNode extends JSArrayFromNode {
 
+        // Profiles storage in the inherited Array.from helper outside the specialization.
+        @SuppressWarnings("TruffleLegacyProfile")
         private final ValueProfile resultTypeProfile = ValueProfile.createIdentityProfile();
         @Child private IterableToListNode iterableToListNode = IterableToListNodeGen.create();
 

@@ -42,6 +42,9 @@ package com.oracle.truffle.js.nodes.function;
 
 import java.util.Set;
 
+import org.jspecify.annotations.Nullable;
+
+import com.oracle.truffle.api.CompilerAsserts;
 import com.oracle.truffle.api.CompilerDirectives.TruffleBoundary;
 import com.oracle.truffle.api.HostCompilerDirectives.InliningCutoff;
 import com.oracle.truffle.api.Truffle;
@@ -161,7 +164,7 @@ public abstract class EvalNode extends JavaScriptNode implements ResumableNode.W
         super.executeVoid(frame);
     }
 
-    protected abstract Object executeEvaluated(VirtualFrame frame, Object evalFunction, Object receiver, int stateSlot, ArgumentsState state);
+    protected abstract Object executeEvaluated(VirtualFrame frame, Object evalFunction, Object receiver, int stateSlot, @Nullable ArgumentsState state);
 
     @Specialization(guards = {"!isEvalOverridden(evalFunction)"})
     protected Object evalNotOverridden(VirtualFrame frame, Object evalFunction, Object receiver, int stateSlot, ArgumentsState state) {
@@ -196,7 +199,9 @@ public abstract class EvalNode extends JavaScriptNode implements ResumableNode.W
     @ExplodeLoop
     private Object[] resumeFixedArguments(VirtualFrame frame, Object function, Object receiver, int offset, int argCount, int stateSlot, ArgumentsState state) {
         Object[] args = state == null ? createArguments(function, receiver, offset, argCount) : (Object[]) state.arguments();
+        assert args != null;
         int start = state == null ? 0 : state.argumentIndex();
+        CompilerAsserts.partialEvaluationConstant(argCount);
         for (int i = 0; i < argCount; i++) {
             if (i >= start) {
                 try {
@@ -214,7 +219,7 @@ public abstract class EvalNode extends JavaScriptNode implements ResumableNode.W
         return function != getRealm().getEvalFunctionObject();
     }
 
-    public static EvalNode create(JSContext context, JavaScriptNode functionNode, JavaScriptNode[] args, JavaScriptNode thisObject, Object env, JSFrameSlot blockScopeSlot) {
+    public static EvalNode create(JSContext context, JavaScriptNode functionNode, JavaScriptNode[] args, JavaScriptNode thisObject, Object env, @Nullable JSFrameSlot blockScopeSlot) {
         return EvalNodeGen.create(context, functionNode, args, thisObject, env, blockScopeSlot != null ? blockScopeSlot.getIndex() : -1);
     }
 
@@ -247,7 +252,7 @@ public abstract class EvalNode extends JavaScriptNode implements ResumableNode.W
     @TruffleBoundary
     public static Node findCallNode(JSRealm realm) {
         JavaScriptBaseNode caller = realm.getCallNode();
-        if (isValidCallNode(caller)) {
+        if (caller != null && isValidCallNode(caller)) {
             return caller;
         }
         return Truffle.getRuntime().iterateFrames(frameInstance -> {
@@ -266,7 +271,7 @@ public abstract class EvalNode extends JavaScriptNode implements ResumableNode.W
     }
 
     @TruffleBoundary
-    public static ScriptOrModule findActiveScriptOrModule(Node callNode) {
+    public static @Nullable ScriptOrModule findActiveScriptOrModule(Node callNode) {
         if (callNode != null && callNode.getRootNode() instanceof AbstractFunctionRootNode functionRoot) {
             return functionRoot.getActiveScriptOrModule();
         } else if (callNode != null && callNode.getRootNode() instanceof JSBytecodeRootNode bytecodeRoot) {

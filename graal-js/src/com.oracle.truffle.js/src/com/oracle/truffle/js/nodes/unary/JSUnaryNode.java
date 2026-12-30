@@ -42,15 +42,18 @@ package com.oracle.truffle.js.nodes.unary;
 
 import java.util.Objects;
 
+import org.jspecify.annotations.Nullable;
+
+import com.oracle.truffle.api.CompilerDirectives.TruffleBoundary;
 import com.oracle.truffle.api.dsl.Executed;
 import com.oracle.truffle.api.nodes.NodeInfo;
 import com.oracle.truffle.js.nodes.JavaScriptNode;
 import com.oracle.truffle.js.nodes.instrumentation.JSTags;
 
 public abstract class JSUnaryNode extends JavaScriptNode {
-    @Child @Executed protected JavaScriptNode operandNode;
+    @Child @Executed protected @Nullable JavaScriptNode operandNode;
 
-    protected JSUnaryNode(JavaScriptNode operand) {
+    protected JSUnaryNode(@Nullable JavaScriptNode operand) {
         this.operandNode = operand;
     }
 
@@ -60,12 +63,18 @@ public abstract class JSUnaryNode extends JavaScriptNode {
     protected JSUnaryNode() {
     }
 
-    public final JavaScriptNode getOperand() {
+    public final JavaScriptNode getRequiredOperand() {
+        assert operandNode != null;
         return operandNode;
     }
 
+    public final @Nullable JavaScriptNode getOperand() {
+        return operandNode;
+    }
+
+    @TruffleBoundary
     @Override
-    public String expressionToString() {
+    public @Nullable String expressionToString() {
         if (getOperand() != null) {
             NodeInfo annotation = getClass().getAnnotation(NodeInfo.class);
             if (annotation != null) {
@@ -79,7 +88,7 @@ public abstract class JSUnaryNode extends JavaScriptNode {
     }
 
     @Override
-    public Object getNodeObject() {
+    public @Nullable Object getNodeObject() {
         NodeInfo annotation = getClass().getAnnotation(NodeInfo.class);
         if (annotation != null) {
             String shortName = annotation.shortName();

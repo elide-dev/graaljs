@@ -42,6 +42,8 @@ package com.oracle.truffle.js.parser;
 
 import java.util.function.Supplier;
 
+import org.jspecify.annotations.Nullable;
+
 import com.oracle.truffle.api.bytecode.BytecodeLabel;
 import com.oracle.truffle.api.bytecode.BytecodeLocal;
 import com.oracle.truffle.api.bytecode.StackValue;
@@ -49,6 +51,7 @@ import com.oracle.truffle.js.nodes.bytecode.JSBytecodeRootNodeGen;
 
 interface ScopedValue extends ParseResult.Expr {
 
+    @SuppressWarnings("TruffleSystemPropertyOption") // Bytecode generation must use the same encoding when reparsing outside a context.
     boolean USE_SCOPED_STACK_VALUES = Boolean.parseBoolean(System.getProperty("truffle.js.stackvalues", "true"));
 
     static ScopedValue create(String name) {
@@ -68,7 +71,7 @@ interface ScopedValue extends ParseResult.Expr {
     ParseResult.Void emitStore(ParseResult.Expr value, BytecodeLabel shortCircuitLabel);
 
     final class Stack implements ScopedValue {
-        private StackValue stackValue;
+        private @Nullable StackValue stackValue;
 
         @Override
         public void bind(JSBytecodeRootNodeGen.Builder b, ParseResult.Expr value) {
@@ -139,14 +142,14 @@ interface ScopedValue extends ParseResult.Expr {
 
     final class Local implements ScopedValue, Supplier<BytecodeLocal> {
         private final String name;
-        private BytecodeLocal local;
+        private @Nullable BytecodeLocal local;
 
         Local(String name) {
             this.name = name;
         }
 
         private void create(JSBytecodeRootNodeGen.Builder b) {
-            local = b.createLocal(name, null);
+            local = BytecodeFactory.createLocal(b, name);
         }
 
         @Override
@@ -158,7 +161,7 @@ interface ScopedValue extends ParseResult.Expr {
         @Override
         public void bind(JSBytecodeRootNodeGen.Builder b, ParseResult.Expr value) {
             create(b);
-            b.beginStoreLocal(local);
+            b.beginStoreLocal(get());
             value.accept(b);
             b.endStoreLocal();
         }
@@ -166,7 +169,7 @@ interface ScopedValue extends ParseResult.Expr {
         @Override
         public void bind(JSBytecodeRootNodeGen.Builder b, ParseResult.Expr value, BytecodeLabel shortCircuitLabel) {
             create(b);
-            b.beginStoreLocal(local);
+            b.beginStoreLocal(get());
             value.accept(b, shortCircuitLabel);
             b.endStoreLocal();
         }

@@ -42,6 +42,8 @@ package com.oracle.truffle.js.nodes.unary;
 
 import java.util.Set;
 
+import org.jspecify.annotations.Nullable;
+
 import com.oracle.truffle.api.HostCompilerDirectives.InliningCutoff;
 import com.oracle.truffle.api.bytecode.OperationProxy;
 import com.oracle.truffle.api.dsl.Bind;
@@ -90,7 +92,7 @@ public abstract class TypeOfNode extends JSUnaryNode {
         super(operand);
     }
 
-    public static TypeOfNode create(JavaScriptNode operand) {
+    public static TypeOfNode create(@Nullable JavaScriptNode operand) {
         return TypeOfNodeGen.create(operand);
     }
 
@@ -211,7 +213,7 @@ public abstract class TypeOfNode extends JSUnaryNode {
 
     @Override
     protected JavaScriptNode copyUninitialized(Set<Class<? extends Tag>> materializedTags) {
-        return TypeOfNodeGen.create(cloneUninitialized(getOperand(), materializedTags));
+        return TypeOfNodeGen.create(cloneUninitializedOptional(getOperand(), materializedTags));
     }
 
 }

@@ -40,21 +40,23 @@
  */
 package com.oracle.truffle.js.nodes.control;
 
+import org.jspecify.annotations.Nullable;
+
 public class BreakTarget {
 
-    private final Object label;
+    private final @Nullable Object label;
     private final int id;
     private final BreakException breakException;
 
     private static final BreakTarget DIRECT_BREAK_TARGET = new BreakTarget(null, 0, DirectBreakException.instance);
 
-    protected BreakTarget(String label, int id, BreakException breakException) {
+    protected BreakTarget(@Nullable String label, int id, BreakException breakException) {
         this.label = label;
         this.id = id;
         this.breakException = breakException;
     }
 
-    public Object getLabel() {
+    public @Nullable Object getLabel() {
         return label;
     }
 
@@ -62,7 +64,7 @@ public class BreakTarget {
         return breakException;
     }
 
-    public static BreakTarget forLabel(String label, int id) {
+    public static BreakTarget forLabel(@Nullable String label, int id) {
         return new BreakTarget(label, id, new LabelBreakException());
     }
 

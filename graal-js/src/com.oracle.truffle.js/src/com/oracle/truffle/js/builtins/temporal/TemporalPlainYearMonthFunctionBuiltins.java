@@ -40,6 +40,8 @@
  */
 package com.oracle.truffle.js.builtins.temporal;
 
+import org.jspecify.annotations.Nullable;
+
 import com.oracle.truffle.api.dsl.Cached;
 import com.oracle.truffle.api.dsl.Specialization;
 import com.oracle.truffle.js.builtins.JSBuiltinsContainer;
@@ -79,7 +81,7 @@ public class TemporalPlainYearMonthFunctionBuiltins extends JSBuiltinsContainer.
     }
 
     @Override
-    protected Object createNode(JSContext context, JSBuiltin builtin, boolean construct, boolean newTarget, TemporalPlainYearMonthFunction builtinEnum) {
+    protected @Nullable Object createNode(JSContext context, JSBuiltin builtin, boolean construct, boolean newTarget, TemporalPlainYearMonthFunction builtinEnum) {
         switch (builtinEnum) {
             case from:
                 return JSTemporalPlainYearMonthFromNodeGen.create(context, builtin, args().fixedArgs(2).createArgumentNodes(context));

@@ -43,6 +43,8 @@ package com.oracle.truffle.js.nodes.access;
 import java.util.Objects;
 import java.util.Set;
 
+import org.jspecify.annotations.Nullable;
+
 import com.oracle.truffle.api.CompilerDirectives.TruffleBoundary;
 import com.oracle.truffle.api.frame.VirtualFrame;
 import com.oracle.truffle.api.instrumentation.InstrumentableNode;
@@ -63,7 +65,7 @@ import com.oracle.truffle.js.runtime.JSRuntime;
 
 public class PropertyNode extends JSTargetableNode implements ReadNode {
 
-    @Child private JavaScriptNode target;
+    @Child private @Nullable JavaScriptNode target;
     @Child private PropertyGetNode cache;
 
     @Override
@@ -93,6 +95,7 @@ public class PropertyNode extends JSTargetableNode implements ReadNode {
         return JSTags.createNodeObjectDescriptor("key", getPropertyKey());
     }
 
+    @TruffleBoundary
     @Override
     public InstrumentableNode materializeInstrumentableNodes(Set<Class<? extends Tag>> materializedTags) {
         if (materializedTags.contains(ReadPropertyTag.class) && !isScopeAccess()) {
@@ -111,21 +114,21 @@ public class PropertyNode extends JSTargetableNode implements ReadNode {
         return this;
     }
 
-    protected PropertyNode(JSContext context, JavaScriptNode target, Object propertyKey, boolean getOwnProperty, boolean method) {
+    protected PropertyNode(JSContext context, @Nullable JavaScriptNode target, Object propertyKey, boolean getOwnProperty, boolean method) {
         this.target = target;
         this.cache = PropertyGetNode.create(propertyKey, false, context, getOwnProperty, method);
     }
 
-    public static PropertyNode createProperty(JSContext ctx, JavaScriptNode target, Object propertyKey, boolean method) {
+    public static PropertyNode createProperty(JSContext ctx, @Nullable JavaScriptNode target, Object propertyKey, boolean method) {
         assert JSRuntime.isPropertyKey(propertyKey);
         return new PropertyNode(ctx, target, propertyKey, false, method);
     }
 
-    public static PropertyNode createProperty(JSContext ctx, JavaScriptNode target, Object propertyKey) {
+    public static PropertyNode createProperty(JSContext ctx, @Nullable JavaScriptNode target, Object propertyKey) {
         return createProperty(ctx, target, propertyKey, false);
     }
 
-    public static PropertyNode createGetHidden(JSContext ctx, JavaScriptNode target, HiddenKey hiddenKey) {
+    public static PropertyNode createGetHidden(JSContext ctx, @Nullable JavaScriptNode target, HiddenKey hiddenKey) {
         return new PropertyNode(ctx, target, hiddenKey, true, false);
     }
 
@@ -175,11 +178,12 @@ public class PropertyNode extends JSTargetableNode implements ReadNode {
 
     @Override
     public final Object evaluateTarget(VirtualFrame frame) {
-        return target.execute(frame);
+        return getTarget().execute(frame);
     }
 
     @Override
     public JavaScriptNode getTarget() {
+        assert target != null;
         return target;
     }
 
@@ -195,11 +199,12 @@ public class PropertyNode extends JSTargetableNode implements ReadNode {
 
     @Override
     protected JavaScriptNode copyUninitialized(Set<Class<? extends Tag>> materializedTags) {
-        return new PropertyNode(cache.getContext(), cloneUninitialized(target, materializedTags), cache.getKey(), cache.isOwnProperty(), cache.isMethod());
+        return new PropertyNode(cache.getContext(), cloneUninitializedOptional(target, materializedTags), cache.getKey(), cache.isOwnProperty(), cache.isMethod());
     }
 
+    @TruffleBoundary
     @Override
-    public String expressionToString() {
+    public @Nullable String expressionToString() {
         if (target != null) {
             return Objects.toString(target.expressionToString(), INTERMEDIATE_VALUE) + "." + getPropertyKey();
         }

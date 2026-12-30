@@ -42,6 +42,7 @@ package com.oracle.truffle.js.nodes.control;
 
 import java.util.Set;
 
+import com.oracle.truffle.api.CompilerDirectives.TruffleBoundary;
 import com.oracle.truffle.api.Truffle;
 import com.oracle.truffle.api.frame.MaterializedFrame;
 import com.oracle.truffle.api.frame.VirtualFrame;
@@ -81,7 +82,7 @@ public final class ForNode extends StatementNode implements ResumableNode.WithOb
 
     public static RepeatingNode createForRepeatingNode(JavaScriptNode condition, JavaScriptNode body, JavaScriptNode modify, IterationScopeNode copy, JavaScriptNode isFirstNode,
                     JavaScriptNode setNotFirstNode) {
-        JavaScriptNode nonVoidBody = body instanceof DiscardResultNode ? ((DiscardResultNode) body).getOperand() : body;
+        JavaScriptNode nonVoidBody = body instanceof DiscardResultNode ? ((DiscardResultNode) body).getRequiredOperand() : body;
         return new ForRepeatingNode(condition, nonVoidBody, modify, copy, isFirstNode, setNotFirstNode);
     }
 
@@ -123,6 +124,7 @@ public final class ForNode extends StatementNode implements ResumableNode.WithOb
         }
     }
 
+    @TruffleBoundary
     private static boolean hasMaterializationTag(Set<Class<? extends Tag>> materializedTags) {
         return materializedTags.contains(ControlFlowRootTag.class) || materializedTags.contains(ControlFlowBlockTag.class) ||
                         materializedTags.contains(ControlFlowBranchTag.class);
@@ -266,7 +268,7 @@ public final class ForNode extends StatementNode implements ResumableNode.WithOb
 
         @Override
         protected JavaScriptNode copyUninitialized(Set<Class<? extends Tag>> materializedTags) {
-            return new ForRepeatingNode(cloneUninitialized(conditionNode, materializedTags), cloneUninitialized(bodyNode, materializedTags), cloneUninitialized(modify, materializedTags),
+            return new ForRepeatingNode(cloneUninitialized(getCondition(), materializedTags), cloneUninitialized(bodyNode, materializedTags), cloneUninitialized(modify, materializedTags),
                             cloneUninitialized(copy, materializedTags), cloneUninitialized(isFirstNode, materializedTags),
                             cloneUninitialized(setNotFirstNode, materializedTags));
         }

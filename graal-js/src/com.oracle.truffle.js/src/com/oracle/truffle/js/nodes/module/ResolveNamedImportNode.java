@@ -93,7 +93,7 @@ public abstract class ResolveNamedImportNode extends StatementNode {
         return ResolveNamedImportNodeGen.create(context, null, moduleRequest, importName, null);
     }
 
-    public static StatementNode create(JSContext context, JavaScriptNode moduleNode, Module.ModuleRequest moduleRequest, TruffleString importName, JSWriteFrameSlotNode writeLocalNode) {
+    public static StatementNode create(JSContext context, @Nullable JavaScriptNode moduleNode, Module.ModuleRequest moduleRequest, TruffleString importName, @Nullable JSWriteFrameSlotNode writeLocalNode) {
         return ResolveNamedImportNodeGen.create(context, moduleNode, moduleRequest, importName, writeLocalNode);
     }
 
@@ -152,7 +152,7 @@ public abstract class ResolveNamedImportNode extends StatementNode {
 
     @Override
     protected JavaScriptNode copyUninitialized(@Nullable Set<Class<? extends Tag>> materializedTags) {
-        return create(context, cloneUninitialized(moduleNode, materializedTags), moduleRequest, importName, cloneUninitialized(writeLocalNode, materializedTags));
+        return create(context, cloneUninitializedOptional(moduleNode, materializedTags), moduleRequest, importName, cloneUninitializedOptional(writeLocalNode, materializedTags));
     }
 
 }

@@ -42,6 +42,8 @@ package com.oracle.truffle.js.runtime.builtins;
 
 import java.util.List;
 
+import org.jspecify.annotations.Nullable;
+
 import com.oracle.truffle.api.CompilerAsserts;
 import com.oracle.truffle.api.CompilerDirectives.TruffleBoundary;
 import com.oracle.truffle.api.nodes.Node;
@@ -118,13 +120,13 @@ public final class JSArrayBufferView extends JSNonProxy {
 
     @TruffleBoundary
     @Override
-    public Object getHelper(JSDynamicObject store, Object receiver, long index, Node encapsulatingNode) {
+    public @Nullable Object getHelper(JSDynamicObject store, Object receiver, long index, @Nullable Node encapsulatingNode) {
         return getOwnHelper(store, receiver, index, encapsulatingNode);
     }
 
     @TruffleBoundary
     @Override
-    public Object getOwnHelper(JSDynamicObject store, Object receiver, long index, Node encapsulatingNode) {
+    public @Nullable Object getOwnHelper(JSDynamicObject store, Object receiver, long index, @Nullable Node encapsulatingNode) {
         if (JSArrayBufferView.isOutOfBounds((JSTypedArrayObject) store, store.getJSContext())) {
             return Undefined.instance;
         }
@@ -136,7 +138,7 @@ public final class JSArrayBufferView extends JSNonProxy {
      */
     @TruffleBoundary
     @Override
-    public Object getHelper(JSDynamicObject store, Object receiver, Object key, Node encapsulatingNode) {
+    public @Nullable Object getHelper(JSDynamicObject store, Object receiver, Object key, @Nullable Node encapsulatingNode) {
         assert JSRuntime.isPropertyKey(key);
         if (key instanceof TruffleString name) {
             Object numericIndex = JSRuntime.canonicalNumericIndexString(name);
@@ -149,7 +151,7 @@ public final class JSArrayBufferView extends JSNonProxy {
 
     @TruffleBoundary
     @Override
-    public Object getOwnHelper(JSDynamicObject store, Object receiver, Object key, Node encapsulatingNode) {
+    public @Nullable Object getOwnHelper(JSDynamicObject store, Object receiver, Object key, @Nullable Node encapsulatingNode) {
         assert JSRuntime.isPropertyKey(key);
         if (key instanceof TruffleString name) {
             Object numericIndex = JSRuntime.canonicalNumericIndexString(name);
@@ -182,7 +184,7 @@ public final class JSArrayBufferView extends JSNonProxy {
 
     @TruffleBoundary
     @Override
-    public boolean set(JSDynamicObject thisObj, long index, Object value, Object receiver, boolean isStrict, Node encapsulatingNode) {
+    public boolean set(JSDynamicObject thisObj, long index, Object value, Object receiver, boolean isStrict, @Nullable Node encapsulatingNode) {
         JSTypedArrayObject thisArray = (JSTypedArrayObject) thisObj;
         if (thisArray.getArrayBuffer().isImmutable()) {
             if (isStrict) {
@@ -205,7 +207,7 @@ public final class JSArrayBufferView extends JSNonProxy {
 
     @TruffleBoundary
     @Override
-    public boolean set(JSDynamicObject thisObj, Object key, Object value, Object receiver, boolean isStrict, Node encapsulatingNode) {
+    public boolean set(JSDynamicObject thisObj, Object key, Object value, Object receiver, boolean isStrict, @Nullable Node encapsulatingNode) {
         assert JSRuntime.isPropertyKey(key);
         if (key instanceof TruffleString name) {
             Object numericIndex = JSRuntime.canonicalNumericIndexString(name);
@@ -482,6 +484,7 @@ public final class JSArrayBufferView extends JSNonProxy {
         JSTypedArrayObject thisArray = (JSTypedArrayObject) thisObj;
         if (thisArray.getArrayBuffer().isImmutable()) {
             Object value = getOwnHelper(thisObj, thisObj, numericIndex.longValue(), null);
+            assert value != null;
             PropertyDescriptor current = PropertyDescriptor.createData(value, true, false, false);
             return validateAndApplyImmutablePropertyDescriptorExisting(desc, current);
         }
@@ -499,7 +502,7 @@ public final class JSArrayBufferView extends JSNonProxy {
         }
         if (desc.hasValue()) {
             // TypedArraySetElement
-            Object value = desc.getValue();
+            Object value = desc.getValueRequired();
             Object numValue = convertValue(thisObj, value);
             if (!JSArrayBufferView.isOutOfBounds(thisArray, thisObj.getJSContext())) {
                 assert index >= 0 && index < JSArrayBufferView.typedArrayGetLength(thisObj);
@@ -537,7 +540,7 @@ public final class JSArrayBufferView extends JSNonProxy {
 
     @TruffleBoundary
     @Override
-    public PropertyDescriptor getOwnProperty(JSDynamicObject thisObj, Object key) {
+    public @Nullable PropertyDescriptor getOwnProperty(JSDynamicObject thisObj, Object key) {
         assert JSRuntime.isPropertyKey(key);
         if (key instanceof TruffleString name) {
             long numericIndex = JSRuntime.propertyKeyToIntegerIndex(name);
@@ -547,6 +550,7 @@ public final class JSArrayBufferView extends JSNonProxy {
                     return null;
                 }
                 boolean mutable = !((JSTypedArrayObject) thisObj).getArrayBuffer().isImmutable();
+                assert value != null;
                 return PropertyDescriptor.createData(value, true, mutable, mutable);
             }
         }

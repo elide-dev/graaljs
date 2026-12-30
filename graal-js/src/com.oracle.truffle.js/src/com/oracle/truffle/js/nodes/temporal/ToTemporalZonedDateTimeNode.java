@@ -44,8 +44,10 @@ import static com.oracle.truffle.js.runtime.util.TemporalConstants.OFFSET;
 import static com.oracle.truffle.js.runtime.util.TemporalConstants.REJECT;
 import static com.oracle.truffle.js.runtime.util.TemporalConstants.TIME_ZONE;
 
+import com.oracle.truffle.api.dsl.Bind;
 import com.oracle.truffle.api.dsl.Cached;
 import com.oracle.truffle.api.dsl.Specialization;
+import com.oracle.truffle.api.nodes.Node;
 import com.oracle.truffle.api.profiles.InlinedBranchProfile;
 import com.oracle.truffle.api.profiles.InlinedConditionProfile;
 import com.oracle.truffle.api.strings.TruffleString;
@@ -95,7 +97,8 @@ public abstract class ToTemporalZonedDateTimeNode extends JavaScriptBaseNode {
                     @Cached GetTemporalCalendarIdentifierWithISODefaultNode getCalendarWithISODefault,
                     @Cached TemporalCalendarDateFromFieldsNode dateFromFieldsNode,
                     @Cached TruffleString.ToJavaStringNode toJavaString,
-                    @Cached TruffleString.FromJavaStringNode fromJavaString) {
+                    @Cached TruffleString.FromJavaStringNode fromJavaString,
+                    @Bind Node profileTarget) {
         JSTemporalDateTimeRecord result;
         TruffleString offsetString = null;
         TruffleString timeZone;
@@ -106,8 +109,8 @@ public abstract class ToTemporalZonedDateTimeNode extends JavaScriptBaseNode {
         MatchBehaviour matchBehaviour = MatchBehaviour.MATCH_EXACTLY;
         TemporalUtil.Disambiguation disambiguation;
         OffsetOption offsetOption;
-        if (isObjectProfile.profile(this, isObjectNode.executeBoolean(item))) {
-            if (isZonedDateTimeProfile.profile(this, TemporalUtil.isTemporalZonedDateTime(item))) {
+        if (isObjectProfile.profile(profileTarget, isObjectNode.executeBoolean(item))) {
+            if (isZonedDateTimeProfile.profile(profileTarget, TemporalUtil.isTemporalZonedDateTime(item))) {
                 Object resolvedOptions = getOptionsObject.execute(options);
                 TemporalUtil.toTemporalDisambiguation(resolvedOptions, getOptionNode, equalNode);
                 TemporalUtil.toTemporalOffset(resolvedOptions, REJECT, getOptionNode, equalNode);
@@ -152,6 +155,9 @@ public abstract class ToTemporalZonedDateTimeNode extends JavaScriptBaseNode {
             matchBehaviour = MatchBehaviour.MATCH_MINUTES;
             if (offsetString != null) {
                 JSTemporalParserRecord rec = TemporalUtil.parseTimeZoneOffsetStringHelper(offsetString);
+                if (rec == null) {
+                    throw Errors.createRangeError("TemporalTimeZoneNumericUTCOffset expected");
+                }
                 if (rec.hasOffsetSecond()) {
                     matchBehaviour = MatchBehaviour.MATCH_EXACTLY;
                 }
@@ -161,11 +167,12 @@ public abstract class ToTemporalZonedDateTimeNode extends JavaScriptBaseNode {
             offsetOption = TemporalUtil.toTemporalOffset(resolvedOptions, REJECT, getOptionNode, equalNode);
             TemporalUtil.toTemporalOverflow(resolvedOptions, getOptionNode);
         } else {
-            errorBranch.enter(this);
+            errorBranch.enter(profileTarget);
             throw Errors.createTypeErrorNotAString(item);
         }
         long offsetNanoseconds = 0;
         if (offsetBehaviour == OffsetBehaviour.OPTION) {
+            assert offsetString != null;
             offsetNanoseconds = TemporalUtil.parseTimeZoneOffsetString(offsetString);
         }
         BigInt epochNanoseconds = TemporalUtil.interpretISODateTimeOffset(ctx, realm, result.getYear(), result.getMonth(), result.getDay(), result.getHour(), result.getMinute(),

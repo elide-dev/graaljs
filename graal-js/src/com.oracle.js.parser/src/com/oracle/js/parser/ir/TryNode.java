@@ -43,6 +43,9 @@ package com.oracle.js.parser.ir;
 
 import java.util.ArrayList;
 import java.util.List;
+import java.util.Objects;
+
+import org.jspecify.annotations.Nullable;
 
 import com.oracle.js.parser.ir.visitor.NodeVisitor;
 import com.oracle.js.parser.ir.visitor.TranslatorNodeVisitor;
@@ -58,10 +61,10 @@ public final class TryNode extends Statement {
     private final List<Block> catchBlocks;
 
     /** Finally clause. */
-    private final Block finallyBody;
+    private final @Nullable Block finallyBody;
 
     /** Exception symbol. */
-    private Symbol exception;
+    private @Nullable Symbol exception;
 
     /**
      * Constructor
@@ -73,14 +76,14 @@ public final class TryNode extends Statement {
      * @param catchBlocks list of catch blocks in order
      * @param finallyBody body of finally block or null if none
      */
-    public TryNode(final int lineNumber, final long token, final int finish, final Block body, final List<Block> catchBlocks, final Block finallyBody) {
+    public TryNode(final int lineNumber, final long token, final int finish, final Block body, final List<Block> catchBlocks, final @Nullable Block finallyBody) {
         super(lineNumber, token, finish);
         this.body = body;
         this.catchBlocks = List.copyOf(catchBlocks);
         this.finallyBody = finallyBody;
     }
 
-    private TryNode(final TryNode tryNode, final Block body, final List<Block> catchBlocks, final Block finallyBody) {
+    private TryNode(final TryNode tryNode, final Block body, final List<Block> catchBlocks, final @Nullable Block finallyBody) {
         super(tryNode);
         this.body = body;
         this.catchBlocks = List.copyOf(catchBlocks);
@@ -169,7 +172,7 @@ public final class TryNode extends Statement {
     }
 
     private static CatchNode getCatchNodeFromBlock(final Block catchBlock) {
-        return (CatchNode) catchBlock.getLastStatement();
+        return (CatchNode) Objects.requireNonNull(catchBlock.getLastStatement());
     }
 
     /**
@@ -199,7 +202,7 @@ public final class TryNode extends Statement {
      *
      * @return a symbol for the compiler to store the exception in
      */
-    public Symbol getException() {
+    public @Nullable Symbol getException() {
         return exception;
     }
 
@@ -208,7 +211,7 @@ public final class TryNode extends Statement {
      *
      * @return finally body, or null if no finally
      */
-    public Block getFinallyBody() {
+    public @Nullable Block getFinallyBody() {
         return finallyBody;
     }
 
@@ -218,7 +221,7 @@ public final class TryNode extends Statement {
      * @param finallyBody new finally body
      * @return new TryNode or same if unchanged
      */
-    public TryNode setFinallyBody(final Block finallyBody) {
+    public TryNode setFinallyBody(final @Nullable Block finallyBody) {
         if (this.finallyBody == finallyBody) {
             return this;
         }

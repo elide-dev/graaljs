@@ -43,6 +43,8 @@ package com.oracle.truffle.js.runtime;
 import java.util.Map;
 import java.util.Objects;
 
+import org.jspecify.annotations.Nullable;
+
 import com.oracle.truffle.api.CompilerDirectives.TruffleBoundary;
 import com.oracle.truffle.api.dsl.Fallback;
 import com.oracle.truffle.api.dsl.Specialization;
@@ -147,7 +149,7 @@ public final class Symbol implements TruffleObject {
      * [[Description]] of Symbol if it is a String value, {@code null} otherwise ([[Description]] is
      * undefined).
      */
-    private final TruffleString description;
+    private final @Nullable TruffleString description;
 
     /**
      * If true, the symbol is in the GlobalSymbolRegistry (i.e. created by {@code Symbol.for}).
@@ -159,13 +161,13 @@ public final class Symbol implements TruffleObject {
      */
     private final boolean isPrivate;
 
-    private Symbol(TruffleString description, boolean registered, boolean isPrivate) {
+    private Symbol(@Nullable TruffleString description, boolean registered, boolean isPrivate) {
         this.description = description;
         this.registered = registered;
         this.isPrivate = isPrivate;
     }
 
-    public static Symbol create(TruffleString description) {
+    public static Symbol create(@Nullable TruffleString description) {
         return new Symbol(description, false, false);
     }
 
@@ -277,9 +279,9 @@ public final class Symbol implements TruffleObject {
         return super.hashCode();
     }
 
-    private Map<WeakMap, Object> invertedMap;
+    private @Nullable Map<WeakMap, Object> invertedMap;
 
-    public Map<WeakMap, Object> getInvertedMap() {
+    public @Nullable Map<WeakMap, Object> getInvertedMap() {
         return invertedMap;
     }
 

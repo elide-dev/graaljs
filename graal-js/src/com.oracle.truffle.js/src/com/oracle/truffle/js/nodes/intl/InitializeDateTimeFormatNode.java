@@ -44,11 +44,15 @@ import java.util.List;
 import java.util.MissingResourceException;
 
 import org.graalvm.shadowed.com.ibm.icu.util.TimeZone;
+import org.jspecify.annotations.Nullable;
 
 import com.oracle.truffle.api.CompilerDirectives.TruffleBoundary;
+import com.oracle.truffle.api.dsl.Bind;
+import com.oracle.truffle.api.dsl.Cached;
 import com.oracle.truffle.api.dsl.NeverDefault;
 import com.oracle.truffle.api.dsl.Specialization;
-import com.oracle.truffle.api.profiles.BranchProfile;
+import com.oracle.truffle.api.nodes.Node;
+import com.oracle.truffle.api.profiles.InlinedBranchProfile;
 import com.oracle.truffle.api.strings.TruffleString;
 import com.oracle.truffle.js.nodes.JavaScriptBaseNode;
 import com.oracle.truffle.js.nodes.access.PropertyGetNode;
@@ -111,7 +115,6 @@ public abstract class InitializeDateTimeFormatNode extends JavaScriptBaseNode {
     @Child JSToStringNode toStringNode;
     @Child TruffleString.ToJavaStringNode toJavaStringNode;
 
-    private final BranchProfile errorBranch = BranchProfile.create();
 
     private final JSContext context;
 
@@ -155,7 +158,7 @@ public abstract class InitializeDateTimeFormatNode extends JavaScriptBaseNode {
         return executeInit(dateTimeFormatObj, locales, options, null);
     }
 
-    public abstract JSDateTimeFormatObject executeInit(JSDateTimeFormatObject dateTimeFormatObj, Object locales, Object options, TruffleString toLocaleStringTimeZone);
+    public abstract JSDateTimeFormatObject executeInit(JSDateTimeFormatObject dateTimeFormatObj, Object locales, Object options, @Nullable TruffleString toLocaleStringTimeZone);
 
     public static InitializeDateTimeFormatNode createInitalizeDateTimeFormatNode(JSContext context, JSDateTimeFormat.Required required, JSDateTimeFormat.Defaults defaults) {
         return InitializeDateTimeFormatNodeGen.create(context, required, defaults);
@@ -182,7 +185,9 @@ public abstract class InitializeDateTimeFormatNode extends JavaScriptBaseNode {
     }
 
     @Specialization
-    public JSDateTimeFormatObject initializeDateTimeFormat(JSDateTimeFormatObject dateTimeFormatObj, Object localesArg, Object optionsArg, TruffleString toLocaleStringTimeZone) {
+    public JSDateTimeFormatObject initializeDateTimeFormat(JSDateTimeFormatObject dateTimeFormatObj, Object localesArg, Object optionsArg, TruffleString toLocaleStringTimeZone,
+                    @Bind Node profileTarget,
+                    @Cached InlinedBranchProfile errorBranch) {
 
         // must be invoked before any code that tries to access ICU library data
         try {
@@ -196,12 +201,12 @@ public abstract class InitializeDateTimeFormatNode extends JavaScriptBaseNode {
 
             String calendarOpt = getCalendarOption.executeValue(options);
             if (calendarOpt != null) {
-                IntlUtil.validateUnicodeLocaleIdentifierType(calendarOpt, errorBranch);
+                IntlUtil.validateUnicodeLocaleIdentifierType(calendarOpt, profileTarget, errorBranch);
                 calendarOpt = IntlUtil.normalizeUnicodeLocaleIdentifierType(calendarOpt);
             }
             String numberingSystemOpt = getNumberingSystemOption.executeValue(options);
             if (numberingSystemOpt != null) {
-                IntlUtil.validateUnicodeLocaleIdentifierType(numberingSystemOpt, errorBranch);
+                IntlUtil.validateUnicodeLocaleIdentifierType(numberingSystemOpt, profileTarget, errorBranch);
                 numberingSystemOpt = IntlUtil.normalizeUnicodeLocaleIdentifierType(numberingSystemOpt);
             }
 
@@ -235,7 +240,7 @@ public abstract class InitializeDateTimeFormatNode extends JavaScriptBaseNode {
                 if (hasExplicitFormatComponents //
                                 || (required == JSDateTimeFormat.Required.DATE && timeStyleOpt != null) //
                                 || (required == JSDateTimeFormat.Required.TIME && dateStyleOpt != null)) {
-                    errorBranch.enter();
+                    errorBranch.enter(profileTarget);
                     throw Errors.createTypeError("dateStyle and timeStyle options cannot be mixed with other date/time options");
                 }
             }
@@ -245,7 +250,7 @@ public abstract class InitializeDateTimeFormatNode extends JavaScriptBaseNode {
                             toLocaleStringTimeZone);
 
         } catch (MissingResourceException e) {
-            errorBranch.enter();
+            errorBranch.enter(profileTarget);
             throw Errors.createICU4JDataError(e);
         }
 
@@ -284,7 +289,7 @@ public abstract class InitializeDateTimeFormatNode extends JavaScriptBaseNode {
         return new Pair<>(timeZone, tzId);
     }
 
-    private static String maybeParseAndFormatTimeZoneOffset(String name) {
+    private static @Nullable String maybeParseAndFormatTimeZoneOffset(String name) {
         // TemporalSign Hour TimeSeparator MinuteSecond
         boolean reformatNeeded = false;
 

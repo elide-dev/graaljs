@@ -44,6 +44,8 @@ import static com.oracle.truffle.js.runtime.builtins.JSAbstractArray.arrayGetArr
 
 import java.util.Comparator;
 
+import org.jspecify.annotations.Nullable;
+
 import com.oracle.truffle.js.runtime.JSArguments;
 import com.oracle.truffle.js.runtime.JSContext;
 import com.oracle.truffle.js.runtime.JSRuntime;
@@ -102,7 +104,7 @@ public class SortComparator implements Comparator<Object> {
         }
     }
 
-    public static Comparator<Object> getDefaultComparator(JSContext context, Object thisObj, boolean isTypedArrayImplementation) {
+    public static @Nullable Comparator<Object> getDefaultComparator(JSContext context, Object thisObj, boolean isTypedArrayImplementation) {
         if (isTypedArrayImplementation) {
             return null; // use Comparable.compareTo (equivalent to Comparator.naturalOrder())
         } else {

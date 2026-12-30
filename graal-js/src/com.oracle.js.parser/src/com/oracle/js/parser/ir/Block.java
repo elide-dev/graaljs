@@ -43,6 +43,8 @@ package com.oracle.js.parser.ir;
 
 import java.util.List;
 
+import org.jspecify.annotations.Nullable;
+
 import com.oracle.js.parser.ir.visitor.NodeVisitor;
 import com.oracle.js.parser.ir.visitor.TranslatorNodeVisitor;
 
@@ -187,7 +189,7 @@ public class Block extends Node implements BreakableNode, Terminal, Flags<Block>
      * @return an existing symbol with the specified name defined in the current block, or null if
      *         this block doesn't define a symbol with this name.
      */
-    public Symbol getExistingSymbol(final String name) {
+    public @Nullable Symbol getExistingSymbol(final String name) {
         return scope.getExistingSymbol(name);
     }
 
@@ -275,7 +277,7 @@ public class Block extends Node implements BreakableNode, Terminal, Flags<Block>
      *
      * @return the first statement in the block, or null if the block has no statements.
      */
-    public Statement getFirstStatement() {
+    public @Nullable Statement getFirstStatement() {
         return statements.isEmpty() ? null : statements.get(0);
     }
 
@@ -284,7 +286,7 @@ public class Block extends Node implements BreakableNode, Terminal, Flags<Block>
      *
      * @return the last statement in the block, or null if the block has no statements.
      */
-    public Statement getLastStatement() {
+    public @Nullable Statement getLastStatement() {
         return statements.isEmpty() ? null : statements.get(statements.size() - 1);
     }
 

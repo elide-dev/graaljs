@@ -40,6 +40,8 @@
  */
 package com.oracle.truffle.js.nodes.access;
 
+import org.jspecify.annotations.Nullable;
+
 import com.oracle.truffle.api.CompilerDirectives;
 import com.oracle.truffle.api.CompilerDirectives.ValueType;
 import com.oracle.truffle.api.TruffleSafepoint;
@@ -92,20 +94,20 @@ public abstract class ForEachIndexCallNode extends JavaScriptBaseNode {
     protected final JSClassProfile targetClassProfile = JSClassProfile.create();
     protected final LoopConditionProfile loopCond = LoopConditionProfile.create();
     protected final BranchProfile outOfBoundsBranch = BranchProfile.create();
-    @Child private CallbackNode callbackNode;
+    @Child private @Nullable CallbackNode callbackNode;
     @Child protected MaybeResultNode maybeResultNode;
 
     @Child private ReadElementNode.ReadElementArrayDispatchNode readElementNode;
-    @Child private JSArrayFirstElementIndexNode firstElementIndexNode;
-    @Child private JSArrayLastElementIndexNode lastElementIndexNode;
-    @Child private JSHasPropertyNode hasPropertyNode;
-    @Child private ImportValueNode toJSTypeNode;
-    @Child private InteropLibrary interop;
-    @Child private TruffleString.ToJavaStringNode toJavaStringNode;
+    @Child private @Nullable JSArrayFirstElementIndexNode firstElementIndexNode;
+    @Child private @Nullable JSArrayLastElementIndexNode lastElementIndexNode;
+    @Child private @Nullable JSHasPropertyNode hasPropertyNode;
+    @Child private @Nullable ImportValueNode toJSTypeNode;
+    @Child private @Nullable InteropLibrary interop;
+    @Child private TruffleString.@Nullable ToJavaStringNode toJavaStringNode;
     protected final JSContext context;
     protected final boolean checkHasProperty;
 
-    protected ForEachIndexCallNode(JSContext context, CallbackNode callbackArgumentsNode, MaybeResultNode maybeResultNode, boolean checkHasProperty) {
+    protected ForEachIndexCallNode(JSContext context, @Nullable CallbackNode callbackArgumentsNode, MaybeResultNode maybeResultNode, boolean checkHasProperty) {
         this.callbackNode = callbackArgumentsNode;
         this.maybeResultNode = maybeResultNode;
         this.context = context;
@@ -113,7 +115,7 @@ public abstract class ForEachIndexCallNode extends JavaScriptBaseNode {
         this.readElementNode = ReadElementNode.ReadElementArrayDispatchNode.create();
     }
 
-    public static ForEachIndexCallNode create(JSContext context, CallbackNode callbackArgumentsNode, MaybeResultNode maybeResultNode, boolean forward, boolean checkHasProperty) {
+    public static ForEachIndexCallNode create(JSContext context, @Nullable CallbackNode callbackArgumentsNode, MaybeResultNode maybeResultNode, boolean forward, boolean checkHasProperty) {
         if (forward) {
             return new ForwardForEachIndexCallNode(context, callbackArgumentsNode, maybeResultNode, checkHasProperty);
         } else {
@@ -167,7 +169,9 @@ public abstract class ForEachIndexCallNode extends JavaScriptBaseNode {
         if (isForeignArray) {
             return JSInteropUtil.readArrayElementOrDefault(target, index, Undefined.instance, getInterop(), toJSTypeNode);
         } else {
-            return JSInteropUtil.readMemberOrDefault(target, Strings.fromLong(index), Undefined.instance, getInterop(), toJSTypeNode, toJavaStringNode);
+            Object value = JSInteropUtil.readMemberOrDefault(target, Strings.fromLong(index), Undefined.instance, getInterop(), toJSTypeNode, toJavaStringNode);
+            assert value != null;
+            return value;
         }
     }
 
@@ -209,9 +213,9 @@ public abstract class ForEachIndexCallNode extends JavaScriptBaseNode {
     protected static final class ForwardForEachIndexCallNode extends ForEachIndexCallNode {
         private final ConditionProfile fromIndexZero = ConditionProfile.create();
 
-        @Child private JSArrayNextElementIndexNode nextElementIndexNode;
+        @Child private @Nullable JSArrayNextElementIndexNode nextElementIndexNode;
 
-        public ForwardForEachIndexCallNode(JSContext context, CallbackNode callbackArgumentsNode, MaybeResultNode maybeResultNode, boolean checkHasProperty) {
+        public ForwardForEachIndexCallNode(JSContext context, @Nullable CallbackNode callbackArgumentsNode, MaybeResultNode maybeResultNode, boolean checkHasProperty) {
             super(context, callbackArgumentsNode, maybeResultNode, checkHasProperty);
         }
 
@@ -270,9 +274,9 @@ public abstract class ForEachIndexCallNode extends JavaScriptBaseNode {
     }
 
     protected static final class BackwardForEachIndexCallNode extends ForEachIndexCallNode {
-        @Child protected JSArrayPreviousElementIndexNode previousElementIndexNode;
+        @Child protected @Nullable JSArrayPreviousElementIndexNode previousElementIndexNode;
 
-        public BackwardForEachIndexCallNode(JSContext context, CallbackNode callbackArgumentsNode, MaybeResultNode maybeResultNode, boolean checkHasProperty) {
+        public BackwardForEachIndexCallNode(JSContext context, @Nullable CallbackNode callbackArgumentsNode, MaybeResultNode maybeResultNode, boolean checkHasProperty) {
             super(context, callbackArgumentsNode, maybeResultNode, checkHasProperty);
         }
 

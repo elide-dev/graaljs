@@ -42,6 +42,9 @@ package com.oracle.truffle.js.nodes.access;
 
 import java.util.Set;
 
+import org.jspecify.annotations.Nullable;
+
+import com.oracle.truffle.api.CompilerDirectives.TruffleBoundary;
 import com.oracle.truffle.api.dsl.Bind;
 import com.oracle.truffle.api.dsl.Executed;
 import com.oracle.truffle.api.dsl.Specialization;
@@ -76,7 +79,7 @@ public abstract class JSWriteFrameSlotNode extends FrameSlotNode.WithDescriptor 
     }
 
     @Override
-    public Object getNodeObject() {
+    public @Nullable Object getNodeObject() {
         if (getIdentifier() instanceof TruffleString ident) {
             TruffleString name = JSFrameUtil.getPublicName(ident);
             NodeObjectDescriptor descriptor = JSTags.createNodeObjectDescriptor("name", name);
@@ -86,6 +89,7 @@ public abstract class JSWriteFrameSlotNode extends FrameSlotNode.WithDescriptor 
         return null;
     }
 
+    @TruffleBoundary
     @Override
     public InstrumentableNode materializeInstrumentableNodes(Set<Class<? extends Tag>> materializedTags) {
         if (materializedTags.contains(WriteVariableTag.class) || materializedTags.contains(StandardTags.WriteVariableTag.class)) {
@@ -97,41 +101,46 @@ public abstract class JSWriteFrameSlotNode extends FrameSlotNode.WithDescriptor 
     }
 
     @Override
-    public abstract JavaScriptNode getRhs();
+    public abstract @Nullable JavaScriptNode getRhs();
 
     public abstract void executeWithFrame(Frame frame, Object value);
 
-    public static JSWriteFrameSlotNode create(JSFrameSlot frameSlot, JavaScriptNode rhs, boolean hasTemporalDeadZone) {
+    public static JSWriteFrameSlotNode create(JSFrameSlot frameSlot, @Nullable JavaScriptNode rhs, boolean hasTemporalDeadZone) {
         if (!hasTemporalDeadZone) {
             return JSWriteCurrentFrameSlotNodeGen.create(frameSlot.getIndex(), frameSlot.getIdentifier(), rhs);
         }
         return create(frameSlot, ScopeFrameNode.createCurrent(), rhs, hasTemporalDeadZone);
     }
 
-    public static JSWriteFrameSlotNode create(JSFrameSlot frameSlot, ScopeFrameNode scopeFrameNode, JavaScriptNode rhs, boolean hasTemporalDeadZone) {
+    public static JSWriteFrameSlotNode create(JSFrameSlot frameSlot, ScopeFrameNode scopeFrameNode, @Nullable JavaScriptNode rhs, boolean hasTemporalDeadZone) {
         assert !hasTemporalDeadZone || JSFrameUtil.hasTemporalDeadZone(frameSlot);
         return create(frameSlot.getIndex(), frameSlot.getIdentifier(), scopeFrameNode, rhs, hasTemporalDeadZone);
     }
 
-    public static JSWriteFrameSlotNode create(int slotIndex, Object identifier, ScopeFrameNode scopeFrameNode, JavaScriptNode rhs, boolean hasTemporalDeadZone) {
+    public static JSWriteFrameSlotNode create(int slotIndex, Object identifier, ScopeFrameNode scopeFrameNode, @Nullable JavaScriptNode rhs, boolean hasTemporalDeadZone) {
         if (!hasTemporalDeadZone && scopeFrameNode == ScopeFrameNode.createCurrent()) {
             return JSWriteCurrentFrameSlotNodeGen.create(slotIndex, identifier, rhs);
         }
-        return JSWriteScopeFrameSlotNodeGen.create(slotIndex, identifier, scopeFrameNode,
-                        hasTemporalDeadZone ? TemporalDeadZoneCheckNode.create(slotIndex, identifier, scopeFrameNode, rhs) : rhs);
+        JavaScriptNode value = rhs;
+        if (hasTemporalDeadZone) {
+            assert rhs != null;
+            value = TemporalDeadZoneCheckNode.create(slotIndex, identifier, scopeFrameNode, rhs);
+        }
+        return JSWriteScopeFrameSlotNodeGen.create(slotIndex, identifier, scopeFrameNode, value);
     }
 
     @Override
     public final boolean isResultAlwaysOfType(Class<?> clazz) {
-        return getRhs().isResultAlwaysOfType(clazz);
+        JavaScriptNode rhs = getRhs();
+        return rhs != null && rhs.isResultAlwaysOfType(clazz);
     }
 }
 
 abstract class JSWriteScopeFrameSlotNode extends JSWriteFrameSlotNode {
     @Child @Executed ScopeFrameNode scopeFrameNode;
-    @Child @Executed JavaScriptNode rhsNode;
+    @Child @Executed @Nullable JavaScriptNode rhsNode;
 
-    protected JSWriteScopeFrameSlotNode(int slot, Object identifier, ScopeFrameNode scopeFrameNode, JavaScriptNode rhsNode) {
+    protected JSWriteScopeFrameSlotNode(int slot, Object identifier, ScopeFrameNode scopeFrameNode, @Nullable JavaScriptNode rhsNode) {
         super(slot, identifier);
         this.scopeFrameNode = scopeFrameNode;
         this.rhsNode = rhsNode;
@@ -187,7 +196,7 @@ abstract class JSWriteScopeFrameSlotNode extends JSWriteFrameSlotNode {
         executeEvaluated(null, frame, value);
     }
 
-    abstract void executeEvaluated(VirtualFrame unusedCurrentFrame, Frame levelFrame, Object value);
+    abstract void executeEvaluated(@Nullable VirtualFrame unusedCurrentFrame, Frame levelFrame, Object value);
 
     @Override
     public final void executeWrite(VirtualFrame frame, Object value) {
@@ -200,7 +209,7 @@ abstract class JSWriteScopeFrameSlotNode extends JSWriteFrameSlotNode {
     }
 
     @Override
-    public JavaScriptNode getRhs() {
+    public @Nullable JavaScriptNode getRhs() {
         // Dynamic-scope wrappers reuse the RHS when writing a shadowing binding. Exclude the
         // TDZ check, which applies only to this frame-slot binding.
         return rhsNode instanceof TemporalDeadZoneCheckNode tdzCheck ? tdzCheck.getRhs() : rhsNode;
@@ -209,14 +218,14 @@ abstract class JSWriteScopeFrameSlotNode extends JSWriteFrameSlotNode {
     @Override
     protected JavaScriptNode copyUninitialized(Set<Class<? extends Tag>> materializedTags) {
         // Clone the stored child to preserve its TDZ check.
-        return JSWriteScopeFrameSlotNodeGen.create(getSlotIndex(), getIdentifier(), getLevelFrameNode(), cloneUninitialized(rhsNode, materializedTags));
+        return JSWriteScopeFrameSlotNodeGen.create(getSlotIndex(), getIdentifier(), getLevelFrameNode(), cloneUninitializedOptional(rhsNode, materializedTags));
     }
 }
 
 abstract class JSWriteCurrentFrameSlotNode extends JSWriteFrameSlotNode {
-    @Child @Executed JavaScriptNode rhsNode;
+    @Child @Executed @Nullable JavaScriptNode rhsNode;
 
-    protected JSWriteCurrentFrameSlotNode(int slot, Object identifier, JavaScriptNode rhsNode) {
+    protected JSWriteCurrentFrameSlotNode(int slot, Object identifier, @Nullable JavaScriptNode rhsNode) {
         super(slot, identifier);
         this.rhsNode = rhsNode;
     }
@@ -279,13 +288,13 @@ abstract class JSWriteCurrentFrameSlotNode extends JSWriteFrameSlotNode {
     }
 
     @Override
-    public JavaScriptNode getRhs() {
+    public @Nullable JavaScriptNode getRhs() {
         return rhsNode;
     }
 
     @Override
     protected JavaScriptNode copyUninitialized(Set<Class<? extends Tag>> materializedTags) {
-        return JSWriteCurrentFrameSlotNodeGen.create(getSlotIndex(), getIdentifier(), cloneUninitialized(getRhs(), materializedTags));
+        return JSWriteCurrentFrameSlotNodeGen.create(getSlotIndex(), getIdentifier(), cloneUninitializedOptional(getRhs(), materializedTags));
     }
 
     @Override

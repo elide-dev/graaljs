@@ -40,6 +40,8 @@
  */
 package com.oracle.truffle.js.builtins.math;
 
+import org.jspecify.annotations.Nullable;
+
 import com.oracle.truffle.api.CompilerDirectives;
 import com.oracle.truffle.js.nodes.cast.JSToDoubleNode;
 import com.oracle.truffle.js.nodes.function.JSBuiltin;
@@ -52,7 +54,7 @@ public abstract class MathOperation extends JSBuiltinNode {
         super(context, builtin);
     }
 
-    @Child private JSToDoubleNode toDoubleNode;
+    @Child private @Nullable JSToDoubleNode toDoubleNode;
 
     protected final double toDouble(Object target) {
         if (toDoubleNode == null) {

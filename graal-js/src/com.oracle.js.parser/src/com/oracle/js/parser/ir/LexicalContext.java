@@ -43,6 +43,9 @@ package com.oracle.js.parser.ir;
 import java.util.Arrays;
 import java.util.Iterator;
 import java.util.NoSuchElementException;
+import java.util.Objects;
+
+import org.jspecify.annotations.Nullable;
 
 import com.oracle.js.parser.Source;
 
@@ -54,7 +57,7 @@ import com.oracle.js.parser.Source;
  * difference performance-wise. None of the collection classes were optimal.
  */
 public class LexicalContext {
-    private LexicalContextNode[] stack;
+    private @Nullable LexicalContextNode[] stack;
     private int sp;
 
     /**
@@ -122,7 +125,7 @@ public class LexicalContext {
     @SuppressWarnings("unchecked")
     public <T extends LexicalContextNode> T pop(final T node) {
         --sp;
-        final LexicalContextNode popped = stack[sp];
+        final LexicalContextNode popped = Objects.requireNonNull(stack[sp]);
         stack[sp] = null;
 
         return (T) popped;
@@ -156,7 +159,7 @@ public class LexicalContext {
     public LexicalContextNode replace(final LexicalContextNode oldNode, final LexicalContextNode newNode) {
         for (int i = sp - 1; i >= 0; i--) {
             if (stack[i] == oldNode) {
-                assert i == sp - 1 : "violation of contract - we always expect to find the replacement node on top of the lexical context stack: " + newNode + " has " + stack[i + 1].getClass() +
+                assert i == sp - 1 : "violation of contract - we always expect to find the replacement node on top of the lexical context stack: " + newNode + " has " + Objects.requireNonNull(stack[i + 1]).getClass() +
                                 " above it";
                 stack[i] = newNode;
                 break;
@@ -195,7 +198,11 @@ public class LexicalContext {
     /**
      * @return the innermost function in the context.
      */
-    public FunctionNode getCurrentFunction() {
+    public FunctionNode requireCurrentFunction() {
+        return Objects.requireNonNull(getCurrentFunction());
+    }
+
+    public @Nullable FunctionNode getCurrentFunction() {
         for (int i = sp - 1; i >= 0; i--) {
             if (stack[i] instanceof FunctionNode) {
                 return (FunctionNode) stack[i];
@@ -204,7 +211,7 @@ public class LexicalContext {
         return null;
     }
 
-    public FunctionNode getCurrentNonArrowFunction() {
+    public @Nullable FunctionNode getCurrentNonArrowFunction() {
         final Iterator<FunctionNode> iter = getFunctions();
         while (iter.hasNext()) {
             final FunctionNode fn = iter.next();
@@ -218,7 +225,11 @@ public class LexicalContext {
     /**
      * Returns the innermost scope in the context.
      */
-    public Scope getCurrentScope() {
+    public Scope requireCurrentScope() {
+        return Objects.requireNonNull(getCurrentScope());
+    }
+
+    public @Nullable Scope getCurrentScope() {
         NodeIterator<LexicalContextScope> iterator = new NodeIterator<>(LexicalContextScope.class);
         return iterator.hasNext() ? iterator.next().getScope() : null;
     }
@@ -226,7 +237,7 @@ public class LexicalContext {
     /**
      * @return the innermost class in the context.
      */
-    public ClassNode getCurrentClass() {
+    public @Nullable ClassNode getCurrentClass() {
         NodeIterator<ClassNode> iterator = new NodeIterator<>(ClassNode.class);
         return iterator.hasNext() ? iterator.next() : null;
     }
@@ -250,7 +261,7 @@ public class LexicalContext {
         final StringBuilder sb = new StringBuilder();
         sb.append("[ ");
         for (int i = 0; i < sp; i++) {
-            final Object node = stack[i];
+            final Object node = Objects.requireNonNull(stack[i]);
             sb.append(node.getClass().getSimpleName());
             sb.append('@');
             sb.append(id(node));
@@ -279,15 +290,15 @@ public class LexicalContext {
 
     private class NodeIterator<T extends LexicalContextNode> implements Iterator<T> {
         private int index;
-        private T next;
+        private @Nullable T next;
         private final Class<T> clazz;
-        private LexicalContextNode until;
+        private @Nullable LexicalContextNode until;
 
         NodeIterator(final Class<T> clazz) {
             this(clazz, null);
         }
 
-        NodeIterator(final Class<T> clazz, final LexicalContextNode until) {
+        NodeIterator(final Class<T> clazz, final @Nullable LexicalContextNode until) {
             this.index = sp - 1;
             this.clazz = clazz;
             this.until = until;
@@ -310,9 +321,9 @@ public class LexicalContext {
         }
 
         @SuppressWarnings("unchecked")
-        private T findNext() {
+        private @Nullable T findNext() {
             for (int i = index; i >= 0; i--) {
-                final Object node = stack[i];
+                final Object node = Objects.requireNonNull(stack[i]);
                 if (node == until) {
                     return null;
                 }

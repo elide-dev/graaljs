@@ -40,6 +40,8 @@
  */
 package com.oracle.truffle.js.runtime;
 
+import org.jspecify.annotations.Nullable;
+
 import com.oracle.truffle.api.nodes.Node;
 
 /**
@@ -52,6 +54,6 @@ public interface JavaScriptFunctionCallNode {
      * 
      * @return target of the call.
      */
-    Node getTarget();
+    @Nullable Node getTarget();
 
 }

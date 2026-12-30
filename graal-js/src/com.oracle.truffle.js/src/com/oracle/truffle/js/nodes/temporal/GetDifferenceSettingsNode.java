@@ -42,8 +42,12 @@ package com.oracle.truffle.js.nodes.temporal;
 
 import java.util.EnumSet;
 
+import org.jspecify.annotations.Nullable;
+
+import com.oracle.truffle.api.dsl.Bind;
 import com.oracle.truffle.api.dsl.Cached;
 import com.oracle.truffle.api.dsl.Specialization;
+import com.oracle.truffle.api.nodes.Node;
 import com.oracle.truffle.api.profiles.InlinedBranchProfile;
 import com.oracle.truffle.api.strings.TruffleString;
 import com.oracle.truffle.js.builtins.temporal.JSTemporalBuiltinOperation;
@@ -75,7 +79,7 @@ public abstract class GetDifferenceSettingsNode extends JavaScriptBaseNode {
                     int roundingIncrement) {
     }
 
-    public abstract GetDifferenceSettingsResult execute(int operation, JSDynamicObject options, UnitGroup unitGroup, EnumSet<Unit> disallowedUnits,
+    public abstract GetDifferenceSettingsResult execute(int operation, JSDynamicObject options, UnitGroup unitGroup, @Nullable EnumSet<Unit> disallowedUnits,
                     TemporalUtil.Unit fallbackSmallestUnit, TemporalUtil.Unit smallestLargestDefaultUnit);
 
     @Specialization
@@ -86,7 +90,8 @@ public abstract class GetDifferenceSettingsNode extends JavaScriptBaseNode {
                     @Cached TruffleString.EqualNode equalNode,
                     @Cached GetTemporalUnitValuedOptionNode getLargestUnit,
                     @Cached GetRoundingIncrementOptionNode getRoundingIncrementOption,
-                    @Cached GetTemporalUnitValuedOptionNode getSmallestUnit) {
+                    @Cached GetTemporalUnitValuedOptionNode getSmallestUnit,
+                    @Bind Node profileTarget) {
         Unit largestUnit = getLargestUnit.execute(resolvedOptions, TemporalConstants.LARGEST_UNIT, Unit.UNSET);
         int roundingIncrement = getRoundingIncrementOption.execute(resolvedOptions);
         RoundingMode roundingMode = JSTemporalBuiltinOperation.toTemporalRoundingMode(resolvedOptions, TemporalConstants.TRUNC, equalNode, getOptionNode);
@@ -96,7 +101,7 @@ public abstract class GetDifferenceSettingsNode extends JavaScriptBaseNode {
             largestUnit = Unit.AUTO;
         }
         if (disallowedUnits != null && Boundaries.enumSetContains(disallowedUnits, largestUnit)) {
-            errorBranch.enter(this);
+            errorBranch.enter(profileTarget);
             throw TemporalErrors.createRangeErrorDisallowedUnit(this, largestUnit);
         }
         if (operation == TemporalUtil.SINCE) {
@@ -107,7 +112,7 @@ public abstract class GetDifferenceSettingsNode extends JavaScriptBaseNode {
             smallestUnit = fallbackSmallestUnit;
         }
         if (disallowedUnits != null && Boundaries.enumSetContains(disallowedUnits, smallestUnit)) {
-            errorBranch.enter(this);
+            errorBranch.enter(profileTarget);
             throw TemporalErrors.createRangeErrorDisallowedUnit(this, smallestUnit);
         }
         Unit defaultLargestUnit = TemporalUtil.largerOfTwoTemporalUnits(smallestLargestDefaultUnit, smallestUnit);

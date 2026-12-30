@@ -40,9 +40,13 @@
  */
 package com.oracle.truffle.js.nodes.temporal;
 
+import org.jspecify.annotations.Nullable;
+
+import com.oracle.truffle.api.dsl.Bind;
 import com.oracle.truffle.api.dsl.Cached;
 import com.oracle.truffle.api.dsl.ImportStatic;
 import com.oracle.truffle.api.dsl.Specialization;
+import com.oracle.truffle.api.nodes.Node;
 import com.oracle.truffle.api.profiles.InlinedBranchProfile;
 import com.oracle.truffle.api.strings.TruffleString;
 import com.oracle.truffle.js.nodes.JavaScriptBaseNode;
@@ -74,13 +78,15 @@ public abstract class DifferenceZonedDateTimeNode extends JavaScriptBaseNode {
 
     public abstract NormalizedDurationRecord execute(BigInt ns1, BigInt ns2,
                     TruffleString timeZone, TruffleString calendar,
-                    Unit largestUnit, JSTemporalPlainDateTimeObject startDateTime);
+                    Unit largestUnit, @Nullable JSTemporalPlainDateTimeObject startDateTime);
 
     @Specialization
     final NormalizedDurationRecord differenceZonedDateTime(BigInt ns1, BigInt ns2,
                     TruffleString timeZone, TruffleString calendar,
                     Unit largestUnit, JSTemporalPlainDateTimeObject startDateTime,
-                    @Cached TemporalDifferenceDateNode differenceDateNode) {
+                    @Cached TemporalDifferenceDateNode differenceDateNode,
+                    @Bind Node node,
+                    @Cached InlinedBranchProfile errorBranch) {
         int sign = ns2.compareTo(ns1);
         if (sign == 0) { // ns1 == ns2
             return new NormalizedDurationRecord(0, 0, 0, 0, TemporalUtil.zeroTimeDuration());
@@ -126,9 +132,10 @@ public abstract class DifferenceZonedDateTimeNode extends JavaScriptBaseNode {
         }
         if (success) {
             var date1 = JSTemporalPlainDate.create(ctx, realm, startDateTime.getYear(), startDateTime.getMonth(), startDateTime.getDay(), calendar,
-                            null, InlinedBranchProfile.getUncached());
+                            node, errorBranch);
+            assert intermediateDateTime != null && norm != null;
             var date2 = JSTemporalPlainDate.create(ctx, realm, intermediateDateTime.getYear(), intermediateDateTime.getMonth(), intermediateDateTime.getDay(), calendar,
-                            null, InlinedBranchProfile.getUncached());
+                            node, errorBranch);
             Unit dateLargestUnit = TemporalUtil.largerOfTwoTemporalUnits(largestUnit, Unit.DAY);
             JSTemporalDurationObject dateDifference = differenceDateNode.execute(calendar, date1, date2, dateLargestUnit);
             return TemporalUtil.createNormalizedDurationRecord(dateDifference.getYears(), dateDifference.getMonths(), dateDifference.getWeeks(), dateDifference.getDays(), norm);

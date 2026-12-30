@@ -40,6 +40,8 @@
  */
 package com.oracle.truffle.js.builtins;
 
+import org.jspecify.annotations.Nullable;
+
 import com.oracle.truffle.api.CompilerDirectives.TruffleBoundary;
 import com.oracle.truffle.api.dsl.Specialization;
 import com.oracle.truffle.js.nodes.function.JSBuiltin;
@@ -75,7 +77,7 @@ public class MLEBuiltins extends JSBuiltinsContainer.SwitchEnum<MLEBuiltins.MLE>
     }
 
     @Override
-    protected Object createNode(JSContext context, JSBuiltin builtin, boolean construct, boolean newTarget, MLE builtinEnum) {
+    protected @Nullable Object createNode(JSContext context, JSBuiltin builtin, boolean construct, boolean newTarget, MLE builtinEnum) {
         if (builtinEnum == MLE.registerESMLookup) {
             return MLEBuiltinsFactory.MLERegisterEsmLookupNodeGen.create(context, builtin, args().fixedArgs(1).createArgumentNodes(context));
         }

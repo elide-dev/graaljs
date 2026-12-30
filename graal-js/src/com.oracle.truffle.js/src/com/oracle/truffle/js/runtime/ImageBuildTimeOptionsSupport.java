@@ -49,6 +49,7 @@ public final class ImageBuildTimeOptionsSupport {
         boolean io = true;
 
         // See com.oracle.truffle.polyglot.ImageBuildTimeOptions
+        @SuppressWarnings("TruffleSystemPropertyOption") // Native Image fixes privileges at image build time.
         String[] privileges = System.getProperty(DISABLE_PRIVILEGES_NAME, "").split(",");
         for (String privilege : privileges) {
             if ("io".equals(privilege)) {

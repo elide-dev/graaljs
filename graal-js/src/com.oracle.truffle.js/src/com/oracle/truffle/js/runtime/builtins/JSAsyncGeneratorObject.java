@@ -42,6 +42,8 @@ package com.oracle.truffle.js.runtime.builtins;
 
 import java.util.ArrayDeque;
 
+import org.jspecify.annotations.Nullable;
+
 import com.oracle.truffle.api.CallTarget;
 import com.oracle.truffle.api.frame.MaterializedFrame;
 import com.oracle.truffle.api.object.Shape;
@@ -53,18 +55,19 @@ import com.oracle.truffle.js.runtime.objects.JSNonProxyObject;
 
 public final class JSAsyncGeneratorObject extends JSNonProxyObject {
 
-    private JSFunction.AsyncGeneratorState asyncGeneratorState;
-    private MaterializedFrame asyncGeneratorContext;
-    private CallTarget asyncGeneratorTarget;
-    private ArrayDeque<AsyncGeneratorRequest> asyncGeneratorQueue;
-    private Object generatorBrand;
-    private AsyncContext asyncContextMapping;
+    private JSFunction.@Nullable AsyncGeneratorState asyncGeneratorState;
+    private @Nullable MaterializedFrame asyncGeneratorContext;
+    private @Nullable CallTarget asyncGeneratorTarget;
+    private @Nullable ArrayDeque<AsyncGeneratorRequest> asyncGeneratorQueue;
+    private @Nullable Object generatorBrand;
+    private @Nullable AsyncContext asyncContextMapping;
 
     protected JSAsyncGeneratorObject(Shape shape, JSDynamicObject proto) {
         super(shape, proto);
     }
 
     public JSFunction.AsyncGeneratorState getAsyncGeneratorState() {
+        assert asyncGeneratorState != null;
         return asyncGeneratorState;
     }
 
@@ -73,6 +76,7 @@ public final class JSAsyncGeneratorObject extends JSNonProxyObject {
     }
 
     public MaterializedFrame getAsyncGeneratorContext() {
+        assert asyncGeneratorContext != null;
         return asyncGeneratorContext;
     }
 
@@ -81,6 +85,7 @@ public final class JSAsyncGeneratorObject extends JSNonProxyObject {
     }
 
     public CallTarget getAsyncGeneratorTarget() {
+        assert asyncGeneratorTarget != null;
         return asyncGeneratorTarget;
     }
 
@@ -89,6 +94,7 @@ public final class JSAsyncGeneratorObject extends JSNonProxyObject {
     }
 
     public ArrayDeque<AsyncGeneratorRequest> getAsyncGeneratorQueue() {
+        assert asyncGeneratorQueue != null;
         return asyncGeneratorQueue;
     }
 
@@ -100,7 +106,7 @@ public final class JSAsyncGeneratorObject extends JSNonProxyObject {
         return generatorBrand != null;
     }
 
-    public Object getGeneratorBrand() {
+    public @Nullable Object getGeneratorBrand() {
         return generatorBrand;
     }
 
@@ -109,6 +115,7 @@ public final class JSAsyncGeneratorObject extends JSNonProxyObject {
     }
 
     public AsyncContext getAsyncContextMapping() {
+        assert asyncContextMapping != null;
         return asyncContextMapping;
     }
 

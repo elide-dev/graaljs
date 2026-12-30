@@ -42,6 +42,7 @@ package com.oracle.truffle.js.builtins;
 
 import org.graalvm.collections.EconomicMap;
 import org.graalvm.collections.EconomicSet;
+import org.jspecify.annotations.Nullable;
 
 import com.oracle.truffle.api.CallTarget;
 import com.oracle.truffle.api.CompilerAsserts;
@@ -199,7 +200,7 @@ public final class OperatorsBuiltins extends JSBuiltinsContainer.Lambda {
 
         protected abstract JSOverloadedOperatorsObject execute(Object prototype, OperatorSet operatorSet);
 
-        protected Shape getProtoChildShape(Object prototype) {
+        protected @Nullable Shape getProtoChildShape(Object prototype) {
             CompilerAsserts.neverPartOfCompilation();
             if (JSGuards.isJSObject(prototype)) {
                 JSObject jsproto = (JSObject) prototype;
@@ -245,20 +246,20 @@ public final class OperatorsBuiltins extends JSBuiltinsContainer.Lambda {
 
     public abstract static class ConstructOperatorSetNode extends JavaScriptBaseNode {
 
-        @Child private IsObjectNode tableIsObjectNode;
-        @Child private JSHasPropertyNode tableHasKeyNode;
-        @Child private ReadElementNode tableGetNode;
-        @Child private IsCallableNode isCallableNode;
-        @Child private PropertyGetNode getOperatorDefinitionsNode;
-        @Child private JSGetLengthNode getOpenSetLengthNode;
-        @Child private ReadElementNode readOpenSetElementNode;
-        @Child private JSToStringNode openOperatorToStringNode;
-        @Child private IsJSObjectNode typeIsJSObjectNode;
-        @Child private IsConstructorNode typeIsConstructorNode;
-        @Child private GetPrototypeNode getSuperclassNode;
-        @Child private HasPropertyCacheNode hasOperatorDefinitionsNode;
-        @Child private PropertyGetNode getClassNameNode;
-        @Child private JSToStringNode classNameToStringNode;
+        @Child private @Nullable IsObjectNode tableIsObjectNode;
+        @Child private @Nullable JSHasPropertyNode tableHasKeyNode;
+        @Child private @Nullable ReadElementNode tableGetNode;
+        @Child private @Nullable IsCallableNode isCallableNode;
+        @Child private @Nullable PropertyGetNode getOperatorDefinitionsNode;
+        @Child private @Nullable JSGetLengthNode getOpenSetLengthNode;
+        @Child private @Nullable ReadElementNode readOpenSetElementNode;
+        @Child private @Nullable JSToStringNode openOperatorToStringNode;
+        @Child private @Nullable IsJSObjectNode typeIsJSObjectNode;
+        @Child private @Nullable IsConstructorNode typeIsConstructorNode;
+        @Child private @Nullable GetPrototypeNode getSuperclassNode;
+        @Child private @Nullable HasPropertyCacheNode hasOperatorDefinitionsNode;
+        @Child private @Nullable PropertyGetNode getClassNameNode;
+        @Child private @Nullable JSToStringNode classNameToStringNode;
 
         protected final JSContext context;
 
@@ -377,7 +378,7 @@ public final class OperatorsBuiltins extends JSBuiltinsContainer.Lambda {
             return new OperatorSet(operatorCounter, selfOperatorDefinitions, leftOperatorDefinitions, rightOperatorDefinitions, openOperators);
         }
 
-        protected OperatorSet getOperatorSetOfClass(JSRealm realm, JSDynamicObject constructor) {
+        protected @Nullable OperatorSet getOperatorSetOfClass(JSRealm realm, JSDynamicObject constructor) {
             if (constructor == realm.getNumberConstructor()) {
                 return OperatorSet.NUMBER_OPERATOR_SET;
             } else if (constructor == realm.getBigIntConstructor()) {
@@ -452,11 +453,11 @@ public final class OperatorsBuiltins extends JSBuiltinsContainer.Lambda {
         protected boolean isJSConstructor(Object type) {
             if (typeIsJSObjectNode == null) {
                 CompilerDirectives.transferToInterpreterAndInvalidate();
-                typeIsJSObjectNode = IsJSObjectNode.create();
+                typeIsJSObjectNode = insert(IsJSObjectNode.create());
             }
             if (typeIsConstructorNode == null) {
                 CompilerDirectives.transferToInterpreterAndInvalidate();
-                typeIsConstructorNode = IsConstructorNode.create();
+                typeIsConstructorNode = insert(IsConstructorNode.create());
             }
             return typeIsJSObjectNode.executeBoolean(type) && typeIsConstructorNode.executeBoolean(type);
         }
@@ -485,7 +486,7 @@ public final class OperatorsBuiltins extends JSBuiltinsContainer.Lambda {
             return (OperatorSet) getOperatorDefinitionsNode.getValue(constructor);
         }
 
-        protected OperatorSet findOperatorDefinitions(JSDynamicObject arg) {
+        protected @Nullable OperatorSet findOperatorDefinitions(JSDynamicObject arg) {
             JSDynamicObject constructor = arg;
             while (constructor != Null.instance && !hasOperatorDefinitions(constructor)) {
                 constructor = getSuperclass(constructor);

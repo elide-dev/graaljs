@@ -40,11 +40,15 @@
  */
 package com.oracle.truffle.js.nodes.access;
 
+import org.jspecify.annotations.Nullable;
+
 import com.oracle.truffle.api.CompilerDirectives;
+import com.oracle.truffle.api.dsl.Bind;
 import com.oracle.truffle.api.dsl.Cached;
 import com.oracle.truffle.api.dsl.Cached.Shared;
 import com.oracle.truffle.api.dsl.NeverDefault;
 import com.oracle.truffle.api.dsl.Specialization;
+import com.oracle.truffle.api.nodes.Node;
 import com.oracle.truffle.api.profiles.InlinedBranchProfile;
 import com.oracle.truffle.js.nodes.JavaScriptBaseNode;
 import com.oracle.truffle.js.nodes.cast.JSToBooleanNode;
@@ -61,12 +65,12 @@ import com.oracle.truffle.js.runtime.objects.Undefined;
 public abstract class ToPropertyDescriptorNode extends JavaScriptBaseNode {
     private final JSContext context;
 
-    @Child private PropertyGetNode getEnumerableNode;
-    @Child private PropertyGetNode getConfigurableNode;
-    @Child private PropertyGetNode getWritableNode;
-    @Child private PropertyGetNode getValueNode;
-    @Child private PropertyGetNode getSetNode;
-    @Child private PropertyGetNode getGetNode;
+    @Child private @Nullable PropertyGetNode getEnumerableNode;
+    @Child private @Nullable PropertyGetNode getConfigurableNode;
+    @Child private @Nullable PropertyGetNode getWritableNode;
+    @Child private @Nullable PropertyGetNode getValueNode;
+    @Child private @Nullable PropertyGetNode getSetNode;
+    @Child private @Nullable PropertyGetNode getGetNode;
 
     @Child private HasPropertyCacheNode hasEnumerableNode;
     @Child private HasPropertyCacheNode hasConfigurableNode;
@@ -103,38 +107,39 @@ public abstract class ToPropertyDescriptorNode extends JavaScriptBaseNode {
                     @Cached InlinedBranchProfile hasValueBranch,
                     @Cached InlinedBranchProfile hasWritableBranch,
                     @Cached InlinedBranchProfile errorBranch,
-                    @Cached IsCallableNode isCallable) {
+                    @Cached IsCallableNode isCallable,
+                    @Bind Node profileTarget) {
         PropertyDescriptor desc = PropertyDescriptor.createEmpty();
 
         // 3.
         if (hasEnumerableNode.hasProperty(obj)) {
-            hasEnumerableBranch.enter(this);
-            desc.setEnumerable(toBooleanNode.executeBoolean(this, getEnumerableNode().getValue(obj)));
+            hasEnumerableBranch.enter(profileTarget);
+            desc.setEnumerable(toBooleanNode.executeBoolean(profileTarget, getEnumerableNode().getValue(obj)));
         }
         // 4.
         if (hasConfigurableNode.hasProperty(obj)) {
-            hasConfigurableBranch.enter(this);
-            desc.setConfigurable(toBooleanNode.executeBoolean(this, getConfigurableNode().getValue(obj)));
+            hasConfigurableBranch.enter(profileTarget);
+            desc.setConfigurable(toBooleanNode.executeBoolean(profileTarget, getConfigurableNode().getValue(obj)));
         }
         // 5.
         boolean hasValue = hasValueNode.hasProperty(obj);
         if (hasValue) {
-            hasValueBranch.enter(this);
+            hasValueBranch.enter(profileTarget);
             desc.setValue(getValue(obj));
         }
         // 6.
         boolean hasWritable = hasWritableNode.hasProperty(obj);
         if (hasWritable) {
-            hasWritableBranch.enter(this);
-            desc.setWritable(toBooleanNode.executeBoolean(this, getWritableNode().getValue(obj)));
+            hasWritableBranch.enter(profileTarget);
+            desc.setWritable(toBooleanNode.executeBoolean(profileTarget, getWritableNode().getValue(obj)));
         }
         // 7.
         boolean hasGet = hasGetNode.hasProperty(obj);
         if (hasGet) {
-            hasGetBranch.enter(this);
+            hasGetBranch.enter(profileTarget);
             Object getter = getGet(obj);
             if (!isCallable.executeBoolean(getter) && getter != Undefined.instance) {
-                errorBranch.enter(this);
+                errorBranch.enter(profileTarget);
                 throw Errors.createTypeError("Getter must be a function");
             }
             desc.setGet(getter);
@@ -142,17 +147,17 @@ public abstract class ToPropertyDescriptorNode extends JavaScriptBaseNode {
         // 8.
         boolean hasSet = hasSetNode.hasProperty(obj);
         if (hasSet) {
-            hasSetBranch.enter(this);
+            hasSetBranch.enter(profileTarget);
             Object setter = getSet(obj);
             if (!isCallable.executeBoolean(setter) && setter != Undefined.instance) {
-                errorBranch.enter(this);
+                errorBranch.enter(profileTarget);
                 throw Errors.createTypeError("Setter must be a function");
             }
             desc.setSet(setter);
         }
         // 9.
         if ((hasGet || hasSet) && (hasValue || hasWritable)) {
-            errorBranch.enter(this);
+            errorBranch.enter(profileTarget);
             throw Errors.createTypeErrorInvalidPropertyDescriptor(obj, this);
         }
         return desc;

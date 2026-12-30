@@ -40,10 +40,12 @@
  */
 package com.oracle.truffle.js.nodes.access;
 
+import com.oracle.truffle.api.dsl.Bind;
 import com.oracle.truffle.api.dsl.Cached;
 import com.oracle.truffle.api.dsl.ImportStatic;
 import com.oracle.truffle.api.dsl.NeverDefault;
 import com.oracle.truffle.api.dsl.Specialization;
+import com.oracle.truffle.api.nodes.Node;
 import com.oracle.truffle.api.profiles.InlinedBranchProfile;
 import com.oracle.truffle.api.strings.TruffleString;
 import com.oracle.truffle.js.nodes.JavaScriptBaseNode;
@@ -90,11 +92,12 @@ public abstract class GetIteratorFlattenableNode extends JavaScriptBaseNode {
                     @Cached(value = "createCall()") JSFunctionCallNode iteratorCallNode,
                     @Cached(value = "create(NEXT, context)") PropertyGetNode getNextMethodNode,
                     @Cached CreateAsyncFromSyncIteratorNode createAsyncFromSyncIteratorNode,
-                    @Cached InlinedBranchProfile errorBranch) {
+                    @Cached InlinedBranchProfile errorBranch,
+                    @Bind Node profileTarget) {
 
         if (!isObjectNode.executeBoolean(iteratedObject)) {
             if (rejectStrings || !(iteratedObject instanceof TruffleString)) {
-                errorBranch.enter(this);
+                errorBranch.enter(profileTarget);
                 throw Errors.createTypeErrorNotAnObject(iteratedObject, this);
             }
         }
@@ -117,7 +120,7 @@ public abstract class GetIteratorFlattenableNode extends JavaScriptBaseNode {
             iterator = iteratorCallNode.executeCall(JSArguments.create(iteratedObject, method));
         }
         if (!isIteratorObjectNode.executeBoolean(iterator)) {
-            errorBranch.enter(this);
+            errorBranch.enter(profileTarget);
             throw Errors.createTypeErrorNotAnObject(iterator, this);
         }
         Object nextMethod = getNextMethodNode.getValue(iterator);

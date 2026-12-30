@@ -42,6 +42,8 @@ package com.oracle.truffle.js.runtime.builtins;
 
 import java.util.TreeMap;
 
+import org.jspecify.annotations.Nullable;
+
 import com.oracle.truffle.js.runtime.JSRuntime;
 import com.oracle.truffle.js.runtime.array.ArrayAllocationSite;
 import com.oracle.truffle.js.runtime.array.ScriptArray;
@@ -113,7 +115,7 @@ public class ArrayAccess {
         ((JSArrayBase) thisObj).holeCount = holeCount;
     }
 
-    public ArrayAllocationSite getAllocationSite(Object thisObj) {
+    public @Nullable ArrayAllocationSite getAllocationSite(Object thisObj) {
         return ((JSArrayBase) thisObj).allocationSite;
     }
 }

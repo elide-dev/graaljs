@@ -42,6 +42,8 @@ package com.oracle.truffle.js.nodes.access;
 
 import java.util.List;
 
+import org.jspecify.annotations.Nullable;
+
 import com.oracle.truffle.api.CompilerAsserts;
 import com.oracle.truffle.api.CompilerDirectives.TruffleBoundary;
 import com.oracle.truffle.api.HostCompilerDirectives.InliningCutoff;
@@ -107,7 +109,7 @@ public abstract class CopyDataPropertiesNode extends JavaScriptBaseNode {
         return executeImpl(target, source, excludedKeys, true, excludedValues, true);
     }
 
-    protected abstract Object executeImpl(Object target, Object source, Object[] excludedKeys, boolean withExcludedKeys, Object[] excludedValues, boolean withExcludedValues);
+    protected abstract Object executeImpl(Object target, Object source, Object @Nullable [] excludedKeys, boolean withExcludedKeys, Object @Nullable [] excludedValues, boolean withExcludedValues);
 
     @SuppressWarnings("unused")
     @Specialization(guards = "isNullOrUndefined(value)")
@@ -116,7 +118,7 @@ public abstract class CopyDataPropertiesNode extends JavaScriptBaseNode {
     }
 
     @TruffleBoundary
-    static Object[] plainKeys(Shape shape) {
+    static Object @Nullable [] plainKeys(Shape shape) {
         if (!JSConfig.FastOwnKeys || shape.getPropertyCount() > 8) {
             return null;
         }
@@ -224,6 +226,8 @@ public abstract class CopyDataPropertiesNode extends JavaScriptBaseNode {
         return false;
     }
 
+    // This uncached check runs only with assertions enabled.
+    @SuppressWarnings("TruffleUncachedOnFastPath")
     @InliningCutoff
     @Specialization(guards = {"!isJSDynamicObject(from)"}, limit = "InteropLibraryLimit")
     protected final JSDynamicObject copyDataPropertiesForeign(JSDynamicObject target, Object from, Object[] excludedKeys, boolean withExcludedKeys, Object[] excludedValues, boolean withExcludedValues,

@@ -40,6 +40,8 @@
  */
 package com.oracle.truffle.js.nodes.access;
 
+import org.jspecify.annotations.Nullable;
+
 import com.oracle.truffle.api.CompilerDirectives;
 import com.oracle.truffle.api.CompilerDirectives.CompilationFinal;
 import com.oracle.truffle.api.CompilerDirectives.TruffleBoundary;
@@ -109,7 +111,7 @@ public class PropertySetNode extends PropertyCacheNode<PropertySetNode.SetCacheN
     // Read and updated only while specializing in the interpreter.
     @SuppressWarnings("TruffleMutableNodeField")
     private boolean propertyAssumptionCheckEnabled;
-    @Child protected SetCacheNode cacheNode;
+    @Child protected @Nullable SetCacheNode cacheNode;
 
     @NeverDefault
     public static PropertySetNode create(Object key, boolean isGlobal, JSContext context, boolean isStrict) {
@@ -175,11 +177,11 @@ public class PropertySetNode extends PropertyCacheNode<PropertySetNode.SetCacheN
                 return;
             }
             boolean isSimpleShapeCheck = c.isSimpleShapeCheck();
-            ReceiverCheckNode receiverCheck = c.receiverCheck;
+            ReceiverCheckNode receiverCheck = c.getReceiverCheck();
             boolean guard;
             Object castObj;
             if (isSimpleShapeCheck) {
-                Shape shape = receiverCheck.getShape();
+                Shape shape = receiverCheck.getRequiredShape();
                 if (isDynamicObject(thisObj, shape)) {
                     JSDynamicObject jsobj = castDynamicObject(thisObj, shape);
                     guard = jsobj.getShape() == shape;
@@ -221,11 +223,11 @@ public class PropertySetNode extends PropertyCacheNode<PropertySetNode.SetCacheN
                 return;
             }
             boolean isSimpleShapeCheck = c.isSimpleShapeCheck();
-            ReceiverCheckNode receiverCheck = c.receiverCheck;
+            ReceiverCheckNode receiverCheck = c.getReceiverCheck();
             boolean guard;
             Object castObj;
             if (isSimpleShapeCheck) {
-                Shape shape = receiverCheck.getShape();
+                Shape shape = receiverCheck.getRequiredShape();
                 if (isDynamicObject(thisObj, shape)) {
                     JSDynamicObject jsobj = castDynamicObject(thisObj, shape);
                     guard = jsobj.getShape() == shape;
@@ -267,11 +269,11 @@ public class PropertySetNode extends PropertyCacheNode<PropertySetNode.SetCacheN
                 return;
             }
             boolean isSimpleShapeCheck = c.isSimpleShapeCheck();
-            ReceiverCheckNode receiverCheck = c.receiverCheck;
+            ReceiverCheckNode receiverCheck = c.getReceiverCheck();
             boolean guard;
             Object castObj;
             if (isSimpleShapeCheck) {
-                Shape shape = receiverCheck.getShape();
+                Shape shape = receiverCheck.getRequiredShape();
                 if (isDynamicObject(thisObj, shape)) {
                     JSDynamicObject jsobj = castDynamicObject(thisObj, shape);
                     guard = jsobj.getShape() == shape;
@@ -313,11 +315,11 @@ public class PropertySetNode extends PropertyCacheNode<PropertySetNode.SetCacheN
                 return;
             }
             boolean isSimpleShapeCheck = c.isSimpleShapeCheck();
-            ReceiverCheckNode receiverCheck = c.receiverCheck;
+            ReceiverCheckNode receiverCheck = c.getReceiverCheck();
             boolean guard;
             Object castObj;
             if (isSimpleShapeCheck) {
-                Shape shape = receiverCheck.getShape();
+                Shape shape = receiverCheck.getRequiredShape();
                 if (isDynamicObject(thisObj, shape)) {
                     JSDynamicObject jsobj = castDynamicObject(thisObj, shape);
                     guard = jsobj.getShape() == shape;
@@ -352,31 +354,31 @@ public class PropertySetNode extends PropertyCacheNode<PropertySetNode.SetCacheN
     }
 
     @Override
-    protected SetCacheNode getCacheNode() {
+    protected @Nullable SetCacheNode getCacheNode() {
         return this.cacheNode;
     }
 
     @Override
-    protected void setCacheNode(SetCacheNode cache) {
+    protected void setCacheNode(@Nullable SetCacheNode cache) {
         this.cacheNode = insert(cache);
     }
 
     public abstract static class SetCacheNode extends PropertyCacheNode.CacheNode<SetCacheNode> {
-        @Child protected SetCacheNode next;
+        @Child protected @Nullable SetCacheNode next;
 
-        protected SetCacheNode(ReceiverCheckNode receiverCheck) {
+        protected SetCacheNode(@Nullable ReceiverCheckNode receiverCheck) {
             super(receiverCheck);
         }
 
         @Override
-        protected final SetCacheNode getNext() {
+        protected final @Nullable SetCacheNode getNext() {
             return next;
         }
 
         @Override
         // Build the chain off-tree. setCacheNode adopts it once all links are in place.
         @SuppressWarnings("TruffleChildWriteWithoutInsert")
-        protected final void setNext(SetCacheNode next) {
+        protected final void setNext(@Nullable SetCacheNode next) {
             this.next = next;
         }
 
@@ -395,7 +397,8 @@ public class PropertySetNode extends PropertyCacheNode<PropertySetNode.SetCacheN
         }
 
         @Override
-        protected boolean acceptsValue(Object value) {
+        protected boolean acceptsValue(@Nullable Object value) {
+            assert value != null;
             return true;
         }
     }
@@ -420,9 +423,9 @@ public class PropertySetNode extends PropertyCacheNode<PropertySetNode.SetCacheN
         @Override
         protected boolean setValue(Object thisObj, Object value, Object receiver, PropertySetNode root, boolean guard) {
             if (location.canStore(value)) {
-                JSDynamicObject store = receiverCheck.getStore(thisObj);
+                JSDynamicObject store = getReceiverCheck().getStore(thisObj);
                 try {
-                    location.set(store, value, receiverCheck.getShape());
+                    location.set(store, value, getReceiverCheck().getShape());
                 } catch (com.oracle.truffle.api.object.IncompatibleLocationException | com.oracle.truffle.api.object.FinalLocationException e) {
                     throw Errors.shouldNotReachHere(e);
                 }
@@ -433,7 +436,8 @@ public class PropertySetNode extends PropertyCacheNode<PropertySetNode.SetCacheN
         }
 
         @Override
-        protected boolean acceptsValue(Object value) {
+        protected boolean acceptsValue(@Nullable Object value) {
+            assert value != null;
             return location.canStore(value);
         }
     }
@@ -452,7 +456,7 @@ public class PropertySetNode extends PropertyCacheNode<PropertySetNode.SetCacheN
 
         @Override
         protected boolean setValue(Object thisObj, Object value, Object receiver, PropertySetNode root, boolean guard) {
-            JSDynamicObject store = receiverCheck.getStore(thisObj);
+            JSDynamicObject store = getReceiverCheck().getStore(thisObj);
             boolean ret = ((PropertyProxy) readLocation(location, store, guard)).set(store, value);
             if (!ret && isStrict) {
                 errorBranch.enter();
@@ -478,9 +482,9 @@ public class PropertySetNode extends PropertyCacheNode<PropertySetNode.SetCacheN
         protected boolean setValue(Object thisObj, Object value, Object receiver, PropertySetNode root, boolean guard) {
             if (value instanceof Integer) {
                 int intValue = (int) value;
-                JSDynamicObject store = receiverCheck.getStore(thisObj);
+                JSDynamicObject store = getReceiverCheck().getStore(thisObj);
                 try {
-                    location.setInt(store, intValue, receiverCheck.getShape());
+                    location.setInt(store, intValue, getReceiverCheck().getShape());
                 } catch (com.oracle.truffle.api.object.FinalLocationException e) {
                     throw Errors.shouldNotReachHere(e);
                 }
@@ -492,9 +496,9 @@ public class PropertySetNode extends PropertyCacheNode<PropertySetNode.SetCacheN
 
         @Override
         protected boolean setValueInt(Object thisObj, int value, Object receiver, PropertySetNode root, boolean guard) {
-            JSDynamicObject store = receiverCheck.getStore(thisObj);
+            JSDynamicObject store = getReceiverCheck().getStore(thisObj);
             try {
-                location.setInt(store, value, receiverCheck.getShape());
+                location.setInt(store, value, getReceiverCheck().getShape());
                 return true;
             } catch (com.oracle.truffle.api.object.FinalLocationException e) {
                 throw Errors.shouldNotReachHere(e);
@@ -502,7 +506,8 @@ public class PropertySetNode extends PropertyCacheNode<PropertySetNode.SetCacheN
         }
 
         @Override
-        protected boolean acceptsValue(Object value) {
+        protected boolean acceptsValue(@Nullable Object value) {
+            assert value != null;
             return value instanceof Integer;
         }
     }
@@ -545,9 +550,9 @@ public class PropertySetNode extends PropertyCacheNode<PropertySetNode.SetCacheN
                 valueProfile = p;
                 return setValue(thisObj, value, receiver, root, guard);
             }
-            JSDynamicObject store = receiverCheck.getStore(thisObj);
+            JSDynamicObject store = getReceiverCheck().getStore(thisObj);
             try {
-                location.setDouble(store, doubleValue, receiverCheck.getShape());
+                location.setDouble(store, doubleValue, getReceiverCheck().getShape());
                 return true;
             } catch (com.oracle.truffle.api.object.FinalLocationException e) {
                 throw Errors.shouldNotReachHere(e);
@@ -556,9 +561,9 @@ public class PropertySetNode extends PropertyCacheNode<PropertySetNode.SetCacheN
 
         @Override
         protected boolean setValueInt(Object thisObj, int value, Object receiver, PropertySetNode root, boolean guard) {
-            JSDynamicObject store = receiverCheck.getStore(thisObj);
+            JSDynamicObject store = getReceiverCheck().getStore(thisObj);
             try {
-                location.setDouble(store, value, receiverCheck.getShape());
+                location.setDouble(store, value, getReceiverCheck().getShape());
                 return true;
             } catch (com.oracle.truffle.api.object.FinalLocationException e) {
                 throw Errors.shouldNotReachHere(e);
@@ -567,9 +572,9 @@ public class PropertySetNode extends PropertyCacheNode<PropertySetNode.SetCacheN
 
         @Override
         protected boolean setValueDouble(Object thisObj, double value, Object receiver, PropertySetNode root, boolean guard) {
-            JSDynamicObject store = receiverCheck.getStore(thisObj);
+            JSDynamicObject store = getReceiverCheck().getStore(thisObj);
             try {
-                location.setDouble(store, value, receiverCheck.getShape());
+                location.setDouble(store, value, getReceiverCheck().getShape());
                 return true;
             } catch (com.oracle.truffle.api.object.FinalLocationException e) {
                 throw Errors.shouldNotReachHere(e);
@@ -577,7 +582,8 @@ public class PropertySetNode extends PropertyCacheNode<PropertySetNode.SetCacheN
         }
 
         @Override
-        protected boolean acceptsValue(Object value) {
+        protected boolean acceptsValue(@Nullable Object value) {
+            assert value != null;
             return value instanceof Double || value instanceof Integer;
         }
     }
@@ -598,7 +604,7 @@ public class PropertySetNode extends PropertyCacheNode<PropertySetNode.SetCacheN
 
         @Override
         protected boolean setValue(Object thisObj, Object value, Object receiver, PropertySetNode root, boolean guard) {
-            JSDynamicObject store = receiverCheck.getStore(thisObj);
+            JSDynamicObject store = getReceiverCheck().getStore(thisObj);
             Accessor accessor = (Accessor) readLocation(location, store, guard);
 
             Object setter = accessor.getSetter();
@@ -682,9 +688,9 @@ public class PropertySetNode extends PropertyCacheNode<PropertySetNode.SetCacheN
 
     public static class ReadOnlyPropertySetNode extends LinkedPropertySetNode {
         private final boolean isStrict;
-        private final Property property;
+        private final @Nullable Property property;
 
-        public ReadOnlyPropertySetNode(ReceiverCheckNode receiverCheck, boolean isStrict, Property property) {
+        public ReadOnlyPropertySetNode(ReceiverCheckNode receiverCheck, boolean isStrict, @Nullable Property property) {
             super(receiverCheck);
             this.isStrict = isStrict;
             this.property = property;
@@ -720,7 +726,7 @@ public class PropertySetNode extends PropertyCacheNode<PropertySetNode.SetCacheN
 
     public static final class NamespaceObjectRedefineReadOnlyPropertyNode extends ReadOnlyPropertySetNode {
 
-        public NamespaceObjectRedefineReadOnlyPropertyNode(ReceiverCheckNode receiverCheck, boolean isStrict, Property property) {
+        public NamespaceObjectRedefineReadOnlyPropertyNode(ReceiverCheckNode receiverCheck, boolean isStrict, @Nullable Property property) {
             super(receiverCheck, isStrict, property);
         }
 
@@ -774,20 +780,20 @@ public class PropertySetNode extends PropertyCacheNode<PropertySetNode.SetCacheN
 
         @Override
         protected boolean setValue(Object thisObj, Object value, Object receiver, PropertySetNode root, boolean guard) {
-            proxySet.executeWithReceiverAndValue(receiverCheck.getStore(thisObj), receiver, value, root.getKey());
+            proxySet.executeWithReceiverAndValue(getReceiverCheck().getStore(thisObj), receiver, value, root.getKey());
             return true;
         }
 
         @Override
         protected boolean setValueInt(Object thisObj, int value, Object receiver, PropertySetNode root, boolean guard) {
-            proxySet.executeWithReceiverAndValueInt(receiverCheck.getStore(thisObj), receiver, value, root.getKey());
+            proxySet.executeWithReceiverAndValueInt(getReceiverCheck().getStore(thisObj), receiver, value, root.getKey());
             return true;
         }
     }
 
     public static final class GenericPropertySetNode extends SetCacheNode {
         @Child private JSToObjectNode toObjectNode;
-        @Child private ForeignPropertySetNode foreignSetNode;
+        @Child private @Nullable ForeignPropertySetNode foreignSetNode;
         private final JSClassProfile jsclassProfile = JSClassProfile.create();
         private final ConditionProfile isObject = ConditionProfile.create();
         private final ConditionProfile isForeignObject = ConditionProfile.create();
@@ -856,7 +862,7 @@ public class PropertySetNode extends PropertyCacheNode<PropertySetNode.SetCacheN
         @CompilationFinal private boolean optimistic = true;
         private final JSContext context;
         @Child private InteropLibrary interop;
-        @Child private InteropLibrary setterInterop;
+        @Child private @Nullable InteropLibrary setterInterop;
         private final BranchProfile errorBranch = BranchProfile.create();
         private final boolean isLength;
 
@@ -1018,7 +1024,7 @@ public class PropertySetNode extends PropertyCacheNode<PropertySetNode.SetCacheN
         }
 
         private JSArrayObject getStoreAsJSArray(Object thisObj) {
-            return (JSArrayObject) receiverCheck.getStore(thisObj);
+            return (JSArrayObject) getReceiverCheck().getStore(thisObj);
         }
     }
 
@@ -1028,8 +1034,9 @@ public class PropertySetNode extends PropertyCacheNode<PropertySetNode.SetCacheN
      * @param property The particular entry of the property being accessed.
      */
     @Override
-    protected SetCacheNode createCachedPropertyNode(Property property, Object thisObj, JSDynamicObject proto, int depth, Object value, SetCacheNode currentHead) {
+    protected SetCacheNode createCachedPropertyNode(Property property, Object thisObj, JSDynamicObject proto, int depth, @Nullable Object value, @Nullable SetCacheNode currentHead) {
         if (JSDynamicObject.isJSDynamicObject(thisObj)) {
+            assert value != null;
             return createCachedPropertyNodeJSObject(property, (JSDynamicObject) thisObj, proto, depth, value);
         } else {
             return createCachedPropertyNodeNotJSObject(property, thisObj, proto, depth);
@@ -1062,7 +1069,7 @@ public class PropertySetNode extends PropertyCacheNode<PropertySetNode.SetCacheN
         }
     }
 
-    private SetCacheNode createReadOnlyPropertySetNode(JSDynamicObject thisObj, ReceiverCheckNode receiverCheck, boolean strict, Property property) {
+    private SetCacheNode createReadOnlyPropertySetNode(JSDynamicObject thisObj, ReceiverCheckNode receiverCheck, boolean strict, @Nullable Property property) {
         if (isOwnProperty() && thisObj instanceof JSModuleNamespaceObject ns && !ns.isSymbolLikeNamespaceKey(key)) {
             return new NamespaceObjectRedefineReadOnlyPropertyNode(receiverCheck, strict, property);
         } else {
@@ -1090,7 +1097,7 @@ public class PropertySetNode extends PropertyCacheNode<PropertySetNode.SetCacheN
         } else {
             assert JSProperty.isWritable(property) && !JSProperty.isDataSpecial(property) && depth == 0;
             if (property.getLocation().isConstant() || !property.getLocation().canStore(value)) {
-                return createRedefinePropertyNode(key, shapeCheck, shapeCheck.getShape(), property);
+                return createRedefinePropertyNode(key, shapeCheck, shapeCheck.getRequiredShape(), property);
             }
 
             if (isIntLocation(property)) {
@@ -1105,7 +1112,7 @@ public class PropertySetNode extends PropertyCacheNode<PropertySetNode.SetCacheN
 
     private SetCacheNode createDefineNewPropertyNode(ReceiverCheckNode shapeCheck) {
         JSObjectUtil.checkForNoSuchPropertyOrMethod(context, key);
-        if (JSShape.hasNoElementsAssumption(shapeCheck.getShape())) {
+        if (JSShape.hasNoElementsAssumption(shapeCheck.getRequiredShape())) {
             if (context.getArrayPrototypeNoElementsAssumption().isValid() && JSRuntime.isArrayIndex(key)) {
                 context.getArrayPrototypeNoElementsAssumption().invalidate("Set element on an Array prototype");
             }
@@ -1140,7 +1147,7 @@ public class PropertySetNode extends PropertyCacheNode<PropertySetNode.SetCacheN
     }
 
     @Override
-    protected SetCacheNode createUndefinedPropertyNode(Object thisObj, Object store, JSDynamicObject proto, int depth, Object value) {
+    protected SetCacheNode createUndefinedPropertyNode(Object thisObj, Object store, JSDynamicObject proto, int depth, @Nullable Object value) {
         SetCacheNode specialized = createJavaPropertyNodeMaybe(thisObj, proto, depth);
         if (specialized != null) {
             return specialized;
@@ -1181,7 +1188,7 @@ public class PropertySetNode extends PropertyCacheNode<PropertySetNode.SetCacheN
     }
 
     @Override
-    protected SetCacheNode createJavaPropertyNodeMaybe(Object thisObj, JSDynamicObject proto, int depth) {
+    protected @Nullable SetCacheNode createJavaPropertyNodeMaybe(Object thisObj, JSDynamicObject proto, int depth) {
         return null;
     }
 
@@ -1228,7 +1235,7 @@ public class PropertySetNode extends PropertyCacheNode<PropertySetNode.SetCacheN
     }
 
     @Override
-    protected boolean canCombineShapeCheck(Shape parentShape, Shape cacheShape, Object thisObj, int depth, Object value, Property property) {
+    protected boolean canCombineShapeCheck(Shape parentShape, Shape cacheShape, Object thisObj, int depth, @Nullable Object value, Property property) {
         assert shapesHaveCommonLayoutForKey(parentShape, cacheShape);
         if (JSObject.isJSObject(thisObj) && JSProperty.isData(property) && !JSProperty.isDataSpecial(property) && JSProperty.isWritable(property) &&
                         depth == 0 && !superProperty && (!isOwnProperty() || property.getFlags() == getAttributeFlags())) {
@@ -1238,7 +1245,7 @@ public class PropertySetNode extends PropertyCacheNode<PropertySetNode.SetCacheN
     }
 
     @Override
-    protected SetCacheNode createCombinedIcPropertyNode(Shape parentShape, Shape cacheShape, Object thisObj, int depth, Object value, Property property) {
+    protected SetCacheNode createCombinedIcPropertyNode(Shape parentShape, Shape cacheShape, Object thisObj, int depth, @Nullable Object value, Property property) {
         assert JSProperty.isData(property) && !JSProperty.isDataSpecial(property) : property;
         PropertyGetNode.CombinedShapeCheckNode shapeCheck = new PropertyGetNode.CombinedShapeCheckNode(parentShape, cacheShape);
 

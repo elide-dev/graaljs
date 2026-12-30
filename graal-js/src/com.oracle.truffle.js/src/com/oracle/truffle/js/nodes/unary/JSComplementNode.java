@@ -136,6 +136,6 @@ public abstract class JSComplementNode extends JSUnaryNode {
 
     @Override
     protected JavaScriptNode copyUninitialized(Set<Class<? extends Tag>> materializedTags) {
-        return JSComplementNodeGen.create(cloneUninitialized(getOperand(), materializedTags));
+        return JSComplementNodeGen.create(cloneUninitializedOptional(getOperand(), materializedTags));
     }
 }

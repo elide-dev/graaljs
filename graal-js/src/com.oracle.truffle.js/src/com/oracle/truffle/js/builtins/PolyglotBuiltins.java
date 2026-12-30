@@ -44,6 +44,8 @@ import java.io.IOException;
 import java.nio.file.AccessDeniedException;
 import java.nio.file.NoSuchFileException;
 
+import org.jspecify.annotations.Nullable;
+
 import com.oracle.truffle.api.CallTarget;
 import com.oracle.truffle.api.CompilerAsserts;
 import com.oracle.truffle.api.CompilerDirectives.TruffleBoundary;
@@ -55,7 +57,6 @@ import com.oracle.truffle.api.dsl.ImportStatic;
 import com.oracle.truffle.api.dsl.NeverDefault;
 import com.oracle.truffle.api.dsl.Specialization;
 import com.oracle.truffle.api.interop.InteropLibrary;
-import com.oracle.truffle.api.interop.TruffleObject;
 import com.oracle.truffle.api.interop.UnknownIdentifierException;
 import com.oracle.truffle.api.interop.UnsupportedMessageException;
 import com.oracle.truffle.api.library.CachedLibrary;
@@ -114,7 +115,7 @@ public final class PolyglotBuiltins extends JSBuiltinsContainer.SwitchEnum<Polyg
     }
 
     @Override
-    protected Object createNode(JSContext context, JSBuiltin builtin, boolean construct, boolean newTarget, Polyglot builtinEnum) {
+    protected @Nullable Object createNode(JSContext context, JSBuiltin builtin, boolean construct, boolean newTarget, Polyglot builtinEnum) {
         switch (builtinEnum) {
             case export:
                 return PolyglotExportNodeGen.create(context, builtin, args().fixedArgs(2).createArgumentNodes(context));
@@ -151,8 +152,8 @@ public final class PolyglotBuiltins extends JSBuiltinsContainer.SwitchEnum<Polyg
         }
 
         @InliningCutoff
-        @Specialization(guards = {"!isString(identifier)"})
-        protected Object doMaybeUnbox(TruffleObject identifier, Object value,
+        @Specialization(guards = {"!isString(identifier)", "isTruffleObject(identifier)"})
+        protected Object doMaybeUnbox(Object identifier, Object value,
                         @Shared @CachedLibrary(limit = "InteropLibraryLimit") InteropLibrary interop,
                         @Cached TruffleString.SwitchEncodingNode switchEncoding) {
             if (interop.isString(identifier)) {
@@ -196,8 +197,8 @@ public final class PolyglotBuiltins extends JSBuiltinsContainer.SwitchEnum<Polyg
         }
 
         @InliningCutoff
-        @Specialization(guards = {"!isString(identifier)"})
-        protected Object doMaybeUnbox(TruffleObject identifier,
+        @Specialization(guards = {"!isString(identifier)", "isTruffleObject(identifier)"})
+        protected Object doMaybeUnbox(Object identifier,
                         @Shared @CachedLibrary(limit = "InteropLibraryLimit") InteropLibrary interop,
                         @Shared @Cached ImportValueNode importValueNode,
                         @Shared @Cached TruffleString.ToJavaStringNode toJavaStringNode,
@@ -224,7 +225,8 @@ public final class PolyglotBuiltins extends JSBuiltinsContainer.SwitchEnum<Polyg
         }
 
         @NeverDefault
-        protected Pair<String, String> getLanguageIdAndMimeType(TruffleString.ToJavaStringNode toJavaStringNode, TruffleString languageIdOrMimeTypeTS) {
+        @TruffleBoundary
+        protected Pair<String, @Nullable String> getLanguageIdAndMimeType(TruffleString.ToJavaStringNode toJavaStringNode, TruffleString languageIdOrMimeTypeTS) {
             String languageIdOrMimeType = Strings.toJavaString(toJavaStringNode, languageIdOrMimeTypeTS);
             String languageId = languageIdOrMimeType;
             String mimeType = null;
@@ -252,7 +254,7 @@ public final class PolyglotBuiltins extends JSBuiltinsContainer.SwitchEnum<Polyg
                         @Cached("language") TruffleString cachedLanguage,
                         @Cached TruffleString.EqualNode strEq,
                         @Cached @Shared TruffleString.ToJavaStringNode toJavaStringNode,
-                        @Cached("getLanguageIdAndMimeType(toJavaStringNode, language)") Pair<String, String> languagePair,
+                        @Cached("getLanguageIdAndMimeType(toJavaStringNode, language)") Pair<String, @Nullable String> languagePair,
                         @Cached @Shared IndirectCallNode callNode,
                         @Cached @Shared ImportValueNode importValueNode) {
             return importValueNode.executeWithTarget(callNode.call(evalStringIntl(source, languagePair.getFirst(), languagePair.getSecond())));
@@ -264,11 +266,11 @@ public final class PolyglotBuiltins extends JSBuiltinsContainer.SwitchEnum<Polyg
                         @Cached @Shared TruffleString.ToJavaStringNode toJavaStringNode,
                         @Cached @Shared IndirectCallNode callNode,
                         @Cached @Shared ImportValueNode importValueNode) {
-            Pair<String, String> pair = getLanguageIdAndMimeType(toJavaStringNode, language);
+            Pair<String, @Nullable String> pair = getLanguageIdAndMimeType(toJavaStringNode, language);
             return importValueNode.executeWithTarget(callNode.call(evalStringIntl(source, pair.getFirst(), pair.getSecond())));
         }
 
-        private CallTarget evalStringIntl(TruffleString sourceText, String languageId, String mimeType) {
+        private CallTarget evalStringIntl(TruffleString sourceText, String languageId, @Nullable String mimeType) {
             CompilerAsserts.neverPartOfCompilation();
             getContext().checkEvalAllowed();
             Source source = Source.newBuilder(languageId, Strings.toJavaString(sourceText), Evaluator.EVAL_SOURCE_NAME).mimeType(mimeType).build();
@@ -301,7 +303,7 @@ public final class PolyglotBuiltins extends JSBuiltinsContainer.SwitchEnum<Polyg
                         @Cached("language") TruffleString cachedLanguage,
                         @Cached TruffleString.EqualNode strEq,
                         @Cached @Shared TruffleString.ToJavaStringNode toJavaStringNode,
-                        @Cached("getLanguageIdAndMimeType(toJavaStringNode, language)") Pair<String, String> languagePair,
+                        @Cached("getLanguageIdAndMimeType(toJavaStringNode, language)") Pair<String, @Nullable String> languagePair,
                         @Cached @Shared IndirectCallNode callNode,
                         @Cached @Shared ImportValueNode importValueNode) {
             return importValueNode.executeWithTarget(callNode.call(evalFileIntl(file, languagePair.getFirst(), languagePair.getSecond())));
@@ -313,11 +315,11 @@ public final class PolyglotBuiltins extends JSBuiltinsContainer.SwitchEnum<Polyg
                         @Cached @Shared TruffleString.ToJavaStringNode toJavaStringNode,
                         @Cached @Shared IndirectCallNode callNode,
                         @Cached @Shared ImportValueNode importValueNode) {
-            Pair<String, String> pair = getLanguageIdAndMimeType(toJavaStringNode, language);
+            Pair<String, @Nullable String> pair = getLanguageIdAndMimeType(toJavaStringNode, language);
             return importValueNode.executeWithTarget(callNode.call(evalFileIntl(file, pair.getFirst(), pair.getSecond())));
         }
 
-        private CallTarget evalFileIntl(TruffleString fileName, String languageId, String mimeType) {
+        private CallTarget evalFileIntl(TruffleString fileName, String languageId, @Nullable String mimeType) {
             CompilerAsserts.neverPartOfCompilation();
             TruffleLanguage.Env env = getRealm().getEnv();
             Source source;

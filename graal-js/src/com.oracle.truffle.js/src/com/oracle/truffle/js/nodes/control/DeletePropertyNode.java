@@ -44,6 +44,9 @@ import static com.oracle.truffle.js.runtime.builtins.JSAbstractArray.arrayGetArr
 
 import java.util.Set;
 
+import org.jspecify.annotations.Nullable;
+
+import com.oracle.truffle.api.CompilerDirectives.TruffleBoundary;
 import com.oracle.truffle.api.HostCompilerDirectives.InliningCutoff;
 import com.oracle.truffle.api.dsl.Bind;
 import com.oracle.truffle.api.dsl.Cached;
@@ -109,7 +112,7 @@ public abstract class DeletePropertyNode extends JSTargetableNode {
         return create(null, null, strict);
     }
 
-    public static DeletePropertyNode create(JavaScriptNode object, JavaScriptNode property, boolean strict) {
+    public static DeletePropertyNode create(@Nullable JavaScriptNode object, @Nullable JavaScriptNode property, boolean strict) {
         return DeletePropertyNodeGen.create(strict, object, property);
     }
 
@@ -127,6 +130,7 @@ public abstract class DeletePropertyNode extends JSTargetableNode {
         return JSTags.createNodeObjectDescriptor("operator", getClass().getAnnotation(NodeInfo.class).shortName());
     }
 
+    @TruffleBoundary
     @Override
     public InstrumentableNode materializeInstrumentableNodes(Set<Class<? extends Tag>> materializedTags) {
         if (materializationNeeded() && materializedTags.contains(UnaryOperationTag.class)) {

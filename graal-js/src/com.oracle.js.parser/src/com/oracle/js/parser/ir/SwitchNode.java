@@ -43,6 +43,8 @@ package com.oracle.js.parser.ir;
 
 import java.util.List;
 
+import org.jspecify.annotations.Nullable;
+
 import com.oracle.js.parser.ir.visitor.NodeVisitor;
 import com.oracle.js.parser.ir.visitor.TranslatorNodeVisitor;
 
@@ -60,7 +62,7 @@ public final class SwitchNode extends BreakableStatement {
     private final int defaultCaseIndex;
 
     /** Tag symbol. */
-    private Symbol tag;
+    private @Nullable Symbol tag;
 
     /**
      * Constructor
@@ -134,7 +136,7 @@ public final class SwitchNode extends BreakableStatement {
      *
      * @return default case or null if none
      */
-    public CaseNode getDefaultCase() {
+    public @Nullable CaseNode getDefaultCase() {
         return defaultCaseIndex == -1 ? null : cases.get(defaultCaseIndex);
     }
 
@@ -183,7 +185,7 @@ public final class SwitchNode extends BreakableStatement {
      *
      * @return tag symbol
      */
-    public Symbol getTag() {
+    public @Nullable Symbol getTag() {
         return tag;
     }
 

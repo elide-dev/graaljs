@@ -40,6 +40,8 @@
  */
 package com.oracle.truffle.js.runtime.builtins;
 
+import org.jspecify.annotations.Nullable;
+
 import com.oracle.truffle.api.object.Shape;
 import com.oracle.truffle.js.runtime.JSContext;
 import com.oracle.truffle.js.runtime.objects.JSDynamicObject;
@@ -54,10 +56,10 @@ import com.oracle.truffle.js.runtime.objects.OperatorSet;
  */
 public final class JSOverloadedOperatorsObject extends JSOrdinaryObject {
 
-    @DynamicField Object o0;
-    @DynamicField Object o1;
-    @DynamicField Object o2;
-    @DynamicField Object o3;
+    @DynamicField @Nullable Object o0;
+    @DynamicField @Nullable Object o1;
+    @DynamicField @Nullable Object o2;
+    @DynamicField @Nullable Object o3;
     @DynamicField long p0;
     @DynamicField long p1;
     @DynamicField long p2;

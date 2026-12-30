@@ -40,6 +40,8 @@
  */
 package com.oracle.truffle.js.runtime.builtins;
 
+import org.jspecify.annotations.Nullable;
+
 import com.oracle.truffle.api.CompilerDirectives.TruffleBoundary;
 import com.oracle.truffle.api.nodes.Node;
 import com.oracle.truffle.api.object.Shape;
@@ -73,7 +75,7 @@ public final class JSSetObject extends JSNonProxyObject {
         return map.size();
     }
 
-    public Boolean tryHasString(TruffleString key, JSHashMap.StringLookupNode lookup) {
+    public @Nullable Boolean tryHasString(TruffleString key, JSHashMap.StringLookupNode lookup) {
         return map.tryHasString(key, lookup);
     }
 
@@ -81,12 +83,12 @@ public final class JSSetObject extends JSNonProxyObject {
         return map.getIntOrDefault(key, null) != null;
     }
 
-    public Boolean tryHasDouble(double key, Node node, InlinedConditionProfile singleton, InlinedConditionProfile tiny, InlinedConditionProfile doubleHead) {
+    public @Nullable Boolean tryHasDouble(double key, Node node, InlinedConditionProfile singleton, InlinedConditionProfile tiny, InlinedConditionProfile doubleHead) {
         Boolean result = map.tryHasSingletonDouble(key, node, singleton);
         return result != null ? result : tryHasDouble(key, node, tiny, doubleHead);
     }
 
-    public Boolean tryHasDouble(double key, Node node, InlinedConditionProfile tiny, InlinedConditionProfile doubleHead) {
+    public @Nullable Boolean tryHasDouble(double key, Node node, InlinedConditionProfile tiny, InlinedConditionProfile doubleHead) {
         Object value = map.tryGetDouble(key, Boolean.FALSE, node, tiny, doubleHead);
         return value == null ? null : value == PRESENT;
     }

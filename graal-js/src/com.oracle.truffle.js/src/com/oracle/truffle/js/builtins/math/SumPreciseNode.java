@@ -40,9 +40,12 @@
  */
 package com.oracle.truffle.js.builtins.math;
 
+import com.oracle.truffle.api.TruffleSafepoint;
+import com.oracle.truffle.api.dsl.Bind;
 import com.oracle.truffle.api.dsl.Cached;
 import com.oracle.truffle.api.dsl.Specialization;
 import com.oracle.truffle.api.exception.AbstractTruffleException;
+import com.oracle.truffle.api.nodes.Node;
 import com.oracle.truffle.api.profiles.InlinedBranchProfile;
 import com.oracle.truffle.js.nodes.access.GetIteratorNode;
 import com.oracle.truffle.js.nodes.access.IteratorCloseNode;
@@ -73,13 +76,15 @@ public abstract class SumPreciseNode extends MathOperation {
                     @Cached("create(getContext())") IteratorCloseNode iteratorCloseNode,
                     @Cached IsNumberNode isNumberNode,
                     @Cached JSNumberToDoubleNode toDoubleNode,
-                    @Cached InlinedBranchProfile errorBranch) {
+                    @Cached InlinedBranchProfile errorBranch,
+                    @Bind Node profileTarget) {
         requireObjectCoercible.executeVoid(items);
-        IteratorRecord iter = getIteratorNode.execute(this, items);
+        IteratorRecord iter = getIteratorNode.execute(profileTarget, items);
 
         boolean negativeZero = true;
         SmallAccumulator acc = new SmallAccumulator();
         while (true) {
+            TruffleSafepoint.poll(this);
             Object next = iteratorStepNode.execute(iter);
             if (next == Boolean.FALSE) {
                 break;
@@ -93,11 +98,11 @@ public abstract class SumPreciseNode extends MathOperation {
                         acc.add(doubleValue);
                     }
                 } else {
-                    errorBranch.enter(this);
+                    errorBranch.enter(profileTarget);
                     throw Errors.createTypeErrorNotANumber(nextValue);
                 }
             } catch (AbstractTruffleException ex) {
-                errorBranch.enter(this);
+                errorBranch.enter(profileTarget);
                 iteratorCloseNode.executeAbrupt(iter);
                 throw ex;
             }

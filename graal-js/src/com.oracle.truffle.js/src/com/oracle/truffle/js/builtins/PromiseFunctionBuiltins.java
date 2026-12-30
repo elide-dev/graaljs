@@ -40,10 +40,14 @@
  */
 package com.oracle.truffle.js.builtins;
 
+import org.jspecify.annotations.Nullable;
+
 import com.oracle.truffle.api.CompilerDirectives;
+import com.oracle.truffle.api.dsl.Bind;
 import com.oracle.truffle.api.dsl.Cached;
 import com.oracle.truffle.api.dsl.Specialization;
 import com.oracle.truffle.api.exception.AbstractTruffleException;
+import com.oracle.truffle.api.nodes.Node;
 import com.oracle.truffle.api.profiles.InlinedBranchProfile;
 import com.oracle.truffle.js.builtins.PromiseFunctionBuiltinsFactory.PromiseCombinatorKeyedNodeGen;
 import com.oracle.truffle.js.builtins.PromiseFunctionBuiltinsFactory.PromiseCombinatorNodeGen;
@@ -136,7 +140,7 @@ public final class PromiseFunctionBuiltins extends JSBuiltinsContainer.SwitchEnu
     }
 
     @Override
-    protected Object createNode(JSContext context, JSBuiltin builtin, boolean construct, boolean newTarget, PromiseFunction builtinEnum) {
+    protected @Nullable Object createNode(JSContext context, JSBuiltin builtin, boolean construct, boolean newTarget, PromiseFunction builtinEnum) {
         switch (builtinEnum) {
             case all:
                 return PromiseCombinatorNodeGen.create(context, builtin, PerformPromiseAllNode.create(context), args().withThis().fixedArgs(1).createArgumentNodes(context));
@@ -166,8 +170,8 @@ public final class PromiseFunctionBuiltins extends JSBuiltinsContainer.SwitchEnu
         @Child protected NewPromiseCapabilityNode newPromiseCapabilityNode;
         @Child private PropertyGetNode getResolve;
         @Child private IsCallableNode isCallable;
-        @Child private JSFunctionCallNode callRejectNode;
-        @Child private TryCatchNode.GetErrorObjectNode getErrorObjectNode;
+        @Child private @Nullable JSFunctionCallNode callRejectNode;
+        @Child private TryCatchNode.@Nullable GetErrorObjectNode getErrorObjectNode;
 
         protected AbstractPromiseCombinatorNode(JSContext context, JSBuiltin builtin) {
             super(context, builtin);
@@ -198,7 +202,7 @@ public final class PromiseFunctionBuiltins extends JSBuiltinsContainer.SwitchEnu
 
     public abstract static class PromiseCombinatorNode extends AbstractPromiseCombinatorNode {
         @Child private PerformPromiseCombinatorNode performPromiseOpNode;
-        @Child private IteratorCloseNode iteratorCloseNode;
+        @Child private @Nullable IteratorCloseNode iteratorCloseNode;
 
         protected PromiseCombinatorNode(JSContext context, JSBuiltin builtin, PerformPromiseCombinatorNode performPromiseOp) {
             super(context, builtin);
@@ -207,13 +211,14 @@ public final class PromiseFunctionBuiltins extends JSBuiltinsContainer.SwitchEnu
 
         @Specialization
         protected Object doObject(Object constructor, Object iterable,
-                        @Cached(inline = true) GetIteratorNode getIteratorNode) {
+                        @Cached(inline = true) GetIteratorNode getIteratorNode,
+                        @Bind Node profileTarget) {
             PromiseCapabilityRecord promiseCapability = newPromiseCapabilityNode.execute(constructor);
             Object promiseResolve;
             IteratorRecord iteratorRecord;
             try {
                 promiseResolve = getPromiseResolve(constructor);
-                iteratorRecord = getIteratorNode.execute(this, iterable);
+                iteratorRecord = getIteratorNode.execute(profileTarget, iterable);
             } catch (AbstractTruffleException ex) {
                 return rejectPromise(ex, promiseCapability);
             }
@@ -336,8 +341,8 @@ public final class PromiseFunctionBuiltins extends JSBuiltinsContainer.SwitchEnu
         @Child private NewPromiseCapabilityNode newPromiseCapabilityNode;
         @Child private JSFunctionCallNode callCallbackFnNode;
         @Child private PromiseResolveNode promiseResolveNode;
-        @Child private JSFunctionCallNode callRejectNode;
-        @Child private TryCatchNode.GetErrorObjectNode getErrorObjectNode;
+        @Child private @Nullable JSFunctionCallNode callRejectNode;
+        @Child private TryCatchNode.@Nullable GetErrorObjectNode getErrorObjectNode;
 
         protected PromiseTryNode(JSContext context, JSBuiltin builtin) {
             super(context, builtin);
@@ -349,9 +354,10 @@ public final class PromiseFunctionBuiltins extends JSBuiltinsContainer.SwitchEnu
         @Specialization
         protected final Object doObject(Object constructor, Object callbackfn, Object[] args,
                         @Cached IsObjectNode isObjectNode,
-                        @Cached InlinedBranchProfile errorBranch) {
+                        @Cached InlinedBranchProfile errorBranch,
+                        @Bind Node profileTarget) {
             if (!isObjectNode.executeBoolean(constructor)) {
-                errorBranch.enter(this);
+                errorBranch.enter(profileTarget);
                 throw Errors.createTypeErrorNotAnObject(constructor, this);
             }
             Object status;

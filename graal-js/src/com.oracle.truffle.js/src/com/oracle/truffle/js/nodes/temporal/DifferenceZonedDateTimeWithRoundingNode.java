@@ -40,6 +40,8 @@
  */
 package com.oracle.truffle.js.nodes.temporal;
 
+import org.jspecify.annotations.Nullable;
+
 import com.oracle.truffle.api.dsl.Cached;
 import com.oracle.truffle.api.dsl.ImportStatic;
 import com.oracle.truffle.api.dsl.Specialization;
@@ -66,7 +68,7 @@ public abstract class DifferenceZonedDateTimeWithRoundingNode extends JavaScript
 
     public abstract JSTemporalDurationRecord execute(BigInt ns1, BigInt ns2,
                     TruffleString calendar, TruffleString timeZone,
-                    JSTemporalPlainDateTimeObject precalculatedPlainDateTime,
+                    @Nullable JSTemporalPlainDateTimeObject precalculatedPlainDateTime,
                     Unit largestUnit, int roundingIncrement, Unit smallestUnit, RoundingMode roundingMode);
 
     @Specialization

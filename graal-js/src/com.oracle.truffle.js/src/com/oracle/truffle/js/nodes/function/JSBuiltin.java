@@ -42,6 +42,8 @@ package com.oracle.truffle.js.nodes.function;
 
 import java.util.concurrent.atomic.AtomicInteger;
 
+import org.jspecify.annotations.Nullable;
+
 import com.oracle.truffle.api.CallTarget;
 import com.oracle.truffle.api.CompilerDirectives.TruffleBoundary;
 import com.oracle.truffle.api.frame.FrameDescriptor;
@@ -76,14 +78,14 @@ public final class JSBuiltin implements Builtin, JSFunctionData.CallTargetInitia
     private final boolean optional;
 
     private final BuiltinNodeFactory functionNodeFactory;
-    private final BuiltinNodeFactory constructorNodeFactory;
-    private final BuiltinNodeFactory newTargetConstructorNodeFactory;
+    private final @Nullable BuiltinNodeFactory constructorNodeFactory;
+    private final @Nullable BuiltinNodeFactory newTargetConstructorNodeFactory;
 
     private static final int GETTER_FLAG = 1 << 3;
     private static final int SETTER_FLAG = 1 << 4;
 
-    public JSBuiltin(TruffleString containerName, TruffleString functionName, Object key, int length, int attributeFlags, int ecmaScriptVersion,
-                    boolean annexB, BuiltinNodeFactory functionNodeFactory, BuiltinNodeFactory constructorNodeFactory, BuiltinNodeFactory newTargetConstructorFactory, boolean isOptional) {
+    public JSBuiltin(@Nullable TruffleString containerName, TruffleString functionName, Object key, int length, int attributeFlags, int ecmaScriptVersion,
+                    boolean annexB, BuiltinNodeFactory functionNodeFactory, @Nullable BuiltinNodeFactory constructorNodeFactory, @Nullable BuiltinNodeFactory newTargetConstructorFactory, boolean isOptional) {
         assert isAllowedKey(key);
         assert (byte) ecmaScriptVersion == ecmaScriptVersion && (byte) attributeFlags == attributeFlags;
         this.index = NEXT_SLOT.getAndIncrement();
@@ -100,7 +102,7 @@ public final class JSBuiltin implements Builtin, JSFunctionData.CallTargetInitia
         this.newTargetConstructorNodeFactory = newTargetConstructorFactory;
     }
 
-    public JSBuiltin(TruffleString containerName, TruffleString name, int length, int flags, BuiltinNodeFactory functionNodeFactory) {
+    public JSBuiltin(@Nullable TruffleString containerName, TruffleString name, int length, int flags, BuiltinNodeFactory functionNodeFactory) {
         this(containerName, name, name, length, flags, 5, false, functionNodeFactory, null, null, false);
     }
 
@@ -247,6 +249,7 @@ public final class JSBuiltin implements Builtin, JSFunctionData.CallTargetInitia
         return context.getOrInsertBuiltinFunctionData(this, functionData);
     }
 
+    @SuppressWarnings("TruffleCompilationFinalWrite") // Initialize a fresh node before publishing it.
     JSBuiltinNode createNode(JSContext context, boolean construct, boolean newTarget) {
         JSBuiltinNode builtinNode = createNodeImpl(context, construct, newTarget);
         builtinNode.construct = construct;

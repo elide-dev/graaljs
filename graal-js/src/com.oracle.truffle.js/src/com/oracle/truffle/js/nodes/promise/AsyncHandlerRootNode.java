@@ -40,6 +40,8 @@
  */
 package com.oracle.truffle.js.nodes.promise;
 
+import org.jspecify.annotations.Nullable;
+
 import com.oracle.truffle.api.TruffleStackTraceElement;
 import com.oracle.truffle.js.runtime.builtins.JSFunctionObject;
 import com.oracle.truffle.js.runtime.objects.JSDynamicObject;
@@ -70,10 +72,10 @@ public interface AsyncHandlerRootNode {
     }
 
     final class AsyncStackTraceInfo {
-        public final JSDynamicObject promise;
-        public final TruffleStackTraceElement stackTraceElement;
+        public final @Nullable JSDynamicObject promise;
+        public final @Nullable TruffleStackTraceElement stackTraceElement;
 
-        public AsyncStackTraceInfo(JSDynamicObject promise, TruffleStackTraceElement stackTraceElement) {
+        public AsyncStackTraceInfo(@Nullable JSDynamicObject promise, @Nullable TruffleStackTraceElement stackTraceElement) {
             this.promise = promise;
             this.stackTraceElement = stackTraceElement;
         }

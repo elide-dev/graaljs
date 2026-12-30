@@ -68,6 +68,8 @@ public abstract class ToTemporalCalendarIdentifierNode extends JavaScriptBaseNod
         return ToTemporalCalendarIdentifierNodeGen.create();
     }
 
+    // Factory for explicit uncached use by callers without an AST.
+    @SuppressWarnings("TruffleUncachedOnFastPath")
     @NeverDefault
     public static ToTemporalCalendarIdentifierNode getUncached() {
         return ToTemporalCalendarIdentifierNodeGen.getUncached();

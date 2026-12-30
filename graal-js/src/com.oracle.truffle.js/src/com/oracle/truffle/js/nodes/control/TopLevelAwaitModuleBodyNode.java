@@ -42,7 +42,10 @@ package com.oracle.truffle.js.nodes.control;
 
 import java.util.Set;
 
+import org.jspecify.annotations.Nullable;
+
 import com.oracle.truffle.api.CompilerDirectives;
+import com.oracle.truffle.api.CompilerDirectives.TruffleBoundary;
 import com.oracle.truffle.api.exception.AbstractTruffleException;
 import com.oracle.truffle.api.frame.Frame;
 import com.oracle.truffle.api.frame.MaterializedFrame;
@@ -73,9 +76,9 @@ public final class TopLevelAwaitModuleBodyNode extends JavaScriptNode {
 
         @Child private JavaScriptNode functionBody;
         @Child private JSFunctionCallNode callResolveNode;
-        @Child private JSFunctionCallNode callRejectNode;
+        @Child private @Nullable JSFunctionCallNode callRejectNode;
         @Child private JSWriteFrameSlotNode writeAsyncResult;
-        @Child private TryCatchNode.GetErrorObjectNode getErrorObjectNode;
+        @Child private TryCatchNode.@Nullable GetErrorObjectNode getErrorObjectNode;
 
         TopLevelAwaitModuleRootNode(JSContext context, JavaScriptNode body, JSWriteFrameSlotNode asyncResult, SourceSection functionSourceSection, ScriptOrModule activeScriptOrModule) {
             super(context.getLanguage(), functionSourceSection, null, activeScriptOrModule);
@@ -154,7 +157,7 @@ public final class TopLevelAwaitModuleBodyNode extends JavaScriptNode {
 
     @Child private JSWriteFrameSlotNode writeAsyncContextNode;
     private final TopLevelAwaitModuleRootNode resumptionRootNode;
-    @Child private volatile DirectCallNode asyncCallNode;
+    @Child private volatile @Nullable DirectCallNode asyncCallNode;
 
     private TopLevelAwaitModuleBodyNode(JSContext context, JSWriteFrameSlotNode writeAsyncContextNode, TopLevelAwaitModuleRootNode resumptionRootNode) {
         this.context = context;
@@ -177,6 +180,7 @@ public final class TopLevelAwaitModuleBodyNode extends JavaScriptNode {
                         : moduleRecord.getEnvironment() != null ? JSFrameUtil.castMaterializedFrame(moduleRecord.getEnvironment()) : frame.materialize();
         PromiseCapabilityRecord promiseCapability = (JSArguments.getUserArgumentCount(arguments) >= 2 ? (PromiseCapabilityRecord) JSArguments.getUserArgument(arguments, 1) : null);
         ensureAsyncCallTargetInitialized();
+        assert asyncCallNode != null;
         if (promiseCapability != null) {
             writeAsyncContextNode.executeWrite(moduleFrame, AsyncRootNode.createAsyncContext(asyncCallNode.getCallTarget(), promiseCapability, moduleFrame));
         }
@@ -209,6 +213,7 @@ public final class TopLevelAwaitModuleBodyNode extends JavaScriptNode {
                         resumptionRootNode);
     }
 
+    @TruffleBoundary
     @Override
     public InstrumentableNode materializeInstrumentableNodes(Set<Class<? extends Tag>> materializedTags) {
         if (!materializedTags.isEmpty()) {

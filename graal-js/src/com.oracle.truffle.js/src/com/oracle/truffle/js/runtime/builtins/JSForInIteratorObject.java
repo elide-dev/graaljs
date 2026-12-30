@@ -44,6 +44,7 @@ import java.util.Arrays;
 import java.util.List;
 
 import org.graalvm.collections.EconomicSet;
+import org.jspecify.annotations.Nullable;
 
 import com.oracle.truffle.api.CompilerDirectives.TruffleBoundary;
 import com.oracle.truffle.api.nodes.Node;
@@ -59,10 +60,10 @@ import com.oracle.truffle.js.runtime.objects.JSNonProxyObject;
 public final class JSForInIteratorObject extends JSNonProxyObject {
 
     public JSDynamicObject object;
-    public Shape objectShape;
+    public @Nullable Shape objectShape;
     public boolean objectWasVisited;
-    public EconomicSet<Object> visitedKeys;
-    public List<?> remainingKeys;
+    public @Nullable EconomicSet<Object> visitedKeys;
+    public @Nullable List<?> remainingKeys;
     public int remainingKeysSize;
     public int remainingKeysIndex;
     public Shape[] visitedShapes;

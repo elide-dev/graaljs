@@ -42,6 +42,8 @@ package com.oracle.truffle.js.nodes.control;
 
 import java.util.Set;
 
+import org.jspecify.annotations.Nullable;
+
 import com.oracle.truffle.api.CompilerDirectives;
 import com.oracle.truffle.api.CompilerDirectives.TruffleBoundary;
 import com.oracle.truffle.api.TruffleStackTrace;
@@ -90,15 +92,15 @@ public class TryCatchNode extends StatementNode implements ResumableNode.WithObj
 
     @Child private JavaScriptNode tryBlock;
     @Child private JavaScriptNode catchBlock;
-    @Child private JSWriteFrameSlotNode writeErrorVar;
-    @Child private BlockScopeNode blockScope;
-    @Child private JavaScriptNode destructuring;
-    @Child private JavaScriptNode conditionExpression; // non-standard extension
-    @Child private GetErrorObjectNode getErrorObjectNode;
+    @Child private @Nullable JSWriteFrameSlotNode writeErrorVar;
+    @Child private @Nullable BlockScopeNode blockScope;
+    @Child private @Nullable JavaScriptNode destructuring;
+    @Child private @Nullable JavaScriptNode conditionExpression; // non-standard extension
+    @Child private @Nullable GetErrorObjectNode getErrorObjectNode;
     private final JSContext context;
 
-    protected TryCatchNode(JSContext context, JavaScriptNode tryBlock, JavaScriptNode catchBlock, JSWriteFrameSlotNode writeErrorVar, BlockScopeNode blockScope, JavaScriptNode destructuring,
-                    JavaScriptNode conditionExpression) {
+    protected TryCatchNode(JSContext context, JavaScriptNode tryBlock, JavaScriptNode catchBlock, @Nullable JSWriteFrameSlotNode writeErrorVar, @Nullable BlockScopeNode blockScope, @Nullable JavaScriptNode destructuring,
+                    @Nullable JavaScriptNode conditionExpression) {
         this.context = context;
         this.tryBlock = tryBlock;
         this.writeErrorVar = writeErrorVar;
@@ -108,8 +110,8 @@ public class TryCatchNode extends StatementNode implements ResumableNode.WithObj
         this.conditionExpression = conditionExpression == null ? null : JSToBooleanUnaryNode.create(conditionExpression);
     }
 
-    public static TryCatchNode create(JSContext context, JavaScriptNode tryBlock, JavaScriptNode catchBlock, JSWriteFrameSlotNode writeErrorVar, BlockScopeNode blockScope,
-                    JavaScriptNode destructuring, JavaScriptNode conditionExpression) {
+    public static TryCatchNode create(JSContext context, JavaScriptNode tryBlock, JavaScriptNode catchBlock, @Nullable JSWriteFrameSlotNode writeErrorVar, @Nullable BlockScopeNode blockScope,
+                    @Nullable JavaScriptNode destructuring, @Nullable JavaScriptNode conditionExpression) {
         return new TryCatchNode(context, tryBlock, catchBlock, writeErrorVar, blockScope, destructuring, conditionExpression);
     }
 
@@ -128,9 +130,9 @@ public class TryCatchNode extends StatementNode implements ResumableNode.WithObj
 
     @Override
     protected JavaScriptNode copyUninitialized(Set<Class<? extends Tag>> materializedTags) {
-        return create(context, cloneUninitialized(tryBlock, materializedTags), cloneUninitialized(catchBlock, materializedTags), cloneUninitialized(writeErrorVar, materializedTags),
-                        cloneUninitialized(blockScope, materializedTags), cloneUninitialized(destructuring, materializedTags),
-                        cloneUninitialized(conditionExpression, materializedTags));
+        return create(context, cloneUninitialized(tryBlock, materializedTags), cloneUninitialized(catchBlock, materializedTags), cloneUninitializedOptional(writeErrorVar, materializedTags),
+                        cloneUninitializedOptional(blockScope, materializedTags), cloneUninitializedOptional(destructuring, materializedTags),
+                        cloneUninitializedOptional(conditionExpression, materializedTags));
     }
 
     @Override
@@ -260,6 +262,8 @@ public class TryCatchNode extends StatementNode implements ResumableNode.WithObj
             return GetErrorObjectNodeGen.create();
         }
 
+        // Factory for explicit uncached use by callers without an AST.
+        @SuppressWarnings("TruffleUncachedOnFastPath")
         @NeverDefault
         public static GetErrorObjectNode getUncached() {
             return GetErrorObjectNodeGen.getUncached();

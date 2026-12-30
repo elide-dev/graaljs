@@ -137,6 +137,8 @@ public abstract class IsPrimitiveNode extends JavaScriptBaseNode {
         return IsPrimitiveNodeGen.create();
     }
 
+    // Factory for explicit uncached use by callers without an AST.
+    @SuppressWarnings("TruffleUncachedOnFastPath")
     public static IsPrimitiveNode getUncached() {
         return IsPrimitiveNodeGen.getUncached();
     }

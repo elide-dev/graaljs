@@ -41,6 +41,7 @@
 package com.oracle.truffle.js.builtins.intl;
 
 import org.graalvm.shadowed.com.ibm.icu.text.BreakIterator;
+import org.jspecify.annotations.Nullable;
 import com.oracle.truffle.api.CompilerDirectives.TruffleBoundary;
 import com.oracle.truffle.api.dsl.Cached;
 import com.oracle.truffle.api.dsl.Specialization;
@@ -93,7 +94,7 @@ public final class SegmentsPrototypeBuiltins extends JSBuiltinsContainer.SwitchE
     }
 
     @Override
-    protected Object createNode(JSContext context, JSBuiltin builtin, boolean construct, boolean newTarget, SegmentsPrototype builtinEnum) {
+    protected @Nullable Object createNode(JSContext context, JSBuiltin builtin, boolean construct, boolean newTarget, SegmentsPrototype builtinEnum) {
         switch (builtinEnum) {
             case containing:
                 return SegmentsContainingNodeGen.create(context, builtin, args().withThis().fixedArgs(1).createArgumentNodes(context));

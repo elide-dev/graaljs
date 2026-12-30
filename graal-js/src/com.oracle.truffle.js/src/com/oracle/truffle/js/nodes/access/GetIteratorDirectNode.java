@@ -40,6 +40,8 @@
  */
 package com.oracle.truffle.js.nodes.access;
 
+import org.jspecify.annotations.Nullable;
+
 import com.oracle.truffle.api.dsl.Cached;
 import com.oracle.truffle.api.dsl.Cached.Shared;
 import com.oracle.truffle.api.dsl.Fallback;
@@ -70,7 +72,7 @@ public abstract class GetIteratorDirectNode extends JavaScriptBaseNode {
         return execute(null, iterator);
     }
 
-    public abstract IteratorRecord execute(Node node, Object iterator);
+    public abstract IteratorRecord execute(@Nullable Node node, Object iterator);
 
     @Specialization
     protected IteratorRecord get(JSObject obj,

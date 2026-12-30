@@ -40,6 +40,8 @@
  */
 package com.oracle.truffle.js.runtime;
 
+import org.jspecify.annotations.Nullable;
+
 import com.oracle.truffle.api.object.DynamicObject;
 
 public final class Properties {
@@ -51,7 +53,7 @@ public final class Properties {
         return !(key instanceof String);
     }
 
-    private static boolean validKeyValue(Object key, Object value) {
+    private static boolean validKeyValue(Object key, @Nullable Object value) {
         return !(key instanceof String) && !(value instanceof String);
     }
 
@@ -73,21 +75,21 @@ public final class Properties {
         putConstant(DynamicObject.PutConstantNode.getUncached(), obj, key, value, flags);
     }
 
-    public static Object getOrDefault(DynamicObject.GetNode getNode, DynamicObject obj, Object key, Object defaultValue) {
+    public static Object getOrDefault(DynamicObject.GetNode getNode, DynamicObject obj, Object key, @Nullable Object defaultValue) {
         assert validKeyValue(key, defaultValue);
         return getNode.execute(obj, key, defaultValue);
     }
 
-    public static Object getOrDefaultUncached(DynamicObject obj, Object key, Object defaultValue) {
+    public static Object getOrDefaultUncached(DynamicObject obj, Object key, @Nullable Object defaultValue) {
         return getOrDefault(DynamicObject.GetNode.getUncached(), obj, key, defaultValue);
     }
 
-    public static void put(DynamicObject.PutNode putNode, DynamicObject obj, Object key, Object value) {
+    public static void put(DynamicObject.PutNode putNode, DynamicObject obj, Object key, @Nullable Object value) {
         assert validKeyValue(key, value);
         putNode.execute(obj, key, value);
     }
 
-    public static void putUncached(DynamicObject obj, Object key, Object value) {
+    public static void putUncached(DynamicObject obj, Object key, @Nullable Object value) {
         put(DynamicObject.PutNode.getUncached(), obj, key, value);
     }
 

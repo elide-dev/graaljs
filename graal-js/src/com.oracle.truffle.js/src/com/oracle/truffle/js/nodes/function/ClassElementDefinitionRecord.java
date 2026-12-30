@@ -40,6 +40,8 @@
  */
 package com.oracle.truffle.js.nodes.function;
 
+import org.jspecify.annotations.Nullable;
+
 import com.oracle.truffle.api.object.HiddenKey;
 import com.oracle.truffle.js.runtime.array.ScriptArray;
 
@@ -59,72 +61,72 @@ public final class ClassElementDefinitionRecord {
     private static final Object[] EMPTY = new Object[0];
 
     private final Kind kind;
-    private final Object key;
+    private final @Nullable Object key;
     private final boolean anonymousFunctionDefinition;
     private final boolean isPrivate;
 
     /** The function for a method or the initializer function for a field. */
-    private Object value;
+    private @Nullable Object value;
     /** The getter function for an accessor definition. */
-    private Object getter;
+    private @Nullable Object getter;
     /** The setter function for an accessor definition. */
-    private Object setter;
+    private @Nullable Object setter;
     /** The decorators applied to the class element, if any. */
-    private Object[] decorators;
+    private Object @Nullable [] decorators;
     /** The initializers of the field or accessor, if any. May contain null elements. */
     private Object[] initializers;
     private int initializersCount;
     /** Private field storage key for an auto accessor or a private field. */
-    private HiddenKey backingStorageKey;
+    private @Nullable HiddenKey backingStorageKey;
     /** Private brand captured by private decorator context access closures. */
-    private Object decoratorPrivateBrand;
+    private @Nullable Object decoratorPrivateBrand;
 
-    public static ClassElementDefinitionRecord createPublicField(Object key, Object value, boolean anonymousFunctionDefinition, Object[] decorators) {
+    public static ClassElementDefinitionRecord createPublicField(Object key, Object value, boolean anonymousFunctionDefinition, Object @Nullable [] decorators) {
         return new ClassElementDefinitionRecord(Kind.Field, key, value, null, null, false, anonymousFunctionDefinition, decorators);
     }
 
-    public static ClassElementDefinitionRecord createPrivateField(Object key, Object value, Object[] decorators) {
+    public static ClassElementDefinitionRecord createPrivateField(Object key, Object value, Object @Nullable [] decorators) {
         return new ClassElementDefinitionRecord(Kind.Field, key, value, null, null, true, false, decorators, (HiddenKey) key);
     }
 
-    public static ClassElementDefinitionRecord createPublicMethod(Object key, Object value, boolean anonymousFunctionDefinition, Object[] decorators) {
+    public static ClassElementDefinitionRecord createPublicMethod(Object key, Object value, boolean anonymousFunctionDefinition, Object @Nullable [] decorators) {
         return new ClassElementDefinitionRecord(Kind.Method, key, value, null, null, false, anonymousFunctionDefinition, decorators);
     }
 
-    public static ClassElementDefinitionRecord createPrivateMethod(Object key, Object value, Object[] decorators) {
+    public static ClassElementDefinitionRecord createPrivateMethod(Object key, Object value, Object @Nullable [] decorators) {
         return new ClassElementDefinitionRecord(Kind.Method, key, value, null, null, true, false, decorators);
     }
 
-    public static ClassElementDefinitionRecord createPublicGetter(Object key, Object getter, boolean anonymousFunctionDefinition, Object[] decorators) {
+    public static ClassElementDefinitionRecord createPublicGetter(Object key, @Nullable Object getter, boolean anonymousFunctionDefinition, Object @Nullable [] decorators) {
         return new ClassElementDefinitionRecord(Kind.Getter, key, null, getter, null, false, anonymousFunctionDefinition, decorators);
     }
 
-    public static ClassElementDefinitionRecord createPrivateGetter(Object key, Object getter, Object[] decorators) {
+    public static ClassElementDefinitionRecord createPrivateGetter(Object key, @Nullable Object getter, Object @Nullable [] decorators) {
         return new ClassElementDefinitionRecord(Kind.Getter, key, null, getter, null, true, false, decorators);
     }
 
-    public static ClassElementDefinitionRecord createPublicSetter(Object key, Object setter, boolean anonymousFunctionDefinition, Object[] decorators) {
+    public static ClassElementDefinitionRecord createPublicSetter(Object key, @Nullable Object setter, boolean anonymousFunctionDefinition, Object @Nullable [] decorators) {
         return new ClassElementDefinitionRecord(Kind.Setter, key, null, null, setter, false, anonymousFunctionDefinition, decorators);
     }
 
-    public static ClassElementDefinitionRecord createPrivateSetter(Object key, Object setter, Object[] decorators) {
+    public static ClassElementDefinitionRecord createPrivateSetter(Object key, @Nullable Object setter, Object @Nullable [] decorators) {
         return new ClassElementDefinitionRecord(Kind.Setter, key, null, null, setter, true, false, decorators);
     }
 
-    public static ClassElementDefinitionRecord createPublicAccessor(Object key, Object getter, Object setter, boolean anonymousFunctionDefinition, Object[] decorators) {
+    public static ClassElementDefinitionRecord createPublicAccessor(Object key, @Nullable Object getter, @Nullable Object setter, boolean anonymousFunctionDefinition, Object @Nullable [] decorators) {
         return new ClassElementDefinitionRecord(Kind.AccessorPair, key, null, getter, setter, false, anonymousFunctionDefinition, decorators);
     }
 
-    public static ClassElementDefinitionRecord createPrivateAccessor(Object key, Object getter, Object setter, Object[] decorators) {
+    public static ClassElementDefinitionRecord createPrivateAccessor(Object key, @Nullable Object getter, @Nullable Object setter, Object @Nullable [] decorators) {
         return new ClassElementDefinitionRecord(Kind.AccessorPair, key, null, getter, setter, true, false, decorators);
     }
 
     public static ClassElementDefinitionRecord createPublicAutoAccessor(Object key, HiddenKey backingStorageKey, Object value, Object getter, Object setter,
-                    boolean anonymousFunctionDefinition, Object[] decorators) {
+                    boolean anonymousFunctionDefinition, Object @Nullable [] decorators) {
         return new ClassElementDefinitionRecord(Kind.AutoAccessor, key, value, getter, setter, false, anonymousFunctionDefinition, decorators, backingStorageKey);
     }
 
-    public static ClassElementDefinitionRecord createPrivateAutoAccessor(Object key, HiddenKey backingStorageKey, Object value, Object getter, Object setter, Object[] decorators) {
+    public static ClassElementDefinitionRecord createPrivateAutoAccessor(Object key, HiddenKey backingStorageKey, Object value, Object getter, Object setter, Object @Nullable [] decorators) {
         return new ClassElementDefinitionRecord(Kind.AutoAccessor, key, value, getter, setter, true, false, decorators, backingStorageKey);
     }
 
@@ -132,12 +134,12 @@ public final class ClassElementDefinitionRecord {
         return new ClassElementDefinitionRecord(Kind.StaticBlock, null, initializer, null, null, false, false, null);
     }
 
-    protected ClassElementDefinitionRecord(Kind kind, Object key, Object value, Object getter, Object setter, boolean isPrivate, boolean anonymousFunctionDefinition, Object[] decorators) {
+    protected ClassElementDefinitionRecord(Kind kind, @Nullable Object key, @Nullable Object value, @Nullable Object getter, @Nullable Object setter, boolean isPrivate, boolean anonymousFunctionDefinition, Object @Nullable [] decorators) {
         this(kind, key, value, getter, setter, isPrivate, anonymousFunctionDefinition, decorators, null);
     }
 
-    protected ClassElementDefinitionRecord(Kind kind, Object key, Object value, Object getter, Object setter, boolean isPrivate, boolean anonymousFunctionDefinition, Object[] decorators,
-                    HiddenKey backingStorageKey) {
+    protected ClassElementDefinitionRecord(Kind kind, @Nullable Object key, @Nullable Object value, @Nullable Object getter, @Nullable Object setter, boolean isPrivate, boolean anonymousFunctionDefinition, Object @Nullable [] decorators,
+                    @Nullable HiddenKey backingStorageKey) {
         this.kind = kind;
         this.key = key;
         this.value = value;
@@ -190,7 +192,7 @@ public final class ClassElementDefinitionRecord {
         return isPrivate;
     }
 
-    public Object[] getDecorators() {
+    public Object @Nullable [] getDecorators() {
         return decorators;
     }
 
@@ -199,10 +201,16 @@ public final class ClassElementDefinitionRecord {
     }
 
     public Object getKey() {
+        assert key != null;
         return key;
     }
 
-    public Object getValue() {
+    public Object getRequiredValue() {
+        assert value != null;
+        return value;
+    }
+
+    public @Nullable Object getValue() {
         return value;
     }
 
@@ -243,15 +251,15 @@ public final class ClassElementDefinitionRecord {
         this.setter = newSetter;
     }
 
-    public Object getGetter() {
+    public @Nullable Object getGetter() {
         return getter;
     }
 
-    public Object getSetter() {
+    public @Nullable Object getSetter() {
         return setter;
     }
 
-    public HiddenKey getBackingStorageKey() {
+    public @Nullable HiddenKey getBackingStorageKey() {
         return backingStorageKey;
     }
 
@@ -263,7 +271,7 @@ public final class ClassElementDefinitionRecord {
         return decoratorPrivateBrand != null;
     }
 
-    public Object getDecoratorPrivateBrand() {
+    public @Nullable Object getDecoratorPrivateBrand() {
         return decoratorPrivateBrand;
     }
 

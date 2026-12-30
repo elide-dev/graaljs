@@ -40,9 +40,11 @@
  */
 package com.oracle.truffle.js.nodes.temporal;
 
+import com.oracle.truffle.api.dsl.Bind;
 import com.oracle.truffle.api.dsl.Cached;
 import com.oracle.truffle.api.dsl.ImportStatic;
 import com.oracle.truffle.api.dsl.Specialization;
+import com.oracle.truffle.api.nodes.Node;
 import com.oracle.truffle.api.profiles.InlinedBranchProfile;
 import com.oracle.truffle.api.strings.TruffleString;
 import com.oracle.truffle.js.nodes.JavaScriptBaseNode;
@@ -66,26 +68,27 @@ public abstract class ToFractionalSecondDigitsNode extends JavaScriptBaseNode {
                     @Cached("create(FRACTIONAL_SECOND_DIGITS, getJSContext())") PropertyGetNode getFractionalSecondDigits,
                     @Cached JSToStringNode toStringNode,
                     @Cached TruffleString.EqualNode equalNode,
-                    @Cached InlinedBranchProfile errorBranch) {
+                    @Cached InlinedBranchProfile errorBranch,
+                    @Bind Node profileTarget) {
         Object digitsValue = getFractionalSecondDigits.getValue(normalizedOptions);
         if (digitsValue == Undefined.instance) {
             return AUTO;
         }
         if (digitsValue instanceof Number numberValue) {
             if (JSRuntime.isNaN(numberValue)) {
-                errorBranch.enter(this);
+                errorBranch.enter(profileTarget);
                 throw invalidDigits();
             }
             double digitCount = Math.floor(JSRuntime.toDouble(numberValue));
             if (digitCount < 0 || digitCount > 9) {
-                errorBranch.enter(this);
+                errorBranch.enter(profileTarget);
                 throw invalidDigits();
             }
             return (int) digitCount;
         } else {
             TruffleString stringValue = toStringNode.executeString(digitsValue);
             if (!Strings.equals(equalNode, TemporalConstants.AUTO, stringValue)) {
-                errorBranch.enter(this);
+                errorBranch.enter(profileTarget);
                 throw invalidDigits();
             }
             return AUTO;

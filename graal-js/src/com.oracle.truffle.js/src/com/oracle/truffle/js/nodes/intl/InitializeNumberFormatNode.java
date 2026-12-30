@@ -43,8 +43,11 @@ package com.oracle.truffle.js.nodes.intl;
 import java.util.List;
 import java.util.MissingResourceException;
 
+import com.oracle.truffle.api.dsl.Bind;
+import com.oracle.truffle.api.dsl.Cached;
 import com.oracle.truffle.api.dsl.Specialization;
-import com.oracle.truffle.api.profiles.BranchProfile;
+import com.oracle.truffle.api.nodes.Node;
+import com.oracle.truffle.api.profiles.InlinedBranchProfile;
 import com.oracle.truffle.js.nodes.JavaScriptBaseNode;
 import com.oracle.truffle.js.runtime.Errors;
 import com.oracle.truffle.js.runtime.JSContext;
@@ -88,7 +91,6 @@ public abstract class InitializeNumberFormatNode extends JavaScriptBaseNode {
     @Child GetStringOptionNode getCompactDisplayOption;
     @Child GetStringOrBooleanOptionNode getUseGroupingOption;
     @Child GetStringOptionNode getSignDisplayOption;
-    private final BranchProfile errorBranch = BranchProfile.create();
 
     protected InitializeNumberFormatNode(JSContext context) {
         this.context = context;
@@ -116,7 +118,9 @@ public abstract class InitializeNumberFormatNode extends JavaScriptBaseNode {
     }
 
     @Specialization
-    public JSNumberFormatObject initializeNumberFormat(JSNumberFormatObject numberFormatObj, Object localesArg, Object optionsArg) {
+    public JSNumberFormatObject initializeNumberFormat(JSNumberFormatObject numberFormatObj, Object localesArg, Object optionsArg,
+                    @Bind Node profileTarget,
+                    @Cached InlinedBranchProfile errorBranch) {
         try {
             JSNumberFormat.InternalState state = numberFormatObj.getInternalState();
 
@@ -126,12 +130,12 @@ public abstract class InitializeNumberFormatNode extends JavaScriptBaseNode {
             getLocaleMatcherOption.executeValue(options);
             String numberingSystem = getNumberingSystemOption.executeValue(options);
             if (numberingSystem != null) {
-                IntlUtil.validateUnicodeLocaleIdentifierType(numberingSystem, errorBranch);
+                IntlUtil.validateUnicodeLocaleIdentifierType(numberingSystem, profileTarget, errorBranch);
                 numberingSystem = IntlUtil.normalizeUnicodeLocaleIdentifierType(numberingSystem);
             }
             state.resolveLocaleAndNumberingSystem(context, locales, numberingSystem);
 
-            setNumberFormatUnitOptions(state, options);
+            setNumberFormatUnitOptions(state, options, profileTarget, errorBranch);
 
             String style = state.getStyle();
 
@@ -141,6 +145,7 @@ public abstract class InitializeNumberFormatNode extends JavaScriptBaseNode {
             int mnfdDefault;
             int mxfdDefault;
             if (IntlUtil.CURRENCY.equals(style) && IntlUtil.STANDARD.equals(notation)) {
+                assert state.getCurrency() != null;
                 int cDigits = JSNumberFormat.currencyDigits(context, state.getCurrency());
                 mnfdDefault = cDigits;
                 mxfdDefault = cDigits;
@@ -170,13 +175,13 @@ public abstract class InitializeNumberFormatNode extends JavaScriptBaseNode {
 
             state.initializeNumberFormatter();
         } catch (MissingResourceException e) {
-            errorBranch.enter();
+            errorBranch.enter(profileTarget);
             throw Errors.createICU4JDataError(e);
         }
         return numberFormatObj;
     }
 
-    private void setNumberFormatUnitOptions(JSNumberFormat.InternalState state, Object options) {
+    private void setNumberFormatUnitOptions(JSNumberFormat.InternalState state, Object options, Node profileTarget, InlinedBranchProfile errorBranch) {
         String style = getStyleOption.executeValue(options);
         state.setStyle(style);
         boolean styleIsCurrency = IntlUtil.CURRENCY.equals(style);
@@ -185,7 +190,7 @@ public abstract class InitializeNumberFormatNode extends JavaScriptBaseNode {
         String currency = getCurrencyOption.executeValue(options);
         if (currency == null) {
             if (styleIsCurrency) {
-                errorBranch.enter();
+                errorBranch.enter(profileTarget);
                 throw Errors.createTypeError("Currency can not be undefined when style is \"currency\".");
             }
         } else {
@@ -197,7 +202,7 @@ public abstract class InitializeNumberFormatNode extends JavaScriptBaseNode {
         String unit = getUnitOption.executeValue(options);
         if (unit == null) {
             if (styleIsUnit) {
-                errorBranch.enter();
+                errorBranch.enter(profileTarget);
                 throw Errors.createTypeError("Unit can not be undefined when style is \"unit\".");
             }
         } else {

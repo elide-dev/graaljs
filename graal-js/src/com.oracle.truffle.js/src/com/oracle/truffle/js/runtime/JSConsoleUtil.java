@@ -43,14 +43,16 @@ package com.oracle.truffle.js.runtime;
 import java.util.HashMap;
 import java.util.Map;
 
+import org.jspecify.annotations.Nullable;
+
 import com.oracle.truffle.api.CompilerAsserts;
 import com.oracle.truffle.api.CompilerDirectives.TruffleBoundary;
 import com.oracle.truffle.api.strings.TruffleString;
 
 public class JSConsoleUtil {
 
-    private Map<TruffleString, Integer> countMap;
-    private Map<TruffleString, Long> timeMap;
+    private @Nullable Map<TruffleString, Integer> countMap;
+    private @Nullable Map<TruffleString, Long> timeMap;
     private int consoleIndentation = 0;
 
     public Map<TruffleString, Integer> getCountMap() {

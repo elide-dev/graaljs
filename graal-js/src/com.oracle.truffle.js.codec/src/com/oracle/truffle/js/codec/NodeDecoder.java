@@ -40,38 +40,45 @@
  */
 package com.oracle.truffle.js.codec;
 
-import com.oracle.truffle.api.strings.TruffleString;
-
 import java.nio.ByteBuffer;
+import java.util.Objects;
+
+import org.jspecify.annotations.Nullable;
+
+import com.oracle.truffle.api.strings.TruffleString;
 
 public interface NodeDecoder<F> {
     class DecoderState {
         private final BinaryDecoder decoder;
-        private final Object[] objRegs;
-        private final Object[] arguments;
+        private final @Nullable Object[] objRegs;
+        private final @Nullable Object[] arguments;
 
         @SuppressWarnings("this-escape")
-        public DecoderState(BinaryDecoder decoder, Object[] arguments) {
+        public DecoderState(BinaryDecoder decoder, @Nullable Object[] arguments) {
             this.decoder = decoder;
             int nRegs = getInt32();
-            this.objRegs = new Object[nRegs];
+            this.objRegs = new @Nullable Object[nRegs];
             this.arguments = arguments;
         }
 
         public DecoderState(BinaryDecoder decoder) {
-            this(decoder, new Object[0]);
+            this(decoder, new @Nullable Object[0]);
         }
 
-        public Object getObjReg(int index) {
+        public @Nullable Object getObjReg(int index) {
             return objRegs[index];
         }
 
-        public void setObjReg(int index, Object value) {
+        public void setObjReg(int index, @Nullable Object value) {
             objRegs[index] = value;
         }
 
-        public Object getObject() {
+        public @Nullable Object getObject() {
             return getObjReg(getReg());
+        }
+
+        public Object getRequiredObject() {
+            return Objects.requireNonNull(getObject());
         }
 
         public int getInt() {
@@ -118,7 +125,7 @@ public interface NodeDecoder<F> {
             return decoder.getBuffer();
         }
 
-        public Object getArgument(int index) {
+        public @Nullable Object getArgument(int index) {
             return arguments[index];
         }
     }
@@ -127,7 +134,7 @@ public interface NodeDecoder<F> {
         return new Class<?>[0];
     }
 
-    Object decodeNode(DecoderState state, F factory);
+    @Nullable Object decodeNode(DecoderState state, F factory);
 
     int getMethodIdFromSignature(String signature);
 

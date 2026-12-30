@@ -44,6 +44,7 @@ import java.util.Objects;
 import java.util.StringJoiner;
 
 import org.graalvm.collections.EconomicMap;
+import org.jspecify.annotations.Nullable;
 
 import com.oracle.js.parser.ir.Scope;
 import com.oracle.truffle.api.CompilerAsserts;
@@ -57,7 +58,7 @@ public final class JSFrameDescriptor {
     private final Object defaultValue;
     private final EconomicMap<Object, JSFrameSlot> identifierToSlotMap = EconomicMap.create();
     private int size;
-    private FrameDescriptor frameDescriptor;
+    private @Nullable FrameDescriptor frameDescriptor;
 
     public JSFrameDescriptor() {
         this(Undefined.instance);
@@ -182,7 +183,7 @@ public final class JSFrameDescriptor {
     /**
      * A scoped identifier is only equal to identifiers of the same scope.
      */
-    public static ScopedIdentifier scopedIdentifier(Object identifier, Scope scope) {
+    public static ScopedIdentifier scopedIdentifier(Object identifier, @Nullable Scope scope) {
         return new ScopedIdentifier(identifier, scope);
     }
 
@@ -197,9 +198,9 @@ public final class JSFrameDescriptor {
 
     private static final class ScopedIdentifier {
         final Object identifier;
-        final Scope scope;
+        final @Nullable Scope scope;
 
-        ScopedIdentifier(Object identifier, Scope scope) {
+        ScopedIdentifier(Object identifier, @Nullable Scope scope) {
             this.identifier = Objects.requireNonNull(identifier);
             this.scope = scope;
         }

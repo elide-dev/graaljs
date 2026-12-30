@@ -41,6 +41,8 @@
 
 package com.oracle.js.parser.ir;
 
+import org.jspecify.annotations.Nullable;
+
 import com.oracle.js.parser.ir.visitor.NodeVisitor;
 import com.oracle.js.parser.ir.visitor.TranslatorNodeVisitor;
 
@@ -52,16 +54,16 @@ public final class ForNode extends LoopNode {
      * Initialize expression for an ordinary for statement, or the LHS expression receiving
      * iterated-over values in a for-in statement.
      */
-    private final Expression init;
+    private final @Nullable Expression init;
 
     /**
      * Modify expression for an ordinary statement, or the source of the iterator in the for-in
      * statement.
      */
-    private final JoinPredecessorExpression modify;
+    private final @Nullable JoinPredecessorExpression modify;
 
     /** Iterator symbol. */
-    private Symbol iterator;
+    private @Nullable Symbol iterator;
 
     /** Is this a normal for in loop? */
     public static final int IS_FOR_IN = 1 << 0;
@@ -98,8 +100,8 @@ public final class ForNode extends LoopNode {
      * @param test The test expression
      * @param modify The modify expression
      */
-    public ForNode(final int lineNumber, final long token, final int finish, final Block body, final int flags, final Expression init, final JoinPredecessorExpression test,
-                    final JoinPredecessorExpression modify) {
+    public ForNode(final int lineNumber, final long token, final int finish, final Block body, final int flags, final @Nullable Expression init, final @Nullable JoinPredecessorExpression test,
+                    final @Nullable JoinPredecessorExpression modify) {
         super(lineNumber, token, finish, body, test, false);
         this.flags = flags;
         this.init = init;
@@ -107,8 +109,8 @@ public final class ForNode extends LoopNode {
 
     }
 
-    private ForNode(final ForNode forNode, final Expression init, final JoinPredecessorExpression test,
-                    final Block body, final JoinPredecessorExpression modify, final int flags, final boolean controlFlowEscapes) {
+    private ForNode(final ForNode forNode, final @Nullable Expression init, final @Nullable JoinPredecessorExpression test,
+                    final Block body, final @Nullable JoinPredecessorExpression modify, final int flags, final boolean controlFlowEscapes) {
         super(forNode, test, body, controlFlowEscapes);
         this.init = init;
         this.modify = modify;
@@ -149,10 +151,12 @@ public final class ForNode extends LoopNode {
         sb.append('(');
 
         if (isForIn()) {
+            assert init != null && modify != null;
             init.toString(sb, printTypes);
             sb.append(" in ");
             modify.toString(sb, printTypes);
         } else if (isForOf()) {
+            assert init != null && modify != null;
             init.toString(sb, printTypes);
             sb.append(" of ");
             modify.toString(sb, printTypes);
@@ -191,7 +195,7 @@ public final class ForNode extends LoopNode {
      *
      * @return the initialization expression
      */
-    public Expression getInit() {
+    public @Nullable Expression getInit() {
         return init;
     }
 
@@ -202,7 +206,7 @@ public final class ForNode extends LoopNode {
      * @param init new initialization expression
      * @return new for node if changed or existing if not
      */
-    public ForNode setInit(final LexicalContext lc, final Expression init) {
+    public ForNode setInit(final LexicalContext lc, final @Nullable Expression init) {
         if (this.init == init) {
             return this;
         }
@@ -277,7 +281,7 @@ public final class ForNode extends LoopNode {
      *
      * @return the symbol for the iterator to be used, or null if none exists
      */
-    public Symbol getIterator() {
+    public @Nullable Symbol getIterator() {
         return iterator;
     }
 
@@ -295,7 +299,7 @@ public final class ForNode extends LoopNode {
      *
      * @return the modification expression
      */
-    public JoinPredecessorExpression getModify() {
+    public @Nullable JoinPredecessorExpression getModify() {
         return modify;
     }
 
@@ -306,7 +310,7 @@ public final class ForNode extends LoopNode {
      * @param modify new modification expression
      * @return new for node if changed or existing if not
      */
-    public ForNode setModify(final LexicalContext lc, final JoinPredecessorExpression modify) {
+    public ForNode setModify(final LexicalContext lc, final @Nullable JoinPredecessorExpression modify) {
         if (this.modify == modify) {
             return this;
         }
@@ -314,7 +318,7 @@ public final class ForNode extends LoopNode {
     }
 
     @Override
-    public ForNode setTest(final LexicalContext lc, final JoinPredecessorExpression test) {
+    public ForNode setTest(final LexicalContext lc, final @Nullable JoinPredecessorExpression test) {
         if (this.test == test) {
             return this;
         }

@@ -42,11 +42,13 @@ package com.oracle.truffle.js.runtime.objects;
 
 import java.util.Objects;
 
+import org.jspecify.annotations.Nullable;
+
 public final class Accessor {
     private final Object getter;
     private final Object setter;
 
-    public Accessor(Object getter, Object setter) {
+    public Accessor(@Nullable Object getter, @Nullable Object setter) {
         this.getter = getter == null ? Undefined.instance : getter;
         this.setter = setter == null ? Undefined.instance : setter;
     }

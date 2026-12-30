@@ -40,11 +40,16 @@
  */
 package com.oracle.truffle.js.builtins;
 
+import org.jspecify.annotations.Nullable;
+
+import java.util.Objects;
+
 import com.oracle.truffle.api.CallTarget;
 import com.oracle.truffle.api.CompilerDirectives;
 import com.oracle.truffle.api.CompilerDirectives.TruffleBoundary;
 import com.oracle.truffle.api.TruffleFile;
 import com.oracle.truffle.api.TruffleLanguage;
+import com.oracle.truffle.api.dsl.Bind;
 import com.oracle.truffle.api.dsl.Cached;
 import com.oracle.truffle.api.dsl.Cached.Shared;
 import com.oracle.truffle.api.dsl.Fallback;
@@ -146,7 +151,7 @@ public final class JavaBuiltins extends JSBuiltinsContainer.SwitchEnum<JavaBuilt
     }
 
     @Override
-    protected Object createNode(JSContext context, JSBuiltin builtin, boolean construct, boolean newTarget, Java builtinEnum) {
+    protected @Nullable Object createNode(JSContext context, JSBuiltin builtin, boolean construct, boolean newTarget, Java builtinEnum) {
         switch (builtinEnum) {
             case type:
                 return JavaTypeNodeGen.create(context, builtin, args().fixedArgs(1).createArgumentNodes(context));
@@ -208,7 +213,7 @@ public final class JavaBuiltins extends JSBuiltinsContainer.SwitchEnum<JavaBuilt
         }
 
         @Override
-        protected Object createNode(JSContext context, JSBuiltin builtin, boolean construct, boolean newTarget, JavaNashornCompat builtinEnum) {
+        protected @Nullable Object createNode(JSContext context, JSBuiltin builtin, boolean construct, boolean newTarget, JavaNashornCompat builtinEnum) {
             switch (builtinEnum) {
                 case isJavaMethod:
                     return JavaIsJavaMethodNodeGen.create(context, builtin, args().fixedArgs(1).createArgumentNodes(context));
@@ -251,7 +256,7 @@ public final class JavaBuiltins extends JSBuiltinsContainer.SwitchEnum<JavaBuilt
         }
 
         @TruffleBoundary
-        static Object lookupJavaType(TruffleString name, TruffleLanguage.Env env) {
+        static @Nullable Object lookupJavaType(TruffleString name, TruffleLanguage.Env env) {
             if (env != null && env.isHostLookupAllowed()) {
                 try {
                     Object found = env.lookupHostSymbol(Strings.toJavaString(name));
@@ -267,7 +272,9 @@ public final class JavaBuiltins extends JSBuiltinsContainer.SwitchEnum<JavaBuilt
         }
 
         // The following code is taken from Nashorn's NativeJava.simpleType(...)
-        private static Object lookForSubclasses(String className, TruffleLanguage.Env env) {
+        // Host symbol lookups can throw host-specific exceptions for each candidate spelling.
+        @SuppressWarnings("TruffleGenericCatch")
+        private static @Nullable Object lookForSubclasses(String className, TruffleLanguage.Env env) {
             // The logic below compensates for a frequent user error - when people use dot notation
             // to separate inner class names, i.e. "java.lang.Character.UnicodeBlock"
             // vs."java.lang.Character$UnicodeBlock". The logic below will try alternative class
@@ -288,7 +295,7 @@ public final class JavaBuiltins extends JSBuiltinsContainer.SwitchEnum<JavaBuilt
                         continue;
                     }
                     return found;
-                } catch (Exception ex) {
+                } catch (RuntimeException ex) {
                     // Intentionally ignored, so the loop retries with the next name
                 }
             }
@@ -332,12 +339,13 @@ public final class JavaBuiltins extends JSBuiltinsContainer.SwitchEnum<JavaBuilt
         @Specialization
         @TruffleBoundary(transferToInterpreterOnException = false)
         protected Object extend(Object[] arguments,
-                        @Cached InlinedBranchProfile errorBranch) {
+                        @Cached InlinedBranchProfile errorBranch,
+                        @Bind Node profileTarget) {
             if (JSConfig.SubstrateVM) {
                 throw Errors.unsupported("JavaAdapter");
             }
             if (arguments.length == 0) {
-                errorBranch.enter(this);
+                errorBranch.enter(profileTarget);
                 throw Errors.createTypeError("Java.extend needs at least one argument.");
             }
 
@@ -347,7 +355,7 @@ public final class JavaBuiltins extends JSBuiltinsContainer.SwitchEnum<JavaBuilt
                 classOverrides = arguments[arguments.length - 1];
                 typesLength = arguments.length - 1;
                 if (typesLength == 0) {
-                    errorBranch.enter(this);
+                    errorBranch.enter(profileTarget);
                     throw Errors.createTypeError("Java.extend needs at least one type argument.");
                 }
             } else {
@@ -359,7 +367,7 @@ public final class JavaBuiltins extends JSBuiltinsContainer.SwitchEnum<JavaBuilt
             final Object[] types = new Object[typesLength];
             for (int i = 0; i < typesLength; i++) {
                 if (!isType(arguments[i])) {
-                    errorBranch.enter(this);
+                    errorBranch.enter(profileTarget);
                     throw Errors.createTypeError("Java.extend needs Java types as its arguments.");
                 }
                 types[i] = arguments[i];
@@ -376,6 +384,7 @@ public final class JavaBuiltins extends JSBuiltinsContainer.SwitchEnum<JavaBuilt
             }
         }
 
+        @TruffleBoundary
         protected static boolean isType(Object obj) {
             InteropLibrary interop = InteropLibrary.getUncached(obj);
             return interop.isHostObject(obj) && (interop.isScope(obj) || interop.isMetaObject(obj));
@@ -394,7 +403,8 @@ public final class JavaBuiltins extends JSBuiltinsContainer.SwitchEnum<JavaBuilt
                         @CachedLibrary(limit = "InteropLibraryLimit") InteropLibrary interop,
                         @Cached ImportValueNode importValueNode,
                         @Cached("createCachedInterop()") WriteElementNode writeNode,
-                        @Cached InlinedBranchProfile errorBranch) {
+                        @Cached InlinedBranchProfile errorBranch,
+                        @Bind Node profileTarget) {
             JSRealm realm = getRealm();
             if (interop.isHostObject(javaArray)) {
                 // Handles Java arrays and java.util.List.
@@ -413,7 +423,7 @@ public final class JavaBuiltins extends JSBuiltinsContainer.SwitchEnum<JavaBuilt
                     // fall through
                 }
             }
-            errorBranch.enter(this);
+            errorBranch.enter(profileTarget);
             throw Errors.createTypeError("Cannot convert to JavaScript array.");
         }
     }
@@ -425,7 +435,7 @@ public final class JavaBuiltins extends JSBuiltinsContainer.SwitchEnum<JavaBuilt
         @Child private ExportValueNode exportValue;
         @Child private InteropLibrary newArray;
         @Child private InteropLibrary arrayElements;
-        @Child private JSToStringNode toStringNode;
+        @Child private @Nullable JSToStringNode toStringNode;
 
         JavaToNode(JSContext context, JSBuiltin builtin) {
             super(context, builtin);
@@ -517,7 +527,7 @@ public final class JavaBuiltins extends JSBuiltinsContainer.SwitchEnum<JavaBuilt
                         @CachedLibrary(limit = "InteropLibraryLimit") InteropLibrary interop,
                         @Cached ImportValueNode toJSType,
                         @Cached TruffleString.ToJavaStringNode toJavaString) {
-            return JSInteropUtil.readMemberOrDefault(adapter, Strings.SUPER, Undefined.instance, interop, toJSType, toJavaString);
+            return Objects.requireNonNull(JSInteropUtil.readMemberOrDefault(adapter, Strings.SUPER, Undefined.instance, interop, toJSType, toJavaString));
         }
     }
 
@@ -631,6 +641,8 @@ public final class JavaBuiltins extends JSBuiltinsContainer.SwitchEnum<JavaBuilt
         private JSFunctionData createSynchronizedWrapper(JSFunctionObject func) {
             CallTarget callTarget = new JavaScriptRootNode(getContext().getLanguage(), null, null) {
                 @Override
+                // Java.synchronized requires the Java monitor for the duration of the guest call.
+                @SuppressWarnings("TruffleBlockingInNode")
                 public Object execute(VirtualFrame frame) {
                     Object thisObj = JSFrameUtil.getThisObj(frame);
                     Object lock = unwrapAndCheckLockObject(thisObj, this);
@@ -643,6 +655,7 @@ public final class JavaBuiltins extends JSBuiltinsContainer.SwitchEnum<JavaBuilt
             return JSFunctionData.createCallOnly(getContext(), callTarget, 0, SYNCHRONIZED_WRAPPER_NAME);
         }
 
+        @TruffleBoundary
         static Object unwrapJavaObject(Object object, Node node) {
             InteropLibrary interop = InteropLibrary.getUncached(object);
             if (interop.isHostObject(object)) {
@@ -655,11 +668,16 @@ public final class JavaBuiltins extends JSBuiltinsContainer.SwitchEnum<JavaBuilt
             return object;
         }
 
+        @TruffleBoundary
+        private static RuntimeException unsupportedLockType(Object lock) {
+            return Errors.createTypeError("Locking not supported on type: " + lock.getClass().getTypeName());
+        }
+
         static Object unwrapAndCheckLockObject(Object thisObj, Node node) {
             Object lock = unwrapJavaObject(thisObj, node);
             if (JSRuntime.isJSPrimitive(lock) || lock.getClass().isArray()) {
                 CompilerDirectives.transferToInterpreter();
-                throw Errors.createTypeError("Locking not supported on type: " + lock.getClass().getTypeName());
+                throw unsupportedLockType(lock);
             }
             return lock;
         }

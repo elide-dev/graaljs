@@ -42,6 +42,8 @@ package com.oracle.truffle.js.nodes.binary;
 
 import java.util.Set;
 
+import org.jspecify.annotations.Nullable;
+
 import com.oracle.truffle.api.CompilerDirectives.TruffleBoundary;
 import com.oracle.truffle.api.HostCompilerDirectives.InliningCutoff;
 import com.oracle.truffle.api.bytecode.OperationProxy;
@@ -68,7 +70,7 @@ public abstract class JSExponentiateNode extends JSBinaryNode {
         super(left, right);
     }
 
-    public static JavaScriptNode create(JavaScriptNode left, JavaScriptNode right) {
+    public static JavaScriptNode create(@Nullable JavaScriptNode left, @Nullable JavaScriptNode right) {
         return JSExponentiateNodeGen.create(left, right);
     }
 

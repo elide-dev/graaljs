@@ -42,6 +42,8 @@ package com.oracle.truffle.js.nodes.access;
 
 import java.util.Set;
 
+import org.jspecify.annotations.Nullable;
+
 import com.oracle.truffle.api.dsl.Cached;
 import com.oracle.truffle.api.dsl.GenerateUncached;
 import com.oracle.truffle.api.dsl.NeverDefault;
@@ -49,8 +51,7 @@ import com.oracle.truffle.api.dsl.ReportPolymorphism;
 import com.oracle.truffle.api.dsl.Specialization;
 import com.oracle.truffle.api.frame.VirtualFrame;
 import com.oracle.truffle.api.instrumentation.Tag;
-import com.oracle.truffle.api.object.Location;
-import com.oracle.truffle.api.object.Property;
+import com.oracle.truffle.api.object.PropertyGetter;
 import com.oracle.truffle.api.object.Shape;
 import com.oracle.truffle.js.nodes.JSGuards;
 import com.oracle.truffle.js.nodes.JavaScriptBaseNode;
@@ -99,24 +100,19 @@ public abstract class GetPrototypeNode extends JavaScriptBaseNode {
         return new GetPrototypeOfNode();
     }
 
-    static Location getPrototypeLocation(Shape shape) {
+    static @Nullable PropertyGetter getPrototypeGetter(Shape shape) {
         if (JSShape.getJSClass(shape) == JSProxy.INSTANCE) {
             return null;
         }
-        Property prototypeProperty = JSShape.getPrototypeProperty(shape);
-        if (prototypeProperty != null) {
-            return prototypeProperty.getLocation();
-        }
-        return null;
+        return shape.makePropertyGetter(JSObject.HIDDEN_PROTO);
     }
 
-    @SuppressWarnings("deprecation")
-    @Specialization(guards = {"obj.getShape() == shape", "prototypeLocation != null"}, limit = "MAX_SHAPE_COUNT")
+    @Specialization(guards = {"obj.getShape() == shape", "prototypeGetter != null"}, limit = "MAX_SHAPE_COUNT")
     static JSDynamicObject doCachedShape(JSDynamicObject obj,
                     @Cached("obj.getShape()") Shape shape,
-                    @Cached("getPrototypeLocation(shape)") Location prototypeLocation) {
+                    @Cached("getPrototypeGetter(shape)") PropertyGetter prototypeGetter) {
         assert !JSGuards.isJSProxy(obj);
-        return (JSDynamicObject) prototypeLocation.get(obj, shape);
+        return (JSDynamicObject) prototypeGetter.get(obj);
     }
 
     @ReportPolymorphism.Megamorphic

@@ -45,10 +45,18 @@ import java.util.Set;
 import com.oracle.truffle.api.frame.VirtualFrame;
 import com.oracle.truffle.api.instrumentation.Tag;
 import com.oracle.truffle.js.nodes.JavaScriptNode;
+import com.oracle.truffle.js.nodes.access.JSConstantNode;
 import com.oracle.truffle.js.runtime.objects.Undefined;
 import com.oracle.truffle.js.runtime.util.DisposeCapability;
 
 public final class DisposeResourcesWrapperNode extends JavaScriptNode {
+    // A catch binding can hold any JavaScript value, including null and undefined.
+    static final Object NO_ERROR = new Object();
+
+    public static JavaScriptNode createNoError() {
+        return JSConstantNode.create(NO_ERROR);
+    }
+
     @Child private JavaScriptNode capabilityNode;
     @Child private JavaScriptNode errorNode;
     @Child private DisposeResourcesNode disposeResourcesNode;
@@ -73,7 +81,7 @@ public final class DisposeResourcesWrapperNode extends JavaScriptNode {
     public void executeVoid(VirtualFrame frame) {
         DisposeCapability capability = (DisposeCapability) capabilityNode.execute(frame);
         Object errorObject = errorNode.execute(frame);
-        disposeResourcesNode.execute(capability, errorObject);
+        disposeResourcesNode.execute(capability, errorObject == NO_ERROR ? null : errorObject);
     }
 
     @Override

@@ -61,6 +61,7 @@ import org.graalvm.options.OptionStability;
 import org.graalvm.options.OptionType;
 import org.graalvm.options.OptionValues;
 import org.graalvm.polyglot.SandboxPolicy;
+import org.jspecify.annotations.Nullable;
 
 import com.oracle.truffle.api.CompilerAsserts;
 import com.oracle.truffle.api.CompilerDirectives.CompilationFinal;
@@ -834,7 +835,7 @@ public final class JSContextOptions {
     public static final String USE_BCI_NAME = JS_OPTION_PREFIX + "bci";
     @Option(name = USE_BCI_NAME, category = OptionCategory.EXPERT, help = "Use Bytecode Interpreter (false, true, default, with_source, complete)") //
     public static final OptionKey<String> USE_BCI = new OptionKey<>(JSConfig.ImageInterpreter == JSConfig.Interpreter.BYTECODE ? "true" : "false");
-    @CompilationFinal private BytecodeConfig bytecodeConfig;
+    @CompilationFinal private @Nullable BytecodeConfig bytecodeConfig;
 
     private static OptionType<Integer> integerRange(int min, int max) {
         return new OptionType<>("Integer", sv -> {
@@ -866,7 +867,7 @@ public final class JSContextOptions {
 
     JSContextOptions(SandboxPolicy sandboxPolicy, OptionValues optionValues) {
         this.optionValues = optionValues;
-        setOptionValues(sandboxPolicy, optionValues);
+        cacheOptions(sandboxPolicy);
     }
 
     public static JSContextOptions fromOptionValues(SandboxPolicy sandboxPolicy, OptionValues optionValues) {
@@ -1525,7 +1526,7 @@ public final class JSContextOptions {
         return frequencyBasedPropertyCacheLimit;
     }
 
-    public BytecodeConfig getBytecodeConfig() {
+    public @Nullable BytecodeConfig getBytecodeConfig() {
         return bytecodeConfig;
     }
 

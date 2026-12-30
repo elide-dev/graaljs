@@ -42,6 +42,8 @@ package com.oracle.truffle.js.nodes.access;
 
 import java.util.Set;
 
+import org.jspecify.annotations.Nullable;
+
 import com.oracle.truffle.api.dsl.Cached;
 import com.oracle.truffle.api.dsl.Fallback;
 import com.oracle.truffle.api.dsl.NeverDefault;
@@ -104,7 +106,7 @@ public abstract class DeclareGlobalFunctionNode extends DeclareGlobalNode {
         executeVoid(globalObject, Undefined.instance, desc, context);
     }
 
-    protected abstract void executeVoid(JSDynamicObject globalObject, Object value, PropertyDescriptor desc, JSContext context);
+    protected abstract void executeVoid(JSDynamicObject globalObject, Object value, @Nullable PropertyDescriptor desc, JSContext context);
 
     @Specialization(guards = {"context.getPropertyCacheLimit() > 0", "desc == null"})
     protected void doCached(JSGlobalObject globalObject, Object value, @SuppressWarnings("unused") PropertyDescriptor desc, @SuppressWarnings("unused") JSContext context,

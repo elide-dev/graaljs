@@ -42,8 +42,10 @@ package com.oracle.truffle.js.nodes.temporal;
 
 import static com.oracle.truffle.js.runtime.util.TemporalUtil.dtoi;
 
+import com.oracle.truffle.api.dsl.Bind;
 import com.oracle.truffle.api.dsl.Cached;
 import com.oracle.truffle.api.dsl.Specialization;
+import com.oracle.truffle.api.nodes.Node;
 import com.oracle.truffle.api.profiles.InlinedBranchProfile;
 import com.oracle.truffle.api.profiles.InlinedConditionProfile;
 import com.oracle.truffle.api.strings.TruffleString;
@@ -82,13 +84,14 @@ public abstract class ToTemporalTimeNode extends JavaScriptBaseNode {
                     @Cached InlinedConditionProfile isPlainDateTimeProfile,
                     @Cached InlinedConditionProfile isZonedDateTimeProfile,
                     @Cached InlinedConditionProfile isPlainTimeProfile,
-                    @Cached InlinedBranchProfile errorBranch) {
+                    @Cached InlinedBranchProfile errorBranch,
+                    @Bind Node profileTarget) {
         assert options != null;
         JSContext ctx = getJSContext();
         JSRealm realm = getRealm();
         JSTemporalDurationRecord result2;
-        if (isObjectProfile.profile(this, isObjectNode.executeBoolean(item))) {
-            if (isPlainTimeProfile.profile(this, JSTemporalPlainTime.isJSTemporalPlainTime(item))) {
+        if (isObjectProfile.profile(profileTarget, isObjectNode.executeBoolean(item))) {
+            if (isPlainTimeProfile.profile(profileTarget, JSTemporalPlainTime.isJSTemporalPlainTime(item))) {
                 Object resolvedOptions = getOptionsObjectNode.execute(options);
                 TemporalUtil.getTemporalOverflowOption(resolvedOptions, getOptionNode);
                 JSTemporalPlainTimeObject plainTime = (JSTemporalPlainTimeObject) item;
@@ -96,7 +99,7 @@ public abstract class ToTemporalTimeNode extends JavaScriptBaseNode {
                                 plainTime.getHour(), plainTime.getMinute(), plainTime.getSecond(),
                                 plainTime.getMillisecond(), plainTime.getMicrosecond(), plainTime.getNanosecond(),
                                 this, errorBranch);
-            } else if (isPlainDateTimeProfile.profile(this, JSTemporalPlainDateTime.isJSTemporalPlainDateTime(item))) {
+            } else if (isPlainDateTimeProfile.profile(profileTarget, JSTemporalPlainDateTime.isJSTemporalPlainDateTime(item))) {
                 Object resolvedOptions = getOptionsObjectNode.execute(options);
                 TemporalUtil.getTemporalOverflowOption(resolvedOptions, getOptionNode);
                 JSTemporalPlainDateTimeObject plainDateTime = (JSTemporalPlainDateTimeObject) item;
@@ -104,7 +107,7 @@ public abstract class ToTemporalTimeNode extends JavaScriptBaseNode {
                                 plainDateTime.getHour(), plainDateTime.getMinute(), plainDateTime.getSecond(),
                                 plainDateTime.getMillisecond(), plainDateTime.getMicrosecond(), plainDateTime.getNanosecond(),
                                 this, errorBranch);
-            } else if (isZonedDateTimeProfile.profile(this, TemporalUtil.isTemporalZonedDateTime(item))) {
+            } else if (isZonedDateTimeProfile.profile(profileTarget, TemporalUtil.isTemporalZonedDateTime(item))) {
                 JSTemporalZonedDateTimeObject zonedDateTime = (JSTemporalZonedDateTimeObject) item;
                 JSTemporalDateTimeRecord isoDateTime = TemporalUtil.getISODateTimeFor(ctx, zonedDateTime.getTimeZone(), zonedDateTime.getNanoseconds());
                 Object resolvedOptions = getOptionsObjectNode.execute(options);
@@ -124,7 +127,7 @@ public abstract class ToTemporalTimeNode extends JavaScriptBaseNode {
             TemporalUtil.getTemporalOverflowOption(resolvedOptions, getOptionNode);
             result2 = JSTemporalDurationRecord.create(result);
         } else {
-            errorBranch.enter(this);
+            errorBranch.enter(profileTarget);
             throw Errors.createTypeErrorNotAString(item);
         }
         return JSTemporalPlainTime.create(ctx, realm,

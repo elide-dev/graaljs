@@ -40,6 +40,8 @@
  */
 package com.oracle.truffle.js.runtime.builtins;
 
+import org.jspecify.annotations.Nullable;
+
 import com.oracle.truffle.api.object.Shape;
 import com.oracle.truffle.api.strings.TruffleString;
 import com.oracle.truffle.js.runtime.objects.JSDynamicObject;
@@ -47,7 +49,7 @@ import com.oracle.truffle.js.runtime.objects.JSNonProxyObject;
 
 public final class JSStringIteratorObject extends JSNonProxyObject {
 
-    private TruffleString iteratedString;
+    private @Nullable TruffleString iteratedString;
     private int nextIndex;
 
     protected JSStringIteratorObject(Shape shape, JSDynamicObject proto, TruffleString iteratedString, int nextIndex) {
@@ -56,11 +58,11 @@ public final class JSStringIteratorObject extends JSNonProxyObject {
         this.nextIndex = nextIndex;
     }
 
-    public TruffleString getIteratedString() {
+    public @Nullable TruffleString getIteratedString() {
         return iteratedString;
     }
 
-    public void setIteratedString(TruffleString iteratedString) {
+    public void setIteratedString(@Nullable TruffleString iteratedString) {
         this.iteratedString = iteratedString;
     }
 

@@ -42,6 +42,8 @@ package com.oracle.truffle.js.nodes.function;
 
 import java.util.Set;
 
+import org.jspecify.annotations.Nullable;
+
 import com.oracle.truffle.api.frame.VirtualFrame;
 import com.oracle.truffle.api.instrumentation.Tag;
 import com.oracle.truffle.js.nodes.JavaScriptNode;
@@ -52,7 +54,7 @@ import com.oracle.truffle.js.nodes.JavaScriptNode;
 public class NamedEvaluationNode extends JavaScriptNode {
     @Child protected JavaScriptNode nameNode;
     @Child protected JavaScriptNode expressionNode;
-    @Child SetFunctionNameNode setFunctionNameNode;
+    @Child @Nullable SetFunctionNameNode setFunctionNameNode;
 
     protected NamedEvaluationNode(JavaScriptNode expressionNode, JavaScriptNode nameNode) {
         this.nameNode = nameNode;
@@ -77,6 +79,7 @@ public class NamedEvaluationNode extends JavaScriptNode {
             function = ((NamedEvaluationTargetNode) expressionNode).executeWithName(frame, name);
         } else {
             function = expressionNode.execute(frame);
+            assert setFunctionNameNode != null;
             setFunctionNameNode.execute(function, name);
         }
         return function;

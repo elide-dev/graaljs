@@ -40,6 +40,8 @@
  */
 package com.oracle.truffle.js.nodes.access;
 
+import org.jspecify.annotations.Nullable;
+
 import com.oracle.truffle.api.dsl.Cached;
 import com.oracle.truffle.api.dsl.GenerateUncached;
 import com.oracle.truffle.api.dsl.Specialization;
@@ -63,7 +65,7 @@ public abstract class FromPropertyDescriptorNode extends JavaScriptBaseNode {
     protected FromPropertyDescriptorNode() {
     }
 
-    public abstract JSDynamicObject execute(PropertyDescriptor desc, JSContext context);
+    public abstract JSDynamicObject execute(@Nullable PropertyDescriptor desc, JSContext context);
 
     @Specialization
     final JSDynamicObject toJSObject(PropertyDescriptor desc, JSContext context,

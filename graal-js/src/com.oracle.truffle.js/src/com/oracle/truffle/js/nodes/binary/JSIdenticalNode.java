@@ -109,18 +109,18 @@ public abstract class JSIdenticalNode extends JSCompareNode {
             return IsNullNode.create(right, true);
         } else if (right instanceof JSConstantNullNode) {
             return IsNullNode.create(left, false);
-        } else if (left instanceof JSConstantStringNode) {
-            return IsIdenticalStringNode.create((TruffleString) left.execute(null), right, true);
-        } else if (right instanceof JSConstantStringNode) {
-            return IsIdenticalStringNode.create((TruffleString) right.execute(null), left, false);
-        } else if (left instanceof JSConstantIntegerNode) {
-            return IsIdenticalIntegerNode.create((int) left.execute(null), right, true);
-        } else if (right instanceof JSConstantIntegerNode) {
-            return IsIdenticalIntegerNode.create((int) right.execute(null), left, false);
-        } else if (left instanceof JSConstantBooleanNode) {
-            return IsIdenticalBooleanNode.create((boolean) left.execute(null), right, true);
-        } else if (right instanceof JSConstantBooleanNode) {
-            return IsIdenticalBooleanNode.create((boolean) right.execute(null), left, false);
+        } else if (left instanceof JSConstantStringNode constant) {
+            return IsIdenticalStringNode.create((TruffleString) constant.getValue(), right, true);
+        } else if (right instanceof JSConstantStringNode constant) {
+            return IsIdenticalStringNode.create((TruffleString) constant.getValue(), left, false);
+        } else if (left instanceof JSConstantIntegerNode constant) {
+            return IsIdenticalIntegerNode.create((int) constant.getValue(), right, true);
+        } else if (right instanceof JSConstantIntegerNode constant) {
+            return IsIdenticalIntegerNode.create((int) constant.getValue(), left, false);
+        } else if (left instanceof JSConstantBooleanNode constant) {
+            return IsIdenticalBooleanNode.create((boolean) constant.getValue(), right, true);
+        } else if (right instanceof JSConstantBooleanNode constant) {
+            return IsIdenticalBooleanNode.create((boolean) constant.getValue(), left, false);
         } else if (left instanceof JSConstantUndefinedNode) {
             return IsIdenticalUndefinedNode.create(right, true);
         } else if (right instanceof JSConstantUndefinedNode) {
@@ -326,6 +326,8 @@ public abstract class JSIdenticalNode extends JSCompareNode {
         return false;
     }
 
+    // Class names are evaluated only in assertion failure messages.
+    @SuppressWarnings("TruffleMissingBoundary")
     @Fallback
     public static boolean doFallback(Object a, Object b) {
         assert !JSRuntime.identical(a, b) : a + " (" + (a == null ? "null" : a.getClass()) + ")" + ", " + b + " (" + (b == null ? "null" : b.getClass()) + ")";

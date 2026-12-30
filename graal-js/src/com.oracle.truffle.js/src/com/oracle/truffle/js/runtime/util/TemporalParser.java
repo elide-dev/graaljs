@@ -44,6 +44,8 @@ import java.util.Locale;
 import java.util.regex.Matcher;
 import java.util.regex.Pattern;
 
+import org.jspecify.annotations.Nullable;
+
 import com.oracle.truffle.api.CompilerDirectives;
 import com.oracle.truffle.api.strings.TruffleString;
 import com.oracle.truffle.js.lang.JavaScriptLanguage;
@@ -109,29 +111,30 @@ public final class TemporalParser {
     private int pos;
 
     // results
-    private TruffleString year;
-    private TruffleString month;
-    private TruffleString day;
-    private TruffleString hour;
-    private TruffleString minute;
-    private TruffleString second;
-    private TruffleString fraction;
+    private @Nullable TruffleString year;
+    private @Nullable TruffleString month;
+    private @Nullable TruffleString day;
+    private @Nullable TruffleString hour;
+    private @Nullable TruffleString minute;
+    private @Nullable TruffleString second;
+    private @Nullable TruffleString fraction;
 
-    private TruffleString calendar;
-    private TruffleString timeZoneIANAName;
-    private TruffleString timeZoneUTCOffsetName;
-    private TruffleString timeZoneNumericUTCOffset;
-    private TruffleString utcDesignator;
+    private @Nullable TruffleString calendar;
+    private @Nullable TruffleString timeZoneIANAName;
+    private @Nullable TruffleString timeZoneUTCOffsetName;
+    private @Nullable TruffleString timeZoneNumericUTCOffset;
+    private @Nullable TruffleString utcDesignator;
 
-    private TruffleString offsetSign;
-    private TruffleString offsetHour;
-    private TruffleString offsetMinute;
-    private TruffleString offsetSecond;
-    private TruffleString offsetFraction;
+    private @Nullable TruffleString offsetSign;
+    private @Nullable TruffleString offsetHour;
+    private @Nullable TruffleString offsetMinute;
+    private @Nullable TruffleString offsetSecond;
+    private @Nullable TruffleString offsetFraction;
 
     public TemporalParser(TruffleString input) {
         context = JavaScriptLanguage.get(null).getJSContext();
         this.input = input;
+        this.rest = input;
     }
 
     private boolean tryParseTimeDesignator() {
@@ -142,7 +145,7 @@ public final class TemporalParser {
         return false;
     }
 
-    public JSTemporalParserRecord parseTemporalTimeString() {
+    public @Nullable JSTemporalParserRecord parseTemporalTimeString() {
         JSTemporalParserRecord rec = parseAnnotatedTime();
         if (rec != null) {
             return rec;
@@ -151,7 +154,7 @@ public final class TemporalParser {
         return parseAnnotatedDateTime(false, true);
     }
 
-    private JSTemporalParserRecord parseAnnotatedTime() {
+    private @Nullable JSTemporalParserRecord parseAnnotatedTime() {
         reset();
 
         int start = pos;
@@ -179,7 +182,7 @@ public final class TemporalParser {
         return null;
     }
 
-    public JSTemporalParserRecord parseAnnotatedDateTime(boolean zoned, boolean timeRequired) {
+    public @Nullable JSTemporalParserRecord parseAnnotatedDateTime(boolean zoned, boolean timeRequired) {
         reset();
         if (tryParseDateTime(zoned, timeRequired)) {
             if (!tryParseTimeZoneAnnotation() && zoned) {
@@ -223,7 +226,7 @@ public final class TemporalParser {
     }
 
     // TemporalYearMonthString
-    public JSTemporalParserRecord parseYearMonth() {
+    public @Nullable JSTemporalParserRecord parseYearMonth() {
         JSTemporalParserRecord rec;
 
         // DateSpecYearMonth
@@ -241,7 +244,7 @@ public final class TemporalParser {
         return null;
     }
 
-    private JSTemporalParserRecord parseAnnotatedYearMonth() {
+    private @Nullable JSTemporalParserRecord parseAnnotatedYearMonth() {
         reset();
         if (tryParseDateSpecYearMonth()) {
             tryParseTimeZoneAnnotation();
@@ -252,7 +255,7 @@ public final class TemporalParser {
         return null;
     }
 
-    public JSTemporalParserRecord parseTemporalMonthDayString() {
+    public @Nullable JSTemporalParserRecord parseTemporalMonthDayString() {
         reset();
 
         // DateSpecMonthDay or DateTime
@@ -283,7 +286,7 @@ public final class TemporalParser {
         return namedTimeZonePattern.matcher(identifier).matches();
     }
 
-    public JSTemporalParserRecord parseTimeZoneNumericUTCOffset() {
+    public @Nullable JSTemporalParserRecord parseTimeZoneNumericUTCOffset() {
         reset();
         if (tryParseTimeZoneNumericUTCOffset()) {
             if (atEnd()) { // catches "+00:01.1"
@@ -293,7 +296,7 @@ public final class TemporalParser {
         return null;
     }
 
-    public JSTemporalParserRecord parseCalendarString() {
+    public @Nullable JSTemporalParserRecord parseCalendarString() {
         reset();
         JSTemporalParserRecord rec;
 
@@ -342,7 +345,7 @@ public final class TemporalParser {
         return matcher.matches();
     }
 
-    public JSTemporalParserRecord parseTemporalInstantString() {
+    public @Nullable JSTemporalParserRecord parseTemporalInstantString() {
         reset();
         if (parseDate()) {
             if (parseTimeSpecSeparator()) {
@@ -357,7 +360,7 @@ public final class TemporalParser {
         return null;
     }
 
-    private JSTemporalParserRecord parseZonedDateTimeString() {
+    private @Nullable JSTemporalParserRecord parseZonedDateTimeString() {
         reset();
         if (parseDate()) {
             tryParseDateTimeSeparator();
@@ -385,7 +388,7 @@ public final class TemporalParser {
         return false;
     }
 
-    public JSTemporalParserRecord result() {
+    public @Nullable JSTemporalParserRecord result() {
         try {
             // TODO MinuteSecond has 59 seconds, TimeSecond has 60 seconds
             return new JSTemporalParserRecord(utcDesignator != null, prepare(year, Long.MAX_VALUE, true), prepare(month, 12), prepare(day, 31), prepare(hour, 23), prepare(minute, 59),
@@ -396,11 +399,11 @@ public final class TemporalParser {
         }
     }
 
-    private static long prepare(TruffleString value, long max) {
+    private static long prepare(@Nullable TruffleString value, long max) {
         return prepare(value, max, false);
     }
 
-    private static long prepare(TruffleString value, long max, boolean canBeNegative) {
+    private static long prepare(@Nullable TruffleString value, long max, boolean canBeNegative) {
         if (value == null) {
             return Long.MIN_VALUE;
         }
@@ -490,6 +493,7 @@ public final class TemporalParser {
             year = group(rest, matcher, 1);
             month = group(rest, matcher, 2);
             day = group(rest, matcher, 3);
+            assert year != null;
             char yearCh0 = Strings.charAt(year, 0);
             if (yearCh0 == '-' && Strings.startsWith(year, SIX_ZEROS, 1)) {
                 // It is a Syntax Error if DateYear is "-000000"
@@ -615,7 +619,7 @@ public final class TemporalParser {
         return secondStart < 0 || thirdStart < 0 || (firstEnd == secondStart) == (secondEnd == thirdStart);
     }
 
-    public JSTemporalParserRecord parseTimeZoneIdentifier() {
+    public @Nullable JSTemporalParserRecord parseTimeZoneIdentifier() {
         reset();
         if (tryParseTimeZoneIdentifier()) {
             if (atEnd()) {
@@ -649,6 +653,7 @@ public final class TemporalParser {
         if (matcher.matches()) {
             TruffleString content = group(rest, matcher, 2);
             // content could be UTCOffset or TimeZoneIANAName
+            assert content != null;
             if (isSign(Strings.charAt(content, 0))) {
                 timeZoneUTCOffsetName = content;
             } else {
@@ -679,7 +684,7 @@ public final class TemporalParser {
         return pattern.matcher(Strings.toJavaString(input));
     }
 
-    private TruffleString group(TruffleString string, Matcher matcher, int groupNumber) {
+    private @Nullable TruffleString group(TruffleString string, Matcher matcher, int groupNumber) {
         int start = matcher.start(groupNumber);
         return start < 0 ? null : Strings.substring(context, string, start, matcher.end(groupNumber) - start);
     }

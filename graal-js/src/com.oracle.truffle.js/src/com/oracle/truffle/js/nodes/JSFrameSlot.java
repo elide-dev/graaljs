@@ -44,6 +44,8 @@ import java.util.Map;
 import java.util.Objects;
 import java.util.concurrent.ConcurrentHashMap;
 
+import org.jspecify.annotations.Nullable;
+
 import com.oracle.truffle.api.bytecode.BytecodeLocal;
 import com.oracle.truffle.api.frame.FrameDescriptor;
 import com.oracle.truffle.api.frame.FrameSlotKind;
@@ -64,7 +66,7 @@ public final class JSFrameSlot {
     private boolean hasBeenDeclared;
     private int mappedParameterIndex = -1;
 
-    private BytecodeLocal bytecodeLocal;
+    private @Nullable BytecodeLocal bytecodeLocal;
 
     public JSFrameSlot(int index, Object identifier, int flags, FrameSlotKind kind) {
         this.index = index;

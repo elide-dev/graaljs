@@ -42,6 +42,8 @@ package com.oracle.truffle.js.runtime.builtins;
 
 import java.util.Map;
 
+import org.jspecify.annotations.Nullable;
+
 import com.oracle.truffle.api.CompilerAsserts;
 import com.oracle.truffle.api.CompilerDirectives.TruffleBoundary;
 import com.oracle.truffle.api.strings.TruffleString;
@@ -117,7 +119,9 @@ public abstract class JSAbstractArgumentsArray extends JSAbstractArray {
     @TruffleBoundary
     private static Map<Long, Object> getDisconnectedIndices(JSDynamicObject argumentsArray) {
         assert hasDisconnectedIndices(argumentsArray);
-        return ((JSArgumentsObject.Mapped) argumentsArray).getDisconnectedIndices();
+        Map<Long, Object> indices = ((JSArgumentsObject.Mapped) argumentsArray).getDisconnectedIndices();
+        assert indices != null;
+        return indices;
     }
 
     @TruffleBoundary
@@ -127,7 +131,7 @@ public abstract class JSAbstractArgumentsArray extends JSAbstractArray {
     }
 
     @TruffleBoundary
-    public static Object getDisconnectedIndexValue(JSDynamicObject argumentsArray, long index) {
+    public static @Nullable Object getDisconnectedIndexValue(JSDynamicObject argumentsArray, long index) {
         assert hasDisconnectedIndices(argumentsArray);
         assert wasIndexDisconnected(argumentsArray, index);
         return getDisconnectedIndices(argumentsArray).get(index);
@@ -142,7 +146,7 @@ public abstract class JSAbstractArgumentsArray extends JSAbstractArray {
     }
 
     @TruffleBoundary
-    public static void disconnectIndex(JSDynamicObject argumentsArray, long index, Object oldValue) {
+    public static void disconnectIndex(JSDynamicObject argumentsArray, long index, @Nullable Object oldValue) {
         assert isIndexConnected(argumentsArray, index);
         if (!hasDisconnectedIndices(argumentsArray)) {
             JSArgumentsArray.INSTANCE.makeSlowArray(argumentsArray);
@@ -165,7 +169,7 @@ public abstract class JSAbstractArgumentsArray extends JSAbstractArray {
             if (arrayType.hasElement(thisObj, index)) {
                 assert current != null && current.isDataDescriptor();
                 // Move the property to ordinary storage, preserving sealed and frozen attributes.
-                JSObjectUtil.defineDataProperty(thisObj, key, current.getValue(), current.getFlags());
+                JSObjectUtil.defineDataProperty(thisObj, key, current.getValueRequired(), current.getFlags());
                 arraySetArrayType(thisObj, arrayType.deleteElementImpl(thisObj, index, false));
             }
         }
@@ -185,7 +189,7 @@ public abstract class JSAbstractArgumentsArray extends JSAbstractArray {
 
     @TruffleBoundary
     @Override
-    public PropertyDescriptor getOwnProperty(JSDynamicObject thisObj, Object key) {
+    public @Nullable PropertyDescriptor getOwnProperty(JSDynamicObject thisObj, Object key) {
         assert JSRuntime.isPropertyKey(key);
 
         PropertyDescriptor desc = ordinaryGetOwnPropertyArray(thisObj, key);

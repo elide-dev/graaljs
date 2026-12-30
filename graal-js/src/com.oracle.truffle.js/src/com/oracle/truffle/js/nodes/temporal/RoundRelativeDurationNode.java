@@ -40,6 +40,8 @@
  */
 package com.oracle.truffle.js.nodes.temporal;
 
+import org.jspecify.annotations.Nullable;
+
 import com.oracle.truffle.api.dsl.Cached;
 import com.oracle.truffle.api.dsl.Specialization;
 import com.oracle.truffle.api.profiles.InlinedBranchProfile;
@@ -70,7 +72,7 @@ public abstract class RoundRelativeDurationNode extends JavaScriptBaseNode {
     }
 
     public abstract JSTemporalDurationRecord execute(NormalizedDurationRecord duration, BigInt originEpochNs, BigInt destEpochNs, ISODateTimeRecord isoDateTime,
-                    TruffleString timeZone, TruffleString calendar,
+                    @Nullable TruffleString timeZone, TruffleString calendar,
                     Unit largestUnit, int increment, Unit smallestUnit, RoundingMode roundingMode);
 
     @Specialization
@@ -176,6 +178,8 @@ public abstract class RoundRelativeDurationNode extends JavaScriptBaseNode {
         return new DurationNudgeResultRecord(resultDuration, nudgedEpochNs, didExpandDays);
     }
 
+    // This switch selects calendar units, not interpreter opcodes.
+    @SuppressWarnings("TruffleBytecodeSwitch")
     private NormalizedDurationRecord bubbleRelativeDuration(int sign, NormalizedDurationRecord duration0, BigInt nudgedEpochNs, ISODateTimeRecord dateTime, TruffleString calendar,
                     TruffleString timeZone, Unit largestUnit, Unit smallestUnit,
                     TemporalAddDateTimeNode addDateTimeNode, InlinedBranchProfile errorBranch) {

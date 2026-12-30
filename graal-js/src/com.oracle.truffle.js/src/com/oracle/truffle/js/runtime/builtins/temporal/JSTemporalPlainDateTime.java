@@ -40,6 +40,8 @@
  */
 package com.oracle.truffle.js.runtime.builtins.temporal;
 
+import org.jspecify.annotations.Nullable;
+
 import com.oracle.truffle.api.CompilerDirectives.TruffleBoundary;
 import com.oracle.truffle.api.HostCompilerDirectives.InliningCutoff;
 import com.oracle.truffle.api.nodes.Node;
@@ -88,7 +90,7 @@ public final class JSTemporalPlainDateTime extends JSNonProxy implements JSConst
 
     public static JSTemporalPlainDateTimeObject create(JSContext context, JSRealm realm,
                     int y, int m, int d, int hour, int minute, int second, int millisecond, int microsecond, int nanosecond, TruffleString calendar,
-                    Node node, InlinedBranchProfile errorBranch) {
+                    @Nullable Node node, InlinedBranchProfile errorBranch) {
         return create(context, realm, INSTANCE.getIntrinsicDefaultProto(realm),
                         y, m, d, hour, minute, second, millisecond, microsecond, nanosecond, calendar,
                         node, errorBranch);
@@ -96,7 +98,7 @@ public final class JSTemporalPlainDateTime extends JSNonProxy implements JSConst
 
     public static JSTemporalPlainDateTimeObject create(JSContext context, JSRealm realm, JSDynamicObject proto,
                     int y, int m, int d, int hour, int minute, int second, int millisecond, int microsecond, int nanosecond, TruffleString calendar,
-                    Node node, InlinedBranchProfile errorBranch) {
+                    @Nullable Node node, InlinedBranchProfile errorBranch) {
         if (!TemporalUtil.isoDateTimeWithinLimits(y, m, d, hour, minute, second, millisecond, microsecond, nanosecond)) {
             errorBranch.enter(node);
             throw TemporalErrors.createRangeErrorDateTimeOutsideRange();
@@ -129,7 +131,7 @@ public final class JSTemporalPlainDateTime extends JSNonProxy implements JSConst
     }
 
     @Override
-    public Shape makeInitialShape(JSContext context, JSDynamicObject prototype) {
+    public Shape makeInitialShape(JSContext context, @Nullable JSDynamicObject prototype) {
         return JSObjectUtil.getProtoChildShape(prototype, JSTemporalPlainDateTime.INSTANCE, context);
     }
 

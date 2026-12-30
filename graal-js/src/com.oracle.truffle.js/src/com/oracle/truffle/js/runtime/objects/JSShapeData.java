@@ -44,6 +44,8 @@ import java.util.ArrayList;
 import java.util.List;
 import java.util.Map;
 
+import org.jspecify.annotations.Nullable;
+
 import com.oracle.truffle.api.CompilerAsserts;
 import com.oracle.truffle.api.CompilerDirectives.TruffleBoundary;
 import com.oracle.truffle.api.object.Property;
@@ -69,9 +71,9 @@ public final class JSShapeData {
     /** The position in the property array where strings end and symbols start. */
     private int symbolsStartPos = UNKNOWN;
     /** All properties, sorted using {@link JSRuntime#comparePropertyKeys}. */
-    private Property[] propertyArray;
+    private Property @Nullable [] propertyArray;
     /** Only enumerable properties with string keys (no symbols). */
-    private TruffleString[] enumerablePropertyNames;
+    private TruffleString @Nullable [] enumerablePropertyNames;
 
     private JSShapeData() {
     }

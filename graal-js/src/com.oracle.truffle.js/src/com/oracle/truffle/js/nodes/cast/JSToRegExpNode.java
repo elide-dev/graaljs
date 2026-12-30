@@ -40,6 +40,8 @@
  */
 package com.oracle.truffle.js.nodes.cast;
 
+import org.jspecify.annotations.Nullable;
+
 import com.oracle.truffle.api.CompilerDirectives;
 import com.oracle.truffle.api.dsl.Cached;
 import com.oracle.truffle.api.dsl.Specialization;
@@ -55,7 +57,7 @@ import com.oracle.truffle.js.runtime.builtins.JSRegExpObject;
  */
 public abstract class JSToRegExpNode extends JavaScriptBaseNode {
     protected final JSContext context;
-    @Child private CreateRegExpNode createRegExpNode;
+    @Child private @Nullable CreateRegExpNode createRegExpNode;
 
     protected JSToRegExpNode(JSContext context) {
         this.context = context;

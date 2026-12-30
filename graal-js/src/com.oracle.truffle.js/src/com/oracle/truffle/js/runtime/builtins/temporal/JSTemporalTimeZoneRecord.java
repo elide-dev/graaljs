@@ -40,20 +40,22 @@
  */
 package com.oracle.truffle.js.runtime.builtins.temporal;
 
+import org.jspecify.annotations.Nullable;
+
 import com.oracle.truffle.api.strings.TruffleString;
 
 public final class JSTemporalTimeZoneRecord {
     private final boolean z;
-    private final TruffleString offsetString;
-    private final TruffleString name;
+    private final @Nullable TruffleString offsetString;
+    private final @Nullable TruffleString name;
 
-    private JSTemporalTimeZoneRecord(boolean z, TruffleString offsetString, TruffleString name) {
+    private JSTemporalTimeZoneRecord(boolean z, @Nullable TruffleString offsetString, @Nullable TruffleString name) {
         this.z = z;
         this.offsetString = offsetString;
         this.name = name;
     }
 
-    public static JSTemporalTimeZoneRecord create(boolean z, TruffleString offsetString, TruffleString name) {
+    public static JSTemporalTimeZoneRecord create(boolean z, @Nullable TruffleString offsetString, @Nullable TruffleString name) {
         return new JSTemporalTimeZoneRecord(z, offsetString, name);
     }
 
@@ -61,11 +63,11 @@ public final class JSTemporalTimeZoneRecord {
         return z;
     }
 
-    public TruffleString getOffsetString() {
+    public @Nullable TruffleString getOffsetString() {
         return offsetString;
     }
 
-    public TruffleString getName() {
+    public @Nullable TruffleString getName() {
         return name;
     }
 

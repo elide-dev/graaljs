@@ -40,10 +40,12 @@
  */
 package com.oracle.truffle.js.nodes.access;
 
+import com.oracle.truffle.api.dsl.Bind;
 import com.oracle.truffle.api.dsl.Cached;
 import com.oracle.truffle.api.dsl.ImportStatic;
 import com.oracle.truffle.api.dsl.NeverDefault;
 import com.oracle.truffle.api.dsl.Specialization;
+import com.oracle.truffle.api.nodes.Node;
 import com.oracle.truffle.api.profiles.InlinedBranchProfile;
 import com.oracle.truffle.js.nodes.JavaScriptBaseNode;
 import com.oracle.truffle.js.nodes.cast.JSNumberToDoubleNode;
@@ -84,35 +86,36 @@ public abstract class GetSetRecordNode extends JavaScriptBaseNode {
                     @Cached JSToIntegerOrInfinityNode toIntegerOrInfinityNode,
                     @Cached JSNumberToDoubleNode numberToDoubleValueNode,
                     @Cached IsCallableNode isCallableNode,
-                    @Cached InlinedBranchProfile errorBranch) {
+                    @Cached InlinedBranchProfile errorBranch,
+                    @Bind Node profileTarget) {
 
         if (!isObjectNode.executeBoolean(obj)) {
-            errorBranch.enter(this);
+            errorBranch.enter(profileTarget);
             throw Errors.createTypeErrorNotAnObject(obj, this);
         }
 
         Object rawSize = getSizeNode.getValue(obj);
         Object numSize = toNumberNode.execute(rawSize);
         if (JSRuntime.isNaN(numSize)) {
-            errorBranch.enter(this);
+            errorBranch.enter(profileTarget);
             throw Errors.createTypeError("The .size property is NaN", this);
         }
         Object intSize = toIntegerOrInfinityNode.execute(numSize);
         double doubleSize = numberToDoubleValueNode.execute(this, intSize);
         if (doubleSize < 0) {
-            errorBranch.enter(this);
+            errorBranch.enter(profileTarget);
             throw Errors.createRangeErrorFormat("'%s' is an invalid size", this, JSRuntime.safeToString(intSize));
         }
 
         Object has = getHasNode.getValue(obj);
         if (!isCallableNode.executeBoolean(has)) {
-            errorBranch.enter(this);
+            errorBranch.enter(profileTarget);
             throw Errors.createTypeErrorCallableExpected();
         }
 
         Object keys = getKeysNode.getValue(obj);
         if (!isCallableNode.executeBoolean(keys)) {
-            errorBranch.enter(this);
+            errorBranch.enter(profileTarget);
             throw Errors.createTypeErrorCallableExpected();
         }
 

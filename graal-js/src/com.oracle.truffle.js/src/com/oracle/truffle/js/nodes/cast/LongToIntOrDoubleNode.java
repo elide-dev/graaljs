@@ -40,6 +40,8 @@
  */
 package com.oracle.truffle.js.nodes.cast;
 
+import org.jspecify.annotations.Nullable;
+
 import com.oracle.truffle.api.CompilerDirectives;
 import com.oracle.truffle.api.dsl.Cached;
 import com.oracle.truffle.api.dsl.GenerateInline;
@@ -58,13 +60,13 @@ import com.oracle.truffle.js.runtime.JSRuntime;
 @GenerateUncached
 public abstract class LongToIntOrDoubleNode extends JavaScriptBaseNode {
 
-    public abstract Number execute(Node node, long longValue);
+    public abstract Number execute(@Nullable Node node, long longValue);
 
     /**
      * To be used with non-negative integers that are known to be in the safe integer range, like
      * those that come from ToIndex or ToLength.
      */
-    public final Number fromIndex(Node node, long index) {
+    public final Number fromIndex(@Nullable Node node, long index) {
         assert JSRuntime.isIntegerIndex(index) : index;
         return execute(node, index);
     }

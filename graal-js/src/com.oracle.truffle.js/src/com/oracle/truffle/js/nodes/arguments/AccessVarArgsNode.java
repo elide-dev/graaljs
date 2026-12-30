@@ -42,6 +42,7 @@ package com.oracle.truffle.js.nodes.arguments;
 
 import java.util.Set;
 
+import com.oracle.truffle.api.CompilerAsserts;
 import com.oracle.truffle.api.CompilerDirectives;
 import com.oracle.truffle.api.CompilerDirectives.CompilationFinal;
 import com.oracle.truffle.api.frame.VirtualFrame;
@@ -106,6 +107,7 @@ public class AccessVarArgsNode extends AccessIndexedArgumentNode {
     private Object[] getArgumentsArray(Object[] arguments, int constantUserArgumentCount) {
         int length = constantUserArgumentCount - index;
         Object[] varArgs = new Object[length];
+        CompilerAsserts.partialEvaluationConstant(length);
         for (int i = 0; i < length; i++) {
             varArgs[i] = JSArguments.getUserArgument(arguments, i + index);
         }

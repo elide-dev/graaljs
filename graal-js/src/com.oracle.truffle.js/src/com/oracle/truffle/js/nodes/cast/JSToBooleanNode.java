@@ -40,6 +40,8 @@
  */
 package com.oracle.truffle.js.nodes.cast;
 
+import org.jspecify.annotations.Nullable;
+
 import com.oracle.truffle.api.HostCompilerDirectives.InliningCutoff;
 import com.oracle.truffle.api.bytecode.OperationProxy;
 import com.oracle.truffle.api.dsl.Bind;
@@ -77,13 +79,15 @@ public abstract class JSToBooleanNode extends JavaScriptBaseNode {
         return executeBoolean(null, value);
     }
 
-    public abstract boolean executeBoolean(Node node, Object value);
+    public abstract boolean executeBoolean(@Nullable Node node, Object value);
 
     @NeverDefault
     public static JSToBooleanNode create() {
         return JSToBooleanNodeGen.create();
     }
 
+    // Factory for explicit uncached use by callers without an AST.
+    @SuppressWarnings("TruffleUncachedOnFastPath")
     @NeverDefault
     public static JSToBooleanNode getUncached() {
         return JSToBooleanNodeGen.getUncached();

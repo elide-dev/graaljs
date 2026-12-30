@@ -47,6 +47,8 @@ import java.util.Iterator;
 import java.util.List;
 import java.util.stream.Stream;
 
+import org.jspecify.annotations.Nullable;
+
 import com.oracle.truffle.api.CompilerAsserts;
 import com.oracle.truffle.api.CompilerDirectives.TruffleBoundary;
 import com.oracle.truffle.api.Truffle;
@@ -170,23 +172,23 @@ public abstract class ScriptArray {
             return new CreateWritableProfileAccess(inlineTarget.getState(0, REQUIRED_BITS));
         }
 
-        protected CreateWritableProfileAccess(InlineSupport.StateField stateField) {
+        protected CreateWritableProfileAccess(InlineSupport.@Nullable StateField stateField) {
             super(stateField);
         }
 
-        public boolean newArrayLengthZero(Node node, boolean condition) {
+        public boolean newArrayLengthZero(@Nullable Node node, boolean condition) {
             return profile(node, condition, newArrayLengthZero);
         }
 
-        public final boolean newArrayLengthBelowLimit(Node node, boolean condition) {
+        public final boolean newArrayLengthBelowLimit(@Nullable Node node, boolean condition) {
             return profile(node, condition, newArrayLengthBelowLimit);
         }
 
-        public final boolean indexZero(Node node, boolean condition) {
+        public final boolean indexZero(@Nullable Node node, boolean condition) {
             return profile(node, condition, indexZero);
         }
 
-        public final boolean indexLessThanLength(Node node, boolean condition) {
+        public final boolean indexLessThanLength(@Nullable Node node, boolean condition) {
             return profile(node, condition, indexLessThanLength);
         }
     }
@@ -233,50 +235,50 @@ public abstract class ScriptArray {
             return new SetLengthProfileAccess(inlineTarget.getState(0, TOTAL_REQUIRED_BITS));
         }
 
-        protected SetLengthProfileAccess(InlineSupport.StateField stateField) {
+        protected SetLengthProfileAccess(InlineSupport.@Nullable StateField stateField) {
             super(stateField);
         }
 
-        public final boolean lengthZero(Node node, boolean condition) {
+        public final boolean lengthZero(@Nullable Node node, boolean condition) {
             return profile(node, condition, lengthZero);
         }
 
-        public final boolean lengthLess(Node node, boolean condition) {
+        public final boolean lengthLess(@Nullable Node node, boolean condition) {
             return profile(node, condition, lengthLess);
         }
 
-        public final boolean emptyUsedRange(Node node, boolean condition) {
+        public final boolean emptyUsedRange(@Nullable Node node, boolean condition) {
             return profile(node, condition, emptyUsedRange);
         }
 
-        public final boolean zeroBasedSetUsedLength(Node node, boolean condition) {
+        public final boolean zeroBasedSetUsedLength(@Nullable Node node, boolean condition) {
             return profile(node, condition, zeroBasedSetUsedLength);
         }
 
-        public final boolean zeroBasedClearUnusedArea(Node node, boolean condition) {
+        public final boolean zeroBasedClearUnusedArea(@Nullable Node node, boolean condition) {
             return profile(node, condition, zeroBasedClearUnusedArea);
         }
 
-        public final boolean contiguousZeroUsed(Node node, boolean condition) {
+        public final boolean contiguousZeroUsed(@Nullable Node node, boolean condition) {
             return profile(node, condition, contiguousZeroUsed);
         }
 
-        public final boolean contiguousNegativeUsed(Node node, boolean condition) {
+        public final boolean contiguousNegativeUsed(@Nullable Node node, boolean condition) {
             return profile(node, condition, contiguousNegativeUsed);
         }
 
-        public final boolean contiguousShrinkUsed(Node node, boolean condition) {
+        public final boolean contiguousShrinkUsed(@Nullable Node node, boolean condition) {
             return profile(node, condition, contiguousShrinkUsed);
         }
 
-        public final boolean clearUnusedArea(Node node, boolean condition) {
+        public final boolean clearUnusedArea(@Nullable Node node, boolean condition) {
             return profile(node, condition, clearUnusedArea);
         }
     }
 
-    public abstract ScriptArray setLengthImpl(JSDynamicObject object, long len, Node node, SetLengthProfileAccess profile);
+    public abstract ScriptArray setLengthImpl(JSDynamicObject object, long len, @Nullable Node node, SetLengthProfileAccess profile);
 
-    public final ScriptArray setLength(JSDynamicObject object, long len, boolean strict, Node node, SetLengthProfileAccess profile) {
+    public final ScriptArray setLength(JSDynamicObject object, long len, boolean strict, @Nullable Node node, SetLengthProfileAccess profile) {
         if (isLengthNotWritable()) {
             if (strict) {
                 throw Errors.createTypeErrorLengthNotWritable();
@@ -397,7 +399,7 @@ public abstract class ScriptArray {
     }
 
     @TruffleBoundary
-    protected static final void traceArrayTransition(ScriptArray oldArray, ScriptArray newArray, long index, Object value) {
+    protected static final void traceArrayTransition(ScriptArray oldArray, ScriptArray newArray, long index, @Nullable Object value) {
         String access = oldArray.getClass().getSimpleName() + " -> " + newArray.getClass().getSimpleName();
 
         List<FrameInstance> stackTrace = new ArrayList<>();
@@ -416,12 +418,12 @@ public abstract class ScriptArray {
             return new StackTraceElement(declaringClass, methodName != null ? methodName : "<unknown>", fileName, startLine);
         }).limit(stackTraceLimit).toArray(StackTraceElement[]::new);
 
-        System.out.printf("[js]      array transition %-48s |index %5s |value %-20s |caller %5s\n", access, index, value, array[0]);
+        JavaScriptLanguage.getCurrentJSRealm().getOutputWriter().printf("[js]      array transition %-48s |index %5s |value %-20s |caller %5s\n", access, index, value, array.length == 0 ? "<unknown>" : array[0]);
     }
 
     @TruffleBoundary
     protected static final void traceWrite(String access, long index, Object value) {
-        System.out.printf("[js]      array set        %-48s |index %5s |value %-20s\n", access, index, value);
+        JavaScriptLanguage.getCurrentJSRealm().getOutputWriter().printf("[js]      array set        %-48s |index %5s |value %-20s\n", access, index, value);
     }
 
     /**

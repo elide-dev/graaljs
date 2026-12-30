@@ -42,6 +42,8 @@ package com.oracle.truffle.js.runtime.builtins;
 
 import java.nio.ByteBuffer;
 
+import org.jspecify.annotations.Nullable;
+
 import com.oracle.truffle.api.CompilerDirectives.TruffleBoundary;
 import com.oracle.truffle.api.object.Shape;
 import com.oracle.truffle.api.strings.TruffleString;
@@ -184,7 +186,7 @@ public final class JSArrayBuffer extends JSAbstractBuffer implements JSConstruct
     }
 
     @Override
-    public Shape makeInitialShape(JSContext context, JSDynamicObject prototype) {
+    public Shape makeInitialShape(JSContext context, @Nullable JSDynamicObject prototype) {
         if (this == INTEROP_INSTANCE) {
             return JSObjectUtil.getProtoChildShape(prototype, INTEROP_INSTANCE, context);
         } else if (this == HEAP_INSTANCE) {
@@ -227,13 +229,13 @@ public final class JSArrayBuffer extends JSAbstractBuffer implements JSConstruct
      * getContext().getTypedArrayNotDetachedAssumption() for better performance.
      */
     public static boolean isDetachedBuffer(JSArrayBufferObject arrayBuffer) {
-        if (isJSHeapArrayBuffer(arrayBuffer)) {
-            return getByteArray(arrayBuffer) == null;
-        } else if (isJSDirectOrSharedArrayBuffer(arrayBuffer)) {
-            return getDirectByteBuffer(arrayBuffer) == null;
+        if (arrayBuffer instanceof JSArrayBufferObject.Heap heap) {
+            return heap.getByteArray() == null;
+        } else if (arrayBuffer instanceof JSArrayBufferObject.DirectBase direct) {
+            return direct.getByteBuffer() == null;
         } else {
             assert isJSInteropArrayBuffer(arrayBuffer);
-            return getInteropBuffer(arrayBuffer) == null;
+            return ((JSArrayBufferObject.Interop) arrayBuffer).getInteropBuffer() == null;
         }
     }
 

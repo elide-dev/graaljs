@@ -43,8 +43,12 @@ package com.oracle.truffle.js.builtins;
 import java.util.EnumSet;
 import java.util.function.Function;
 
+import org.jspecify.annotations.Nullable;
+
 import com.oracle.truffle.api.CompilerDirectives;
 import com.oracle.truffle.api.CompilerDirectives.TruffleBoundary;
+import com.oracle.truffle.api.TruffleSafepoint;
+import com.oracle.truffle.api.dsl.Bind;
 import com.oracle.truffle.api.dsl.Cached;
 import com.oracle.truffle.api.dsl.Fallback;
 import com.oracle.truffle.api.dsl.GenerateCached;
@@ -52,9 +56,10 @@ import com.oracle.truffle.api.dsl.ImportStatic;
 import com.oracle.truffle.api.dsl.Specialization;
 import com.oracle.truffle.api.exception.AbstractTruffleException;
 import com.oracle.truffle.api.frame.VirtualFrame;
+import com.oracle.truffle.api.nodes.Node;
 import com.oracle.truffle.api.nodes.RootNode;
-import com.oracle.truffle.api.profiles.ConditionProfile;
 import com.oracle.truffle.api.profiles.InlinedBranchProfile;
+import com.oracle.truffle.api.profiles.InlinedConditionProfile;
 import com.oracle.truffle.api.strings.TruffleString;
 import com.oracle.truffle.api.strings.TruffleStringBuilder;
 import com.oracle.truffle.api.strings.TruffleStringBuilderUTF16;
@@ -70,7 +75,6 @@ import com.oracle.truffle.js.nodes.access.IteratorGetNextValueNode;
 import com.oracle.truffle.js.nodes.access.IteratorNextNode;
 import com.oracle.truffle.js.nodes.access.IteratorStepNode;
 import com.oracle.truffle.js.nodes.access.IteratorValueNode;
-import com.oracle.truffle.js.nodes.access.JSConstantNode;
 import com.oracle.truffle.js.nodes.access.PropertyGetNode;
 import com.oracle.truffle.js.nodes.access.SetterThatIgnoresPrototypePropertiesNode;
 import com.oracle.truffle.js.nodes.binary.JSIdenticalNode;
@@ -194,7 +198,7 @@ public final class IteratorPrototypeBuiltins extends JSBuiltinsContainer.SwitchE
     }
 
     @Override
-    protected Object createNode(JSContext context, JSBuiltin builtin, boolean construct, boolean newTarget, IteratorPrototype builtinEnum) {
+    protected @Nullable Object createNode(JSContext context, JSBuiltin builtin, boolean construct, boolean newTarget, IteratorPrototype builtinEnum) {
         switch (builtinEnum) {
             case toArray:
                 return IteratorPrototypeBuiltinsFactory.IteratorToArrayNodeGen.create(context, builtin, args().withThis().varArgs().createArgumentNodes(context));
@@ -321,10 +325,15 @@ public final class IteratorPrototypeBuiltins extends JSBuiltinsContainer.SwitchE
     }
 
     public static class IteratorArgs {
-        public final IteratorRecord iterated;
+        public final @Nullable IteratorRecord iterated;
 
-        public IteratorArgs(IteratorRecord iterated) {
+        public IteratorArgs(@Nullable IteratorRecord iterated) {
             this.iterated = iterated;
+        }
+
+        final IteratorRecord requireIterator() {
+            assert iterated != null;
+            return iterated;
         }
     }
 
@@ -352,7 +361,7 @@ public final class IteratorPrototypeBuiltins extends JSBuiltinsContainer.SwitchE
     protected abstract static class IteratorMethodWithCallableNode extends IteratorMethodNode {
 
         @Child private IsCallableNode isCallableNode;
-        @Child private IteratorCloseNode iteratorCloseNode;
+        @Child private @Nullable IteratorCloseNode iteratorCloseNode;
 
         protected IteratorMethodWithCallableNode(JSContext context, JSBuiltin builtin) {
             super(context, builtin);
@@ -553,7 +562,7 @@ public final class IteratorPrototypeBuiltins extends JSBuiltinsContainer.SwitchE
             @Specialization
             protected Object next(JSIteratorHelperObject thisObj) {
                 IteratorMapArgs args = getArgs(thisObj);
-                Object next = iteratorStep(args.iterated);
+                Object next = iteratorStep(args.requireIterator());
                 if (next == Boolean.FALSE) {
                     return createResultDone(thisObj);
                 }
@@ -563,7 +572,7 @@ public final class IteratorPrototypeBuiltins extends JSBuiltinsContainer.SwitchE
                 try {
                     mapped = callNode.executeCall(JSArguments.create(Undefined.instance, args.mapper, value, indexToJS(args.counter)));
                 } catch (AbstractTruffleException e) {
-                    iteratorCloseNode.executeAbrupt(args.iterated);
+                    iteratorCloseNode.executeAbrupt(args.requireIterator());
                     throw e;
                 }
                 args.counter++;
@@ -629,7 +638,8 @@ public final class IteratorPrototypeBuiltins extends JSBuiltinsContainer.SwitchE
             protected Object next(JSIteratorHelperObject thisObj) {
                 IteratorFilterArgs args = getArgs(thisObj);
                 while (true) {
-                    Object next = iteratorStep(args.iterated);
+                    TruffleSafepoint.poll(this);
+                    Object next = iteratorStep(args.requireIterator());
                     if (next == Boolean.FALSE) {
                         return createResultDone(thisObj);
                     }
@@ -640,7 +650,7 @@ public final class IteratorPrototypeBuiltins extends JSBuiltinsContainer.SwitchE
                     try {
                         selected = callNode.executeCall(JSArguments.create(Undefined.instance, args.filterer, value, indexToJS(args.counter)));
                     } catch (AbstractTruffleException e) {
-                        iteratorCloseNode.executeAbrupt(args.iterated);
+                        iteratorCloseNode.executeAbrupt(args.requireIterator());
                         throw e;
                     }
                     args.counter++;
@@ -686,9 +696,10 @@ public final class IteratorPrototypeBuiltins extends JSBuiltinsContainer.SwitchE
         @Specialization
         public JSDynamicObject take(Object thisObj, Object limit,
                         @Cached IsObjectNode isObjectNode,
-                        @Cached InlinedBranchProfile errorBranch) {
+                        @Cached InlinedBranchProfile errorBranch,
+                        @Bind Node profileTarget) {
             if (!isObjectNode.executeBoolean(thisObj)) {
-                errorBranch.enter(this);
+                errorBranch.enter(profileTarget);
                 throw Errors.createTypeErrorNotAnObject(thisObj, this);
             }
 
@@ -697,17 +708,17 @@ public final class IteratorPrototypeBuiltins extends JSBuiltinsContainer.SwitchE
                 Number numLimit = toNumberNode.executeNumber(limit);
                 if (numLimit instanceof Double numberLimit) {
                     if (Double.isNaN(numberLimit)) {
-                        errorBranch.enter(this);
+                        errorBranch.enter(profileTarget);
                         throw Errors.createRangeError("NaN is not allowed", this);
                     } else if (Double.isFinite(numberLimit) && numberLimit > JSRuntime.MAX_SAFE_INTEGER) {
-                        errorBranch.enter(this);
+                        errorBranch.enter(profileTarget);
                         throw Errors.createRangeError("limit exceeds the maximum safe integer", this);
                     }
                 }
 
                 integerLimit = JSRuntime.longValue(toIntegerOrInfinityNode.executeNumber(numLimit));
                 if (integerLimit < 0) {
-                    errorBranch.enter(this);
+                    errorBranch.enter(profileTarget);
                     throw Errors.createRangeErrorIndexNegative(this);
                 }
             } catch (AbstractTruffleException e) {
@@ -723,7 +734,6 @@ public final class IteratorPrototypeBuiltins extends JSBuiltinsContainer.SwitchE
         protected abstract static class IteratorTakeNextNode extends IteratorFromGeneratorNode.IteratorFromGeneratorImplNode<IteratorTakeArgs> {
             @Child private IteratorCloseNode iteratorCloseNode;
 
-            private final ConditionProfile finiteProfile = ConditionProfile.create();
 
             protected IteratorTakeNextNode(JSContext context) {
                 super(context);
@@ -732,18 +742,18 @@ public final class IteratorPrototypeBuiltins extends JSBuiltinsContainer.SwitchE
             }
 
             @Specialization
-            protected Object next(JSIteratorHelperObject thisObj) {
+            protected Object next(JSIteratorHelperObject thisObj, @Cached InlinedConditionProfile finiteProfile, @Bind Node node) {
                 IteratorTakeArgs args = getArgs(thisObj);
                 long remaining = args.remaining;
 
                 if (remaining == 0) {
-                    iteratorCloseNode.executeVoid(args.iterated);
+                    iteratorCloseNode.executeVoid(args.requireIterator());
                     return createResultDone(thisObj);
-                } else if (finiteProfile.profile(remaining != Long.MAX_VALUE)) {
+                } else if (finiteProfile.profile(node, remaining != Long.MAX_VALUE)) {
                     args.remaining = remaining - 1;
                 }
 
-                return getNextValue(thisObj, args.iterated);
+                return getNextValue(thisObj, args.requireIterator());
             }
 
             @Override
@@ -782,9 +792,10 @@ public final class IteratorPrototypeBuiltins extends JSBuiltinsContainer.SwitchE
         @Specialization
         public JSDynamicObject drop(Object thisObj, Object limit,
                         @Cached IsObjectNode isObjectNode,
-                        @Cached InlinedBranchProfile errorBranch) {
+                        @Cached InlinedBranchProfile errorBranch,
+                        @Bind Node profileTarget) {
             if (!isObjectNode.executeBoolean(thisObj)) {
-                errorBranch.enter(this);
+                errorBranch.enter(profileTarget);
                 throw Errors.createTypeErrorNotAnObject(thisObj, this);
             }
 
@@ -793,17 +804,17 @@ public final class IteratorPrototypeBuiltins extends JSBuiltinsContainer.SwitchE
                 Number numLimit = toNumberNode.executeNumber(limit);
                 if (numLimit instanceof Double numberLimit) {
                     if (Double.isNaN(numberLimit)) {
-                        errorBranch.enter(this);
+                        errorBranch.enter(profileTarget);
                         throw Errors.createRangeError("NaN is not allowed", this);
                     } else if (Double.isFinite(numberLimit) && numberLimit > JSRuntime.MAX_SAFE_INTEGER) {
-                        errorBranch.enter(this);
+                        errorBranch.enter(profileTarget);
                         throw Errors.createRangeError("limit exceeds the maximum safe integer", this);
                     }
                 }
 
                 integerLimit = JSRuntime.longValue(toIntegerOrInfinityNode.executeNumber(numLimit));
                 if (integerLimit < 0) {
-                    errorBranch.enter(this);
+                    errorBranch.enter(profileTarget);
                     throw Errors.createRangeErrorIndexNegative(this);
                 }
             } catch (AbstractTruffleException e) {
@@ -818,27 +829,26 @@ public final class IteratorPrototypeBuiltins extends JSBuiltinsContainer.SwitchE
 
         protected abstract static class IteratorDropNextNode extends IteratorFromGeneratorNode.IteratorFromGeneratorImplNode<IteratorDropArgs> {
 
-            private final ConditionProfile finiteProfile = ConditionProfile.create();
 
             protected IteratorDropNextNode(JSContext context) {
                 super(context);
             }
 
             @Specialization
-            protected Object next(JSIteratorHelperObject thisObj) {
+            protected Object next(JSIteratorHelperObject thisObj, @Cached InlinedConditionProfile finiteProfile, @Bind Node node) {
                 IteratorDropArgs args = getArgs(thisObj);
                 long remaining = args.remaining;
                 while (remaining > 0) {
-                    if (finiteProfile.profile(remaining != Long.MAX_VALUE)) {
+                    if (finiteProfile.profile(node, remaining != Long.MAX_VALUE)) {
                         args.remaining = remaining -= 1;
                     }
-                    Object next = iteratorStep(args.iterated);
+                    Object next = iteratorStep(args.requireIterator());
                     if (next == Boolean.FALSE) {
                         return createResultDone(thisObj);
                     }
                 }
 
-                return getNextValue(thisObj, args.iterated);
+                return getNextValue(thisObj, args.requireIterator());
             }
 
             @Override
@@ -862,7 +872,7 @@ public final class IteratorPrototypeBuiltins extends JSBuiltinsContainer.SwitchE
         protected static class IteratorFlatMapArgs extends IteratorWithCounterArgs {
             public final Object mapper;
             public boolean innerAlive;
-            public IteratorRecord innerIterator;
+            public @Nullable IteratorRecord innerIterator;
 
             public IteratorFlatMapArgs(IteratorRecord target, Object mapper) {
                 super(target);
@@ -901,7 +911,7 @@ public final class IteratorPrototypeBuiltins extends JSBuiltinsContainer.SwitchE
                 this.callNode = JSFunctionCallNode.createCall();
                 this.getIteratorFlattenableNode = GetIteratorFlattenableNode.create(true, false, context);
 
-                this.getNextValueNode = IteratorGetNextValueNode.create(context, null, JSConstantNode.create(null), true);
+                this.getNextValueNode = IteratorGetNextValueNode.create(context, null, null, true);
             }
 
             @Specialization
@@ -909,12 +919,14 @@ public final class IteratorPrototypeBuiltins extends JSBuiltinsContainer.SwitchE
                 IteratorFlatMapArgs args = getArgs(thisObj);
                 boolean innerAlive = args.innerAlive;
                 while (true) {
+                    TruffleSafepoint.poll(this);
                     if (innerAlive) {
                         Object innerValue;
                         try {
+                            assert args.innerIterator != null;
                             innerValue = getNextValueNode.execute(frame, args.innerIterator);
                         } catch (AbstractTruffleException e) {
-                            iteratorCloseNode.executeAbrupt(args.iterated);
+                            iteratorCloseNode.executeAbrupt(args.requireIterator());
                             throw e;
                         }
                         if (innerValue == null) {
@@ -925,7 +937,7 @@ public final class IteratorPrototypeBuiltins extends JSBuiltinsContainer.SwitchE
                         }
                         return createResultContinue(thisObj, innerValue);
                     } else {
-                        Object value = getNextValueNode.execute(frame, args.iterated);
+                        Object value = getNextValueNode.execute(frame, args.requireIterator());
                         if (value == null) {
                             return createResultDone(thisObj);
                         }
@@ -934,7 +946,7 @@ public final class IteratorPrototypeBuiltins extends JSBuiltinsContainer.SwitchE
                             Object mapped = callNode.executeCall(JSArguments.create(Undefined.instance, args.mapper, value, indexToJS(args.counter)));
                             args.innerIterator = getIteratorFlattenableNode.execute(mapped);
                         } catch (AbstractTruffleException e) {
-                            iteratorCloseNode.executeAbrupt(args.iterated);
+                            iteratorCloseNode.executeAbrupt(args.requireIterator());
                             throw e;
                         }
                         args.counter++;
@@ -958,7 +970,7 @@ public final class IteratorPrototypeBuiltins extends JSBuiltinsContainer.SwitchE
 
     protected abstract static class IteratorConsumerWithCallableNode extends IteratorMethodWithCallableNode {
         @Child private JSFunctionCallNode callNode;
-        @Child private IteratorCloseNode iteratorCloseNode;
+        @Child private @Nullable IteratorCloseNode iteratorCloseNode;
         @Child private IteratorNextNode iteratorNextNode;
         @Child private PropertyGetNode getDoneNode;
         @Child private IsJSObjectNode isObjectNode;
@@ -1005,13 +1017,15 @@ public final class IteratorPrototypeBuiltins extends JSBuiltinsContainer.SwitchE
 
         @Specialization(guards = "isCallable(fn)")
         protected Object compatible(Object thisObj, Object fn,
-                        @Cached InlinedBranchProfile errorBranch) {
+                        @Cached InlinedBranchProfile errorBranch,
+                        @Bind Node profileTarget) {
             IteratorRecord iterated = getIteratorDirect(thisObj);
             long counter = 0;
             while (true) {
+                TruffleSafepoint.poll(this);
                 Object next = iteratorNextNode.execute(iterated);
                 if (!isObjectNode.executeBoolean(next)) {
-                    errorBranch.enter(this);
+                    errorBranch.enter(profileTarget);
                     throw Errors.createTypeErrorIterResultNotAnObject(next, this);
                 }
                 if (toBooleanNode.executeBoolean(getDoneNode.getValue(next))) {
@@ -1152,7 +1166,7 @@ public final class IteratorPrototypeBuiltins extends JSBuiltinsContainer.SwitchE
         @Child private IteratorStepNode iteratorStepNode;
         @Child private IteratorValueNode iteratorValueNode;
         @Child private JSFunctionCallNode callNode;
-        @Child private IteratorCloseNode iteratorCloseNode;
+        @Child private @Nullable IteratorCloseNode iteratorCloseNode;
 
         protected IteratorReduceNode(JSContext context, JSBuiltin builtin) {
             super(context, builtin);
@@ -1164,7 +1178,8 @@ public final class IteratorPrototypeBuiltins extends JSBuiltinsContainer.SwitchE
 
         @Specialization(guards = "isCallable(reducer)")
         protected Object reduce(Object thisObj, Object reducer, Object[] args,
-                        @Cached(inline = true) LongToIntOrDoubleNode counterToJSNumber) {
+                        @Cached(inline = true) LongToIntOrDoubleNode counterToJSNumber,
+                        @Bind Node profileTarget) {
             IteratorRecord iterated = getIteratorDirect(thisObj);
 
             Object accumulator;
@@ -1183,13 +1198,14 @@ public final class IteratorPrototypeBuiltins extends JSBuiltinsContainer.SwitchE
             }
 
             while (true) {
+                TruffleSafepoint.poll(this);
                 Object next = iteratorStepNode.execute(iterated);
                 if (next == Boolean.FALSE) {
                     return accumulator;
                 }
                 Object value = iteratorValueNode.execute(next);
                 try {
-                    accumulator = callNode.executeCall(JSArguments.create(Undefined.instance, reducer, accumulator, value, counterToJSNumber.execute(this, counter)));
+                    accumulator = callNode.executeCall(JSArguments.create(Undefined.instance, reducer, accumulator, value, counterToJSNumber.execute(profileTarget, counter)));
                     counter++;
                 } catch (AbstractTruffleException ex) {
                     iteratorCloseNode().executeAbrupt(iterated);
@@ -1235,15 +1251,16 @@ public final class IteratorPrototypeBuiltins extends JSBuiltinsContainer.SwitchE
         protected Object includes(Object thisObj, Object searchElement, Object skippedElements,
                         @Cached IsObjectNode isObjectNode,
                         @Cached InlinedBranchProfile skippedElementsBranch,
-                        @Cached InlinedBranchProfile errorBranch) {
+                        @Cached InlinedBranchProfile errorBranch,
+                        @Bind Node profileTarget) {
             if (!isObjectNode.executeBoolean(thisObj)) {
-                errorBranch.enter(this);
+                errorBranch.enter(profileTarget);
                 throw Errors.createTypeErrorNotAnObject(thisObj, this);
             }
 
             long toSkip = 0;
             if (skippedElements != Undefined.instance) {
-                skippedElementsBranch.enter(this);
+                skippedElementsBranch.enter(profileTarget);
                 toSkip = getElementsToSkip(thisObj, skippedElements, errorBranch);
             }
 
@@ -1252,6 +1269,7 @@ public final class IteratorPrototypeBuiltins extends JSBuiltinsContainer.SwitchE
             // comparison remains true even after overflow because every long is <= Long.MAX_VALUE.
             long skippedPlusOne = 1;
             while (true) {
+                TruffleSafepoint.poll(this);
                 Object next = iteratorStepNode.execute(iterated);
                 if (next == Boolean.FALSE) {
                     return false;
@@ -1329,9 +1347,10 @@ public final class IteratorPrototypeBuiltins extends JSBuiltinsContainer.SwitchE
         @Specialization
         protected TruffleString join(Object thisObj, Object separator,
                         @Cached IsObjectNode isObjectNode,
-                        @Cached InlinedBranchProfile errorBranch) {
+                        @Cached InlinedBranchProfile errorBranch,
+                        @Bind Node profileTarget) {
             if (!isObjectNode.executeBoolean(thisObj)) {
-                errorBranch.enter(this);
+                errorBranch.enter(profileTarget);
                 throw Errors.createTypeErrorNotAnObject(thisObj, this);
             }
 
@@ -1351,6 +1370,7 @@ public final class IteratorPrototypeBuiltins extends JSBuiltinsContainer.SwitchE
             var sb = stringBuilderProfile.newStringBuilder();
             boolean first = true;
             while (true) {
+                TruffleSafepoint.poll(this);
                 Object next = iteratorStepNode.execute(iterated);
                 if (next == Boolean.FALSE) {
                     break;
@@ -1465,7 +1485,7 @@ public final class IteratorPrototypeBuiltins extends JSBuiltinsContainer.SwitchE
             protected Object next(JSIteratorHelperObject thisObj,
                             @Cached InlinedBranchProfile growProfile) {
                 IteratorChunksArgs args = getArgs(thisObj);
-                IteratorRecord iterated = args.iterated;
+                IteratorRecord iterated = args.requireIterator();
                 if (iterated.isDone()) {
                     return createResultDone(thisObj);
                 }
@@ -1531,7 +1551,8 @@ public final class IteratorPrototypeBuiltins extends JSBuiltinsContainer.SwitchE
         @Specialization
         protected JSDynamicObject windows(Object thisObj, Object windowSize, Object undersized,
                         @Cached IsObjectNode isObjectNode,
-                        @Cached InlinedBranchProfile errorBranch) {
+                        @Cached InlinedBranchProfile errorBranch,
+                        @Bind Node profileTarget) {
             validateReceiver(thisObj, isObjectNode, errorBranch);
             long validatedSize = validateSize(thisObj, windowSize, errorBranch);
             boolean allowPartial;
@@ -1540,7 +1561,7 @@ public final class IteratorPrototypeBuiltins extends JSBuiltinsContainer.SwitchE
             } else if (isUndersizedMode(undersized, ALLOW_PARTIAL)) {
                 allowPartial = true;
             } else {
-                errorBranch.enter(this);
+                errorBranch.enter(profileTarget);
                 iteratorCloseDirectAbrupt(thisObj);
                 throw Errors.createTypeError("undersized must be either 'only-full' or 'allow-partial'", this);
             }
@@ -1562,7 +1583,7 @@ public final class IteratorPrototypeBuiltins extends JSBuiltinsContainer.SwitchE
             protected Object next(JSIteratorHelperObject thisObj,
                             @Cached InlinedBranchProfile growProfile) {
                 IteratorWindowsArgs args = getArgs(thisObj);
-                IteratorRecord iterated = args.iterated;
+                IteratorRecord iterated = args.requireIterator();
                 if (iterated.isDone()) {
                     return createResultDone(thisObj);
                 }
@@ -1635,7 +1656,7 @@ public final class IteratorPrototypeBuiltins extends JSBuiltinsContainer.SwitchE
         }
 
         @Override
-        protected Object createNode(JSContext context, JSBuiltin builtin, boolean construct, boolean newTarget, IteratorPrototypeAsync builtinEnum) {
+        protected @Nullable Object createNode(JSContext context, JSBuiltin builtin, boolean construct, boolean newTarget, IteratorPrototypeAsync builtinEnum) {
             switch (builtinEnum) {
                 case toAsync:
                     return IteratorPrototypeBuiltinsFactory.IteratorToAsyncNodeGen.create(context, builtin, args().withThis().varArgs().createArgumentNodes(context));

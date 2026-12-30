@@ -43,6 +43,9 @@ package com.oracle.truffle.js.builtins;
 import java.util.Arrays;
 import java.util.List;
 
+import org.jspecify.annotations.Nullable;
+
+import com.oracle.truffle.api.TruffleSafepoint;
 import com.oracle.truffle.api.dsl.Bind;
 import com.oracle.truffle.api.dsl.Cached;
 import com.oracle.truffle.api.dsl.ImportStatic;
@@ -135,7 +138,7 @@ public final class IteratorFunctionBuiltins extends JSBuiltinsContainer.SwitchEn
     }
 
     @Override
-    protected Object createNode(JSContext context, JSBuiltin builtin, boolean construct, boolean newTarget, IteratorFunction builtinEnum) {
+    protected @Nullable Object createNode(JSContext context, JSBuiltin builtin, boolean construct, boolean newTarget, IteratorFunction builtinEnum) {
         switch (builtinEnum) {
             case from:
                 return IteratorFunctionBuiltinsFactory.JSIteratorFromNodeGen.create(context, builtin, args().fixedArgs(1).createArgumentNodes(context));
@@ -184,7 +187,7 @@ public final class IteratorFunctionBuiltins extends JSBuiltinsContainer.SwitchEn
         private final Iterable[] iterables;
         private int iterableIndex;
         boolean innerAlive;
-        IteratorRecord innerIterator;
+        @Nullable IteratorRecord innerIterator;
 
         ConcatArgs(Iterable[] iterables) {
             super(null);
@@ -204,17 +207,18 @@ public final class IteratorFunctionBuiltins extends JSBuiltinsContainer.SwitchEn
         protected final Object iteratorConcat(Object[] items,
                         @Cached IsObjectNode isObjectNode,
                         @Cached(parameters = {"getContext()", "SYMBOL_ITERATOR"}) GetMethodNode getIteratorMethodNode,
-                        @Cached InlinedBranchProfile errorBranch) {
+                        @Cached InlinedBranchProfile errorBranch,
+                        @Bind Node profileTarget) {
             Iterable[] iterables = new Iterable[items.length];
             for (int i = 0; i < items.length; i++) {
                 Object item = items[i];
                 if (!isObjectNode.executeBoolean(item)) {
-                    errorBranch.enter(this);
+                    errorBranch.enter(profileTarget);
                     throw Errors.createTypeErrorNotAnObject(item);
                 }
                 Object method = getIteratorMethodNode.executeWithTarget(item);
                 if (method == Undefined.instance) {
-                    errorBranch.enter(this);
+                    errorBranch.enter(profileTarget);
                     throw Errors.createTypeErrorNotIterable(item, this);
                 }
                 iterables[i] = new Iterable(method, item);
@@ -239,6 +243,7 @@ public final class IteratorFunctionBuiltins extends JSBuiltinsContainer.SwitchEn
             int iterableIndex = args.iterableIndex;
 
             while (iterableIndex < iterables.length) {
+                TruffleSafepoint.poll(this);
                 IteratorRecord iterator = args.innerIterator;
                 if (!args.innerAlive) {
                     var iterable = iterables[iterableIndex];
@@ -275,14 +280,14 @@ public final class IteratorFunctionBuiltins extends JSBuiltinsContainer.SwitchEn
     }
 
     static final class IteratorZipArgs extends IteratorArgs {
-        final IteratorRecord[] iterators;
-        final IteratorRecord[] openIterators;
+        final @Nullable IteratorRecord[] iterators;
+        final @Nullable IteratorRecord[] openIterators;
         int openIteratorsCount;
         final byte mode;
         final Object[] padding;
-        final Object[] keys;
+        final Object @Nullable [] keys;
 
-        IteratorZipArgs(SimpleArrayList<IteratorRecord> iterators, byte mode, Object[] padding, Object[] keys) {
+        IteratorZipArgs(SimpleArrayList<IteratorRecord> iterators, byte mode, Object[] padding, Object @Nullable [] keys) {
             super(null);
             this.iterators = iterators.toArray(new IteratorRecord[iterators.size()]);
             this.openIterators = iterators.toArray(new IteratorRecord[iterators.size()]);
@@ -344,6 +349,7 @@ public final class IteratorFunctionBuiltins extends JSBuiltinsContainer.SwitchEn
             SimpleArrayList<IteratorRecord> iterators = new SimpleArrayList<>();
             IteratorRecord inputIter = getIteratorNode.execute(node, iterables);
             while (true) {
+                TruffleSafepoint.poll(this);
                 Object next;
                 try {
                     next = iteratorStepValue(inputIter, iteratorStepNode, iteratorValueNode);
@@ -452,9 +458,10 @@ public final class IteratorFunctionBuiltins extends JSBuiltinsContainer.SwitchEn
                         @Cached IteratorStepNode iteratorStepNode,
                         @Cached IteratorValueNode iteratorValueNode,
                         @Cached("create(context)") IteratorCloseNode iteratorCloseNode,
-                        @Cached InlinedBranchProfile errorBranch) {
+                        @Cached InlinedBranchProfile errorBranch,
+                        @Bind Node profileTarget) {
             IteratorZipArgs args = getArgs(thisObj);
-            IteratorRecord[] iterators = args.iterators;
+            @Nullable IteratorRecord[] iterators = args.iterators;
             int iterCount = iterators.length;
             if (iterCount == 0) {
                 return createResultDone(thisObj);
@@ -483,7 +490,7 @@ public final class IteratorFunctionBuiltins extends JSBuiltinsContainer.SwitchEn
                             return createResultDone(thisObj);
                         } else if (args.mode == ZIP_MODE_STRICT) {
                             if (i != 0) {
-                                errorBranch.enter(this);
+                                errorBranch.enter(profileTarget);
                                 iteratorCloseAllAbrupt(iteratorCloseNode, args.openIterators);
                                 throw Errors.createTypeError("Iterators completed at different times");
                             }
@@ -501,7 +508,7 @@ public final class IteratorFunctionBuiltins extends JSBuiltinsContainer.SwitchEn
                                 if (open == Boolean.FALSE) {
                                     args.removeOpenIterator(k, openIterator);
                                 } else {
-                                    errorBranch.enter(this);
+                                    errorBranch.enter(profileTarget);
                                     iteratorCloseAllAbrupt(iteratorCloseNode, args.openIterators);
                                     throw Errors.createTypeError("Iterators completed at different times");
                                 }
@@ -530,6 +537,7 @@ public final class IteratorFunctionBuiltins extends JSBuiltinsContainer.SwitchEn
                 return JSArray.createConstant(context, getRealm(), results);
             }
             JSDynamicObject object = JSOrdinary.createWithNullPrototype(context);
+            assert args.keys != null;
             for (int i = 0; i < args.keys.length; i++) {
                 JSRuntime.createDataPropertyOrThrow(object, args.keys[i], results[i]);
             }
@@ -546,7 +554,7 @@ public final class IteratorFunctionBuiltins extends JSBuiltinsContainer.SwitchEn
         }
     }
 
-    static void iteratorCloseAll(IteratorCloseNode iteratorCloseNode, IteratorRecord[] iteratorRecords) {
+    static void iteratorCloseAll(IteratorCloseNode iteratorCloseNode, @Nullable IteratorRecord[] iteratorRecords) {
         AbstractTruffleException closeError = null;
         for (int i = iteratorRecords.length - 1; i >= 0; i--) {
             IteratorRecord iteratorRecord = iteratorRecords[i];
@@ -574,7 +582,7 @@ public final class IteratorFunctionBuiltins extends JSBuiltinsContainer.SwitchEn
         }
     }
 
-    static void iteratorCloseAllAbrupt(IteratorCloseNode iteratorCloseNode, IteratorRecord[] iteratorRecords) {
+    static void iteratorCloseAllAbrupt(IteratorCloseNode iteratorCloseNode, @Nullable IteratorRecord[] iteratorRecords) {
         for (int i = iteratorRecords.length - 1; i >= 0; i--) {
             IteratorRecord iteratorRecord = iteratorRecords[i];
             if (iteratorRecord != null) {
@@ -615,7 +623,7 @@ public final class IteratorFunctionBuiltins extends JSBuiltinsContainer.SwitchEn
         throw Errors.createTypeError("Invalid Iterator.zip mode");
     }
 
-    private static Object iteratorStepValue(IteratorRecord iterator, IteratorStepNode iteratorStepNode, IteratorValueNode iteratorValueNode) {
+    private static @Nullable Object iteratorStepValue(IteratorRecord iterator, IteratorStepNode iteratorStepNode, IteratorValueNode iteratorValueNode) {
         Object next = iteratorStepNode.execute(iterator);
         if (next == Boolean.FALSE) {
             return null;

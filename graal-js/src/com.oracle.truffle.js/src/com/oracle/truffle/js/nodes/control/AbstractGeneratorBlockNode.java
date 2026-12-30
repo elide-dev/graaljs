@@ -40,6 +40,7 @@
  */
 package com.oracle.truffle.js.nodes.control;
 
+import com.oracle.truffle.api.CompilerAsserts;
 import com.oracle.truffle.api.frame.VirtualFrame;
 import com.oracle.truffle.api.nodes.ExplodeLoop;
 import com.oracle.truffle.js.nodes.JavaScriptNode;
@@ -74,6 +75,7 @@ public abstract class AbstractGeneratorBlockNode extends AbstractBlockNode {
     public void executeVoid(VirtualFrame frame) {
         int startIndex = getStateAndReset(frame);
         JavaScriptNode[] stmts = statements;
+        CompilerAsserts.partialEvaluationConstant(stmts);
         for (int i = 0; i < stmts.length; ++i) {
             executeVoid(frame, stmts[i], i, startIndex);
         }
@@ -85,6 +87,7 @@ public abstract class AbstractGeneratorBlockNode extends AbstractBlockNode {
         int startIndex = getStateAndReset(frame);
         JavaScriptNode[] stmts = statements;
         int last = stmts.length - 1;
+        CompilerAsserts.partialEvaluationConstant(last);
         for (int i = 0; i < last; ++i) {
             executeVoid(frame, stmts[i], i, startIndex);
         }

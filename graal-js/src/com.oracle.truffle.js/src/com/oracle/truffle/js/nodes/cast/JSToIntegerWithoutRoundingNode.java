@@ -40,10 +40,12 @@
  */
 package com.oracle.truffle.js.nodes.cast;
 
+import com.oracle.truffle.api.dsl.Bind;
 import com.oracle.truffle.api.dsl.Cached;
 import com.oracle.truffle.api.dsl.Cached.Shared;
 import com.oracle.truffle.api.dsl.ImportStatic;
 import com.oracle.truffle.api.dsl.Specialization;
+import com.oracle.truffle.api.nodes.Node;
 import com.oracle.truffle.api.profiles.InlinedBranchProfile;
 import com.oracle.truffle.api.strings.TruffleString;
 import com.oracle.truffle.js.nodes.JSGuards;
@@ -88,12 +90,13 @@ public abstract class JSToIntegerWithoutRoundingNode extends JavaScriptBaseNode 
 
     @Specialization
     protected final double doDoubleInfinite(double value,
-                    @Cached InlinedBranchProfile errorBranch) {
+                    @Cached InlinedBranchProfile errorBranch,
+                    @Bind Node profileTarget) {
         if (Double.isNaN(value) || value == 0d) {
             return 0.0;
         }
         if (!JSRuntime.isIntegralNumber(value)) {
-            errorBranch.enter(this);
+            errorBranch.enter(profileTarget);
             throw Errors.createRangeError("integral number expected");
         }
         return value;

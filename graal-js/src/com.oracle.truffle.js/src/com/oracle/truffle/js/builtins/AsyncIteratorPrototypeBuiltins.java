@@ -43,12 +43,16 @@ package com.oracle.truffle.js.builtins;
 import java.util.ArrayDeque;
 import java.util.function.Function;
 
+import org.jspecify.annotations.Nullable;
+
 import com.oracle.truffle.api.CompilerDirectives;
 import com.oracle.truffle.api.RootCallTarget;
+import com.oracle.truffle.api.dsl.Bind;
 import com.oracle.truffle.api.dsl.Cached;
 import com.oracle.truffle.api.dsl.Specialization;
 import com.oracle.truffle.api.exception.AbstractTruffleException;
 import com.oracle.truffle.api.frame.VirtualFrame;
+import com.oracle.truffle.api.nodes.Node;
 import com.oracle.truffle.api.object.HiddenKey;
 import com.oracle.truffle.api.profiles.InlinedBranchProfile;
 import com.oracle.truffle.js.builtins.AsyncIteratorPrototypeBuiltins.AsyncIteratorAwaitNode.AsyncIteratorArgs;
@@ -158,7 +162,7 @@ public final class AsyncIteratorPrototypeBuiltins extends JSBuiltinsContainer.Sw
     }
 
     @Override
-    protected Object createNode(JSContext context, JSBuiltin builtin, boolean construct, boolean newTarget, AsyncIteratorPrototype builtinEnum) {
+    protected @Nullable Object createNode(JSContext context, JSBuiltin builtin, boolean construct, boolean newTarget, AsyncIteratorPrototype builtinEnum) {
         switch (builtinEnum) {
             case map:
                 return AsyncIteratorPrototypeBuiltinsFactory.AsyncIteratorMapNodeGen.create(context, builtin, args().withThis().fixedArgs(1).createArgumentNodes(context));
@@ -194,7 +198,7 @@ public final class AsyncIteratorPrototypeBuiltins extends JSBuiltinsContainer.Sw
         @Child private NewPromiseCapabilityNode newPromiseCapabilityNode;
         @Child private PerformPromiseThenNode performPromiseThenNode;
         @Child private PromiseResolveNode promiseResolveNode;
-        @Child private TryCatchNode.GetErrorObjectNode getErrorObjectNode;
+        @Child private TryCatchNode.@Nullable GetErrorObjectNode getErrorObjectNode;
 
         protected AsyncIteratorDisposeNode(JSContext context, JSBuiltin builtin) {
             super(context, builtin);
@@ -248,7 +252,7 @@ public final class AsyncIteratorPrototypeBuiltins extends JSBuiltinsContainer.Sw
         public abstract static class AsyncIteratorRootNode<T> extends JavaScriptRootNode implements AsyncHandlerRootNode {
             @Child protected JavaScriptNode valueNode;
             @Child private PropertyGetNode getArgsNode;
-            @Child private PropertyGetNode getThisNode;
+            @Child private @Nullable PropertyGetNode getThisNode;
             @Child private JSFunctionCallNode callNode;
             @Child private LongToIntOrDoubleNode indexToNumber = LongToIntOrDoubleNode.create();
 
@@ -387,7 +391,7 @@ public final class AsyncIteratorPrototypeBuiltins extends JSBuiltinsContainer.Sw
             @Child private NewPromiseCapabilityNode newPromiseCapabilityNode;
             @Child private IsObjectNode isObjectNode;
             @Child private IteratorCompleteNode iteratorCompleteNode;
-            @Child private TryCatchNode.GetErrorObjectNode getErrorObjectNode;
+            @Child private TryCatchNode.@Nullable GetErrorObjectNode getErrorObjectNode;
 
             AsyncIteratorNonGeneratorResumptionRootNode(JSContext context) {
                 super(context);
@@ -544,7 +548,7 @@ public final class AsyncIteratorPrototypeBuiltins extends JSBuiltinsContainer.Sw
 
         public abstract static class AsyncIteratorGeneratorAwaitResumptionWithCloseRootNode<T extends AsyncIteratorAwaitNode.AsyncIteratorArgs>
                         extends AsyncIteratorGeneratorAwaitResumptionWithNextRootNode<T> {
-            @Child private AsyncIteratorCloseNode closeNode;
+            @Child private @Nullable AsyncIteratorCloseNode closeNode;
 
             AsyncIteratorGeneratorAwaitResumptionWithCloseRootNode(JSContext context) {
                 super(context);
@@ -810,8 +814,8 @@ public final class AsyncIteratorPrototypeBuiltins extends JSBuiltinsContainer.Sw
 
         @Child protected GetMethodNode getReturnNode;
         @Child protected AsyncIteratorAwaitNode<AsyncIteratorArgs> awaitReturnResult;
-        @Child protected IsJSObjectNode isObjectNode;
-        @Child private JSFunctionCallNode callReturnNode;
+        @Child protected @Nullable IsJSObjectNode isObjectNode;
+        @Child private @Nullable JSFunctionCallNode callReturnNode;
 
         protected AsyncIteratorUnwrapYieldResumptionRootNode(JSContext context, boolean closeResumption) {
             super(context);
@@ -1064,7 +1068,7 @@ public final class AsyncIteratorPrototypeBuiltins extends JSBuiltinsContainer.Sw
 
         protected static final class AsyncIteratorFilterArgs extends AsyncIteratorAwaitNode.AsyncIteratorWithCounterArgs {
             public final Object filterer;
-            public Object value;
+            public @Nullable Object value;
 
             public AsyncIteratorFilterArgs(IteratorRecord iterated, Object filterer) {
                 super(iterated);
@@ -1187,22 +1191,23 @@ public final class AsyncIteratorPrototypeBuiltins extends JSBuiltinsContainer.Sw
         @Specialization
         public JSDynamicObject take(Object thisObj, Object limit,
                         @Cached IsObjectNode isObjectNode,
-                        @Cached InlinedBranchProfile errorBranch) {
+                        @Cached InlinedBranchProfile errorBranch,
+                        @Bind Node profileTarget) {
 
             if (!isObjectNode.executeBoolean(thisObj)) {
-                errorBranch.enter(this);
+                errorBranch.enter(profileTarget);
                 throw Errors.createTypeErrorNotAnObject(thisObj, this);
             }
 
             Number numLimit = toNumberNode.executeNumber(limit);
             if (JSRuntime.isNaN(numLimit)) {
-                errorBranch.enter(this);
+                errorBranch.enter(profileTarget);
                 throw Errors.createRangeError("NaN is not allowed", this);
             }
 
             double integerLimit = JSRuntime.doubleValue(toIntegerOrInfinityNode.executeNumber(numLimit));
             if (integerLimit < 0) {
-                errorBranch.enter(this);
+                errorBranch.enter(profileTarget);
                 throw Errors.createRangeErrorIndexNegative(this);
             }
 
@@ -1308,22 +1313,23 @@ public final class AsyncIteratorPrototypeBuiltins extends JSBuiltinsContainer.Sw
         @Specialization
         public JSDynamicObject drop(Object thisObj, Object limit,
                         @Cached IsObjectNode isObjectNode,
-                        @Cached InlinedBranchProfile errorBranch) {
+                        @Cached InlinedBranchProfile errorBranch,
+                        @Bind Node profileTarget) {
 
             if (!isObjectNode.executeBoolean(thisObj)) {
-                errorBranch.enter(this);
+                errorBranch.enter(profileTarget);
                 throw Errors.createTypeErrorNotAnObject(thisObj, this);
             }
 
             Number numLimit = toNumberNode.executeNumber(limit);
             if (JSRuntime.isNaN(numLimit)) {
-                errorBranch.enter(this);
+                errorBranch.enter(profileTarget);
                 throw Errors.createRangeError("NaN is not allowed", this);
             }
 
             double integerLimit = JSRuntime.doubleValue(toIntegerOrInfinityNode.executeNumber(numLimit));
             if (integerLimit < 0) {
-                errorBranch.enter(this);
+                errorBranch.enter(profileTarget);
                 throw Errors.createRangeErrorIndexNegative(this);
             }
 
@@ -1469,7 +1475,7 @@ public final class AsyncIteratorPrototypeBuiltins extends JSBuiltinsContainer.Sw
         protected static final class AsyncIteratorFlatMapArgs extends AsyncIteratorAwaitNode.AsyncIteratorWithCounterArgs {
             public final Object mapper;
 
-            protected IteratorRecord innerIterator;
+            protected @Nullable IteratorRecord innerIterator;
 
             public AsyncIteratorFlatMapArgs(IteratorRecord iterated, Object mapper) {
                 super(iterated);
@@ -1814,7 +1820,7 @@ public final class AsyncIteratorPrototypeBuiltins extends JSBuiltinsContainer.Sw
                 }
 
                 Object value = iteratorValueNode.execute(next);
-                args.result.add(value, null, InlinedBranchProfile.getUncached());
+                args.result.addUncached(value);
 
                 return awaitNode.execute(frame, iteratorNextNode.execute(args.iterated), args);
             }
@@ -2156,7 +2162,7 @@ public final class AsyncIteratorPrototypeBuiltins extends JSBuiltinsContainer.Sw
 
         protected static final class AsyncIteratorFindArgs extends AsyncIteratorAwaitNode.AsyncIteratorWithCounterArgs {
             public final Object fn;
-            public Object value;
+            public @Nullable Object value;
 
             AsyncIteratorFindArgs(IteratorRecord iterated, Object fn) {
                 super(iterated);

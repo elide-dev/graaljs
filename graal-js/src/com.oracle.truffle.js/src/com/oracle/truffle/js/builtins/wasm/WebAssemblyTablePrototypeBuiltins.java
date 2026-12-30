@@ -40,7 +40,10 @@
  */
 package com.oracle.truffle.js.builtins.wasm;
 
+import org.jspecify.annotations.Nullable;
+
 import com.oracle.truffle.api.CompilerDirectives.TruffleBoundary;
+import com.oracle.truffle.api.dsl.Bind;
 import com.oracle.truffle.api.dsl.Cached;
 import com.oracle.truffle.api.dsl.Fallback;
 import com.oracle.truffle.api.dsl.ImportStatic;
@@ -50,6 +53,7 @@ import com.oracle.truffle.api.exception.AbstractTruffleException;
 import com.oracle.truffle.api.interop.InteropException;
 import com.oracle.truffle.api.interop.InteropLibrary;
 import com.oracle.truffle.api.library.CachedLibrary;
+import com.oracle.truffle.api.nodes.Node;
 import com.oracle.truffle.api.profiles.InlinedBranchProfile;
 import com.oracle.truffle.js.builtins.JSBuiltinsContainer;
 import com.oracle.truffle.js.builtins.wasm.WebAssemblyTablePrototypeBuiltinsFactory.WebAssemblyTableGetLengthNodeGen;
@@ -110,7 +114,7 @@ public class WebAssemblyTablePrototypeBuiltins extends JSBuiltinsContainer.Switc
     }
 
     @Override
-    protected Object createNode(JSContext context, JSBuiltin builtin, boolean construct, boolean newTarget, WebAssemblyTablePrototype builtinEnum) {
+    protected @Nullable Object createNode(JSContext context, JSBuiltin builtin, boolean construct, boolean newTarget, WebAssemblyTablePrototype builtinEnum) {
         switch (builtinEnum) {
             case grow:
                 return WebAssemblyTableGrowNodeGen.create(context, builtin, args().withThis().fixedArgs(1).varArgs().createArgumentNodes(context));
@@ -136,9 +140,10 @@ public class WebAssemblyTablePrototypeBuiltins extends JSBuiltinsContainer.Switc
                         @Cached("createToDeltaNode()") AddressValueToU64Node toDeltaNode,
                         @Cached ToWebAssemblyValueNode toWebAssemblyValueNode,
                         @CachedLibrary(limit = "InteropLibraryLimit") InteropLibrary tableGrowLib,
-                        @Cached InlinedBranchProfile errorBranch) {
+                        @Cached InlinedBranchProfile errorBranch,
+                        @Bind Node profileTarget) {
             if (!JSWebAssemblyTable.isJSWebAssemblyTable(thiz)) {
-                errorBranch.enter(this);
+                errorBranch.enter(profileTarget);
                 throw Errors.createTypeError("WebAssembly.Table.grow(): Receiver is not a WebAssembly.Table");
             }
             JSWebAssemblyTableObject table = (JSWebAssemblyTableObject) thiz;
@@ -160,7 +165,7 @@ public class WebAssemblyTablePrototypeBuiltins extends JSBuiltinsContainer.Switc
             } catch (InteropException ex) {
                 throw Errors.shouldNotReachHere(ex);
             } catch (AbstractTruffleException ex) {
-                errorBranch.enter(this);
+                errorBranch.enter(profileTarget);
                 throw Errors.createRangeError(ex, this);
             }
         }
@@ -184,16 +189,17 @@ public class WebAssemblyTablePrototypeBuiltins extends JSBuiltinsContainer.Switc
                         @Cached("createToIndexNode()") AddressValueToU64Node toIndexNode,
                         @Cached ToJSValueNode toJSValueNode,
                         @CachedLibrary(limit = "InteropLibraryLimit") InteropLibrary tableGetLib,
-                        @Cached InlinedBranchProfile errorBranch) {
+                        @Cached InlinedBranchProfile errorBranch,
+                        @Bind Node profileTarget) {
             if (!JSWebAssemblyTable.isJSWebAssemblyTable(thiz)) {
-                errorBranch.enter(this);
+                errorBranch.enter(profileTarget);
                 throw Errors.createTypeError("WebAssembly.Table.get(): Receiver is not a WebAssembly.Table");
             }
             JSRealm realm = getRealm();
             JSWebAssemblyTableObject table = (JSWebAssemblyTableObject) thiz;
             WebAssemblyType elementKind = table.getElementKind();
             if (elementKind == WebAssemblyType.exnref) {
-                errorBranch.enter(this);
+                errorBranch.enter(profileTarget);
                 throw Errors.createTypeError("WebAssembly.Table.get(): cannot read type exnref", this);
             }
             long tableIndex = toIndexNode.execute(index, table.hasIndexType64());
@@ -205,7 +211,7 @@ public class WebAssemblyTablePrototypeBuiltins extends JSBuiltinsContainer.Switc
             } catch (InteropException ex) {
                 throw Errors.shouldNotReachHere(ex);
             } catch (AbstractTruffleException ex) {
-                errorBranch.enter(this);
+                errorBranch.enter(profileTarget);
                 throw Errors.createRangeError(ex, this);
             }
         }
@@ -228,15 +234,16 @@ public class WebAssemblyTablePrototypeBuiltins extends JSBuiltinsContainer.Switc
                         @Cached("createToIndexNode()") AddressValueToU64Node toIndexNode,
                         @Cached ToWebAssemblyValueNode toWebAssemblyValueNode,
                         @CachedLibrary(limit = "InteropLibraryLimit") InteropLibrary tableSetLib,
-                        @Cached InlinedBranchProfile errorBranch) {
+                        @Cached InlinedBranchProfile errorBranch,
+                        @Bind Node profileTarget) {
             if (!JSWebAssemblyTable.isJSWebAssemblyTable(thiz)) {
-                errorBranch.enter(this);
+                errorBranch.enter(profileTarget);
                 throw Errors.createTypeError("WebAssembly.Table.set(): Receiver is not a WebAssembly.Table");
             }
             JSWebAssemblyTableObject table = (JSWebAssemblyTableObject) thiz;
             WebAssemblyType elementKind = table.getElementKind();
             if (elementKind == WebAssemblyType.exnref) {
-                errorBranch.enter(this);
+                errorBranch.enter(profileTarget);
                 throw Errors.createTypeError("WebAssembly.Table.set(): cannot write type exnref", this);
             }
             long tableIndex = toIndexNode.execute(index, table.hasIndexType64());
@@ -255,7 +262,7 @@ public class WebAssemblyTablePrototypeBuiltins extends JSBuiltinsContainer.Switc
             } catch (InteropException ex) {
                 throw Errors.shouldNotReachHere(ex);
             } catch (AbstractTruffleException ex) {
-                errorBranch.enter(this);
+                errorBranch.enter(profileTarget);
                 throw Errors.createRangeError(ex, this);
             }
             return Undefined.instance;

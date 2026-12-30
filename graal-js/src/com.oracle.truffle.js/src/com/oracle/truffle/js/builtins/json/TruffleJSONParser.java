@@ -40,6 +40,8 @@
  */
 package com.oracle.truffle.js.builtins.json;
 
+import org.jspecify.annotations.Nullable;
+
 import com.oracle.js.parser.ParserException;
 import com.oracle.truffle.api.strings.TruffleString;
 import com.oracle.truffle.api.strings.TruffleStringBuilderUTF16;
@@ -67,7 +69,7 @@ public final class TruffleJSONParser {
 
     protected int pos;
     protected int len;
-    protected TruffleString parseStr;
+    protected TruffleString parseStr = Strings.EMPTY_STRING;
     protected int parseDepth;
 
     protected static final int MAX_PARSE_DEPTH = 100000;
@@ -78,7 +80,7 @@ public final class TruffleJSONParser {
     private static final int MAX_KEY_LENGTH = 64;
     private static final int MAX_KEY_MISSES = 8;
     private static final int SKIP_OBJECTS = 32;
-    private TruffleString[] keys;
+    private TruffleString @Nullable [] keys;
     private int keyMisses; // Negative while skipping objects.
 
     private static final String MALFORMED_NUMBER = "malformed number";
@@ -128,7 +130,7 @@ public final class TruffleJSONParser {
         } catch (Exception ex) {
             throw syntaxError(null);
         } finally {
-            parseStr = null;
+            parseStr = Strings.EMPTY_STRING;
         }
     }
 
@@ -194,7 +196,7 @@ public final class TruffleJSONParser {
         skipWhitespace();
         skipChar('}');
         decDepth();
-        if (withSource) {
+        if (parseRecord != null) {
             return parseRecord;
         }
         return object;
@@ -216,7 +218,7 @@ public final class TruffleJSONParser {
         return true;
     }
 
-    private void parseJSONMemberList(JSObject object, JSRealm realm, JSONParseRecord parseRecord) {
+    private void parseJSONMemberList(JSObject object, JSRealm realm, @Nullable JSONParseRecord parseRecord) {
         // Rows of the same shape usually present their fields in the same order. Offset
         // nested rows so the first few fields of a parent and child can coexist.
         int base = parseDepth * 7;
@@ -235,7 +237,7 @@ public final class TruffleJSONParser {
         }
     }
 
-    private void parseJSONMember(JSObject object, JSRealm realm, JSONParseRecord parseRecord, int slot) {
+    private void parseJSONMember(JSObject object, JSRealm realm, @Nullable JSONParseRecord parseRecord, int slot) {
         TruffleString jsonKey = getJSONString(slot);
         skipWhitespace();
         if (get(pos) != ':') {
@@ -244,7 +246,7 @@ public final class TruffleJSONParser {
         skipChar(':');
         skipWhitespace();
         Object jsonValue = parseJSONValue(realm);
-        if (withSource) {
+        if (parseRecord != null) {
             JSONParseRecord entryRecord = (JSONParseRecord) jsonValue;
             jsonValue = entryRecord.value();
             parseRecord.entries().put(jsonKey, entryRecord);
@@ -277,7 +279,7 @@ public final class TruffleJSONParser {
         skipWhitespace();
         skipChar(']');
         decDepth();
-        if (withSource) {
+        if (parseRecord != null) {
             return parseRecord;
         }
         return array;
@@ -294,7 +296,7 @@ public final class TruffleJSONParser {
         throw Errors.createRangeError("Cannot parse JSON constructs nested that deep");
     }
 
-    protected static RuntimeException syntaxError(String msg) {
+    protected static RuntimeException syntaxError(@Nullable String msg) {
         throw Errors.createSyntaxError(msg == null ? "Cannot parse JSON" : msg);
     }
 
@@ -302,12 +304,12 @@ public final class TruffleJSONParser {
         this.parseDepth--;
     }
 
-    protected void parseJSONElementList(JSArrayObject arrayObject, JSRealm realm, JSONParseRecord parseRecord) {
+    protected void parseJSONElementList(JSArrayObject arrayObject, JSRealm realm, @Nullable JSONParseRecord parseRecord) {
         int index = 0;
         ScriptArray scriptArray = JSAbstractArray.arrayGetArrayType(arrayObject);
         while (true) {
             Object jsonValue = parseJSONValue(realm);
-            if (withSource) {
+            if (parseRecord != null) {
                 JSONParseRecord elementRecord = (JSONParseRecord) jsonValue;
                 jsonValue = elementRecord.value();
                 assert parseRecord.elements().size() == index;

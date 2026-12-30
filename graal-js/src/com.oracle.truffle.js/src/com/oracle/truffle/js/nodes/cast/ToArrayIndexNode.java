@@ -130,11 +130,12 @@ public abstract class ToArrayIndexNode extends JavaScriptBaseNode {
     protected final Object convertFromString(TruffleString index,
                     @Cached InlinedConditionProfile startsWithDigitBranch,
                     @Cached InlinedBranchProfile isArrayIndexBranch,
-                    @Cached TruffleString.ReadCharUTF16Node stringReadNode) {
-        if (startsWithDigitBranch.profile(this, JSRuntime.isAsciiDigit(Strings.charAt(stringReadNode, index, 0)))) {
+                    @Cached TruffleString.ReadCharUTF16Node stringReadNode,
+                    @Bind Node profileTarget) {
+        if (startsWithDigitBranch.profile(profileTarget, JSRuntime.isAsciiDigit(Strings.charAt(stringReadNode, index, 0)))) {
             long longValue = JSRuntime.parseArrayIndexRaw(index, stringReadNode);
             if (JSRuntime.isArrayIndex(longValue)) {
-                isArrayIndexBranch.enter(this);
+                isArrayIndexBranch.enter(profileTarget);
                 return JSRuntime.castArrayIndex(longValue);
             }
         }

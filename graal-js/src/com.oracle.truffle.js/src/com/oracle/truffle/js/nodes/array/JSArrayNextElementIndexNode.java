@@ -41,6 +41,7 @@
 package com.oracle.truffle.js.nodes.array;
 
 import com.oracle.truffle.api.CompilerDirectives.TruffleBoundary;
+import com.oracle.truffle.api.TruffleSafepoint;
 import com.oracle.truffle.api.dsl.Bind;
 import com.oracle.truffle.api.dsl.Cached;
 import com.oracle.truffle.api.dsl.Cached.Shared;
@@ -110,9 +111,10 @@ public abstract class JSArrayNextElementIndexNode extends JSArrayElementIndexNod
     public long nextWithHolesUncached(JSDynamicObject object, long currentIndex, long length, @SuppressWarnings("unused") boolean isArray,
                     @Cached("create(context)") @Shared JSArrayNextElementIndexNode nextElementIndexNode,
                     @Cached @Shared InlinedConditionProfile isPlusOne,
-                    @Cached @Shared InlinedExactClassProfile arrayTypeProfile) {
+                    @Cached @Shared InlinedExactClassProfile arrayTypeProfile,
+                    @Bind Node profileTarget) {
         assert isSupportedArray(object);
-        ScriptArray arrayType = arrayTypeProfile.profile(this, getArrayType(object));
+        ScriptArray arrayType = arrayTypeProfile.profile(profileTarget, getArrayType(object));
         return holesArrayImpl(object, currentIndex, length, arrayType, this, nextElementIndexNode, isPlusOne);
     }
 
@@ -127,6 +129,7 @@ public abstract class JSArrayNextElementIndexNode extends JSArrayElementIndexNod
         if (!context.getArrayPrototypeNoElementsAssumption().isValid()) {
             JSDynamicObject prototype = JSObject.getPrototype(object);
             while (prototype != Null.instance) {
+                TruffleSafepoint.poll(this);
                 long candidate = nextElementIndexNode.executeLong(prototype, currentIndex, length);
                 if (plusOne <= candidate && candidate < length) {
                     nextIndex = Math.min(nextIndex, candidate);

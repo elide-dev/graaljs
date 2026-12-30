@@ -42,6 +42,8 @@ package com.oracle.truffle.js.nodes.access;
 
 import java.util.Set;
 
+import org.jspecify.annotations.Nullable;
+
 import com.oracle.truffle.api.frame.FrameSlotKind;
 import com.oracle.truffle.api.frame.VirtualFrame;
 import com.oracle.truffle.api.instrumentation.GenerateWrapper;
@@ -58,14 +60,14 @@ public class SuperPropertyReferenceNode extends JSTargetableNode implements Resu
 
     // Child fields are declared in execution order.
     @Child private JavaScriptNode thisValueNode;
-    @Child private JavaScriptNode propertyKeyNode;
+    @Child private @Nullable JavaScriptNode propertyKeyNode;
     @Child private JavaScriptNode baseValueNode;
 
     private SuperPropertyReferenceNode(JavaScriptNode baseNode, JavaScriptNode thisValueNode) {
         this(baseNode, thisValueNode, null);
     }
 
-    private SuperPropertyReferenceNode(JavaScriptNode baseNode, JavaScriptNode thisValueNode, JavaScriptNode propertyKeyNode) {
+    private SuperPropertyReferenceNode(JavaScriptNode baseNode, JavaScriptNode thisValueNode, @Nullable JavaScriptNode propertyKeyNode) {
         this.baseValueNode = baseNode;
         this.thisValueNode = thisValueNode;
         this.propertyKeyNode = propertyKeyNode;
@@ -125,7 +127,12 @@ public class SuperPropertyReferenceNode extends JSTargetableNode implements Resu
         return thisValueNode;
     }
 
-    protected JavaScriptNode getPropertyKeyNode() {
+    protected final JavaScriptNode getRequiredPropertyKey() {
+        assert propertyKeyNode != null;
+        return propertyKeyNode;
+    }
+
+    protected @Nullable JavaScriptNode getPropertyKeyNode() {
         return propertyKeyNode;
     }
 
@@ -171,6 +178,7 @@ public class SuperPropertyReferenceNode extends JSTargetableNode implements Resu
                 assert state == RESUME_PROPERTY_KEY;
             }
             try {
+                assert getPropertyKeyNode() != null;
                 getPropertyKeyNode().executeVoid(frame);
             } catch (YieldException e) {
                 setStateAsInt(frame, stateSlot, RESUME_PROPERTY_KEY);
@@ -181,7 +189,7 @@ public class SuperPropertyReferenceNode extends JSTargetableNode implements Resu
 
         @Override
         protected JavaScriptNode copyUninitialized(Set<Class<? extends Tag>> materializedTags) {
-            JavaScriptNode propertyKeyCopy = cloneUninitialized(getPropertyKeyNode(), materializedTags);
+            JavaScriptNode propertyKeyCopy = cloneUninitialized(getRequiredPropertyKey(), materializedTags);
             JavaScriptNode baseValueCopy = cloneUninitialized(getBaseValue(), materializedTags);
             JavaScriptNode thisValueCopy = cloneUninitialized(getThisValue(), materializedTags);
             return new GeneratorSuperPropertyReferenceNode(baseValueCopy, thisValueCopy, propertyKeyCopy, generatorStateSlot);

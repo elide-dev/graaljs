@@ -40,9 +40,11 @@
  */
 package com.oracle.truffle.js.nodes.access;
 
+import com.oracle.truffle.api.dsl.Bind;
 import com.oracle.truffle.api.dsl.Cached;
 import com.oracle.truffle.api.dsl.NeverDefault;
 import com.oracle.truffle.api.dsl.Specialization;
+import com.oracle.truffle.api.nodes.Node;
 import com.oracle.truffle.api.profiles.InlinedBranchProfile;
 import com.oracle.truffle.api.profiles.InlinedConditionProfile;
 import com.oracle.truffle.js.nodes.JavaScriptBaseNode;
@@ -78,14 +80,15 @@ public abstract class GetMethodNode extends JavaScriptBaseNode {
     @Specialization
     protected Object doGetMethod(Object target,
                     @Cached InlinedConditionProfile undefinedOrNull,
-                    @Cached InlinedBranchProfile notCallableBranch) {
+                    @Cached InlinedBranchProfile notCallableBranch,
+                    @Bind Node profileTarget) {
         Object method = cacheNode.getValue(target);
         if (isCallableNode.executeBoolean(method)) {
             return method;
-        } else if (undefinedOrNull.profile(this, method == Undefined.instance || method == Null.instance)) {
+        } else if (undefinedOrNull.profile(profileTarget, method == Undefined.instance || method == Null.instance)) {
             return Undefined.instance;
         } else {
-            notCallableBranch.enter(this);
+            notCallableBranch.enter(profileTarget);
             throw Errors.createTypeErrorNotAFunction(method, this);
         }
     }

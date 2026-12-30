@@ -42,6 +42,8 @@ package com.oracle.truffle.js.nodes.intl;
 
 import java.math.BigDecimal;
 
+import org.jspecify.annotations.Nullable;
+
 import com.oracle.truffle.api.CompilerDirectives.TruffleBoundary;
 import com.oracle.truffle.api.dsl.Cached;
 import com.oracle.truffle.api.dsl.NeverDefault;
@@ -145,7 +147,8 @@ public abstract class ToIntlMathematicalValue extends JavaScriptBaseNode {
         }
     }
 
-    private static Number parseStrNumericLiteral(String s) {
+    @TruffleBoundary
+    private static @Nullable Number parseStrNumericLiteral(String s) {
         assert s.length() >= 1;
         char ch0 = s.charAt(0);
         switch (ch0) {
@@ -184,7 +187,8 @@ public abstract class ToIntlMathematicalValue extends JavaScriptBaseNode {
         return parseStrUnsignedDecimalLiteral(s);
     }
 
-    private static BigDecimal parseBinaryIntegerLiteral(String s) {
+    @TruffleBoundary
+    private static @Nullable BigDecimal parseBinaryIntegerLiteral(String s) {
         if (s.isEmpty()) {
             return null;
         }
@@ -200,7 +204,8 @@ public abstract class ToIntlMathematicalValue extends JavaScriptBaseNode {
         return result;
     }
 
-    private static BigDecimal parseOctalIntegerLiteral(String s) {
+    @TruffleBoundary
+    private static @Nullable BigDecimal parseOctalIntegerLiteral(String s) {
         if (s.isEmpty()) {
             return null;
         }
@@ -216,7 +221,8 @@ public abstract class ToIntlMathematicalValue extends JavaScriptBaseNode {
         return result;
     }
 
-    private static BigDecimal parseHexIntegerLiteral(String s) {
+    @TruffleBoundary
+    private static @Nullable BigDecimal parseHexIntegerLiteral(String s) {
         if (s.isEmpty()) {
             return null;
         }
@@ -238,7 +244,8 @@ public abstract class ToIntlMathematicalValue extends JavaScriptBaseNode {
         return result;
     }
 
-    private static Number parseStrUnsignedDecimalLiteral(String s) {
+    @TruffleBoundary
+    private static @Nullable Number parseStrUnsignedDecimalLiteral(String s) {
         if (s.isEmpty()) {
             return null;
         }
@@ -286,7 +293,8 @@ public abstract class ToIntlMathematicalValue extends JavaScriptBaseNode {
         return result;
     }
 
-    private static BigDecimal parseDecimalDigits(String s) {
+    @TruffleBoundary
+    private static @Nullable BigDecimal parseDecimalDigits(String s) {
         if (s.isEmpty()) {
             return null;
         }

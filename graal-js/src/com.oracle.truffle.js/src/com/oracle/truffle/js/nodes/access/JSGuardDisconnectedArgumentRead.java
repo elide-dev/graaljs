@@ -42,6 +42,7 @@ package com.oracle.truffle.js.nodes.access;
 
 import java.util.Set;
 
+import com.oracle.truffle.api.dsl.Bind;
 import com.oracle.truffle.api.dsl.Cached;
 import com.oracle.truffle.api.dsl.Cached.Shared;
 import com.oracle.truffle.api.dsl.Executed;
@@ -49,6 +50,7 @@ import com.oracle.truffle.api.dsl.Specialization;
 import com.oracle.truffle.api.frame.VirtualFrame;
 import com.oracle.truffle.api.instrumentation.StandardTags;
 import com.oracle.truffle.api.instrumentation.Tag;
+import com.oracle.truffle.api.nodes.Node;
 import com.oracle.truffle.api.profiles.InlinedConditionProfile;
 import com.oracle.truffle.api.strings.TruffleString;
 import com.oracle.truffle.js.nodes.JavaScriptNode;
@@ -98,9 +100,10 @@ public abstract class JSGuardDisconnectedArgumentRead extends JavaScriptNode imp
 
     @Specialization(guards = "!isArgumentsDisconnected(argumentsArray)")
     public Object doObject(VirtualFrame frame, JSArgumentsObject argumentsArray,
-                    @Cached @Shared InlinedConditionProfile unconnected) {
+                    @Cached @Shared InlinedConditionProfile unconnected,
+                    @Bind Node profileTarget) {
         assert JSArgumentsArray.isJSArgumentsObject(argumentsArray);
-        if (unconnected.profile(this, argumentIndex >= JSAbstractArgumentsArray.getConnectedArgumentCount(argumentsArray))) {
+        if (unconnected.profile(profileTarget, argumentIndex >= JSAbstractArgumentsArray.getConnectedArgumentCount(argumentsArray))) {
             return readUnconnectedArgumentNode.execute(frame);
         } else {
             return readElementNode.executeWithTargetAndIndex(argumentsArray, argumentIndex);
@@ -114,12 +117,15 @@ public abstract class JSGuardDisconnectedArgumentRead extends JavaScriptNode imp
     @Specialization(guards = "isArgumentsDisconnected(argumentsArray)")
     public Object doObjectDisconnected(VirtualFrame frame, JSArgumentsObject argumentsArray,
                     @Cached @Shared InlinedConditionProfile wasDisconnected,
-                    @Cached @Shared InlinedConditionProfile unconnected) {
+                    @Cached @Shared InlinedConditionProfile unconnected,
+                    @Bind Node profileTarget) {
         assert JSArgumentsArray.isJSArgumentsObject(argumentsArray);
-        if (unconnected.profile(this, argumentIndex >= JSAbstractArgumentsArray.getConnectedArgumentCount(argumentsArray))) {
+        if (unconnected.profile(profileTarget, argumentIndex >= JSAbstractArgumentsArray.getConnectedArgumentCount(argumentsArray))) {
             return readUnconnectedArgumentNode.execute(frame);
-        } else if (wasDisconnected.profile(this, JSAbstractArgumentsArray.wasIndexDisconnected(argumentsArray, argumentIndex))) {
-            return JSAbstractArgumentsArray.getDisconnectedIndexValue(argumentsArray, argumentIndex);
+        } else if (wasDisconnected.profile(profileTarget, JSAbstractArgumentsArray.wasIndexDisconnected(argumentsArray, argumentIndex))) {
+            Object value = JSAbstractArgumentsArray.getDisconnectedIndexValue(argumentsArray, argumentIndex);
+            assert value != null;
+            return value;
         } else {
             return readElementNode.executeWithTargetAndIndex(argumentsArray, argumentIndex);
         }

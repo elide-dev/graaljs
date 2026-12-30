@@ -41,16 +41,18 @@
 
 package com.oracle.js.parser.ir;
 
+import org.jspecify.annotations.Nullable;
+
 import com.oracle.js.parser.ir.visitor.NodeVisitor;
 import com.oracle.js.parser.ir.visitor.TranslatorNodeVisitor;
 
 public class ImportClauseNode extends Node {
 
-    private final IdentNode defaultBinding;
+    private final @Nullable IdentNode defaultBinding;
 
-    private final NameSpaceImportNode nameSpaceImport;
+    private final @Nullable NameSpaceImportNode nameSpaceImport;
 
-    private final NamedImportsNode namedImports;
+    private final @Nullable NamedImportsNode namedImports;
 
     public ImportClauseNode(long token, int start, int finish, final IdentNode defaultBinding) {
         this(token, start, finish, defaultBinding, null, null);
@@ -72,47 +74,47 @@ public class ImportClauseNode extends Node {
         this(token, start, finish, defaultBinding, null, namedImports);
     }
 
-    private ImportClauseNode(long token, int start, int finish, final IdentNode defaultBinding, final NameSpaceImportNode nameSpaceImport, final NamedImportsNode namedImports) {
+    private ImportClauseNode(long token, int start, int finish, final @Nullable IdentNode defaultBinding, final @Nullable NameSpaceImportNode nameSpaceImport, final @Nullable NamedImportsNode namedImports) {
         super(token, start, finish);
         this.defaultBinding = defaultBinding;
         this.nameSpaceImport = nameSpaceImport;
         this.namedImports = namedImports;
     }
 
-    private ImportClauseNode(final ImportClauseNode node, final IdentNode defaultBinding, final NameSpaceImportNode nameSpaceImport, final NamedImportsNode namedImports) {
+    private ImportClauseNode(final ImportClauseNode node, final @Nullable IdentNode defaultBinding, final @Nullable NameSpaceImportNode nameSpaceImport, final @Nullable NamedImportsNode namedImports) {
         super(node);
         this.defaultBinding = defaultBinding;
         this.nameSpaceImport = nameSpaceImport;
         this.namedImports = namedImports;
     }
 
-    public IdentNode getDefaultBinding() {
+    public @Nullable IdentNode getDefaultBinding() {
         return defaultBinding;
     }
 
-    public NameSpaceImportNode getNameSpaceImport() {
+    public @Nullable NameSpaceImportNode getNameSpaceImport() {
         return nameSpaceImport;
     }
 
-    public NamedImportsNode getNamedImports() {
+    public @Nullable NamedImportsNode getNamedImports() {
         return namedImports;
     }
 
-    public ImportClauseNode setDefaultBinding(IdentNode defaultBinding) {
+    public ImportClauseNode setDefaultBinding(@Nullable IdentNode defaultBinding) {
         if (this.defaultBinding == defaultBinding) {
             return this;
         }
         return new ImportClauseNode(this, defaultBinding, nameSpaceImport, namedImports);
     }
 
-    public ImportClauseNode setNameSpaceImport(NameSpaceImportNode nameSpaceImport) {
+    public ImportClauseNode setNameSpaceImport(@Nullable NameSpaceImportNode nameSpaceImport) {
         if (this.nameSpaceImport == nameSpaceImport) {
             return this;
         }
         return new ImportClauseNode(this, defaultBinding, nameSpaceImport, namedImports);
     }
 
-    public ImportClauseNode setNamedImports(NamedImportsNode namedImports) {
+    public ImportClauseNode setNamedImports(@Nullable NamedImportsNode namedImports) {
         if (this.namedImports == namedImports) {
             return this;
         }

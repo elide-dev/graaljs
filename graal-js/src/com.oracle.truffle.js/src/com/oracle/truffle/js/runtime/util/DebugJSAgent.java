@@ -50,6 +50,8 @@ import java.util.concurrent.locks.Condition;
 import java.util.concurrent.locks.Lock;
 import java.util.concurrent.locks.ReentrantLock;
 
+import org.jspecify.annotations.Nullable;
+
 import com.oracle.truffle.api.CallTarget;
 import com.oracle.truffle.api.CompilerAsserts;
 import com.oracle.truffle.api.CompilerDirectives.TruffleBoundary;
@@ -76,9 +78,9 @@ public class DebugJSAgent extends JSAgent {
     private final Deque<Object> reportValues;
 
     private boolean quit;
-    private JSFunctionObject debugReceiveBroadcast;
+    private @Nullable JSFunctionObject debugReceiveBroadcast;
     private final Queue<JSArrayBufferObject.Shared> broadcasts;
-    private Thread thread;
+    private @Nullable Thread thread;
 
     private final Lock queueLock;
     private final Condition queueCondition;
@@ -141,7 +143,7 @@ public class DebugJSAgent extends JSAgent {
                                 // Create SharedArrayBuffer for this agent
                                 // (sharing the ByteBuffer with the original)
                                 JSArrayBufferObject.Shared current = (JSArrayBufferObject.Shared) JSSharedArrayBuffer.createSharedArrayBuffer(innerContext.getContext(), innerContext,
-                                                original.getByteBuffer());
+                                                JSArrayBufferObject.getDirectByteBuffer(original));
                                 current.setWaiterList(original.getWaiterList());
 
                                 childAgent.executeBroadcastCallback(current);
@@ -154,9 +156,9 @@ public class DebugJSAgent extends JSAgent {
                         } while (!childAgent.broadcasts.isEmpty());
                     }
                 } catch (InterruptedException e) {
-                    System.err.println("Interrupted " + Thread.currentThread());
+                    innerContext.getErrorWriter().println("Interrupted " + Thread.currentThread());
                 } catch (AbstractTruffleException e) {
-                    System.err.println("Uncaught error from " + Thread.currentThread() + ": " + e.getMessage());
+                    innerContext.getErrorWriter().println("Uncaught error from " + Thread.currentThread() + ": " + e.getMessage());
                 }
             }
         }).context(agentContext).build();
@@ -238,6 +240,7 @@ public class DebugJSAgent extends JSAgent {
 
     private void executeBroadcastCallback(JSArrayBufferObject.Shared sab) {
         CompilerAsserts.neverPartOfCompilation();
+        assert debugReceiveBroadcast != null;
         JSFunction.call(debugReceiveBroadcast, Undefined.instance, new Object[]{sab});
     }
 
@@ -249,6 +252,7 @@ public class DebugJSAgent extends JSAgent {
             try {
                 for (JSAgent agent : childAgents) {
                     if (agent instanceof DebugJSAgent debugAgent) {
+                        assert debugAgent.thread != null;
                         debugAgent.thread.join();
                     }
                 }

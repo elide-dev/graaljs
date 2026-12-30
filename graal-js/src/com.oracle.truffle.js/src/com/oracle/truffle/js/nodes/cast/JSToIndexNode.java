@@ -40,10 +40,12 @@
  */
 package com.oracle.truffle.js.nodes.cast;
 
+import com.oracle.truffle.api.dsl.Bind;
 import com.oracle.truffle.api.dsl.Cached;
 import com.oracle.truffle.api.dsl.Cached.Shared;
 import com.oracle.truffle.api.dsl.NeverDefault;
 import com.oracle.truffle.api.dsl.Specialization;
+import com.oracle.truffle.api.nodes.Node;
 import com.oracle.truffle.api.profiles.InlinedBranchProfile;
 import com.oracle.truffle.js.nodes.JavaScriptBaseNode;
 import com.oracle.truffle.js.runtime.Errors;
@@ -63,9 +65,10 @@ public abstract class JSToIndexNode extends JavaScriptBaseNode {
 
     @Specialization
     protected long doInt(int value,
-                    @Cached @Shared InlinedBranchProfile negativeIndexBranch) {
+                    @Cached @Shared InlinedBranchProfile negativeIndexBranch,
+                    @Bind Node profileTarget) {
         if (value < 0) {
-            negativeIndexBranch.enter(this);
+            negativeIndexBranch.enter(profileTarget);
             throw Errors.createRangeErrorIndexNegative(this);
         }
         return value;
@@ -73,10 +76,11 @@ public abstract class JSToIndexNode extends JavaScriptBaseNode {
 
     @Specialization
     protected long doSafeInteger(SafeInteger value,
-                    @Cached @Shared InlinedBranchProfile negativeIndexBranch) {
+                    @Cached @Shared InlinedBranchProfile negativeIndexBranch,
+                    @Bind Node profileTarget) {
         long longValue = value.longValue();
         if (longValue < 0) {
-            negativeIndexBranch.enter(this);
+            negativeIndexBranch.enter(profileTarget);
             throw Errors.createRangeErrorIndexNegative(this);
         }
         return longValue;
@@ -85,13 +89,14 @@ public abstract class JSToIndexNode extends JavaScriptBaseNode {
     @Specialization
     protected long doDouble(double value,
                     @Cached @Shared InlinedBranchProfile negativeIndexBranch,
-                    @Cached @Shared InlinedBranchProfile tooLargeIndexBranch) {
+                    @Cached @Shared InlinedBranchProfile tooLargeIndexBranch,
+                    @Bind Node profileTarget) {
         long integerIndex = (long) value;
         if (integerIndex < 0) {
-            negativeIndexBranch.enter(this);
+            negativeIndexBranch.enter(profileTarget);
             throw Errors.createRangeErrorIndexNegative(this);
         } else if (integerIndex > JSRuntime.MAX_SAFE_INTEGER_LONG) {
-            tooLargeIndexBranch.enter(this);
+            tooLargeIndexBranch.enter(profileTarget);
             throw Errors.createRangeErrorIndexTooLarge(this);
         } else {
             return integerIndex;

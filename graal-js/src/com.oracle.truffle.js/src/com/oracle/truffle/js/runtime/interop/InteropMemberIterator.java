@@ -83,14 +83,15 @@ public final class InteropMemberIterator implements TruffleObject {
     @ExportMessage
     Object getIteratorNextElement(
                     @CachedLibrary("this.iteratedObject") InteropLibrary objInterop,
-                    @CachedLibrary("this.keysObject") InteropLibrary keysInterop) throws StopIterationException {
+                    @CachedLibrary("this.keysObject") InteropLibrary keysInterop,
+                    @CachedLibrary(limit = "3") InteropLibrary keyInterop) throws StopIterationException {
         if (hasIteratorNextElement()) {
             long index = cursor++;
             try {
                 Object key = keysInterop.readArrayElement(keysObject, index);
                 if (values) {
-                    assert InteropLibrary.getUncached().isString(key);
-                    String stringKey = key instanceof String ? (String) key : InteropLibrary.getUncached().asString(key);
+                    assert keyInterop.isString(key);
+                    String stringKey = key instanceof String ? (String) key : keyInterop.asString(key);
                     // the value is imported in the iterator's next method node
                     return objInterop.readMember(iteratedObject, stringKey);
                 } else {

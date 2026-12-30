@@ -42,13 +42,17 @@ package com.oracle.truffle.js.nodes.control;
 
 import java.util.Set;
 
+import org.jspecify.annotations.Nullable;
+
 import com.oracle.truffle.api.CompilerDirectives;
+import com.oracle.truffle.api.dsl.Bind;
 import com.oracle.truffle.api.dsl.Cached;
 import com.oracle.truffle.api.dsl.Specialization;
 import com.oracle.truffle.api.exception.AbstractTruffleException;
 import com.oracle.truffle.api.frame.VirtualFrame;
 import com.oracle.truffle.api.instrumentation.Tag;
 import com.oracle.truffle.api.nodes.ControlFlowException;
+import com.oracle.truffle.api.nodes.Node;
 import com.oracle.truffle.api.profiles.InlinedBranchProfile;
 import com.oracle.truffle.js.nodes.JavaScriptNode;
 import com.oracle.truffle.js.nodes.access.IteratorCloseNode;
@@ -65,7 +69,7 @@ import com.oracle.truffle.js.runtime.objects.IteratorRecord;
 public abstract class IteratorCloseWrapperNode extends JavaScriptNode {
     @Child private JavaScriptNode blockNode;
     @Child private JavaScriptNode iteratorNode;
-    @Child private IteratorCloseNode iteratorCloseNode;
+    @Child private @Nullable IteratorCloseNode iteratorCloseNode;
     private final JSContext context;
     /**
      * If true, follow the semantics of DestructuringAssignmentEvaluation : ArrayAssignmentPattern,
@@ -91,21 +95,22 @@ public abstract class IteratorCloseWrapperNode extends JavaScriptNode {
     protected final Object doDefault(VirtualFrame frame,
                     @Cached InlinedBranchProfile throwBranch,
                     @Cached InlinedBranchProfile exitBranch,
-                    @Cached InlinedBranchProfile notDoneBranch) {
+                    @Cached InlinedBranchProfile notDoneBranch,
+                    @Bind Node profileTarget) {
         Object result;
         try {
             result = blockNode.execute(frame);
         } catch (YieldException e) {
             throw e;
         } catch (ControlFlowException e) {
-            exitBranch.enter(this);
+            exitBranch.enter(profileTarget);
             IteratorRecord iteratorRecord = getIteratorRecord(frame);
             if (!arrayDestructuring || !iteratorRecord.isDone()) {
                 iteratorClose().executeVoid(iteratorRecord);
             }
             throw e;
         } catch (AbstractTruffleException e) {
-            throwBranch.enter(this);
+            throwBranch.enter(profileTarget);
             IteratorRecord iteratorRecord = getIteratorRecord(frame);
             if (!arrayDestructuring || !iteratorRecord.isDone()) {
                 iteratorClose().executeAbrupt(iteratorRecord);
@@ -115,7 +120,7 @@ public abstract class IteratorCloseWrapperNode extends JavaScriptNode {
 
         IteratorRecord iteratorRecord = getIteratorRecord(frame);
         if (arrayDestructuring && !iteratorRecord.isDone()) {
-            notDoneBranch.enter(this);
+            notDoneBranch.enter(profileTarget);
             iteratorClose().executeVoid(iteratorRecord);
         }
         return result;

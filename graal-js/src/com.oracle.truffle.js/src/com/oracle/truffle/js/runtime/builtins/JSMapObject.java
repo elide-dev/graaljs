@@ -40,6 +40,8 @@
  */
 package com.oracle.truffle.js.runtime.builtins;
 
+import org.jspecify.annotations.Nullable;
+
 import com.oracle.truffle.api.CompilerDirectives.TruffleBoundary;
 import com.oracle.truffle.api.dsl.Cached;
 import com.oracle.truffle.api.dsl.Cached.Exclusive;
@@ -82,23 +84,23 @@ public final class JSMapObject extends JSNonProxyObject {
         return map.size();
     }
 
-    public Object getOrDefault(Object key, int hashCode, Object defaultValue) {
+    public @Nullable Object getOrDefault(Object key, int hashCode, @Nullable Object defaultValue) {
         return map.getOrDefault(key, hashCode, defaultValue);
     }
 
-    public Object tryGetString(TruffleString key, JSHashMap.StringLookupNode lookup) {
+    public @Nullable Object tryGetString(TruffleString key, JSHashMap.StringLookupNode lookup) {
         return map.tryGetString(key, Undefined.instance, lookup);
     }
 
-    public Object getInt(int key, Object defaultValue) {
+    public @Nullable Object getInt(int key, Object defaultValue) {
         return map.getIntOrDefault(key, defaultValue);
     }
 
-    public Object tryGetDouble(double key, Node node, InlinedConditionProfile tiny, InlinedConditionProfile doubleHead) {
+    public @Nullable Object tryGetDouble(double key, Node node, InlinedConditionProfile tiny, InlinedConditionProfile doubleHead) {
         return map.tryGetDouble(key, Undefined.instance, node, tiny, doubleHead);
     }
 
-    public Object getDouble(double key, Object defaultValue) {
+    public @Nullable Object getDouble(double key, Object defaultValue) {
         return map.getDoubleOrDefault(key, defaultValue);
     }
 
@@ -234,7 +236,7 @@ public final class JSMapObject extends JSNonProxyObject {
     @ExportLibrary(InteropLibrary.class)
     static final class EntriesIterator implements TruffleObject {
         private JSHashMap.Cursor cursor;
-        private Boolean hasNext;
+        private @Nullable Boolean hasNext;
 
         private EntriesIterator(JSHashMap.Cursor cursor) {
             this.cursor = cursor;

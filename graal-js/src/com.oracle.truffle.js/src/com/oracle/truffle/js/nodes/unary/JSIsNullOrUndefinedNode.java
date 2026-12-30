@@ -43,6 +43,7 @@ package com.oracle.truffle.js.nodes.unary;
 import java.util.Set;
 
 import com.oracle.truffle.api.CompilerDirectives;
+import com.oracle.truffle.api.CompilerDirectives.TruffleBoundary;
 import com.oracle.truffle.api.bytecode.OperationProxy;
 import com.oracle.truffle.api.dsl.Cached;
 import com.oracle.truffle.api.dsl.ImportStatic;
@@ -95,11 +96,12 @@ public abstract class JSIsNullOrUndefinedNode extends JSUnaryNode {
         }
     }
 
+    @TruffleBoundary
     @Override
     public InstrumentableNode materializeInstrumentableNodes(Set<Class<? extends Tag>> materializedTags) {
         if (materializedTags.contains(BinaryOperationTag.class)) {
             JSConstantNode constantNode = isUndefined ? JSConstantNode.createUndefined() : JSConstantNode.createNull();
-            JavaScriptNode newOperand = cloneUninitialized(getOperand(), materializedTags);
+            JavaScriptNode newOperand = cloneUninitialized(getRequiredOperand(), materializedTags);
             JavaScriptNode left = isLeft ? constantNode : newOperand;
             JavaScriptNode right = isLeft ? newOperand : constantNode;
             JavaScriptNode materialized = JSEqualNode.createUnoptimized(left, right);
@@ -187,6 +189,6 @@ public abstract class JSIsNullOrUndefinedNode extends JSUnaryNode {
 
     @Override
     protected JavaScriptNode copyUninitialized(Set<Class<? extends Tag>> materializedTags) {
-        return JSIsNullOrUndefinedNodeGen.create(cloneUninitialized(getOperand(), materializedTags), isUndefined, isLeft);
+        return JSIsNullOrUndefinedNodeGen.create(cloneUninitializedOptional(getOperand(), materializedTags), isUndefined, isLeft);
     }
 }

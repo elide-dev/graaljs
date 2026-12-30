@@ -115,6 +115,7 @@ import org.graalvm.shadowed.com.ibm.icu.util.IslamicCalendar;
 import org.graalvm.shadowed.com.ibm.icu.util.JapaneseCalendar;
 import org.graalvm.shadowed.com.ibm.icu.util.TimeZone;
 import org.graalvm.shadowed.com.ibm.icu.util.TimeZoneTransition;
+import org.jspecify.annotations.Nullable;
 
 import com.oracle.truffle.api.CompilerAsserts;
 import com.oracle.truffle.api.CompilerDirectives;
@@ -361,7 +362,7 @@ public final class TemporalUtil {
 
         @CompilationFinal(dimensions = 1) //
         public static final Unit[] VALUES = values();
-        public static final Unit REQUIRED = null;
+        public static final @Nullable Unit REQUIRED = null;
 
         private final TruffleString name;
 
@@ -585,7 +586,7 @@ public final class TemporalUtil {
         }
     }
 
-    public static Integer maximumTemporalDurationRoundingIncrement(Unit unit) {
+    public static @Nullable Integer maximumTemporalDurationRoundingIncrement(Unit unit) {
         if (unit == Unit.YEAR || unit == Unit.MONTH || unit == Unit.WEEK || unit == Unit.DAY) {
             return null; // Undefined according to spec, we fix at consumer
         }
@@ -926,7 +927,7 @@ public final class TemporalUtil {
 
     @TruffleBoundary
     public static JSObject prepareCalendarFields(JSContext ctx, TruffleString calendar, Object fields, List<TruffleString> calendarFieldNames, List<TruffleString> nonCalendarFieldNames,
-                    List<TruffleString> requiredFields) {
+                    @Nullable List<TruffleString> requiredFields) {
         List<TruffleString> fieldNames = calendarFieldNames;
         if (!nonCalendarFieldNames.isEmpty()) {
             fieldNames = new ArrayList<>(fieldNames);
@@ -1171,7 +1172,7 @@ public final class TemporalUtil {
     }
 
     @TruffleBoundary
-    public static TruffleString getAvailableNamedTimeZoneIdentifier(TruffleString timeZone, boolean zoneRulesBasedTimeZones) {
+    public static @Nullable TruffleString getAvailableNamedTimeZoneIdentifier(TruffleString timeZone, boolean zoneRulesBasedTimeZones) {
         Pair<String, String> pair = JSDateTimeFormat.getAvailableNamedTimeZoneIdentifier(Strings.toJavaString(timeZone), zoneRulesBasedTimeZones);
         return pair == null ? null : Strings.fromJavaString(pair.getFirst());
     }
@@ -2736,6 +2737,7 @@ public final class TemporalUtil {
     @TruffleBoundary
     public static long getOffsetNanosecondsFor(JSContext context, TruffleString timeZone, BigInt epochNs) {
         JSTemporalParserRecord rec = new TemporalParser(timeZone).parseTimeZoneIdentifier();
+        assert rec != null;
         if (rec.getTimeZoneIANAName() == null) {
             return parseTimeZoneOffsetNs(rec);
         } else {
@@ -2879,7 +2881,7 @@ public final class TemporalUtil {
     }
 
     @TruffleBoundary
-    public static JSTemporalParserRecord parseTimeZoneOffsetStringHelper(TruffleString string) {
+    public static @Nullable JSTemporalParserRecord parseTimeZoneOffsetStringHelper(TruffleString string) {
         return new TemporalParser(string).parseTimeZoneNumericUTCOffset();
     }
 
@@ -2918,7 +2920,7 @@ public final class TemporalUtil {
     }
 
     @TruffleBoundary
-    public static JSTemporalParserRecord parseTemporalTimeZoneIdentifier(TruffleString string) {
+    public static @Nullable JSTemporalParserRecord parseTemporalTimeZoneIdentifier(TruffleString string) {
         return new TemporalParser(string).parseTimeZoneIdentifier();
     }
 
@@ -3024,7 +3026,7 @@ public final class TemporalUtil {
 
     @TruffleBoundary
     public static TruffleString temporalZonedDateTimeToString(JSContext ctx, JSRealm realm, JSDynamicObject zonedDateTimeParam, Object precision, ShowCalendar showCalendar, TruffleString showTimeZone,
-                    TruffleString showOffset, Integer incrementParam, Unit unitParam, RoundingMode roundingModeParam) {
+                    TruffleString showOffset, @Nullable Integer incrementParam, Unit unitParam, RoundingMode roundingModeParam) {
         assert isTemporalZonedDateTime(zonedDateTimeParam);
         assert unitParam != null && roundingModeParam != null;
         JSTemporalZonedDateTimeObject zonedDateTime = (JSTemporalZonedDateTimeObject) zonedDateTimeParam;
@@ -3099,8 +3101,10 @@ public final class TemporalUtil {
     private static ParseISODateTimeResult parseTemporalInstantString(TruffleString string) {
         try {
             JSTemporalParserRecord rec = (new TemporalParser(string)).parseTemporalInstantString();
-            ParseISODateTimeResult result = parseISODateTimeIntl(string, rec, true);
-            return result;
+            if (rec != null) {
+                return parseISODateTimeIntl(string, rec, true);
+            }
+            throw Errors.createRangeError("Instant cannot be parsed");
         } catch (Exception ex) {
             throw Errors.createRangeError("Instant cannot be parsed");
         }
@@ -3284,6 +3288,7 @@ public final class TemporalUtil {
 
     private static List<BigInt> getPossibleEpochNanoseconds(JSContext context, TruffleString timeZone, JSTemporalPlainDateTimeObject isoDateTime) {
         JSTemporalParserRecord rec = new TemporalParser(timeZone).parseTimeZoneIdentifier();
+        assert rec != null;
         List<BigInt> possibleEpochNanoseconds;
         if (rec.getTimeZoneIANAName() == null) {
             int offsetMinutes = (int) (parseTimeZoneOffsetNs(rec) / 60_000_000_000L);
@@ -3354,7 +3359,7 @@ public final class TemporalUtil {
     }
 
     @TruffleBoundary
-    public static BigInt getNamedTimeZoneNextTransition(JSContext context, TruffleString timeZoneIdentifier, BigInt epochNanoseconds) {
+    public static @Nullable BigInt getNamedTimeZoneNextTransition(JSContext context, TruffleString timeZoneIdentifier, BigInt epochNanoseconds) {
         BigInt[] sec = epochNanoseconds.divideAndRemainder(BI_NS_PER_MS);
         BasicTimeZone timeZone = (BasicTimeZone) IntlUtil.getICUTimeZone(Strings.toJavaString(timeZoneIdentifier), context);
         TimeZoneTransition transition = timeZone.getNextTransition(sec[0].longValue(), sec[1].signum() < 0);
@@ -3370,7 +3375,7 @@ public final class TemporalUtil {
     }
 
     @TruffleBoundary
-    public static BigInt getNamedTimeZonePreviousTransition(JSContext context, TruffleString timeZoneIdentifier, BigInt epochNanoseconds) {
+    public static @Nullable BigInt getNamedTimeZonePreviousTransition(JSContext context, TruffleString timeZoneIdentifier, BigInt epochNanoseconds) {
         BigInt[] sec = epochNanoseconds.divideAndRemainder(BI_NS_PER_MS);
         BasicTimeZone timeZone = (BasicTimeZone) IntlUtil.getICUTimeZone(Strings.toJavaString(timeZoneIdentifier), context);
         TimeZoneTransition transition = timeZone.getPreviousTransition(sec[0].longValue(), sec[1].signum() > 0);
@@ -3519,6 +3524,7 @@ public final class TemporalUtil {
             Object year = JSObject.get(fields, YEAR);
             seenYearInfo = (year != Undefined.instance);
             if (seenYearInfo && !isoCalendar) {
+                assert cal != null;
                 IntlUtil.setExtendedYear(cal, ((Number) year).intValue());
             }
         }
@@ -3553,6 +3559,7 @@ public final class TemporalUtil {
             }
         } else {
             try {
+                assert cal != null;
                 cal.setTemporalMonthCode(monthCodeTS.toString());
             } catch (IllegalArgumentException ex) {
                 throw TemporalErrors.createRangeErrorInvalidMonthCode(monthCodeTS);
@@ -3593,7 +3600,10 @@ public final class TemporalUtil {
                 Object eraObject = JSObject.get(fields, ERA);
                 if (eraObject != Undefined.instance) {
                     TruffleString eraName = (TruffleString) JSObject.get(fields, ERA);
-                    int era = IntlUtil.canonicalizeEraInCalendar(cal, eraName);
+                    Integer era = IntlUtil.canonicalizeEraInCalendar(cal, eraName);
+                    if (era == null) {
+                        throw Errors.createRangeError("Invalid era");
+                    }
                     int eraYear = ((Number) JSObject.get(fields, ERA_YEAR)).intValue();
                     if (cal instanceof JapaneseCalendar && era <= GregorianCalendar.AD) {
                         IntlUtil.setExtendedYear(cal, (era == GregorianCalendar.AD) ? eraYear : (1 - eraYear));
@@ -3945,7 +3955,7 @@ public final class TemporalUtil {
         return epochNs;
     }
 
-    public static void validateTemporalUnitValue(Unit unit, UnitGroup unitGroup, Unit extraValue, Node node, InlinedBranchProfile errorBranch) {
+    public static void validateTemporalUnitValue(Unit unit, UnitGroup unitGroup, @Nullable Unit extraValue, Node node, InlinedBranchProfile errorBranch) {
         if (unit == Unit.UNSET || unit == extraValue) {
             return;
         }

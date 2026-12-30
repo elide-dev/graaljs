@@ -85,10 +85,10 @@ public final class TypeScriptLanguage extends TruffleLanguage<TypeScriptLanguage
     static final OptionKey<Boolean> TYPE_HINTS = new OptionKey<>(false);
 
     @Option(name = "mode", category = OptionCategory.USER, stability = OptionStability.STABLE,
-                    help = "Erasure for TypeScript sources without an explicit MIME type. One of strip or typed.")
-    static final OptionKey<String> MODE = new OptionKey<>("strip", new OptionType<>("TypeScript mode", value -> switch (value) {
-        case "strip", "typed" -> value;
-        default -> throw new IllegalArgumentException("Expected strip or typed");
+                    help = "Parser for TypeScript sources without an explicit MIME type. One of auto (default), strip or typed.")
+    static final OptionKey<String> MODE = new OptionKey<>("auto", new OptionType<>("TypeScript mode", value -> switch (value) {
+        case "auto", "strip", "typed" -> value;
+        default -> throw new IllegalArgumentException("Expected auto, strip or typed");
     }));
 
     @Override
@@ -165,7 +165,11 @@ public final class TypeScriptLanguage extends TruffleLanguage<TypeScriptLanguage
         Env env = Objects.requireNonNull(environment());
         String mime = input.getMimeType();
         String selected = mime == null ? env.getOptions().get(MODE) : null;
-        if (mime == null ? OxcProgram.isJSX(input) : !mime.equals("application/typescript+strip") && !mime.equals("application/typescript+typed")) {
+        // Context.eval and Polyglot.eval supply no MIME type. Keep the JS parser's named
+        // argument support for parsePublic callers, while ordinary snippets use the full grammar.
+        boolean useAst = mime == null ? OxcProgram.isJSX(input) || ("auto".equals(selected) && request.getArgumentNames().isEmpty())
+                        : !mime.equals("application/typescript+strip") && !mime.equals("application/typescript+typed");
+        if (useAst) {
             if (!request.getArgumentNames().isEmpty()) {
                 throw new TypeScriptSyntaxError("The TypeScript frontend does not support named arguments");
             }

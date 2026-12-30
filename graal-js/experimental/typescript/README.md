@@ -310,11 +310,19 @@ File detection maps `.ts` and `.cts` to `application/typescript`, `.mts` to
 `.jsx` to `application/javascript+jsx`. Both JSX MIME types enable JSX grammar
 for in-memory sources as well.
 
-Plain `ts` input with no MIME type keeps the stripping default for `.ts`,
-`.mts` and `.cts`. A `.tsx` or `.jsx` filename selects the Oxc JSX grammar and a strict
-module unless the caller explicitly requests an erasure MIME type. Use
-`ts.mode=typed` to retain type information during erasure or `ts.mode=strip`
-to omit it. Explicit MIME types take precedence. To migrate an embedder,
+When building a source explicitly, use language `ts` for all five extensions.
+In particular, pass `application/typescript` for a CommonJS `.cts` entry
+and enable `js.commonjs-require`. A `.jsx` entry needs `application/javascript+jsx`
+with `ts` so the JSX parser runs before GraalJS executes the module.
+
+Plain `ts` input with no MIME type defaults to `ts.mode=auto`. Both
+`Context.eval("ts", code)` and guest `Polyglot.eval("ts", code)` use the full
+Oxc grammar, including runtime enums. Requests with named script arguments
+still use erasure and the JS parser. To keep the previous erasure default
+for plain inputs, select `ts.mode=strip`. Use `ts.mode=typed` to retain type
+information during erasure. A `.tsx` or `.jsx` filename selects JSX grammar
+and a strict module unless the caller requests an erasure MIME type.
+Explicit MIME types take precedence. To migrate an embedder,
 remove `ts.mode=direct` and replace `application/typescript+ir` with
 `application/typescript`. Code that used the latter for explicit erasure
 can request `application/typescript+strip`.

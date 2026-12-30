@@ -46,7 +46,27 @@ public final class PackagedFrontend {
                 context.parse(Source.newBuilder("ts", "export default <div/>", "view").mimeType(mime).build());
             }
         }
+        fileEntries();
         syntaxErrors();
+    }
+
+    private static void fileEntries() throws IOException {
+        var cts = Files.writeString(Path.of("app.cts"), "const n: number = 42; module.exports = n;").toFile();
+        var jsx = Files.writeString(Path.of("view.jsx"), "export default <div id={42} />;").toFile();
+        var runtime = Files.createDirectory(Path.of("runtime"));
+        Files.writeString(runtime.resolve("jsx-runtime.mts"), "export const jsx = (tag, props) => tag + props.id;");
+        try (var context = Context.newBuilder("js", "ts").allowExperimentalOptions(true)
+                        .allowIO(IOAccess.newBuilder().allowHostFileAccess(true).build())
+                        .option("js.commonjs-require", "true").option("js.esm-eval-returns-exports", "true")
+                        .option("ts.config", "{\"compilerOptions\":{\"jsxImportSource\":\"./runtime\"}}").build()) {
+            if (context.eval(Source.newBuilder(Source.findLanguage(cts), cts).build()).asInt() != 42) {
+                throw new AssertionError("CommonJS TypeScript entry");
+            }
+            var exports = context.eval(Source.newBuilder(Source.findLanguage(jsx), jsx).build());
+            if (!"div42".equals(exports.getMember("default").asString())) {
+                throw new AssertionError("JSX entry");
+            }
+        }
     }
 
     private static void syntaxErrors() throws IOException {
@@ -54,13 +74,16 @@ public final class PackagedFrontend {
         try (var context = Context.newBuilder("js", "ts").allowExperimentalOptions(true).option("js.esm-eval-returns-exports", "true")
                         .allowPolyglotAccess(PolyglotAccess.newBuilder().allowEval("js", "ts").build())
                         .allowIO(IOAccess.newBuilder().allowHostFileAccess(true).build()).build()) {
-            // Explicit TypeScript and the default stripping path must agree.
-            for (String mime : new String[]{"application/typescript", null}) {
+            // Check both Oxc and explicit erasure, including the default snippet path.
+            for (String mime : new String[]{"application/typescript", "application/typescript+strip", null}) {
                 var source = Source.newBuilder("ts", broken, "broken.ts").mimeType(mime).buildLiteral();
                 expectSyntaxError(source, () -> context.parse(source));
                 expectSyntaxError(source, () -> context.eval(source));
             }
 
+            if (context.eval("js", "Polyglot.eval('ts', 'enum Answer { Yes = 42 } Answer.Yes')").asInt() != 42) {
+                throw new AssertionError("TypeScript snippet from JavaScript");
+            }
             var evaluate = context.eval("js", """
                             globalThis.checkedMessage = e => {
                                 if (!(e instanceof SyntaxError) || e.name !== 'SyntaxError') throw new Error('Wrong error: ' + e);

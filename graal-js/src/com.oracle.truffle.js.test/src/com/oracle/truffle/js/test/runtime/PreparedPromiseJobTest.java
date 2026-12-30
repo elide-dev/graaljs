@@ -170,6 +170,31 @@ public class PreparedPromiseJobTest {
     }
 
     @Test
+    public void independentDrainsOnSameThread() {
+        try (Context outer = Context.create("js"); Context inner = Context.create("js")) {
+            JSRealm realm = JavaScriptLanguage.getJSRealm(outer);
+            Agent outerAgent = new Agent();
+            Agent innerAgent = new Agent();
+            realm.setAgent(outerAgent);
+            JavaScriptLanguage.getJSRealm(inner).setAgent(innerAgent);
+            outer.enter();
+            try {
+                outerAgent.enqueuePromiseJob(hostJob(realm, () -> {
+                    // Interop exit drains the other agent while this agent's job is still running.
+                    inner.eval("js", "Promise.resolve().then(() => 1)");
+                    assertEquals(List.of(true), innerAgent.completions);
+                    assertTrue(outerAgent.completions.isEmpty());
+                }));
+                outerAgent.processAllPromises(false);
+                assertEquals(List.of(true), outerAgent.completions);
+                assertEquals(List.of(true), innerAgent.completions);
+            } finally {
+                outer.leave();
+            }
+        }
+    }
+
+    @Test
     public void nestedDrainAndThrow() {
         try (Context context = Context.newBuilder("js").allowExperimentalOptions(true).build()) {
             JSRealm realm = JavaScriptLanguage.getJSRealm(context);
@@ -179,6 +204,7 @@ public class PreparedPromiseJobTest {
             context.enter();
             try {
                 List<String> calls = new ArrayList<>();
+                JSException failure = Errors.createTypeError("test");
                 PreparedPromiseJob[] job = new PreparedPromiseJob[1];
                 job[0] = js.preparePromiseJob(realm, hostJob(realm, () -> {
                     calls.add("start");
@@ -186,12 +212,12 @@ public class PreparedPromiseJobTest {
                         js.enqueuePreparedPromiseJob(realm, job[0]);
                         agent.processAllPromises(false);
                         calls.add("throw");
-                        throw Errors.createTypeError("test");
+                        throw failure;
                     }
                 }));
                 js.enqueuePreparedPromiseJob(realm, job[0]);
                 js.enqueuePromiseJob(realm, hostJob(realm, () -> calls.add("ordinary")));
-                assertThrows(JSException.class, () -> agent.processAllPromises(false));
+                assertSame(failure, assertThrows(JSException.class, () -> agent.processAllPromises(false)));
                 assertEquals(List.of("start", "ordinary", "start", "throw"), calls);
                 assertEquals(1, agent.checkpoints);
                 assertTrue(agent.completions.isEmpty());
@@ -236,7 +262,11 @@ public class PreparedPromiseJobTest {
                 assertEquals(List.of(false), agent.completions);
                 agent.processAllPromises(true);
                 assertEquals(List.of(false, true), agent.completions);
-                agent.enqueuePromiseJob(job);
+                // The tracker failure takes precedence over the pending job exception.
+                agent.enqueuePromiseJob(hostJob(realm, () -> {
+                    calls.add("job");
+                    throw Errors.createTypeError("pending");
+                }));
                 assertSame(failure, assertThrows(IllegalStateException.class, () -> agent.processAllPromises(true)));
                 assertEquals(List.of(false, true), agent.completions);
                 assertEquals(List.of("job", "tracker", "job", "tracker", "job", "tracker"), calls);

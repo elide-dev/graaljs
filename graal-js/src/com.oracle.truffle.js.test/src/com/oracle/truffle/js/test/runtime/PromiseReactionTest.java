@@ -1203,13 +1203,16 @@ public class PromiseReactionTest {
                     agent.asyncContextSwap(previous);
                 }
                 // The pending reaction settles outside the context that registered it.
-                context.eval(ID, "settle(2)");
+                context.eval(ID, "settle('two')");
                 Deque<?> queue = (Deque<?>) queueField.get(agent);
                 assertEquals(2, queue.size());
+                // The settlement value must not specialize the host job's shape.
+                var first = (JSFunctionObject) JSArguments.getFunctionObject((Object[]) queue.getFirst());
                 for (Object job : queue) {
                     Object[] args = (Object[]) job;
                     assertEquals(0, JSArguments.getUserArgumentCount(args));
                     JSFunctionObject function = (JSFunctionObject) JSArguments.getFunctionObject(args);
+                    assertSame(first.getShape(), function.getShape());
                     PromiseReactionRecord reaction = (PromiseReactionRecord) JSObjectUtil.getHiddenProperty(function, reactionKey);
                     assertNotNull(reaction);
                     assertSame(mapping, reaction.getAsyncContextMapping());
@@ -1218,7 +1221,7 @@ public class PromiseReactionTest {
                 agent.interopBoundaryExit();
             }
             context.eval(ID, "void 0");
-            assertEquals("1,2", context.eval(ID, "log.join()").asString());
+            assertEquals("1,two", context.eval(ID, "log.join()").asString());
         }
     }
 

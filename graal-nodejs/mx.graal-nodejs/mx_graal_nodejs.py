@@ -41,7 +41,7 @@ from mx_graal_js import get_jdk, is_wasm_available
 from mx_sdk_vm_ng import is_nativeimage_ee
 
 # re-export custom mx project classes, so they can be used from suite.py
-from mx_sdk_vm_ng import StandaloneLicenses, NativeImageLibraryProject, DynamicPOMDistribution, DeliverableStandaloneArchive  # pylint: disable=unused-import
+from mx_sdk_vm_ng import StandaloneLicenses, NativeImageLibraryProject, DynamicPOMDistribution  # pylint: disable=unused-import
 
 _suite = mx.suite('graal-nodejs')
 _current_os = mx.get_os()
@@ -860,7 +860,7 @@ mx_sdk.register_graalvm_component(mx_sdk.GraalVmLanguage(
         ),
     ],
     has_polyglot_lib_entrypoints=True,
-    stability="supported",
+    stability="deprecated",
 ))
 
 mx_sdk.register_graalvm_component(mx_sdk.GraalVmLanguage(
@@ -876,7 +876,7 @@ mx_sdk.register_graalvm_component(mx_sdk.GraalVmLanguage(
         'graal-nodejs:TRUFFLENODE_GRAALVM_LICENSES',
     ],
     priority=5,
-    stability="supported",
+    stability="deprecated",
 ))
 
 

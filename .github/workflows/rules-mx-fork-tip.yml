@@ -2,6 +2,8 @@ name: Qualify GraalJS with rules_mx
 on:
   push:
     branches: [elide-25.7.x]
+    paths-ignore:
+      - 'graal-nodejs/**'
   workflow_dispatch:
 
 permissions:
@@ -18,6 +20,10 @@ jobs:
       - uses: actions/checkout@de0fac2e4500dabe0009e67214ff5f5447ce83dd  # v6.0.2
         with:
           persist-credentials: false
+          sparse-checkout: |
+            .github
+            ci
+            graal-js
       - name: Check the Bazel launcher
         run: python3 ci/elide/test-bazel-launcher.py
       - name: Check local performance reports

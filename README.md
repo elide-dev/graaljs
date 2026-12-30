@@ -2,6 +2,8 @@
 
 # GraalJS
 
+> **Elide fork** — GraalNode (`graal-nodejs/`) is deprecated. We keep the sources in Git for upstream merges and local development. Elide CI skips the suite and Elide releases omit it. The Node.js distributions described below are upstream Oracle releases.
+
 GraalJS is a JavaScript engine implemented in Java on top of GraalVM.
 It is an ECMAScript-compliant runtime to execute JavaScript and Node.js applications, and includes all the benefits from the GraalVM stack including interoperability with Java.
 GraalJS is an open-source project.

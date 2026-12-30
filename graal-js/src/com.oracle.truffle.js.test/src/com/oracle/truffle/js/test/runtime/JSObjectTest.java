@@ -42,11 +42,13 @@ package com.oracle.truffle.js.test.runtime;
 
 import static org.junit.Assert.assertEquals;
 import static org.junit.Assert.assertFalse;
+import static org.junit.Assert.assertNull;
 import static org.junit.Assert.assertTrue;
 
 import org.junit.Test;
 
 import com.oracle.truffle.api.nodes.NodeUtil;
+import com.oracle.truffle.api.object.HiddenKey;
 import com.oracle.truffle.api.strings.TruffleString;
 import com.oracle.truffle.js.nodes.access.HasPropertyCacheNode;
 import com.oracle.truffle.js.nodes.access.PropertyGetNode;
@@ -57,6 +59,7 @@ import com.oracle.truffle.js.runtime.Strings;
 import com.oracle.truffle.js.runtime.builtins.JSArray;
 import com.oracle.truffle.js.runtime.builtins.JSOrdinary;
 import com.oracle.truffle.js.runtime.objects.JSObject;
+import com.oracle.truffle.js.runtime.objects.JSObjectUtil;
 import com.oracle.truffle.js.runtime.objects.PropertyDescriptor;
 import com.oracle.truffle.js.test.JSTest;
 
@@ -80,6 +83,15 @@ public class JSObjectTest extends JSTest {
 
     private JSObject createOrdinaryObject() {
         return JSOrdinary.create(testHelper.getJSContext(), testHelper.getRealm());
+    }
+
+    @Test
+    public void testAbsentHiddenProperty() {
+        JSObject obj = createOrdinaryObject();
+        HiddenKey key = new HiddenKey("optional");
+        assertNull(JSObjectUtil.getHiddenProperty(obj, key));
+        JSObjectUtil.putHiddenProperty(obj, key, 42);
+        assertEquals(42, JSObjectUtil.getHiddenProperty(obj, key));
     }
 
     @Test

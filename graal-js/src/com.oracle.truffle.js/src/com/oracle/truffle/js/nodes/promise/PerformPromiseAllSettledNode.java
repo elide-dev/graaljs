@@ -158,6 +158,7 @@ public abstract class PerformPromiseAllSettledNode extends PerformPromiseAllNode
         @Override
         public AsyncStackTraceInfo getAsyncStackTraceInfo(JSFunctionObject handlerFunction) {
             ResolveElementArgs args = (ResolveElementArgs) JSObjectUtil.getHiddenProperty(handlerFunction, RESOLVE_ELEMENT_ARGS_KEY);
+            assert args != null;
             JSRealm realm = JSFunction.getRealm(handlerFunction);
             TruffleStackTraceElement stackTraceElement = createPromiseAllStackTraceElement(args.index, realm, realm.getPromiseAllSettledFunctionObject());
             return new AsyncStackTraceInfo(args.capability.getPromise(), stackTraceElement);

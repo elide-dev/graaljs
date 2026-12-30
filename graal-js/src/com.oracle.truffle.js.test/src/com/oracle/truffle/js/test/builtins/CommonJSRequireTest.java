@@ -46,6 +46,7 @@ import static com.oracle.truffle.js.runtime.JSContextOptions.COMMONJS_REQUIRE_CW
 import static com.oracle.truffle.js.runtime.JSContextOptions.COMMONJS_REQUIRE_NAME;
 import static com.oracle.truffle.js.runtime.JSContextOptions.ECMASCRIPT_VERSION_NAME;
 import static com.oracle.truffle.js.runtime.JSContextOptions.GLOBAL_PROPERTY_NAME;
+import static com.oracle.truffle.js.runtime.JSContextOptions.MODULE_LOADER_FACTORY_NAME;
 import static org.hamcrest.CoreMatchers.containsString;
 import static org.hamcrest.MatcherAssert.assertThat;
 import static org.junit.Assert.assertEquals;
@@ -60,6 +61,7 @@ import java.nio.file.Path;
 import java.nio.file.Paths;
 import java.util.HashMap;
 import java.util.Map;
+import java.util.concurrent.atomic.AtomicBoolean;
 
 import org.graalvm.polyglot.Context;
 import org.graalvm.polyglot.HostAccess;
@@ -76,6 +78,7 @@ import org.junit.rules.TemporaryFolder;
 import com.oracle.truffle.js.builtins.commonjs.CommonJSRequireBuiltin;
 import com.oracle.truffle.js.nodes.NodeFactory;
 import com.oracle.truffle.js.parser.JavaScriptTranslator;
+import com.oracle.truffle.js.runtime.JSEngine;
 import com.oracle.truffle.js.runtime.objects.JSModuleRecord;
 import com.oracle.truffle.js.test.JSTest;
 import com.oracle.truffle.js.test.TestHelper;
@@ -218,6 +221,35 @@ public class CommonJSRequireTest {
             String logicalAbsolutePath = logicalAbsolutePath(f) + "/module.js";
             Value js = cx.eval(ID, "require('" + logicalAbsolutePath + "').foo;");
             Assert.assertEquals(42, js.asInt());
+        }
+    }
+
+    @Test
+    public void nullModuleHooksUseDefaultResolution() {
+        var options = getDefaultOptions();
+        options.put(MODULE_LOADER_FACTORY_NAME, "handler");
+        var previousFactory = JSEngine.getModuleLoaderFactory();
+        var previousResolver = JSEngine.getCjsResolverHook();
+        var factoryCalled = new AtomicBoolean();
+        var resolverCalled = new AtomicBoolean();
+        try {
+            JSEngine.setModuleLoaderFactory(realm -> {
+                factoryCalled.set(true);
+                return null;
+            });
+            JSEngine.setCjsResolverHook((realm, identifier, path) -> {
+                resolverCalled.set(true);
+                return null;
+            });
+            try (Context cx = testContext(options)) {
+                cx.eval(Source.newBuilder(ID, "export default 42;", "fallback.mjs").buildLiteral());
+                Assert.assertTrue(factoryCalled.get());
+                assertEquals(42, cx.eval(ID, "require('./module.js').foo").asInt());
+                Assert.assertTrue(resolverCalled.get());
+            }
+        } finally {
+            JSEngine.setCjsResolverHook(previousResolver);
+            JSEngine.setModuleLoaderFactory(previousFactory);
         }
     }
 

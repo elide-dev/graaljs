@@ -40,6 +40,8 @@
  */
 package com.oracle.truffle.js.runtime;
 
+import org.jspecify.annotations.Nullable;
+
 import com.oracle.truffle.api.TruffleFile;
 import com.oracle.truffle.js.runtime.objects.JSObject;
 
@@ -59,5 +61,5 @@ public interface CommonJSResolverHook {
      * @param entryPath        the path of the module that is importing the module
      * @return the resolved module object, or {@code null} to fall back to default resolution
      */
-    JSObject resolveModule(JSRealm realm, String moduleIdentifier, TruffleFile entryPath);
+    @Nullable JSObject resolveModule(JSRealm realm, String moduleIdentifier, TruffleFile entryPath);
 }

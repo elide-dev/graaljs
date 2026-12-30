@@ -41,6 +41,7 @@
 package com.oracle.truffle.js.test;
 
 import static org.junit.Assert.assertEquals;
+import static org.junit.Assert.assertNull;
 import static org.junit.Assert.assertSame;
 import static org.junit.Assert.assertTrue;
 import static org.junit.Assert.fail;
@@ -48,6 +49,7 @@ import static org.junit.Assert.fail;
 import java.io.ByteArrayOutputStream;
 import java.io.File;
 import java.io.IOException;
+import java.util.List;
 import java.util.Map;
 
 import org.graalvm.polyglot.Context;
@@ -57,15 +59,35 @@ import org.graalvm.polyglot.Value;
 import org.graalvm.polyglot.io.IOAccess;
 import org.junit.Test;
 
+import com.oracle.js.parser.ir.Module;
 import com.oracle.js.parser.ir.Module.ImportPhase;
 import com.oracle.js.parser.ir.Module.ModuleRequest;
 import com.oracle.truffle.api.strings.TruffleString;
 import com.oracle.truffle.js.lang.JavaScriptLanguage;
 import com.oracle.truffle.js.runtime.Strings;
 import com.oracle.truffle.js.runtime.objects.DefaultESModuleLoader;
+import com.oracle.truffle.js.runtime.objects.SyntheticModuleRecord;
 import com.oracle.truffle.js.test.polyglot.MockFileSystem;
 
 public class ModuleTest {
+
+    @Test
+    public void testOptionalModuleMetadata() {
+        var module = new Module(List.of(), List.of(), List.of(), List.of(), List.of(), null, null);
+        assertNull(module.getImports());
+        assertNull(module.getExports());
+
+        try (Context context = JSTest.newContextBuilder().build()) {
+            var js = JavaScriptLanguage.getJSRealm(context).getContext();
+            var source = com.oracle.truffle.api.source.Source.newBuilder("js", "", "synthetic.mjs").build();
+            var exports = List.of(Strings.DEFAULT);
+            var shared = SyntheticModuleRecord.SharedData.fromExportNames(exports);
+            assertNull(new SyntheticModuleRecord(js, source, null, exports, record -> {
+            }).getHostDefined());
+            assertNull(new SyntheticModuleRecord(js, source, null, shared, record -> {
+            }).getHostDefined());
+        }
+    }
 
     @Test
     public void testLoaderImportAttributes() {

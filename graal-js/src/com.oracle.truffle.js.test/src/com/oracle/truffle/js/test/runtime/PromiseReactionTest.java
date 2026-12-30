@@ -1211,6 +1211,7 @@ public class PromiseReactionTest {
                     assertEquals(0, JSArguments.getUserArgumentCount(args));
                     JSFunctionObject function = (JSFunctionObject) JSArguments.getFunctionObject(args);
                     PromiseReactionRecord reaction = (PromiseReactionRecord) JSObjectUtil.getHiddenProperty(function, reactionKey);
+                    assertNotNull(reaction);
                     assertSame(mapping, reaction.getAsyncContextMapping());
                 }
             } finally {

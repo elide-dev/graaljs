@@ -40,6 +40,8 @@
  */
 package com.oracle.truffle.trufflenode;
 
+import org.jspecify.annotations.Nullable;
+
 import com.oracle.truffle.api.CompilerDirectives.TruffleBoundary;
 import com.oracle.truffle.api.interop.InteropLibrary;
 import com.oracle.truffle.api.interop.TruffleObject;
@@ -74,7 +76,7 @@ public final class RunnableInvoker implements TruffleObject {
 
     @ExportMessage
     @TruffleBoundary
-    Object invokeMember(String name, @SuppressWarnings("unused") Object[] args) throws UnknownIdentifierException {
+    @Nullable Object invokeMember(String name, @SuppressWarnings("unused") Object[] args) throws UnknownIdentifierException {
         if (RUN_METHOD_NAME.equals(name)) {
             runnable.run();
             return null;

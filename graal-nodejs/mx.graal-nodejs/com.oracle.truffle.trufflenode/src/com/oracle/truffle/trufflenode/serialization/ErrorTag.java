@@ -40,6 +40,8 @@
  */
 package com.oracle.truffle.trufflenode.serialization;
 
+import org.jspecify.annotations.Nullable;
+
 /**
  * Error-related serialization tags.
  */
@@ -64,7 +66,7 @@ public enum ErrorTag {
         return tag;
     }
 
-    public static ErrorTag fromTag(byte tag) {
+    public static @Nullable ErrorTag fromTag(byte tag) {
         for (ErrorTag t : values()) {
             if (t.tag == tag) {
                 return t;

@@ -43,6 +43,8 @@ package com.oracle.truffle.trufflenode;
 import java.util.HashMap;
 import java.util.Map;
 
+import org.jspecify.annotations.Nullable;
+
 import com.oracle.truffle.api.CompilerDirectives.TruffleBoundary;
 import com.oracle.truffle.js.runtime.builtins.JSFunctionObject;
 import com.oracle.truffle.js.runtime.objects.JSDynamicObject;
@@ -52,14 +54,14 @@ import com.oracle.truffle.js.runtime.objects.JSDynamicObject;
  */
 public final class RealmData {
 
-    private Object securityToken;
+    private @Nullable Object securityToken;
     private final Map<Integer, Object> embedderData = new HashMap<>();
     private final Map<Integer, JSFunctionObject> functionTemplateObjects = new HashMap<>();
 
-    private JSFunctionObject nativeUtf8Write;
-    private JSFunctionObject resolverFactory;
-    private JSDynamicObject extrasBindingObject;
-    private JSFunctionObject arrayBufferGetContentsFunction;
+    private @Nullable JSFunctionObject nativeUtf8Write;
+    private @Nullable JSFunctionObject resolverFactory;
+    private @Nullable JSDynamicObject extrasBindingObject;
+    private @Nullable JSFunctionObject arrayBufferGetContentsFunction;
 
     private final GraalJSAccess graalJSAccess;
 
@@ -71,11 +73,12 @@ public final class RealmData {
         this.securityToken = securityToken;
     }
 
-    public Object getSecurityToken() {
+    public @Nullable Object getSecurityToken() {
         return securityToken;
     }
 
     public JSFunctionObject getNativeUtf8Write() {
+        assert nativeUtf8Write != null;
         return nativeUtf8Write;
     }
 
@@ -87,7 +90,7 @@ public final class RealmData {
         embedderData.put(index, value);
     }
 
-    public Object getEmbedderData(int index) {
+    public @Nullable Object getEmbedderData(int index) {
         return embedderData.get(index);
     }
 
@@ -96,7 +99,7 @@ public final class RealmData {
     }
 
     @TruffleBoundary
-    public JSFunctionObject getFunctionTemplateObject(int index) {
+    public @Nullable JSFunctionObject getFunctionTemplateObject(int index) {
         return functionTemplateObjects.get(index);
     }
 
@@ -104,7 +107,7 @@ public final class RealmData {
         this.resolverFactory = resolverFactory;
     }
 
-    public JSFunctionObject getResolverFactory() {
+    public @Nullable JSFunctionObject getResolverFactory() {
         return resolverFactory;
     }
 
@@ -112,11 +115,11 @@ public final class RealmData {
         this.extrasBindingObject = extrasBindingObject;
     }
 
-    public JSDynamicObject getExtrasBindingObject() {
+    public @Nullable JSDynamicObject getExtrasBindingObject() {
         return extrasBindingObject;
     }
 
-    public JSFunctionObject getArrayBufferGetContentsFunction() {
+    public @Nullable JSFunctionObject getArrayBufferGetContentsFunction() {
         return arrayBufferGetContentsFunction;
     }
 

@@ -42,6 +42,8 @@ package com.oracle.truffle.trufflenode.info;
 
 import java.util.Objects;
 
+import org.jspecify.annotations.Nullable;
+
 import com.oracle.truffle.api.object.HiddenKey;
 import com.oracle.truffle.api.strings.TruffleString;
 import com.oracle.truffle.js.runtime.JSRealm;
@@ -60,20 +62,20 @@ public final class FunctionTemplate {
 
     private final ObjectTemplate functionObjectTemplate;
     private final ObjectTemplate instanceTemplate;
-    private final ObjectTemplate prototypeTemplate;
+    private final @Nullable ObjectTemplate prototypeTemplate;
     private final int id;
     private long functionPointer;
     private Object additionalData;
-    private final FunctionTemplate signature;
+    private final @Nullable FunctionTemplate signature;
     private final int length;
-    private FunctionTemplate parent;
+    private @Nullable FunctionTemplate parent;
     private TruffleString className = Strings.EMPTY_STRING;
     private boolean readOnlyPrototype;
-    private JSFunctionData functionData;
-    private JSFunctionObject functionObj;
+    private @Nullable JSFunctionData functionData;
+    private @Nullable JSFunctionObject functionObj;
     private final boolean singleFunctionTemplate;
 
-    public FunctionTemplate(int id, long functionPointer, Object additionalData, FunctionTemplate signature, int length, boolean isConstructor, boolean singleFunctionTemplate) {
+    public FunctionTemplate(int id, long functionPointer, Object additionalData, @Nullable FunctionTemplate signature, int length, boolean isConstructor, boolean singleFunctionTemplate) {
         functionObjectTemplate = new ObjectTemplate();
         instanceTemplate = new ObjectTemplate();
         prototypeTemplate = isConstructor ? new ObjectTemplate() : null;
@@ -93,7 +95,7 @@ public final class FunctionTemplate {
         return instanceTemplate;
     }
 
-    public ObjectTemplate getPrototypeTemplate() {
+    public @Nullable ObjectTemplate getPrototypeTemplate() {
         return prototypeTemplate;
     }
 
@@ -101,7 +103,7 @@ public final class FunctionTemplate {
         this.functionData = functionData;
     }
 
-    public JSFunctionData getFunctionData() {
+    public @Nullable JSFunctionData getFunctionData() {
         return functionData;
     }
 
@@ -113,7 +115,7 @@ public final class FunctionTemplate {
         }
     }
 
-    public JSFunctionObject getFunctionObject(JSRealm realm) {
+    public @Nullable JSFunctionObject getFunctionObject(JSRealm realm) {
         return singleFunctionTemplate ? functionObj : GraalJSAccess.getRealmEmbedderData(realm).getFunctionTemplateObject(id);
     }
 
@@ -137,7 +139,7 @@ public final class FunctionTemplate {
         return additionalData;
     }
 
-    public FunctionTemplate getSignature() {
+    public @Nullable FunctionTemplate getSignature() {
         return signature;
     }
 
@@ -153,7 +155,7 @@ public final class FunctionTemplate {
         this.className = className;
     }
 
-    public FunctionTemplate getParent() {
+    public @Nullable FunctionTemplate getParent() {
         return parent;
     }
 

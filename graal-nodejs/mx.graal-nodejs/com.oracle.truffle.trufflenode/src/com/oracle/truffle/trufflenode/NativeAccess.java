@@ -42,6 +42,8 @@ package com.oracle.truffle.trufflenode;
 
 import java.nio.ByteBuffer;
 
+import org.jspecify.annotations.Nullable;
+
 /**
  *
  * @author Jan Stola
@@ -55,25 +57,25 @@ public final class NativeAccess {
 
     public static native Object executeFunction0(
                     int id,
-                    Object thisObject, int thisType, Object newTarget,
+                    Object thisObject, int thisType, @Nullable Object newTarget,
                     Object context);
 
     public static native Object executeFunction1(
                     int id,
-                    Object thisObject, int thisType, Object newTarget,
+                    Object thisObject, int thisType, @Nullable Object newTarget,
                     Object argument1, int argument1Type,
                     Object context);
 
     public static native Object executeFunction2(
                     int id,
-                    Object thisObject, int thisType, Object newTarget,
+                    Object thisObject, int thisType, @Nullable Object newTarget,
                     Object argument1, int argument1Type,
                     Object argument2, int argument2Type,
                     Object context);
 
     public static native Object executeFunction3(
                     int id,
-                    Object thisObject, int thisType, Object newTarget,
+                    Object thisObject, int thisType, @Nullable Object newTarget,
                     Object argument1, int argument1Type,
                     Object argument2, int argument2Type,
                     Object argument3, int argument3Type,
@@ -81,7 +83,7 @@ public final class NativeAccess {
 
     public static native Object executeFunction4(
                     int id,
-                    Object thisObject, int thisType, Object newTarget,
+                    Object thisObject, int thisType, @Nullable Object newTarget,
                     Object argument1, int argument1Type,
                     Object argument2, int argument2Type,
                     Object argument3, int argument3Type,
@@ -90,7 +92,7 @@ public final class NativeAccess {
 
     public static native Object executeFunction5(
                     int id,
-                    Object thisObject, int thisType, Object newTarget,
+                    Object thisObject, int thisType, @Nullable Object newTarget,
                     Object argument1, int argument1Type,
                     Object argument2, int argument2Type,
                     Object argument3, int argument3Type,
@@ -100,7 +102,7 @@ public final class NativeAccess {
 
     public static native Object executeFunction6(
                     int id,
-                    Object thisObject, int thisType, Object newTarget,
+                    Object thisObject, int thisType, @Nullable Object newTarget,
                     Object argument1, int argument1Type,
                     Object argument2, int argument2Type,
                     Object argument3, int argument3Type,
@@ -113,20 +115,20 @@ public final class NativeAccess {
 
     public static native void executeAccessorSetter(long functionPointer, Object holder, Object propertyName, Object[] arguments, Object additionalData);
 
-    public static native Object executePropertyHandlerGetter(long functionPointer, Object holder, Object[] arguments, Object additionalData, boolean named);
+    public static native @Nullable Object executePropertyHandlerGetter(long functionPointer, Object holder, Object[] arguments, @Nullable Object additionalData, boolean named);
 
-    public static native boolean executePropertyHandlerSetter(long functionPointer, Object holder, Object[] arguments, Object additionalData, boolean named);
+    public static native boolean executePropertyHandlerSetter(long functionPointer, Object holder, Object[] arguments, @Nullable Object additionalData, boolean named);
 
-    public static native Object executePropertyHandlerQuery(long functionPointer, Object holder, Object[] arguments, Object additionalData, boolean named);
+    public static native @Nullable Object executePropertyHandlerQuery(long functionPointer, Object holder, Object[] arguments, @Nullable Object additionalData, boolean named);
 
-    public static native boolean executePropertyHandlerDeleter(long functionPointer, Object holder, Object[] arguments, Object additionalData, boolean named);
+    public static native boolean executePropertyHandlerDeleter(long functionPointer, Object holder, Object[] arguments, @Nullable Object additionalData, boolean named);
 
-    public static native Object executePropertyHandlerEnumerator(long functionPointer, Object holder, Object[] arguments, Object additionalData);
+    public static native Object executePropertyHandlerEnumerator(long functionPointer, Object holder, Object[] arguments, @Nullable Object additionalData);
 
-    public static native Object executePropertyHandlerDefiner(long functionPointer, Object holder, Object value, Object set, Object get, int flags, Object[] arguments, Object additionalData,
+    public static native Object executePropertyHandlerDefiner(long functionPointer, Object holder, @Nullable Object value, @Nullable Object set, @Nullable Object get, int flags, Object[] arguments, @Nullable Object additionalData,
                     boolean named);
 
-    public static native Object executePropertyHandlerDescriptor(long functionPointer, Object holder, Object[] arguments, Object additionalData, boolean named);
+    public static native @Nullable Object executePropertyHandlerDescriptor(long functionPointer, Object holder, Object[] arguments, @Nullable Object additionalData, boolean named);
 
     public static native void deallocate(long pointer);
 
@@ -138,7 +140,7 @@ public final class NativeAccess {
 
     public static native void polyglotEngineEntered(long callback, long isolate, long param1, long param2, long args, long execArgs);
 
-    public static native ByteBuffer getCoreModuleBinarySnapshot(String modulePath);
+    public static native @Nullable ByteBuffer getCoreModuleBinarySnapshot(String modulePath);
 
     public static native void notifyPromiseHook(int changeType, Object promise, Object parentPromise);
 

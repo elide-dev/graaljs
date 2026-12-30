@@ -40,6 +40,8 @@
  */
 package com.oracle.truffle.trufflenode.info;
 
+import org.jspecify.annotations.Nullable;
+
 /**
  *
  * @author Jan Stola
@@ -53,9 +55,9 @@ public final class PropertyHandler {
     private final long enumerator;
     private final long definer;
     private final long descriptor;
-    private final Object data;
+    private final @Nullable Object data;
 
-    public PropertyHandler(long getter, long setter, long query, long deleter, long enumerator, long definer, long descriptor, Object data) {
+    public PropertyHandler(long getter, long setter, long query, long deleter, long enumerator, long definer, long descriptor, @Nullable Object data) {
         this.getter = getter;
         this.setter = setter;
         this.query = query;
@@ -94,7 +96,7 @@ public final class PropertyHandler {
         return descriptor;
     }
 
-    public Object getData() {
+    public @Nullable Object getData() {
         return data;
     }
 

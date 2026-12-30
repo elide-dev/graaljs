@@ -40,10 +40,12 @@
  */
 package com.oracle.truffle.trufflenode.buffer;
 
+import com.oracle.truffle.api.dsl.Bind;
 import com.oracle.truffle.api.dsl.Cached;
 import com.oracle.truffle.api.dsl.ImportStatic;
 import com.oracle.truffle.api.dsl.Specialization;
-import com.oracle.truffle.api.profiles.BranchProfile;
+import com.oracle.truffle.api.nodes.Node;
+import com.oracle.truffle.api.profiles.InlinedBranchProfile;
 import com.oracle.truffle.api.strings.TruffleString;
 import com.oracle.truffle.js.builtins.web.TextEncoderBuiltins;
 import com.oracle.truffle.js.nodes.array.ArrayBufferViewGetByteLengthNode;
@@ -60,8 +62,6 @@ import com.oracle.truffle.trufflenode.GraalJSAccess;
 @ImportStatic(JSConfig.class)
 public abstract class NIOBufferUTF8WriteNode extends NIOBufferAccessNode {
 
-    protected final BranchProfile errorBranch = BranchProfile.create();
-
     public NIOBufferUTF8WriteNode(JSContext context, JSBuiltin builtin) {
         super(context, builtin);
     }
@@ -72,9 +72,11 @@ public abstract class NIOBufferUTF8WriteNode extends NIOBufferAccessNode {
 
     @Specialization
     final Object writeString(JSTypedArrayObject target, TruffleString str, Object destOffset0, Object bytes,
+                    @Bind Node node,
                     @Cached JSToIntegerAsIntNode toIntNode,
                     @Cached ArrayBufferViewGetByteLengthNode getLengthNode,
-                    @Cached TextEncoderBuiltins.UTF8EncodeIntoNode encodeIntoNode) {
+                    @Cached TextEncoderBuiltins.UTF8EncodeIntoNode encodeIntoNode,
+                    @Cached InlinedBranchProfile errorBranch) {
         int bufferLen = getLengthNode.executeInt(this, target, getContext());
 
         int destOffset;
@@ -83,7 +85,7 @@ public abstract class NIOBufferUTF8WriteNode extends NIOBufferAccessNode {
         } else {
             destOffset = toIntNode.executeInt(destOffset0);
             if (destOffset < 0 || destOffset > bufferLen) {
-                errorBranch.enter();
+                errorBranch.enter(node);
                 throw offsetOutOfBounds();
             }
         }
@@ -93,7 +95,7 @@ public abstract class NIOBufferUTF8WriteNode extends NIOBufferAccessNode {
         } else {
             maxLength = toIntNode.executeInt(bytes);
             if (maxLength < 0 || bufferLen - destOffset < maxLength) {
-                errorBranch.enter();
+                errorBranch.enter(node);
                 throw lengthOutOfBounds();
             }
         }

@@ -55,6 +55,7 @@ import org.graalvm.launcher.AbstractLanguageLauncher;
 import org.graalvm.options.OptionCategory;
 import org.graalvm.polyglot.Context;
 import org.graalvm.polyglot.Engine;
+import org.jspecify.annotations.Nullable;
 
 import com.oracle.truffle.api.TruffleOptions;
 import com.oracle.truffle.js.lang.JavaScriptLanguage;
@@ -149,7 +150,7 @@ public final class Options {
         private static final String ENGINE_COMPILATION_OPTION = "engine.Compilation";
         private static final boolean IS_ENGINE_COMPILATION_OPTION_AVAILABLE = TruffleOptions.AOT && isOptionAvailable(ENGINE_COMPILATION_OPTION);
 
-        private Context.Builder contextBuilder;
+        private Context.@Nullable Builder contextBuilder;
         private boolean exposeGC;
         private boolean unsafeWasmMemory;
         private boolean auxEngineCacheMode;

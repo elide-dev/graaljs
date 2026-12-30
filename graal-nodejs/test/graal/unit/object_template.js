@@ -70,13 +70,19 @@ describe('ObjectTemplate', function () {
             var result = module.ObjectTemplate_CheckNamedHandlerWithInternalFields();
             assert.ok(result);
         });
+        it('should return no descriptor for a missing property with a getter-only handler', function () {
+            var obj = module.ObjectTemplate_CreateWithNamedGetterOnly();
+            assert.strictEqual(Object.getOwnPropertyDescriptor(obj, 'missing'), undefined);
+        });
         it('should not crash with an empty named enumerator', function () {
             var obj = module.ObjectTemplate_CreateWithEmptyNamedEnumerator();
+            assert.strictEqual(obj.missing, undefined);
             assert.strictEqual(Object.keys(obj).length, 0);
             assert.deepStrictEqual(Reflect.ownKeys(obj), []);
         });
         it('should not crash with an empty indexed enumerator', function () {
             var obj = module.ObjectTemplate_CreateWithEmptyIndexedEnumerator();
+            assert.strictEqual(obj[0], undefined);
             assert.strictEqual(Object.keys(obj).length, 0);
             assert.deepStrictEqual(Reflect.ownKeys(obj), []);
         });

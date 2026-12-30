@@ -45,6 +45,8 @@ import java.nio.ByteBuffer;
 import java.util.HashMap;
 import java.util.Map;
 
+import org.jspecify.annotations.Nullable;
+
 import com.oracle.js.parser.ir.FunctionNode;
 import com.oracle.truffle.api.TruffleFile;
 import com.oracle.truffle.api.source.Source;
@@ -63,7 +65,7 @@ public final class UnboundScript {
     private final Source source;
     private final Object parseResult;
 
-    private Map<Long, GraalJSAccess.WeakCallback> weakCallbackMap;
+    private @Nullable Map<Long, GraalJSAccess.WeakCallback> weakCallbackMap;
 
     private UnboundScript(Source source, Object parseResult, int id) {
         this.source = source;

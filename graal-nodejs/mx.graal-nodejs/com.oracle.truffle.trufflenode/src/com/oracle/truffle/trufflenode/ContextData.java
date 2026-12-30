@@ -47,6 +47,8 @@ import java.util.WeakHashMap;
 import java.util.concurrent.atomic.AtomicReferenceArray;
 import java.util.function.Function;
 
+import org.jspecify.annotations.Nullable;
+
 import com.oracle.js.parser.ir.FunctionNode;
 import com.oracle.truffle.api.object.Shape;
 import com.oracle.truffle.api.source.Source;
@@ -61,7 +63,7 @@ import com.oracle.truffle.js.runtime.util.Pair;
 public final class ContextData {
     private final Map<String, FunctionNode> functionNodeCache = new WeakHashMap<>();
     private final Map<Source, ScriptNode> scriptNodeCache = new WeakHashMap<>();
-    private final List<Pair<JSFunctionData, JSFunctionData>> accessorPairs = new ArrayList<>();
+    private final List<@Nullable Pair<@Nullable JSFunctionData, @Nullable JSFunctionData>> accessorPairs = new ArrayList<>();
     private final Shape externalObjectShape;
     private final JSContext context;
     private final AtomicReferenceArray<JSFunctionData> accessFunctionData = new AtomicReferenceArray<>(FunctionKey.LENGTH);
@@ -91,7 +93,7 @@ public final class ContextData {
         this.engineCacheData = new EngineCacheData(context);
     }
 
-    public Pair<JSFunctionData, JSFunctionData> getAccessorPair(int id) {
+    public @Nullable Pair<@Nullable JSFunctionData, @Nullable JSFunctionData> getAccessorPair(int id) {
         if (id < accessorPairs.size()) {
             return accessorPairs.get(id);
         } else {
@@ -99,7 +101,7 @@ public final class ContextData {
         }
     }
 
-    public void setAccessorPair(int id, Pair<JSFunctionData, JSFunctionData> pair) {
+    public void setAccessorPair(int id, Pair<@Nullable JSFunctionData, @Nullable JSFunctionData> pair) {
         while (accessorPairs.size() <= id) {
             accessorPairs.add(null);
         }

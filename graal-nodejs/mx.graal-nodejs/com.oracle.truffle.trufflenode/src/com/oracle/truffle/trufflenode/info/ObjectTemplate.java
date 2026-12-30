@@ -45,6 +45,8 @@ import java.util.Collections;
 import java.util.List;
 import java.util.Objects;
 
+import org.jspecify.annotations.Nullable;
+
 import com.oracle.truffle.trufflenode.node.ExecuteNativePropertyHandlerNode;
 
 /**
@@ -53,13 +55,13 @@ import com.oracle.truffle.trufflenode.node.ExecuteNativePropertyHandlerNode;
  */
 public final class ObjectTemplate {
 
-    private List<Accessor> accessors;
-    private List<Value> values;
-    private PropertyHandler indexedPropertyHandler;
-    private PropertyHandler namedPropertyHandler;
+    private @Nullable List<Accessor> accessors;
+    private @Nullable List<Value> values;
+    private @Nullable PropertyHandler indexedPropertyHandler;
+    private @Nullable PropertyHandler namedPropertyHandler;
     private boolean stringKeysOnly;
-    private FunctionTemplate functionHandler;
-    private FunctionTemplate parentFunctionTemplate;
+    private @Nullable FunctionTemplate functionHandler;
+    private @Nullable FunctionTemplate parentFunctionTemplate;
     private int internalFieldCount;
 
     public List<Accessor> getAccessors() {
@@ -88,7 +90,7 @@ public final class ObjectTemplate {
         this.indexedPropertyHandler = indexedPropertyHandler;
     }
 
-    public PropertyHandler getIndexedPropertyHandler() {
+    public @Nullable PropertyHandler getIndexedPropertyHandler() {
         return indexedPropertyHandler;
     }
 
@@ -97,7 +99,7 @@ public final class ObjectTemplate {
         this.stringKeysOnly = stringKeysOnly;
     }
 
-    public PropertyHandler getNamedPropertyHandler() {
+    public @Nullable PropertyHandler getNamedPropertyHandler() {
         return namedPropertyHandler;
     }
 
@@ -113,7 +115,7 @@ public final class ObjectTemplate {
         this.functionHandler = functionHandler;
     }
 
-    public FunctionTemplate getFunctionHandler() {
+    public @Nullable FunctionTemplate getFunctionHandler() {
         return functionHandler;
     }
 
@@ -121,7 +123,7 @@ public final class ObjectTemplate {
         this.parentFunctionTemplate = parentFunctionTemplate;
     }
 
-    public FunctionTemplate getParentFunctionTemplate() {
+    public @Nullable FunctionTemplate getParentFunctionTemplate() {
         return parentFunctionTemplate;
     }
 

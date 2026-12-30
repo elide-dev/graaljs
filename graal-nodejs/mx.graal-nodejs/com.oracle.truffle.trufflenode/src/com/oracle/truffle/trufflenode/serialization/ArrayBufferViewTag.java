@@ -40,6 +40,8 @@
  */
 package com.oracle.truffle.trufflenode.serialization;
 
+import org.jspecify.annotations.Nullable;
+
 import com.oracle.truffle.js.runtime.array.TypedArrayFactory;
 
 /**
@@ -61,9 +63,9 @@ public enum ArrayBufferViewTag {
     DATA_VIEW('?', null); // kDataView
 
     private final byte tag;
-    private final TypedArrayFactory factory;
+    private final @Nullable TypedArrayFactory factory;
 
-    ArrayBufferViewTag(char tag, TypedArrayFactory factory) {
+    ArrayBufferViewTag(char tag, @Nullable TypedArrayFactory factory) {
         this.tag = (byte) tag;
         this.factory = factory;
     }
@@ -73,10 +75,11 @@ public enum ArrayBufferViewTag {
     }
 
     public TypedArrayFactory getFactory() {
+        assert factory != null;
         return factory;
     }
 
-    public static ArrayBufferViewTag fromTag(byte tag) {
+    public static @Nullable ArrayBufferViewTag fromTag(byte tag) {
         for (ArrayBufferViewTag t : values()) {
             if (t.tag == tag) {
                 return t;
@@ -85,7 +88,7 @@ public enum ArrayBufferViewTag {
         return null;
     }
 
-    public static ArrayBufferViewTag fromFactory(TypedArrayFactory factory) {
+    public static @Nullable ArrayBufferViewTag fromFactory(TypedArrayFactory factory) {
         for (ArrayBufferViewTag t : values()) {
             if (t.factory == factory) {
                 return t;

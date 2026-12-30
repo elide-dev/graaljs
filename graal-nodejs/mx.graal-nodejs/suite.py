@@ -95,6 +95,7 @@ suite = {
       "subDir" : "mx.graal-nodejs",
       "sourceDirs" : ["src"],
       "dependencies" : [
+        "graal-js:JSPECIFY",
         "graal-js:GRAALJS",
         "sdk:LAUNCHER_COMMON",
       ],
@@ -113,6 +114,7 @@ suite = {
       "subDir" : "mx.graal-nodejs",
       "sourceDirs" : ["src"],
       "dependencies" : [
+        "graal-js:JSPECIFY",
         "com.oracle.truffle.trufflenode"
       ],
       "annotationProcessors" : ["truffle:TRUFFLE_DSL_PROCESSOR"],
@@ -164,6 +166,7 @@ suite = {
       "moduleInfo" : {
         "name" : "org.graalvm.nodejs",
         "requires" : [
+          "static org.jspecify",
           "org.graalvm.launcher",
           "org.graalvm.collections",
           "org.graalvm.polyglot",
@@ -172,6 +175,8 @@ suite = {
       },
       "subdir" : "mx.graal-nodejs",
       "dependencies" : ["com.oracle.truffle.trufflenode"],
+      "exclude" : ["graal-js:JSPECIFY"],
+      "optionalDependencies" : ["graal-js:JSPECIFY"],
       "distDependencies" : [
         "graal-js:GRAALJS",
         "sdk:LAUNCHER_COMMON",
@@ -348,6 +353,7 @@ suite = {
       "moduleInfo" : {
         "name" : "com.oracle.truffle.trufflenode.test",
         "requires": [
+          "static org.jspecify",
           "org.graalvm.js",
           "org.graalvm.polyglot",
           "org.graalvm.truffle",
@@ -355,6 +361,8 @@ suite = {
       },
       "subdir" : "mx.graal-nodejs",
       "dependencies" : ["com.oracle.truffle.trufflenode.test"],
+      "exclude" : ["graal-js:JSPECIFY"],
+      "optionalDependencies" : ["graal-js:JSPECIFY"],
       "distDependencies" : [
         "TRUFFLENODE"
       ],

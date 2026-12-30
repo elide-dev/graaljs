@@ -16,6 +16,8 @@ ROOT = Path(__file__).resolve().parent
 SUITE = ROOT.parent.parent
 REPO = SUITE.parent
 NODE = REPO / "graal-nodejs"
+# Only full local checkouts analyze the deprecated GraalNode bridge.
+CHECK_NODE = not os.getenv("CI") and (NODE / "mx.graal-nodejs/suite.py").is_file()
 DEMO = SUITE / "test/maven-demo"
 LANGUAGE_PROJECTS = (
     "com.oracle.js.parser", "com.oracle.truffle.js", "com.oracle.truffle.js.parser",
@@ -66,8 +68,11 @@ def artifact(cache, url, digest):
 
 
 def sources(frontend):
+    paths_to_check = ["*.java"]
+    if frontend or not CHECK_NODE:
+        paths_to_check.append(":(exclude)graal-nodejs/**")
     paths = subprocess.check_output(
-        ["git", "ls-files", "-z", "--cached", "--others", "--exclude-standard", "--", "*.java"], cwd=REPO,
+        ["git", "ls-files", "-z", "--cached", "--others", "--exclude-standard", "--", *paths_to_check], cwd=REPO,
     )
     groups = {name: [] for name in ("language", "host", "standalone", "demo")}
     marked = {}
@@ -115,7 +120,8 @@ def build(frontend):
     else:
         command = ["mx", "--dy", "/wasm", "build", "--dependencies"]
         subprocess.run([*command, ",".join(ENGINE_DISTS + HOST_DISTS)], cwd=SUITE, check=True)
-        subprocess.run([*command, "TRUFFLENODE_TEST"], cwd=NODE, check=True)
+        if CHECK_NODE:
+            subprocess.run([*command, "TRUFFLENODE_TEST"], cwd=NODE, check=True)
 
 
 def classpath(suite, *dists, wasm=False):
@@ -146,7 +152,8 @@ def analyze(output, cache, frontend):
     dists = ENGINE_DISTS if frontend else ENGINE_DISTS + HOST_DISTS
     cp = [classpath(SUITE, *dists, wasm=not frontend), jspecify]
     if not frontend:
-        cp.append(classpath(NODE, "TRUFFLENODE_TEST", wasm=True))
+        if CHECK_NODE:
+            cp.append(classpath(NODE, "TRUFFLENODE_TEST", wasm=True))
         svm = Path(os.environ["JAVA_HOME"]) / "lib/svm"
         cp.extend(str(svm / jar) for jar in ("svm-shared.jar", "svm-guest-staging.jar", "svm-guest.jar"))
     dest = output / "trufflecheck"

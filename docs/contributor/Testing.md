@@ -88,8 +88,9 @@ isolated build directory, run the repository-wide check from `graal-js/`.
 experimental/typescript/trufflecheck.py --build
 ```
 
-The check covers Java sources in both suites, including tests, tools and
-checked-in generated bindings. See [Trufflecheck and NullAway](../../graal-js/experimental/typescript/TRUFFLECHECK.md)
+The check covers tests, tools and checked-in generated bindings. Full local
+checkouts also include GraalNode. CI skips the deprecated suite.
+See [Trufflecheck and NullAway](../../graal-js/experimental/typescript/TRUFFLECHECK.md)
 for prerequisites, package annotations and the faster frontend check.
 
 # Testing GraalNode.js

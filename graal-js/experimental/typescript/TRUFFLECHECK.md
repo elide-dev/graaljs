@@ -8,14 +8,16 @@ isolated mx build directory and use the matching sibling Graal checkout.
 experimental/typescript/trufflecheck.py --build
 ```
 
-The build produces the parser, engine, TypeScript, GraalWasm, Node.js bridge,
+The build produces the parser, engine, TypeScript, GraalWasm,
 test and benchmark distributions. It also runs the Truffle DSL processor.
 Omit `--build` to reuse up-to-date distributions. The analysis pass runs javac
 with annotation processing disabled and fresh temporary class directories.
 
-The default check discovers every tracked and non-ignored new Java file with
-Git. It includes both suites, tests, benchmarks, standalone programs, the
-Maven demo and Myna bindings. The four javac passes share a package descriptor
+The default check discovers tracked and non-ignored new Java files with Git.
+It covers tests, benchmarks, standalone programs, the Maven demo and Myna
+bindings. A full local checkout also checks the deprecated GraalNode bridge.
+When `CI` is set or the Node suite is absent, the checker skips its sources,
+build and classpath. The four javac passes share a package descriptor
 where sources in separate passes belong to the same package. The total counts
 each file once. The demo runs with its module descriptor on the module path.
 

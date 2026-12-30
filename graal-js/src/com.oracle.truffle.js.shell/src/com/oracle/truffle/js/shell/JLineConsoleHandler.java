@@ -52,6 +52,7 @@ import org.graalvm.shadowed.org.jline.reader.UserInterruptException;
 import org.graalvm.shadowed.org.jline.reader.impl.history.DefaultHistory;
 import org.graalvm.shadowed.org.jline.terminal.Terminal;
 import org.graalvm.shadowed.org.jline.terminal.TerminalBuilder;
+import org.jspecify.annotations.Nullable;
 
 public class JLineConsoleHandler implements ConsoleHandler {
 
@@ -73,7 +74,7 @@ public class JLineConsoleHandler implements ConsoleHandler {
     }
 
     @Override
-    public String readLine() throws IOException {
+    public @Nullable String readLine() throws IOException {
         try {
             return reader.readLine(prompt);
         } catch (EndOfFileException e) {

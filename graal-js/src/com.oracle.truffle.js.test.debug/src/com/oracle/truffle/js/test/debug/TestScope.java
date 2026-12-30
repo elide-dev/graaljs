@@ -89,7 +89,7 @@ import com.oracle.truffle.tck.DebuggerTester;
 @SuppressWarnings("try")
 @RunWith(Parameterized.class)
 public class TestScope {
-    private static final String IGNORE_VALUE = null;
+    private static final String IGNORE_VALUE = "<ignore value>";
 
     private DebuggerTester tester;
 

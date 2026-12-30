@@ -64,6 +64,7 @@ import org.graalvm.collections.Pair;
 import org.graalvm.nativeimage.c.function.CFunction;
 import org.graalvm.nativeimage.c.function.CFunction.Transition;
 import org.graalvm.nativeimage.c.function.CLibrary;
+import org.jspecify.annotations.Nullable;
 
 /**
  * Implements the REPRL (read-eval-print-reset-loop) loop required by Fuzzilli.
@@ -71,14 +72,14 @@ import org.graalvm.nativeimage.c.function.CLibrary;
 public class JSFuzzilliRunner {
 
     public static class FuzzilliHelper implements ProxyExecutable {
-        public FileOutputStream dataWriteF;
+        public final @Nullable FileOutputStream dataWriteF;
 
-        public FuzzilliHelper(FileOutputStream dataWriteF) {
+        public FuzzilliHelper(@Nullable FileOutputStream dataWriteF) {
             this.dataWriteF = dataWriteF;
         }
 
         @Override
-        public final Object execute(Value... args) {
+        public final @Nullable Object execute(Value... args) {
             var cmd = args[0].asString();
             var arg = args[1];
             if (cmd.equals("FUZZILLI_PRINT")) {
@@ -134,7 +135,7 @@ public class JSFuzzilliRunner {
      * Run one script on one newly created Context. Return an exit code and status.
      *
      */
-    private static Pair<Integer, Integer> runFuzzilliExecute(Context.Builder contextBuilder, FileOutputStream dataWriteF, String script) {
+    private static Pair<Integer, Integer> runFuzzilliExecute(Context.Builder contextBuilder, @Nullable FileOutputStream dataWriteF, String script) {
         Pair<Integer, Integer> exitAndStatus;
         final int noCrashStatus = 0;
         final int crashStatus = 1;
@@ -182,14 +183,13 @@ public class JSFuzzilliRunner {
         return exitAndStatus;
     }
 
-    public static int runFuzzilliREPRL(Context.Builder contextBuilder, String inputScript) {
+    public static int runFuzzilliREPRL(Context.Builder contextBuilder, @Nullable String inputScript) {
         contextBuilder.option("js.unhandled-rejections", "throw");
         initLogLevel();
-        boolean runREPRL = (inputScript == null);
         Pair<Integer, Integer> exitAndStatus = null;
 
         FileDescriptor dataWriteFD;
-        if (!runREPRL) {
+        if (inputScript != null) {
             exitAndStatus = runFuzzilliExecute(contextBuilder, null, inputScript);
             log(LogLevel.debug, String.format("Exit code = %d, status code = %d", exitAndStatus.getLeft(), exitAndStatus.getRight()));
             return 0;

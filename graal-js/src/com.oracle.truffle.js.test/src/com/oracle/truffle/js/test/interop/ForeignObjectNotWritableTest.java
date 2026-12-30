@@ -47,6 +47,7 @@ import static org.junit.Assert.fail;
 
 import java.util.ArrayList;
 import java.util.List;
+import java.util.Objects;
 
 import org.graalvm.polyglot.Context;
 import org.graalvm.polyglot.HostAccess;
@@ -170,7 +171,7 @@ public class ForeignObjectNotWritableTest {
             fail("Expected TypeError");
         } catch (PolyglotException e) {
             assertTrue(e.isGuestException());
-            assertTrue(e.getMessage().startsWith("TypeError"));
+            assertTrue(Objects.requireNonNull(e.getMessage()).startsWith("TypeError"));
         }
     }
 

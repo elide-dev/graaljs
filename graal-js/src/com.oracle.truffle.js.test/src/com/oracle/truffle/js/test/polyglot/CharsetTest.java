@@ -49,6 +49,7 @@ import java.util.Arrays;
 import java.util.List;
 import org.graalvm.polyglot.Context;
 import org.graalvm.polyglot.Value;
+import org.jspecify.annotations.Nullable;
 import org.junit.Assert;
 import org.junit.Test;
 import org.junit.runner.RunWith;
@@ -65,7 +66,7 @@ public class CharsetTest {
         return Arrays.asList("UTF-8", "UTF-16", "UTF-32");
     }
 
-    @Parameter(value = 0) public String charsetName;
+    @Parameter(value = 0) public @Nullable String charsetName;
 
     @Test
     public void testInput() {

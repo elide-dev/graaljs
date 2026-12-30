@@ -44,6 +44,9 @@ import static org.junit.Assert.assertEquals;
 
 import org.junit.Test;
 
+import com.oracle.truffle.api.Truffle;
+import com.oracle.truffle.api.frame.FrameDescriptor;
+import com.oracle.truffle.api.frame.VirtualFrame;
 import com.oracle.truffle.js.nodes.JavaScriptNode;
 import com.oracle.truffle.js.nodes.access.JSConstantNode;
 import com.oracle.truffle.js.nodes.binary.JSMultiplyNode;
@@ -136,10 +139,11 @@ public class JSMultiplyNodeTest {
 
     @Test
     public void testConstantFolding() {
+        VirtualFrame frame = Truffle.getRuntime().createVirtualFrame(new Object[0], FrameDescriptor.newBuilder().build());
         for (int a : INT_VALUES) {
             for (int b : INT_VALUES) {
                 JavaScriptNode node = JSMultiplyNode.create(JSConstantNode.createInt(a), JSConstantNode.createInt(b));
-                assertSameNumber((double) a * b, node.execute(null));
+                assertSameNumber((double) a * b, node.execute(frame));
             }
         }
     }

@@ -44,6 +44,8 @@ import java.lang.reflect.InvocationHandler;
 import java.lang.reflect.Method;
 import java.lang.reflect.Proxy;
 
+import org.jspecify.annotations.Nullable;
+
 import com.oracle.truffle.js.nodes.NodeFactory;
 import com.oracle.truffle.js.nodes.NodeFactoryProxyGen;
 
@@ -56,7 +58,7 @@ public final class RecordingProxy {
     public static NodeFactory createRecordingNodeFactory(final Recording rec, final NodeFactory nodeFactory) {
         InvocationHandler invocationHandler = new InvocationHandler() {
             @Override
-            public Object invoke(Object proxy, Method method, Object[] args) throws Exception {
+            public @Nullable Object invoke(Object proxy, Method method, @Nullable Object @Nullable [] args) throws Exception {
                 rec.recordCall(method, args != null ? args : new Object[0]);
                 Object result = method.invoke(nodeFactory, args);
                 rec.recordReturn(method, result);

@@ -63,6 +63,7 @@ import java.util.Arrays;
 import java.util.HashMap;
 import java.util.List;
 import java.util.Map;
+import java.util.Objects;
 import java.util.Set;
 import java.util.concurrent.Callable;
 import java.util.function.Consumer;
@@ -124,7 +125,7 @@ public class GH669 {
             var promise = ctx.eval(JS, script);
             promise.invokeMember("catch", (Consumer<Object>) e -> {
                 var stackTrace = (String) ((Map<?, ?>) e).get("stack");
-                out.writeBytes(stackTrace.getBytes());
+                out.writeBytes(Objects.requireNonNull(stackTrace).getBytes());
             });
         }
 
@@ -280,7 +281,7 @@ public class GH669 {
             if (!path.startsWith(Path.of(root))) {
                 throw new AssertionError(path);
             }
-            if (files.keySet().stream().anyMatch(file -> file.getParent().startsWith(path))) {
+            if (files.keySet().stream().anyMatch(file -> Objects.requireNonNull(file.getParent()).startsWith(path))) {
                 // a parent directory of any file
                 return;
             } else if (!files.containsKey(path)) {
@@ -302,7 +303,7 @@ public class GH669 {
         @Override
         public SeekableByteChannel newByteChannel(Path path, Set<? extends OpenOption> options, FileAttribute<?>... attrs) {
             var contents = files.get(path);
-            var bytes = contents.getBytes(StandardCharsets.UTF_8);
+            var bytes = Objects.requireNonNull(contents).getBytes(StandardCharsets.UTF_8);
             return new ReadOnlySeekableByteArrayChannel(bytes);
         }
 

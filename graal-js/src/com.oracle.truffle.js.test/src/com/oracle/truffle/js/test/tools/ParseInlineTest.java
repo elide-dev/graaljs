@@ -47,8 +47,11 @@ import static org.junit.Assert.assertNotNull;
 import static org.junit.Assert.assertSame;
 import static org.junit.Assert.assertTrue;
 
+import java.util.Objects;
+
 import org.graalvm.polyglot.Context;
 import org.graalvm.polyglot.Instrument;
+import org.jspecify.annotations.Nullable;
 import org.junit.Test;
 
 import com.oracle.truffle.api.frame.VirtualFrame;
@@ -116,8 +119,8 @@ public class ParseInlineTest {
 
         static class Tester {
             String expectedContext = "";
-            String evalInContext;
-            Object result;
+            @Nullable String evalInContext;
+            @Nullable Object result;
         }
     }
 
@@ -134,12 +137,13 @@ public class ParseInlineTest {
 
         try (Context context = JSTest.newContextBuilder().build()) {
             Instrument instrument = context.getEngine().getInstruments().get(PARSE_INLINE_INSTRUMENT_ID);
-            ParseInlineInstrument.Tester tester = instrument.lookup(ParseInlineInstrument.Tester.class);
+            ParseInlineInstrument.Tester tester = Objects.requireNonNull(instrument).lookup(ParseInlineInstrument.Tester.class);
             tester.expectedContext = "this";
             tester.evalInContext = "this";
 
             context.eval(JavaScriptLanguage.ID, src);
 
+            assertNotNull(tester.result);
             assertTrue(JSOrdinary.isJSOrdinaryObject(tester.result));
             assertTrue(JSObject.hasOwnProperty((JSDynamicObject) tester.result, Strings.fromJavaString("number")));
         }
@@ -160,7 +164,7 @@ public class ParseInlineTest {
     public void testClosure() throws Exception {
         try (Context context = JSTest.newContextBuilder().option(JSContextOptions.SCOPE_OPTIMIZATION_NAME, "true").build()) {
             Instrument instrument = context.getEngine().getInstruments().get(PARSE_INLINE_INSTRUMENT_ID);
-            ParseInlineInstrument.Tester tester = instrument.lookup(ParseInlineInstrument.Tester.class);
+            ParseInlineInstrument.Tester tester = Objects.requireNonNull(instrument).lookup(ParseInlineInstrument.Tester.class);
             tester.expectedContext = "return first";
             tester.evalInContext = "`${typeof first} ${typeof second} ${first}`";
 
@@ -176,7 +180,7 @@ public class ParseInlineTest {
     public void testClosureWithoutOptimization() throws Exception {
         try (Context context = JSTest.newContextBuilder().option(JSContextOptions.SCOPE_OPTIMIZATION_NAME, "false").build()) {
             Instrument instrument = context.getEngine().getInstruments().get(PARSE_INLINE_INSTRUMENT_ID);
-            ParseInlineInstrument.Tester tester = instrument.lookup(ParseInlineInstrument.Tester.class);
+            ParseInlineInstrument.Tester tester = Objects.requireNonNull(instrument).lookup(ParseInlineInstrument.Tester.class);
             tester.expectedContext = "return first";
             tester.evalInContext = "`${typeof first} ${typeof second} ${first}`";
 
@@ -199,7 +203,7 @@ public class ParseInlineTest {
                         """;
         try (Context context = JSTest.newContextBuilder().build()) {
             Instrument instrument = context.getEngine().getInstruments().get(PARSE_INLINE_INSTRUMENT_ID);
-            ParseInlineInstrument.Tester tester = instrument.lookup(ParseInlineInstrument.Tester.class);
+            ParseInlineInstrument.Tester tester = Objects.requireNonNull(instrument).lookup(ParseInlineInstrument.Tester.class);
             tester.expectedContext = "0";
             tester.evalInContext = "debugEvalGlobal = 42";
 
@@ -220,7 +224,7 @@ public class ParseInlineTest {
                         """;
         try (Context context = JSTest.newContextBuilder().build()) {
             Instrument instrument = context.getEngine().getInstruments().get(PARSE_INLINE_INSTRUMENT_ID);
-            ParseInlineInstrument.Tester tester = instrument.lookup(ParseInlineInstrument.Tester.class);
+            ParseInlineInstrument.Tester tester = Objects.requireNonNull(instrument).lookup(ParseInlineInstrument.Tester.class);
             tester.expectedContext = "0";
             tester.evalInContext = "debugEvalGlobal = 42";
 

@@ -784,6 +784,7 @@ public class DynamicArrayTest extends JSTest {
 
     @Ignore
     @Test(expected = AssertionError.class)
+    @SuppressWarnings("NullAway") // This negative test intentionally violates the array element contract.
     public void testInvalidObjectHoles() {
         JSArrayObject arrayObject = createEmptyArray();
         arrayObject.getArrayType().setElement(arrayObject, 0, null, false);

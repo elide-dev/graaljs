@@ -90,7 +90,7 @@ public class ConcurrentAccess {
     @Test(timeout = 30000)
     public void javaInteropThread() throws InterruptedException {
         final CountDownLatch endGate = new CountDownLatch(1);
-        final AtomicReference<Throwable> exception = new AtomicReference<>(null);
+        final AtomicReference<Throwable> exception = new AtomicReference<>();
         final Context context = TestUtil.newContextBuilder().allowHostAccess(HostAccess.ALL).allowHostClassLookup(s -> true).build();
 
         context.getBindings("js").putMember("onThreadException", (Thread.UncaughtExceptionHandler) (t, e) -> {

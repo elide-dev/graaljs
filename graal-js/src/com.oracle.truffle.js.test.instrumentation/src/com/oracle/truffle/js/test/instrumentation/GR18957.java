@@ -40,6 +40,8 @@
  */
 package com.oracle.truffle.js.test.instrumentation;
 
+import java.util.Objects;
+
 import com.oracle.truffle.api.instrumentation.LoadSourceEvent;
 import com.oracle.truffle.api.instrumentation.LoadSourceListener;
 import com.oracle.truffle.api.instrumentation.LoadSourceSectionEvent;
@@ -64,7 +66,7 @@ public class GR18957 {
         Thread t = new Thread(new Runnable() {
             @Override
             public void run() {
-                context.getEngine().getInstruments().get(GR18957Instrument.ID).lookup(GR18957Instrument.class);
+                Objects.requireNonNull(context.getEngine().getInstruments().get(GR18957Instrument.ID)).lookup(GR18957Instrument.class);
                 passed[0] = true; // Invoked when no exception is thrown only
             }
         });

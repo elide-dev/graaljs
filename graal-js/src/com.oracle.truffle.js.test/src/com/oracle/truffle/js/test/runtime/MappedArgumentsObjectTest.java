@@ -45,6 +45,8 @@ import static org.junit.Assert.assertFalse;
 import static org.junit.Assert.assertSame;
 import static org.junit.Assert.assertTrue;
 
+import java.util.Objects;
+
 import org.junit.Test;
 
 import com.oracle.truffle.js.runtime.JSContextOptions;
@@ -178,7 +180,7 @@ public class MappedArgumentsObjectTest extends JSTest {
                                     """.formatted(strict, key));
                     assertFastArguments(arguments);
                     assertEquals(42, JSObject.get(arguments, Strings.fromJavaString(key)));
-                    assertTrue(JSObject.getOwnProperty(arguments, Strings.fromJavaString(key)).isAccessorDescriptor());
+                    assertTrue(Objects.requireNonNull(JSObject.getOwnProperty(arguments, Strings.fromJavaString(key))).isAccessorDescriptor());
                     assertEquals(1, JSObject.get(arguments, JSArgumentsArray.LENGTH));
                     if (numericDelete) {
                         assertTrue(JSObject.delete(arguments, Long.parseLong(key), true));
@@ -409,7 +411,7 @@ public class MappedArgumentsObjectTest extends JSTest {
                             return arguments;
                         })({});
                         """);
-        assertEquals(1, arguments.getDisconnectedIndices().size());
+        assertEquals(1, Objects.requireNonNull(arguments.getDisconnectedIndices()).size());
         assertSame(JSObject.get(arguments, Strings.constant("saved")), arguments.getDisconnectedIndices().get(0L));
     }
 
@@ -439,7 +441,7 @@ public class MappedArgumentsObjectTest extends JSTest {
                 assertFastArguments(arguments);
                 assertFalse(JSObject.hasOwnProperty(arguments, parameterCount));
             } else {
-                assertTrue(arguments.getDisconnectedIndices().isEmpty());
+                assertTrue(Objects.requireNonNull(arguments.getDisconnectedIndices()).isEmpty());
             }
             assertFalse(JSAbstractArgumentsArray.isIndexConnected(arguments, parameterCount));
             assertEquals(parameterCount + 1, JSObject.get(arguments, JSArgumentsArray.LENGTH));

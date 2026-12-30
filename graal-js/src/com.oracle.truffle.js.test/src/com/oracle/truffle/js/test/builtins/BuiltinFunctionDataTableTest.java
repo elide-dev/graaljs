@@ -114,7 +114,7 @@ public class BuiltinFunctionDataTableTest {
             assertEquals(1337, context.eval(JavaScriptLanguage.ID, "Math.imul(7, 191)").asInt());
         }
 
-        final int loadedCount = new JSBuiltin(null, Strings.fromJavaString("throwaway"), 0, 0, null).getIndex();
+        final int loadedCount = new JSBuiltin(null, Strings.fromJavaString("throwaway"), 0, 0, (context, builtin) -> null).getIndex();
         final int builtinCount = indices.length();
         assertEquals("Builtin container discovery did not find every allocated builtin", loadedCount, indices.cardinality());
         assertTrue(String.format("Builtin function data table has fewer than %d free slots: %d of %d used. Increase the table size to ensure enough capacity.",
@@ -129,7 +129,7 @@ public class BuiltinFunctionDataTableTest {
     private static void testBuiltinFunctionDataTableFallback() {
         JSBuiltin overflowBuiltin;
         do {
-            overflowBuiltin = new JSBuiltin(null, Strings.constant("overflow"), 0, 0, null);
+            overflowBuiltin = new JSBuiltin(null, Strings.constant("overflow"), 0, 0, (context, builtin) -> null);
         } while (overflowBuiltin.getIndex() < JSBuiltin.BUILTIN_FUNCTION_DATA_TABLE_SIZE);
         assertEquals(JSBuiltin.BUILTIN_FUNCTION_DATA_TABLE_SIZE, overflowBuiltin.getIndex());
 

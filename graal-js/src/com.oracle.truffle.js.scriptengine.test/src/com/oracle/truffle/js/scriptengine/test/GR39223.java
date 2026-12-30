@@ -44,6 +44,8 @@ import static org.junit.Assert.assertEquals;
 import static org.junit.Assert.assertTrue;
 import static org.junit.Assert.fail;
 
+import java.util.Objects;
+
 import javax.script.Bindings;
 import javax.script.ScriptContext;
 import javax.script.ScriptEngine;
@@ -101,7 +103,7 @@ public class GR39223 {
             fail("Exception expected");
         } catch (IllegalArgumentException ex) {
             String message = ex.getMessage();
-            assertTrue(message, message.contains("polyglot.js.intl-402"));
+            assertTrue(message, Objects.requireNonNull(message).contains("polyglot.js.intl-402"));
         }
     }
 

@@ -42,12 +42,15 @@ package com.oracle.truffle.js.test.interop.specific;
 
 import static com.oracle.truffle.js.lang.JavaScriptLanguage.ID;
 import static org.junit.Assert.assertEquals;
+import static org.junit.Assert.assertNotNull;
 
 import java.util.Arrays;
 import java.util.Collection;
+import java.util.Objects;
 
 import org.graalvm.polyglot.Context;
 import org.graalvm.polyglot.Value;
+import org.jspecify.annotations.Nullable;
 import org.junit.After;
 import org.junit.Before;
 import org.junit.Rule;
@@ -96,11 +99,11 @@ public class StringToNumberTargetTypeMappingTest {
 
     private Context context;
 
-    @Parameter public Class<? extends Number> numberClass;
+    @Parameter public @Nullable Class<? extends Number> numberClass;
 
-    @Parameter(1) public Number numberOneOfProperType;
+    @Parameter(1) public @Nullable Number numberOneOfProperType;
 
-    @Parameter(2) public String outOfRangeValue;
+    @Parameter(2) public @Nullable String outOfRangeValue;
 
     @Before
     public void setUp() {
@@ -113,7 +116,7 @@ public class StringToNumberTargetTypeMappingTest {
     }
 
     public static class ToBePassedToJs {
-        Number number;
+        @Nullable Number number;
 
         public void byteMethod(byte b) {
             number = b;
@@ -169,7 +172,7 @@ public class StringToNumberTargetTypeMappingTest {
      */
     @Test
     public void testCorrectNumberOneClass() {
-        assertEquals(numberClass.isPrimitive() ? ContextSetup.PRIMITIVE_TO_BOXED.get(numberClass) : numberClass, numberOneOfProperType.getClass());
+        assertEquals(Objects.requireNonNull(numberClass).isPrimitive() ? ContextSetup.PRIMITIVE_TO_BOXED.get(numberClass) : numberClass, Objects.requireNonNull(numberOneOfProperType).getClass());
     }
 
     /**
@@ -181,13 +184,14 @@ public class StringToNumberTargetTypeMappingTest {
         ToBePassedToJs obj = new ToBePassedToJs();
         bindings.putMember("obj", obj);
 
-        String methodPrefix = numberClass.getSimpleName();
+        String methodPrefix = Objects.requireNonNull(numberClass).getSimpleName();
         if (Character.isUpperCase(methodPrefix.charAt(0))) {
             methodPrefix = "boxed" + methodPrefix;
         }
 
         Value val = context.eval(ID, "var str = '1'; obj." + methodPrefix + "Method(str); str;");
 
+        assertNotNull(obj.number);
         if (numberOneOfProperType instanceof Float) {
             assertEquals((Float) numberOneOfProperType, (Float) val.as(numberClass), 0.000001f);
             assertEquals((Float) numberOneOfProperType, (Float) obj.number, 0.000001f);
@@ -206,7 +210,7 @@ public class StringToNumberTargetTypeMappingTest {
     @Test
     public void testLossyCoercion() {
         expectedException.expect(ClassCastException.class);
-        expectedException.expectMessage("'" + numberClass.getName() + "': Invalid or lossy primitive coercion");
+        expectedException.expectMessage("'" + Objects.requireNonNull(numberClass).getName() + "': Invalid or lossy primitive coercion");
         Value val = context.eval(ID, "'" + outOfRangeValue + "'");
         Number num = val.as(numberClass);
         if (num instanceof Double && (((Double) num).isInfinite() || ((Double) num) == 0.0d)) {

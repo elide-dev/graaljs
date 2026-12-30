@@ -42,6 +42,7 @@ package com.oracle.truffle.js.test.instrumentation;
 
 import java.math.BigInteger;
 
+import org.jspecify.annotations.Nullable;
 import org.junit.Test;
 
 import com.oracle.truffle.js.nodes.instrumentation.JSTags.LiteralTag;
@@ -55,7 +56,7 @@ public class LiteralsTest extends FineGrainedAccessTest {
         testLiteral(src, expectedTagType, null);
     }
 
-    protected void testLiteral(String src, LiteralTag.Type expectedTagType, Object expectedValue) {
+    protected void testLiteral(String src, LiteralTag.Type expectedTagType, @Nullable Object expectedValue) {
         evalAllTags(src);
 
         enter(WritePropertyTag.class, (e1, prop) -> {

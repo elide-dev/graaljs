@@ -46,6 +46,7 @@ import java.math.BigDecimal;
 import org.graalvm.polyglot.Context;
 import org.graalvm.polyglot.Source;
 import org.graalvm.polyglot.Value;
+import org.jspecify.annotations.Nullable;
 import org.junit.Test;
 
 import com.oracle.truffle.js.lang.JavaScriptLanguage;
@@ -212,7 +213,7 @@ public class GitHub1176 {
         return compare(operator, comparison);
     }
 
-    private static boolean compare(String operator, Integer comparison) {
+    private static boolean compare(String operator, @Nullable Integer comparison) {
         if (comparison == null) {
             return operator.equals("!=") || operator.equals("!==");
         }
@@ -232,7 +233,7 @@ public class GitHub1176 {
      * Number.
      */
     private static final class Operand {
-        final BigDecimal exact;
+        final @Nullable BigDecimal exact;
         final double doubleValue;
 
         Operand(Object value) {

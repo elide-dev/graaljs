@@ -40,6 +40,9 @@
  */
 package com.oracle.truffle.js.test.builtins;
 
+import static org.hamcrest.CoreMatchers.containsString;
+import static org.hamcrest.MatcherAssert.assertThat;
+
 import org.graalvm.polyglot.Context;
 import org.graalvm.polyglot.PolyglotAccess;
 import org.graalvm.polyglot.Source;
@@ -70,7 +73,7 @@ public class DisableEval {
             context.eval(Source.newBuilder(JavaScriptLanguage.ID, sourceText, "eval-test").buildLiteral());
             Assert.fail("should have thrown");
         } catch (Exception ex) {
-            Assert.assertTrue(ex.getMessage().contains("dynamic evaluation of code is disabled"));
+            assertThat(ex.getMessage(), containsString("dynamic evaluation of code is disabled"));
         }
     }
 

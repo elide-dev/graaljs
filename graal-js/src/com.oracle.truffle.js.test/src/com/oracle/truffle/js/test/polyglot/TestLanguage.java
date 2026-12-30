@@ -43,6 +43,7 @@ package com.oracle.truffle.js.test.polyglot;
 import java.util.function.Consumer;
 
 import org.graalvm.options.OptionDescriptors;
+import org.jspecify.annotations.Nullable;
 
 import com.oracle.truffle.api.CallTarget;
 import com.oracle.truffle.api.TruffleLanguage;
@@ -73,16 +74,19 @@ public class TestLanguage extends TruffleLanguage<LanguageContext> {
         }
     }
 
+    // Tests install a delegate shared by the outer and inner contexts and restore it on close.
+    @SuppressWarnings("TruffleStaticContextState")
     private static final TestLanguage DEFAULT_DELEGATE = new TestLanguage(false);
+    @SuppressWarnings("TruffleStaticContextState")
     private static volatile TestLanguage delegate = DEFAULT_DELEGATE;
 
     private static final ContextReference<LanguageContext> CONTEXT_REF = ContextReference.create(TestLanguage.class);
     private static final LanguageReference<TestLanguage> LANGUAGE_REF = LanguageReference.create(TestLanguage.class);
 
     protected final boolean wrapper;
-    protected TestLanguage languageInstance;
+    protected @Nullable TestLanguage languageInstance;
 
-    private Consumer<LanguageContext> onCreate;
+    private @Nullable Consumer<LanguageContext> onCreate;
 
     public TestLanguage() {
         this.wrapper = getClass() == TestLanguage.class;

@@ -40,6 +40,8 @@
  */
 package com.oracle.truffle.js.test.instrumentation;
 
+import java.util.Objects;
+
 import com.oracle.truffle.api.instrumentation.SourceSectionFilter;
 import com.oracle.truffle.api.instrumentation.StandardTags;
 import com.oracle.truffle.api.instrumentation.TruffleInstrument;
@@ -54,10 +56,10 @@ public class GR21608 {
     public void testIt() {
         final Context context = TestUtil.newContextBuilder().build();
         // Register first dummy instrument. Will wrap root nodes with JS wrapper nodes.
-        context.getEngine().getInstruments().get(DummyInstrument1.ID).lookup(DummyInstrument1.class);
+        Objects.requireNonNull(context.getEngine().getInstruments().get(DummyInstrument1.ID)).lookup(DummyInstrument1.class);
         context.eval(JavaScriptLanguage.ID, "(function() {})();");
         // Register second dummy instrument. Will materialize root nodes with wrapper parent nodes.
-        context.getEngine().getInstruments().get(DummyInstrument2.ID).lookup(DummyInstrument2.class);
+        Objects.requireNonNull(context.getEngine().getInstruments().get(DummyInstrument2.ID)).lookup(DummyInstrument2.class);
         context.eval(JavaScriptLanguage.ID, "(function() {})();");
     }
 

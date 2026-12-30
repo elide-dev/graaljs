@@ -42,6 +42,8 @@ package com.oracle.truffle.js.shell;
 
 import java.io.IOException;
 
+import org.jspecify.annotations.Nullable;
+
 public interface ConsoleHandler {
-    String readLine() throws IOException;
+    @Nullable String readLine() throws IOException;
 }

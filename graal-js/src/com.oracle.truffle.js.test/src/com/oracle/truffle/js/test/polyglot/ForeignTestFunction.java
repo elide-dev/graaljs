@@ -40,6 +40,9 @@
  */
 package com.oracle.truffle.js.test.polyglot;
 
+import org.jspecify.annotations.Nullable;
+
+import com.oracle.truffle.api.CompilerDirectives.TruffleBoundary;
 import com.oracle.truffle.api.interop.InteropLibrary;
 import com.oracle.truffle.api.interop.TruffleObject;
 import com.oracle.truffle.api.library.ExportLibrary;
@@ -75,7 +78,7 @@ public class ForeignTestFunction implements TruffleObject {
 
     @SuppressWarnings({"static-method", "unused"})
     @ExportMessage
-    public Object getMembers(boolean includeInternal) {
+    public @Nullable Object getMembers(boolean includeInternal) {
         return null;
     }
 
@@ -91,6 +94,7 @@ public class ForeignTestFunction implements TruffleObject {
     }
 
     @ExportMessage
+    @TruffleBoundary
     public Object toDisplayString(boolean allowSideEffects) {
         if (allowSideEffects) {
             return "function " + name + "()";

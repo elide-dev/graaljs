@@ -57,6 +57,7 @@ import java.util.Map;
 import java.util.Set;
 
 import org.graalvm.polyglot.io.FileSystem;
+import org.jspecify.annotations.Nullable;
 
 import com.oracle.truffle.js.test.builtins.ReadOnlySeekableByteArrayChannel;
 
@@ -123,7 +124,7 @@ public final class MockFileSystem implements FileSystem {
         }
     }
 
-    private static String getFileNameFromPath(Path path) {
+    private static @Nullable String getFileNameFromPath(Path path) {
         Path fileNamePath = path.getFileName();
         return (fileNamePath == null) ? null : fileNamePath.toString();
     }

@@ -48,6 +48,7 @@ import javax.script.ScriptEngine;
 import javax.script.ScriptEngineFactory;
 
 import org.graalvm.polyglot.Engine;
+import org.jspecify.annotations.Nullable;
 
 public final class GraalJSEngineFactory implements ScriptEngineFactory {
 
@@ -61,8 +62,8 @@ public final class GraalJSEngineFactory implements ScriptEngineFactory {
     private static final List<String> MIME_TYPES = List.of("application/javascript", "application/ecmascript", "text/javascript", "text/ecmascript");
     private static final List<String> EXTENSIONS = List.of("js", "mjs");
 
-    private WeakReference<Engine> defaultEngine;
-    private final Engine userDefinedEngine;
+    private @Nullable WeakReference<Engine> defaultEngine;
+    private final @Nullable Engine userDefinedEngine;
 
     public GraalJSEngineFactory() {
         this.defaultEngine = null; // lazy
@@ -129,7 +130,7 @@ public final class GraalJSEngineFactory implements ScriptEngineFactory {
     }
 
     @Override
-    public Object getParameter(String key) {
+    public @Nullable Object getParameter(String key) {
         switch (key) {
             case ScriptEngine.NAME:
                 return NAME;

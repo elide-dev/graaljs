@@ -40,6 +40,9 @@
  */
 package com.oracle.truffle.js.test.builtins;
 
+import static org.hamcrest.CoreMatchers.startsWith;
+import static org.hamcrest.MatcherAssert.assertThat;
+
 import org.graalvm.polyglot.Context;
 import org.graalvm.polyglot.PolyglotException;
 import org.graalvm.polyglot.Value;
@@ -60,7 +63,7 @@ public class AsyncIteratorFunctionBuiltinsTest {
                 context.eval(JavaScriptLanguage.ID, "new AsyncIterator()");
                 Assert.fail("No exception thrown");
             } catch (PolyglotException e) {
-                Assert.assertTrue(e.getMessage().startsWith("TypeError: "));
+                assertThat(e.getMessage(), startsWith("TypeError: "));
             }
 
             Value result = context.eval(JavaScriptLanguage.ID, "new (class x extends AsyncIterator{})()");

@@ -41,16 +41,19 @@
 package com.oracle.truffle.js.test.polyglot;
 
 import static org.junit.Assert.assertEquals;
+import static org.junit.Assert.assertNotNull;
 
 import java.io.OutputStream;
 import java.time.ZoneId;
 import java.util.EnumSet;
 import java.util.Locale;
+import java.util.Objects;
 import java.util.TimeZone;
 
 import org.graalvm.polyglot.Context;
 import org.graalvm.polyglot.Engine;
 import org.graalvm.polyglot.SandboxPolicy;
+import org.jspecify.annotations.Nullable;
 import org.junit.Assume;
 import org.junit.Test;
 import org.junit.runner.RunWith;
@@ -64,7 +67,7 @@ import com.oracle.truffle.js.test.TestHelper;
 @RunWith(Parameterized.class)
 public class SandboxPolicyLocaleTest {
 
-    @Parameterized.Parameter public SandboxPolicy policy;
+    @Parameterized.Parameter public @Nullable SandboxPolicy policy;
 
     @Parameterized.Parameters(name = "{0}")
     public static EnumSet<SandboxPolicy> parameters() {
@@ -73,6 +76,7 @@ public class SandboxPolicyLocaleTest {
 
     @Test
     public void testLocaleOptions() {
+        assertNotNull(policy);
         for (String locale : new String[]{null, "", "fr-FR"}) {
             Context.Builder builder = Context.newBuilder("js");
             if (locale != null) {
@@ -94,7 +98,7 @@ public class SandboxPolicyLocaleTest {
 
     @Test
     public void testDefaultsAndOverrides() {
-        Assume.assumeFalse("Isolated policies require a native isolate library", policy.isStricterOrEqual(SandboxPolicy.ISOLATED));
+        Assume.assumeFalse("Isolated policies require a native isolate library", Objects.requireNonNull(policy).isStricterOrEqual(SandboxPolicy.ISOLATED));
         Locale previousLocale = Locale.getDefault();
         Locale previousDisplayLocale = Locale.getDefault(Locale.Category.DISPLAY);
         Locale previousFormatLocale = Locale.getDefault(Locale.Category.FORMAT);
@@ -123,7 +127,7 @@ public class SandboxPolicyLocaleTest {
         }
     }
 
-    private Context.Builder newContextBuilder(Engine engine) {
+    private Context.Builder newContextBuilder(@Nullable Engine engine) {
         Context.Builder builder = Context.newBuilder("js").sandbox(policy).out(OutputStream.nullOutputStream()).err(OutputStream.nullOutputStream());
         if (engine != null) {
             builder.engine(engine);
@@ -131,8 +135,8 @@ public class SandboxPolicyLocaleTest {
         return builder;
     }
 
-    private static void assertLocaleAndTimeZone(Context.Builder builder, String locale, String timeZone, int offset) {
-        try (Context context = builder.option(JSContextOptions.ECMASCRIPT_VERSION_NAME, Integer.toString(JSConfig.ECMAScript2027)).build()) {
+    private static void assertLocaleAndTimeZone(Context.@Nullable Builder builder, String locale, String timeZone, int offset) {
+        try (Context context = Objects.requireNonNull(builder).option(JSContextOptions.ECMASCRIPT_VERSION_NAME, Integer.toString(JSConfig.ECMAScript2027)).build()) {
             assertEquals(locale, context.eval("js", "new Intl.NumberFormat().resolvedOptions().locale").asString());
             assertEquals(locale, context.eval("js", "new Intl.DateTimeFormat().resolvedOptions().locale").asString());
             String actualTimeZone = context.eval("js", "new Intl.DateTimeFormat().resolvedOptions().timeZone").asString();

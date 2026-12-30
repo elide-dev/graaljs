@@ -40,6 +40,8 @@
  */
 package com.oracle.truffle.js.test.builtins;
 
+import java.util.Objects;
+
 import org.graalvm.polyglot.Context;
 import org.graalvm.polyglot.PolyglotException;
 import org.graalvm.polyglot.Source;
@@ -61,7 +63,7 @@ public class LoadFromURLTest {
                 Assert.fail("should have thrown");
             } catch (PolyglotException ex) {
                 String message = ex.getMessage();
-                Assert.assertTrue(message, message.contains("Error"));
+                Assert.assertTrue(message, Objects.requireNonNull(message).contains("Error"));
                 Assert.assertFalse(message, message.contains("Cannot load script"));
             } catch (Exception other) {
                 Assert.fail("wrong exception thrown");
@@ -73,7 +75,7 @@ public class LoadFromURLTest {
             Assert.fail("should have thrown");
         } catch (Exception ex) {
             String message = ex.getMessage();
-            Assert.assertTrue(message, message.contains("Cannot load script"));
+            Assert.assertTrue(message, Objects.requireNonNull(message).contains("Cannot load script"));
         }
     }
 

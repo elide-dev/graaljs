@@ -44,10 +44,13 @@ package com.oracle.truffle.js.test.builtins;
 import static com.oracle.truffle.js.lang.JavaScriptLanguage.ID;
 import static com.oracle.truffle.js.runtime.JSContextOptions.ECMASCRIPT_VERSION_NAME;
 import static com.oracle.truffle.js.runtime.JSContextOptions.TEMPORAL_NAME;
+import static org.hamcrest.CoreMatchers.containsString;
+import static org.hamcrest.MatcherAssert.assertThat;
 import static org.junit.Assert.assertEquals;
 import static org.junit.Assert.assertTrue;
 
 import java.time.ZoneId;
+import java.util.Objects;
 
 import org.graalvm.polyglot.Context;
 import org.graalvm.polyglot.PolyglotException;
@@ -637,7 +640,7 @@ public class TemporalBuiltinsTest extends JSTest {
                 ctx.initialize(ID);
                 TemporalParser parser = new TemporalParser(Strings.fromJavaString("2019-11-18T15:23:30.123456789+01:00[Europe/Madrid][u-ca=gregory]"));
                 JSTemporalParserRecord rec = parser.parseTemporalInstantString();
-                assertEquals(2019, rec.getYear());
+                assertEquals(2019, Objects.requireNonNull(rec).getYear());
                 assertEquals(11, rec.getMonth());
                 assertEquals(18, rec.getDay());
                 assertEquals(Strings.fromJavaString("Europe/Madrid"), rec.getTimeZoneIANAName());
@@ -766,7 +769,7 @@ public class TemporalBuiltinsTest extends JSTest {
             ctx.eval(ID, "Temporal.Duration.from('" + duration + "')");
             Assert.fail();
         } catch (PolyglotException ex) {
-            Assert.assertTrue(ex.getMessage().contains("malformed Duration"));
+            assertThat(ex.getMessage(), containsString("malformed Duration"));
         }
     }
 
@@ -897,7 +900,7 @@ public class TemporalBuiltinsTest extends JSTest {
             ctx.eval(ID, code);
             Assert.fail("should have failed");
         } catch (PolyglotException ex) {
-            Assert.assertTrue(ex.getMessage().contains(message));
+            assertThat(ex.getMessage(), containsString(message));
         }
     }
 

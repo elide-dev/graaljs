@@ -43,6 +43,8 @@ package com.oracle.truffle.js.test.instrumentation;
 import static org.junit.Assert.assertEquals;
 import static org.junit.Assert.assertTrue;
 
+import java.util.Objects;
+
 import org.junit.Test;
 
 import com.oracle.truffle.js.nodes.instrumentation.JSTags.LiteralTag;
@@ -64,7 +66,7 @@ public class ElementsAccessTest extends FineGrainedAccessTest {
         enter(ReadElementTag.class, (e, elem) -> {
             enter(ReadPropertyTag.class).input(assertGlobalObjectInput).exit();
             elem.input((e1) -> {
-                assertTrue(JSArray.isJSArray(e1.val));
+                assertTrue(JSArray.isJSArray(Objects.requireNonNull(e1.val)));
             });
             enter(LiteralTag.class).exit();
             elem.input(0);
@@ -80,13 +82,13 @@ public class ElementsAccessTest extends FineGrainedAccessTest {
         enter(ReadElementTag.class, (e, elem) -> {
             enter(ReadPropertyTag.class).input(assertGlobalObjectInput).exit();
             elem.input((e1) -> {
-                assertTrue(JSArray.isJSArray(e1.val));
+                assertTrue(JSArray.isJSArray(Objects.requireNonNull(e1.val)));
             });
             // nested read a[0]
             enter(ReadElementTag.class, (e1, elem1) -> {
                 enter(ReadPropertyTag.class).input(assertGlobalObjectInput).exit();
                 elem1.input((e2) -> {
-                    assertTrue(JSArray.isJSArray(e2.val));
+                    assertTrue(JSArray.isJSArray(Objects.requireNonNull(e2.val)));
                 });
                 enter(LiteralTag.class).exit();
                 elem1.input(0);
@@ -105,7 +107,7 @@ public class ElementsAccessTest extends FineGrainedAccessTest {
         enter(WriteElementTag.class, (e, elem) -> {
             enter(ReadPropertyTag.class).input(assertGlobalObjectInput).exit();
             elem.input((e1) -> {
-                assertTrue(JSArray.isJSArray(e1.val));
+                assertTrue(JSArray.isJSArray(Objects.requireNonNull(e1.val)));
             });
             enter(LiteralTag.class).exit();
             elem.input(1);
@@ -135,7 +137,7 @@ public class ElementsAccessTest extends FineGrainedAccessTest {
         }).exit((res) -> {
             Object[] val = (Object[]) res.val;
             // # of input events + result
-            assertEquals(3, val.length);
+            assertEquals(3, Objects.requireNonNull(val).length);
             // result
             assertTrue(JSFunction.isJSFunction(val[0]));
             // target

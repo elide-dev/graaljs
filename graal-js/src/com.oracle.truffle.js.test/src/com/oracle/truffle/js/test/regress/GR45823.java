@@ -48,6 +48,7 @@ import org.graalvm.polyglot.Context;
 import org.graalvm.polyglot.Value;
 import org.graalvm.polyglot.proxy.ProxyExecutable;
 import org.graalvm.polyglot.proxy.ProxyObject;
+import org.jspecify.annotations.Nullable;
 import org.junit.Assert;
 import org.junit.Test;
 
@@ -201,9 +202,9 @@ public class GR45823 {
 
     public static class IteratorResult {
         public final boolean done;
-        public final Object value;
+        public final @Nullable Object value;
 
-        public IteratorResult(boolean done, Object value) {
+        public IteratorResult(boolean done, @Nullable Object value) {
             this.done = done;
             this.value = value;
         }

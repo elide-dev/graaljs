@@ -40,6 +40,9 @@
  */
 package com.oracle.truffle.js.test.threading;
 
+import static org.hamcrest.CoreMatchers.containsString;
+import static org.hamcrest.MatcherAssert.assertThat;
+
 import org.graalvm.polyglot.Context;
 import org.graalvm.polyglot.Value;
 import org.junit.Assert;
@@ -130,7 +133,7 @@ public class SharedMultiContextTest {
                 }
             } catch (Throwable t) {
                 seenException.set(true);
-                Assert.assertTrue(t.getMessage().contains("Multi threaded access requested by thread"));
+                assertThat(t.getMessage(), containsString("Multi threaded access requested by thread"));
             }
         };
 

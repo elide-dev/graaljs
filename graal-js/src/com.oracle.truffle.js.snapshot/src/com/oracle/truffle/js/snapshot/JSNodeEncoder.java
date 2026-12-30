@@ -79,6 +79,8 @@ import java.util.Arrays;
 import java.util.HashMap;
 import java.util.stream.Collectors;
 
+import org.jspecify.annotations.Nullable;
+
 import com.oracle.truffle.api.frame.FrameSlotKind;
 import com.oracle.truffle.api.source.SourceSection;
 import com.oracle.truffle.api.strings.TruffleString;
@@ -185,7 +187,7 @@ public class JSNodeEncoder {
         }
     }
 
-    public void encodeConstant(int dest, Object value) {
+    public void encodeConstant(int dest, @Nullable Object value) {
         if (value instanceof Integer) {
             putBytecode(ID_LDC_INT);
             putInt((int) value);

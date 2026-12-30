@@ -49,6 +49,7 @@ import java.util.ArrayDeque;
 import java.util.ArrayList;
 import java.util.Deque;
 import java.util.List;
+import java.util.Objects;
 import java.util.StringJoiner;
 import java.util.function.BiConsumer;
 import java.util.function.Consumer;
@@ -57,9 +58,11 @@ import java.util.function.Function;
 import org.graalvm.polyglot.Context;
 import org.graalvm.polyglot.PolyglotAccess;
 import org.graalvm.polyglot.Source;
+import org.jspecify.annotations.Nullable;
 import org.junit.After;
 import org.junit.Before;
 
+import com.oracle.truffle.api.CompilerDirectives.TruffleBoundary;
 import com.oracle.truffle.api.frame.VirtualFrame;
 import com.oracle.truffle.api.instrumentation.EventBinding;
 import com.oracle.truffle.api.instrumentation.EventContext;
@@ -157,7 +160,7 @@ public abstract class FineGrainedAccessTest {
     protected Instrumenter instrumenter;
     protected TestingExecutionInstrument instrument;
     private ExecutionEventNodeFactory factory;
-    protected EventBinding<ExecutionEventNodeFactory> binding;
+    protected @Nullable EventBinding<ExecutionEventNodeFactory> binding;
 
     protected static class Event {
         enum Kind {
@@ -169,12 +172,12 @@ public abstract class FineGrainedAccessTest {
         }
 
         protected final Kind kind;
-        protected final Object val;
+        protected final @Nullable Object val;
         protected final Node instrumentedNode;
         protected final EventContext context;
         protected final Object[] others;
 
-        public Event(EventContext context, Kind kind, Node instrumentedNode, Object inputValue, Object... others) {
+        public Event(EventContext context, Kind kind, Node instrumentedNode, @Nullable Object inputValue, Object... others) {
             if (DEBUG) {
                 System.out.println("New event: " + kind + " === " + inputValue + "  === " + instrumentedNode.getClass().getSimpleName() +
                                 " [" + getTagNames(instrumentedNode) + "]" + " {" + getAttributesDescription(instrumentedNode) + "}");
@@ -190,6 +193,11 @@ public abstract class FineGrainedAccessTest {
         public String toString() {
             return kind.name() + " " + val;
         }
+    }
+
+    @TruffleBoundary
+    private static String unexpectedCount(int expected, int actual) {
+        return expected + " != " + actual;
     }
 
     private Event getNextEvent() {
@@ -212,7 +220,7 @@ public abstract class FineGrainedAccessTest {
             assertKindTag(Event.Kind.INPUT, tag, event);
             if (value instanceof Number) {
                 assertTrue(event.val instanceof Number);
-                assertEquals(((Number) value).doubleValue(), ((Number) event.val).doubleValue(), 0);
+                assertEquals(((Number) value).doubleValue(), Objects.requireNonNull(((Number) event.val)).doubleValue(), 0);
             } else {
                 try {
                     assertEquals(value, value instanceof String ? InteropLibrary.getUncached().asString(event.val) : event.val);
@@ -368,7 +376,7 @@ public abstract class FineGrainedAccessTest {
                              * types should not.
                              */
                             if (expectedEvents != values.length) {
-                                events.add(new Event(c, Event.Kind.UNEXPECTED_STATE, c.getInstrumentedNode(), expectedEvents + " != " + values.length));
+                                events.add(new Event(c, Event.Kind.UNEXPECTED_STATE, c.getInstrumentedNode(), unexpectedCount(expectedEvents, values.length)));
                             }
                         }
                     }
@@ -443,7 +451,7 @@ public abstract class FineGrainedAccessTest {
     }
 
     protected Source evalWithNewTags(Source source, Class<?>[] sourceSectionTags, Class<?>[] inputGeneratingTags) {
-        binding.dispose();
+        Objects.requireNonNull(binding).dispose();
         return evalWithTags(source, sourceSectionTags, inputGeneratingTags);
     }
 
@@ -478,8 +486,8 @@ public abstract class FineGrainedAccessTest {
     public void initTest() {
         collecting = false;
         context = TestUtil.newContextBuilder().allowPolyglotAccess(PolyglotAccess.ALL).option(JSContextOptions.ECMASCRIPT_VERSION_NAME, "2021").build();
-        instrument = context.getEngine().getInstruments().get(TestingExecutionInstrument.ID).lookup(TestingExecutionInstrument.class);
-        instrumenter = instrument.getEnvironment().getInstrumenter();
+        instrument = Objects.requireNonNull(context.getEngine().getInstruments().get(TestingExecutionInstrument.ID)).lookup(TestingExecutionInstrument.class);
+        instrumenter = Objects.requireNonNull(instrument.getEnvironment()).getInstrumenter();
         events = new ArrayList<>();
         stack = new ArrayDeque<>();
         factory = getTestFactory();
@@ -499,7 +507,7 @@ public abstract class FineGrainedAccessTest {
             assertTrue(e.val instanceof Object[]);
             Object[] vals = (Object[]) e.val;
             try {
-                assertEquals(expected, expected instanceof String ? InteropLibrary.getUncached().asString(vals[0]) : vals[0]);
+                assertEquals(expected, expected instanceof String ? InteropLibrary.getUncached().asString(Objects.requireNonNull(vals)[0]) : Objects.requireNonNull(vals)[0]);
             } catch (UnsupportedMessageException ex) {
                 throw new RuntimeException(ex);
             }
@@ -532,15 +540,15 @@ public abstract class FineGrainedAccessTest {
 
     protected static final Consumer<Event> assertJSObjectInput = (e) -> {
         assertTrue(!JSFunction.isJSFunction(e.val));
-        assertTrue(!JSArray.isJSArray(e.val));
+        assertTrue(!JSArray.isJSArray(Objects.requireNonNull(e.val)));
         assertTrue(JSDynamicObject.isJSDynamicObject(e.val));
     };
 
     protected static final Consumer<Event> assertJSPromiseInput = (e) -> {
         assertTrue(!JSFunction.isJSFunction(e.val));
-        assertTrue(!JSArray.isJSArray(e.val));
+        assertTrue(!JSArray.isJSArray(Objects.requireNonNull(e.val)));
         assertTrue(JSDynamicObject.isJSDynamicObject(e.val));
-        assertTrue(JSPromise.isJSPromise(e.val));
+        assertTrue(JSPromise.isJSPromise(Objects.requireNonNull(e.val)));
     };
 
     protected static final Consumer<Event> assertTruffleObject = (e) -> {
@@ -549,7 +557,7 @@ public abstract class FineGrainedAccessTest {
 
     protected static final Consumer<Event> assertJSArrayInput = (e) -> {
         assertTrue(JSDynamicObject.isJSDynamicObject(e.val));
-        assertTrue(JSArray.isJSArray(e.val));
+        assertTrue(JSArray.isJSArray(Objects.requireNonNull(e.val)));
     };
 
     protected static final Consumer<Event> assertUndefinedInput = (e) -> {
@@ -569,20 +577,20 @@ public abstract class FineGrainedAccessTest {
     protected static Consumer<Event> assertJSFunctionInputWithName(String expectedFunctionName) {
         return (e) -> {
             assertTrue(JSFunction.isJSFunction(e.val));
-            assertTrue(JSFunction.getName((JSFunctionObject) e.val).equals(Strings.fromJavaString(expectedFunctionName)));
+            assertTrue(JSFunction.getName((JSFunctionObject) Objects.requireNonNull(e.val)).equals(Strings.fromJavaString(expectedFunctionName)));
         };
     }
 
     protected static final Consumer<Event> assertJSFunctionReturn = (e) -> {
         assertTrue(e.val instanceof Object[]);
         Object[] vals = (Object[]) e.val;
-        assertTrue(JSFunction.isJSFunction(vals[0]));
+        assertTrue(JSFunction.isJSFunction(Objects.requireNonNull(vals)[0]));
     };
 
     protected static final Consumer<Event> assertJSObjectReturn = (e) -> {
         assertTrue(e.val instanceof Object[]);
         Object[] vals = (Object[]) e.val;
-        assertTrue(JSDynamicObject.isJSDynamicObject(vals[0]));
+        assertTrue(JSDynamicObject.isJSDynamicObject(Objects.requireNonNull(vals)[0]));
         assertTrue(vals[0] != Undefined.instance);
         assertFalse(JSFunction.isJSFunction(vals[0]));
     };
@@ -610,7 +618,7 @@ public abstract class FineGrainedAccessTest {
             enter(LiteralTag.class).exit((e1) -> {
                 assertAttribute(e1, LITERAL_TYPE, LiteralTag.Type.FunctionLiteral.name());
                 Object[] results = (Object[]) e1.val;
-                assertTrue(results.length == 1);
+                assertTrue(Objects.requireNonNull(results).length == 1);
                 assertTrue(JSFunction.isJSFunction(results[0]));
             });
             assertAttribute(e, KEY, name);

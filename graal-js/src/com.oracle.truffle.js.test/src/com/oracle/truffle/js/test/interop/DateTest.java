@@ -60,6 +60,7 @@ import java.util.Date;
 import org.graalvm.polyglot.Context;
 import org.graalvm.polyglot.HostAccess;
 import org.graalvm.polyglot.Value;
+import org.jspecify.annotations.Nullable;
 import org.junit.Test;
 
 import com.oracle.truffle.js.test.JSTest;
@@ -137,11 +138,11 @@ public class DateTest {
     }
 
     public static class DateConsumer {
-        Instant instant;
-        LocalDate localDate;
-        LocalTime localTime;
-        LocalDateTime localDateTime;
-        ZoneId zoneId;
+        @Nullable Instant instant;
+        @Nullable LocalDate localDate;
+        @Nullable LocalTime localTime;
+        @Nullable LocalDateTime localDateTime;
+        @Nullable ZoneId zoneId;
 
         public void acceptInstant(Instant date) {
             instant = date;

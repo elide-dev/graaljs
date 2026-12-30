@@ -43,6 +43,8 @@ package com.oracle.truffle.js.test.runtime;
 import static org.junit.Assert.assertTrue;
 import static org.junit.Assert.fail;
 
+import java.util.Objects;
+
 import org.graalvm.polyglot.Context;
 import org.graalvm.polyglot.PolyglotException;
 import org.graalvm.polyglot.Value;
@@ -88,7 +90,7 @@ public class NullishCoalescingTest {
                 fail();
             } catch (PolyglotException e) {
                 assertTrue(e.isSyntaxError());
-                assertTrue(e.getMessage(), e.getMessage().contains(expectedFail));
+                assertTrue(e.getMessage(), Objects.requireNonNull(e.getMessage()).contains(expectedFail));
             }
         }
     }

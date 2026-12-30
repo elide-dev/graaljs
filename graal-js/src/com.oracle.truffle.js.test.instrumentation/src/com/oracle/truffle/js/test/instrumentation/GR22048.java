@@ -40,6 +40,7 @@
  */
 package com.oracle.truffle.js.test.instrumentation;
 
+import java.util.Objects;
 import java.util.function.Predicate;
 
 import org.graalvm.polyglot.Context;
@@ -66,7 +67,11 @@ import com.oracle.truffle.api.library.ExportMessage;
 import com.oracle.truffle.js.lang.JavaScriptLanguage;
 
 public class GR22048 {
+    // The regression passes per-thread state between the embedding test and its instrument.
+    @SuppressWarnings("TruffleStaticContextState")
     static final ThreadLocal<Object> filterTL = new ThreadLocal<>();
+    // The regression passes per-thread state between the embedding test and its instrument.
+    @SuppressWarnings("TruffleStaticContextState")
     static final ThreadLocal<Context> contextTL = new ThreadLocal<>();
 
     @After
@@ -175,7 +180,7 @@ public class GR22048 {
         @ExportMessage
         final Object execute(Object[] arguments) {
             filterTL.set(arguments[0]);
-            engine.getInstruments().get(GR22048Instrument.ID).lookup(GR22048Instrument.class);
+            Objects.requireNonNull(engine.getInstruments().get(GR22048Instrument.ID)).lookup(GR22048Instrument.class);
             return 0;
         }
     }

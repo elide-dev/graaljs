@@ -50,11 +50,13 @@ import static org.junit.Assert.fail;
 
 import java.io.ByteArrayOutputStream;
 import java.util.List;
+import java.util.Objects;
 import java.util.concurrent.atomic.AtomicInteger;
 import java.util.concurrent.atomic.AtomicReference;
 import java.util.function.Predicate;
 
 import org.graalvm.polyglot.PolyglotException;
+import org.jspecify.annotations.Nullable;
 import org.junit.Test;
 
 import com.oracle.truffle.api.bytecode.BytecodeConfig;
@@ -160,13 +162,13 @@ public class BytecodeSourceUnitTest extends JSTest {
                 var options = context.getParserOptions().withStrict(true);
                 var tree = GraalJSParserHelper.parseModule(context, input, options);
                 AtomicInteger updates = new AtomicInteger();
-                var referrer = new JSModuleData(tree.getModule(), context, display);
+                var referrer = new JSModuleData(Objects.requireNonNull(tree.getModule()), context, display);
                 JSModuleData module = JavaScriptTranslator.translateParsedModule(NodeFactory.getInstance(context), referrer, tree, () -> {
                     updates.incrementAndGet();
                     return GraalJSParserHelper.parseModule(context, input, options);
                 });
                 assertSame(referrer, module);
-                var roots = ((JSBytecodeRootNode) module.getFunctionData().getRootNode()).getRootNodes();
+                var roots = Objects.requireNonNull(((JSBytecodeRootNode) module.getFunctionData().getRootNode())).getRootNodes();
                 ScriptNode script = GraalJSEvaluator.createModuleScript(module, JSModuleRecord::new);
                 JSDynamicObject namespace = (JSDynamicObject) script.run(helper.getRealm());
                 Object next = JSObject.get(namespace, Strings.NEXT);
@@ -337,7 +339,7 @@ public class BytecodeSourceUnitTest extends JSTest {
                 ScriptNode script = helper.parse("async function a() { await 0; } function* g() { yield 0; } 42;");
                 JSFunctionData mainRealmFunctionData = script.getFunctionData();
                 JSBytecodeRootNode mainRealmRoot = (JSBytecodeRootNode) mainRealmFunctionData.getRootNode();
-                for (var bytecodeRoot : mainRealmRoot.getRootNodes().getNodes()) {
+                for (var bytecodeRoot : Objects.requireNonNull(mainRealmRoot).getRootNodes().getNodes()) {
                     JSBytecodeRootNode root = (JSBytecodeRootNode) bytecodeRoot;
                     assertFalse(root.dump().contains("EnterRealm"));
                     assertFalse(root.dump().contains("LeaveRealm"));
@@ -350,7 +352,7 @@ public class BytecodeSourceUnitTest extends JSTest {
                 JSBytecodeRootNode secondaryRoot = (JSBytecodeRootNode) secondaryFunctionData.getRootNode();
                 assertSame(mainRealmFunctionData, secondaryFunctionData);
                 assertSame(mainRealmRoot, secondaryRoot);
-                assertSame(mainRealmRoot.getRootNodes(), secondaryRoot.getRootNodes());
+                assertSame(mainRealmRoot.getRootNodes(), Objects.requireNonNull(secondaryRoot).getRootNodes());
                 for (var bytecodeRoot : secondaryRoot.getRootNodes().getNodes()) {
                     JSBytecodeRootNode root = (JSBytecodeRootNode) bytecodeRoot;
                     JSFunctionData rootFunctionData = root.getFunctionData();
@@ -429,7 +431,7 @@ public class BytecodeSourceUnitTest extends JSTest {
                 assertSame(mainRealmFunction.getFunctionData(), nestedFunctionData);
 
                 JSBytecodeRootNode nestedRoot = (JSBytecodeRootNode) nestedFunctionData.getRootNode();
-                assertSame(nestedFunctionData, nestedRoot.getFunctionData());
+                assertSame(nestedFunctionData, Objects.requireNonNull(nestedRoot).getFunctionData());
                 assertSame(nestedRoot, ((RootCallTarget) nestedFunctionData.getCallTarget()).getRootNode());
                 assertTrue(nestedFunction.getSourceLocation().getCharacters().toString().contains("function nested()"));
                 assertSame(secondaryRealm.getGlobalObject(), JSFunction.call(JSArguments.createZeroArg(Undefined.instance, nestedFunction)));
@@ -600,7 +602,7 @@ public class BytecodeSourceUnitTest extends JSTest {
                 JSFunctionObject functionObject = (JSFunctionObject) helper.getBinding(Strings.fromJavaString("evalFunction"));
                 JSBytecodeRootNode functionRoot = (JSBytecodeRootNode) functionObject.getFunctionData().getRootNode();
 
-                assertEquals(2, functionRoot.getRootNodes().count());
+                assertEquals(2, Objects.requireNonNull(functionRoot).getRootNodes().count());
                 functionRoot.getRootNodes().update(BytecodeConfig.COMPLETE);
 
                 assertEquals(42, helper.runNoPolyglot("evalFunction();"));
@@ -625,7 +627,7 @@ public class BytecodeSourceUnitTest extends JSTest {
         assertLazyStackTraceSourceInformation("internal:hidden-stack.js");
     }
 
-    private static void assertLazyStackTraceSourceInformation(String explicitURL) {
+    private static void assertLazyStackTraceSourceInformation(@Nullable String explicitURL) {
         try (TestHelper helper = new TestHelper(newContextBuilder().option(JSContextOptions.USE_BCI_NAME, "default"))) {
             helper.enterContext();
             try {
@@ -689,7 +691,7 @@ public class BytecodeSourceUnitTest extends JSTest {
                 assertSame(moduleData, moduleRecord.getModuleData());
                 assertSame(functionData, moduleRecord.getFunctionData());
                 JSBytecodeRootNode linkRoot = (JSBytecodeRootNode) functionData.getRootNode();
-                JSBytecodeRootNode evalRoot = (JSBytecodeRootNode) linkRoot.getRootNodes().getNode(1);
+                JSBytecodeRootNode evalRoot = (JSBytecodeRootNode) Objects.requireNonNull(linkRoot).getRootNodes().getNode(1);
                 BytecodeRootNodes<?> rootNodes = linkRoot.getRootNodes();
 
                 assertModuleRootMetadata(rootNodes, moduleData);
@@ -717,7 +719,7 @@ public class BytecodeSourceUnitTest extends JSTest {
                 JSModuleRecord secondaryModuleRecord = new JSModuleRecord(moduleData, secondaryRealm.getModuleLoader());
                 JSFunctionData secondaryFunctionData = secondaryModuleRecord.getFunctionData();
                 JSBytecodeRootNode secondaryLinkRoot = (JSBytecodeRootNode) secondaryFunctionData.getRootNode();
-                JSBytecodeRootNode secondaryEvalRoot = (JSBytecodeRootNode) secondaryLinkRoot.getRootNodes().getNode(1);
+                JSBytecodeRootNode secondaryEvalRoot = (JSBytecodeRootNode) Objects.requireNonNull(secondaryLinkRoot).getRootNodes().getNode(1);
                 assertSame(moduleData, secondaryModuleRecord.getModuleData());
                 assertSame(functionData, secondaryFunctionData);
                 assertSame(linkRoot, secondaryLinkRoot);

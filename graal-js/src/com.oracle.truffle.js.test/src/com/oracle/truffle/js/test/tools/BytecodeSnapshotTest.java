@@ -50,6 +50,7 @@ import java.nio.ByteBuffer;
 import java.nio.ByteOrder;
 import java.util.Arrays;
 import java.util.Map;
+import java.util.Objects;
 
 import org.junit.Assert;
 import org.junit.Test;
@@ -244,7 +245,7 @@ public class BytecodeSnapshotTest extends JSTest {
     public void rejectUnregisteredHiddenKeys() {
         for (String name : new String[]{"unregistered", JSFunction.PRIVATE_BRAND_ID.getName()}) {
             IOException exception = Assert.assertThrows(IOException.class, () -> createConstantSnapshot(new Object[]{new HiddenKey(name)}));
-            assertTrue(exception.getMessage(), exception.getMessage().contains("RESERVED_HIDDEN_KEYS"));
+            assertTrue(exception.getMessage(), Objects.requireNonNull(exception.getMessage()).contains("RESERVED_HIDDEN_KEYS"));
         }
     }
 

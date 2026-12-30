@@ -64,6 +64,7 @@ import org.graalvm.polyglot.tck.LanguageProvider;
 import org.graalvm.polyglot.tck.ResultVerifier;
 import org.graalvm.polyglot.tck.Snippet;
 import org.graalvm.polyglot.tck.TypeDescriptor;
+import org.jspecify.annotations.Nullable;
 import org.junit.Assert;
 
 public class JavaScriptTCKLanguageProvider implements LanguageProvider {
@@ -422,7 +423,7 @@ public class JavaScriptTCKLanguageProvider implements LanguageProvider {
                     final String operator,
                     final TypeDescriptor type,
                     final TypeDescriptor rtype,
-                    final ResultVerifier verifier) {
+                    final @Nullable ResultVerifier verifier) {
         return createUnaryOperator(context, PATTERN_PREFIX_OP_FNC, operator, type, rtype, verifier);
     }
 
@@ -441,7 +442,7 @@ public class JavaScriptTCKLanguageProvider implements LanguageProvider {
                     final String operator,
                     final TypeDescriptor type,
                     final TypeDescriptor paramType,
-                    final ResultVerifier verifier) {
+                    final @Nullable ResultVerifier verifier) {
         final Value fnc = eval(context, String.format(template, operator));
         final Snippet.Builder opb = Snippet.newBuilder(operator, fnc, type).parameterTypes(paramType).resultVerifier(verifier);
         return opb.build();
@@ -462,7 +463,7 @@ public class JavaScriptTCKLanguageProvider implements LanguageProvider {
                     final TypeDescriptor type,
                     final TypeDescriptor ltype,
                     final TypeDescriptor rtype,
-                    final ResultVerifier verifier) {
+                    final @Nullable ResultVerifier verifier) {
         final Value fnc = eval(context, String.format(PATTERN_BIN_OP_FNC, operator));
         return Snippet.newBuilder(operator, fnc, type).parameterTypes(ltype, rtype).resultVerifier(verifier).build();
     }
@@ -481,7 +482,7 @@ public class JavaScriptTCKLanguageProvider implements LanguageProvider {
                     final String name,
                     final String expression,
                     final TypeDescriptor type,
-                    final ResultVerifier resultVerifier,
+                    final @Nullable ResultVerifier resultVerifier,
                     final TypeDescriptor... paramTypes) {
         final String fncFormat = PATTERN_STATEMENT[paramTypes.length];
         final Object[] formalParams = new String[paramTypes.length + 1];
@@ -502,7 +503,7 @@ public class JavaScriptTCKLanguageProvider implements LanguageProvider {
                     final Context context,
                     final String resourceName,
                     final TypeDescriptor type,
-                    final ResultVerifier verifier) {
+                    final @Nullable ResultVerifier verifier) {
         final Source src = createSource(resourceName);
         return Snippet.newBuilder(src.getName(), context.eval(src), type).resultVerifier(verifier).build();
     }
@@ -559,7 +560,7 @@ public class JavaScriptTCKLanguageProvider implements LanguageProvider {
         // Checkstyle: resume
         private final ResultVerifier next;
 
-        private JavaScriptVerifier(ResultVerifier next) {
+        private JavaScriptVerifier(@Nullable ResultVerifier next) {
             this.next = next == null ? ResultVerifier.getDefaultResultVerifier() : next;
         }
 
@@ -574,7 +575,7 @@ public class JavaScriptTCKLanguageProvider implements LanguageProvider {
          * @param next the next {@link ResultVerifier} to be called, null for last one
          * @return the {@link ResultVerifier}
          */
-        static ResultVerifier hasKeysVerifier(ResultVerifier next) {
+        static ResultVerifier hasKeysVerifier(@Nullable ResultVerifier next) {
             return new JavaScriptVerifier(next) {
                 @Override
                 public void accept(SnippetRun snippetRun) throws PolyglotException {
@@ -600,7 +601,7 @@ public class JavaScriptTCKLanguageProvider implements LanguageProvider {
          * @param next the next {@link ResultVerifier} to be called, null for last one
          * @return the {@link ResultVerifier}
          */
-        static ResultVerifier inOperatorVerifier(ResultVerifier next) {
+        static ResultVerifier inOperatorVerifier(@Nullable ResultVerifier next) {
             return new JavaScriptVerifier(next) {
                 @Override
                 public void accept(SnippetRun snippetRun) throws PolyglotException {
@@ -752,7 +753,7 @@ public class JavaScriptTCKLanguageProvider implements LanguageProvider {
          * @param hintDefault ToPrimitive hint - true: "default", false: hint "number".
          * @return the {@link ResultVerifier}
          */
-        static ResultVerifier cannotMixBigInt(ResultVerifier next, boolean hintDefault) {
+        static ResultVerifier cannotMixBigInt(@Nullable ResultVerifier next, boolean hintDefault) {
             return new JavaScriptVerifier(next) {
                 @Override
                 public void accept(SnippetRun snippetRun) throws PolyglotException {
@@ -796,7 +797,7 @@ public class JavaScriptTCKLanguageProvider implements LanguageProvider {
             };
         }
 
-        static ResultVerifier cannotMixBigInt(ResultVerifier next) {
+        static ResultVerifier cannotMixBigInt(@Nullable ResultVerifier next) {
             return cannotMixBigInt(next, false);
         }
     }

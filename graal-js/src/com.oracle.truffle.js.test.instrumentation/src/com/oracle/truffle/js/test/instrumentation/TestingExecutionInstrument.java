@@ -40,6 +40,8 @@
  */
 package com.oracle.truffle.js.test.instrumentation;
 
+import org.jspecify.annotations.Nullable;
+
 import com.oracle.truffle.api.instrumentation.TruffleInstrument;
 import com.oracle.truffle.api.instrumentation.TruffleInstrument.Registration;
 
@@ -51,7 +53,7 @@ public class TestingExecutionInstrument extends TruffleInstrument {
 
     public static final String ID = "TestingExecutionInstrument";
 
-    private Env environment;
+    private @Nullable Env environment;
 
     @Override
     protected void onCreate(Env env) {
@@ -59,7 +61,7 @@ public class TestingExecutionInstrument extends TruffleInstrument {
         env.registerService(this);
     }
 
-    public Env getEnvironment() {
+    public @Nullable Env getEnvironment() {
         return environment;
     }
 }

@@ -65,6 +65,7 @@ import org.graalvm.polyglot.Value;
 import org.graalvm.polyglot.io.FileSystem;
 import org.graalvm.polyglot.io.IOAccess;
 import org.graalvm.polyglot.proxy.ProxyExecutable;
+import org.jspecify.annotations.Nullable;
 import org.junit.Assume;
 import org.junit.Test;
 
@@ -83,7 +84,7 @@ public class MLEBuiltinTest {
         }
 
         @Override
-        public Object execute(Value... args) {
+        public @Nullable Object execute(Value... args) {
             String referrer = args[0].asString();
             String symbol = args[1].asString();
 
@@ -169,8 +170,8 @@ public class MLEBuiltinTest {
 
     private static final class TestFileSystem implements FileSystem {
 
-        private Path expectedPath;
-        private String expectedModule;
+        private @Nullable Path expectedPath;
+        private @Nullable String expectedModule;
         private final Map<String, String> virtualModules;
 
         TestFileSystem(Map<String, String> virtualModules) {
@@ -227,7 +228,7 @@ public class MLEBuiltinTest {
         }
 
         @Override
-        public Path toRealPath(Path path, LinkOption... linkOptions) throws IOException {
+        public @Nullable Path toRealPath(Path path, LinkOption... linkOptions) throws IOException {
             if (path.equals(expectedPath)) {
                 return expectedPath;
             } else {

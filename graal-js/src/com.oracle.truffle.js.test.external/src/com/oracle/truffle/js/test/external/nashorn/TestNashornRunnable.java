@@ -43,9 +43,11 @@ package com.oracle.truffle.js.test.external.nashorn;
 import java.io.File;
 import java.nio.ByteOrder;
 import java.util.List;
+import java.util.Objects;
 
 import org.graalvm.polyglot.PolyglotException;
 import org.graalvm.polyglot.Source;
+import org.jspecify.annotations.Nullable;
 
 import com.oracle.truffle.js.lang.JavaScriptLanguage;
 import com.oracle.truffle.js.test.external.suite.TestFile;
@@ -103,9 +105,9 @@ public class TestNashornRunnable extends TestRunnable {
             if (e instanceof PolyglotException && ((PolyglotException) e).isGuestException()) {
                 hasException = true;
                 if (((PolyglotException) e).isSyntaxError()) {
-                    exceptionMessage = e.getMessage().replaceFirst("^SyntaxError: ", "").replace("\r\n", "\n").replace("\\", "/");
+                    exceptionMessage = Objects.requireNonNull(e.getMessage()).replaceFirst("^SyntaxError: ", "").replace("\r\n", "\n").replace("\\", "/");
                 } else {
-                    exceptionMessage = e.getMessage().replace("\r\n", "\n") + "\n";
+                    exceptionMessage = Objects.requireNonNull(e.getMessage()).replace("\r\n", "\n") + "\n";
                 }
             } else {
                 testFile.setResult(TestFile.Result.failed(e));
@@ -141,7 +143,7 @@ public class TestNashornRunnable extends TestRunnable {
         }
     }
 
-    private static String replaceNull(String s) {
+    private static String replaceNull(@Nullable String s) {
         return s == null ? "" : s;
     }
 

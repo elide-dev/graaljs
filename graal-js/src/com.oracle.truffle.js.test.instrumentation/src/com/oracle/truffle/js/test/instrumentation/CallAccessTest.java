@@ -42,6 +42,8 @@ package com.oracle.truffle.js.test.instrumentation;
 
 import static org.junit.Assert.assertTrue;
 
+import java.util.Objects;
+
 import org.junit.Test;
 
 import com.oracle.truffle.js.nodes.instrumentation.JSTags.FunctionCallTag;
@@ -282,7 +284,7 @@ public class CallAccessTest extends FineGrainedAccessTest {
 
         }).exit((r) -> {
             Object[] vals = (Object[]) r.val;
-            assertTrue(vals[2].equals(1));
+            assertTrue(Objects.requireNonNull(vals)[2].equals(1));
             assertTrue(vals[3].equals(1));
             // should be the function instead of null
             assertTrue(JSFunction.isJSFunction(vals[1]));

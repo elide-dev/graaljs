@@ -48,10 +48,12 @@ import static org.junit.Assert.assertTrue;
 
 import java.util.ArrayList;
 import java.util.List;
+import java.util.Objects;
 
 import org.graalvm.polyglot.Context;
 import org.graalvm.polyglot.Instrument;
 import org.graalvm.polyglot.Source;
+import org.jspecify.annotations.Nullable;
 import org.junit.After;
 import org.junit.Assert;
 import org.junit.Before;
@@ -87,7 +89,7 @@ public class ScopeInstrumentTest {
         context.close();
     }
 
-    private static void ensureCreated(Instrument instrument) {
+    private static void ensureCreated(@Nullable Instrument instrument) {
         Assert.assertNotNull("Instrument not found", instrument);
         instrument.lookup(Object.class);
         Assert.assertNotNull("Instrument not created", TestJSScopeInstrument.instance);
@@ -106,7 +108,7 @@ public class ScopeInstrumentTest {
 
         TestJSScopeInstrument.filter = SourceSectionFilter.newBuilder().tagIs(StandardTags.StatementTag.class).build();
         ensureCreated(context.getEngine().getInstruments().get("TestJSScopeInstrument"));
-        TestJSScopeInstrument.instance.setTester(new DefaultScopeTester());
+        Objects.requireNonNull(TestJSScopeInstrument.instance).setTester(new DefaultScopeTester());
         context.eval(source);
         TestJSScopeInstrument.instance.checkSuccess(4);
     }
@@ -122,7 +124,7 @@ public class ScopeInstrumentTest {
 
         TestJSScopeInstrument.filter = SourceSectionFilter.newBuilder().tagIs(StandardTags.RootBodyTag.class).rootNameIs("testParams"::equals).build();
         ensureCreated(context.getEngine().getInstruments().get("TestJSScopeInstrument"));
-        TestJSScopeInstrument.instance.setTester((env, node, frame) -> {
+        Objects.requireNonNull(TestJSScopeInstrument.instance).setTester((env, node, frame) -> {
             Object scope = findLocalScope(node, frame);
             int line = node.getSourceSection().getStartLine();
             assertEquals("Function name", "testParams", getScopeName(scope));
@@ -158,7 +160,7 @@ public class ScopeInstrumentTest {
 
         TestJSScopeInstrument.filter = SourceSectionFilter.newBuilder().tagIs(StandardTags.RootBodyTag.class).rootNameIs("inner"::equals).build();
         ensureCreated(context.getEngine().getInstruments().get("TestJSScopeInstrument"));
-        TestJSScopeInstrument.instance.setTester((env, node, frame) -> {
+        Objects.requireNonNull(TestJSScopeInstrument.instance).setTester((env, node, frame) -> {
             Object scope = findLocalScope(node, frame);
             assertEquals(4, INTEROP.readMember(scope, "z"));
             assertEquals(10, INTEROP.readMember(scope, "x"));
@@ -184,7 +186,7 @@ public class ScopeInstrumentTest {
 
         TestJSScopeInstrument.filter = SourceSectionFilter.newBuilder().tagIs(StandardTags.RootBodyTag.class).rootNameIs("testParams"::equals).build();
         ensureCreated(context.getEngine().getInstruments().get("TestJSScopeInstrument"));
-        TestJSScopeInstrument.instance.setTester((env, node, frame) -> {
+        Objects.requireNonNull(TestJSScopeInstrument.instance).setTester((env, node, frame) -> {
             Object scope = findLocalScope(node, frame);
             int line = node.getSourceSection().getStartLine();
             assertEquals("Function name", "testParams", getScopeName(scope));
@@ -219,7 +221,7 @@ public class ScopeInstrumentTest {
 
         TestJSScopeInstrument.filter = SourceSectionFilter.newBuilder().tagIs(StandardTags.RootBodyTag.class).rootNameIs("testFunction"::equals).build();
         ensureCreated(context.getEngine().getInstruments().get("TestJSScopeInstrument"));
-        TestJSScopeInstrument.instance.setTester((env, node, frame) -> {
+        Objects.requireNonNull(TestJSScopeInstrument.instance).setTester((env, node, frame) -> {
             Object scope = findLocalScope(node, frame);
             int line = node.getSourceSection().getStartLine();
             assertEquals("Function name", "testFunction", getScopeName(scope));
@@ -262,7 +264,7 @@ public class ScopeInstrumentTest {
         TestJSScopeInstrument.filter = SourceSectionFilter.newBuilder().tagIs(StandardTags.RootBodyTag.class).build();
         ensureCreated(context.getEngine().getInstruments().get("TestJSScopeInstrument"));
         int[] scopes = new int[]{0, 0};
-        TestJSScopeInstrument.instance.setTester((env, node, frame) -> {
+        Objects.requireNonNull(TestJSScopeInstrument.instance).setTester((env, node, frame) -> {
             Object scope = findLocalScope(node, frame);
             String scopeName = getScopeName(scope);
             if (expectedAsyncFunctionName.equals(scopeName)) {
@@ -285,12 +287,12 @@ public class ScopeInstrumentTest {
     @TruffleInstrument.Registration(id = "TestJSScopeInstrument", services = Object.class)
     public static class TestJSScopeInstrument extends TruffleInstrument {
 
-        static SourceSectionFilter filter;
-        static TestJSScopeInstrument instance;
+        static @Nullable SourceSectionFilter filter;
+        static @Nullable TestJSScopeInstrument instance;
 
-        private ScopeTester tester;
+        private @Nullable ScopeTester tester;
         private int count;
-        private Exception failure;
+        private @Nullable Exception failure;
 
         @Override
         protected void onCreate(TruffleInstrument.Env env) {
@@ -301,7 +303,7 @@ public class ScopeInstrumentTest {
                 public void onEnter(EventContext context, VirtualFrame frame) {
                     count++;
                     try {
-                        tester.testScope(env, context.getInstrumentedNode(), frame);
+                        Objects.requireNonNull(tester).testScope(env, context.getInstrumentedNode(), frame);
                     } catch (Exception t) {
                         failure = t;
                     }
@@ -343,7 +345,7 @@ public class ScopeInstrumentTest {
         void testScope(TruffleInstrument.Env env, Node node, VirtualFrame frame) throws Exception;
     }
 
-    private static Object findLocalScope(Node node, VirtualFrame frame) throws UnsupportedMessageException {
+    private static Object findLocalScope(Node node, @Nullable VirtualFrame frame) throws UnsupportedMessageException {
         assertTrue(NODE_LIBRARY.hasScope(node, frame));
         return NODE_LIBRARY.getScope(node, frame, true);
     }
@@ -357,7 +359,7 @@ public class ScopeInstrumentTest {
     }
 
     private static int getSize(Object keys) throws UnsupportedMessageException {
-        return (int) INTEROP.getArraySize(keys);
+        return Math.toIntExact(INTEROP.getArraySize(keys));
     }
 
     private static List<String> getKeyList(Object membersObj) throws InteropException {

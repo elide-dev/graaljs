@@ -55,7 +55,6 @@ import java.nio.file.SimpleFileVisitor;
 import java.nio.file.attribute.BasicFileAttributes;
 import java.util.ArrayList;
 import java.util.LinkedHashMap;
-import java.util.LinkedList;
 import java.util.List;
 import java.util.Map;
 import java.util.regex.Matcher;
@@ -65,6 +64,7 @@ import org.graalvm.polyglot.Context;
 import org.graalvm.polyglot.PolyglotException;
 import org.graalvm.polyglot.Source;
 import org.graalvm.polyglot.Value;
+import org.jspecify.annotations.Nullable;
 import org.junit.internal.TextListener;
 import org.junit.runner.Description;
 import org.junit.runner.JUnitCore;
@@ -159,7 +159,7 @@ public final class JSTestRunner extends ParentRunner<TestCase> {
         return foundCases;
     }
 
-    private static String findSuffix(String fileName) {
+    private static @Nullable String findSuffix(String fileName) {
         if (fileName.endsWith(SCRIPT_SUFFIX)) {
             return SCRIPT_SUFFIX;
         } else if (fileName.endsWith(MODULE_SUFFIX)) {
@@ -244,7 +244,7 @@ public final class JSTestRunner extends ParentRunner<TestCase> {
     private static String[] parseArgs(String sourceLines) {
         Pattern patternArguments = Pattern.compile(ARGUMENT_REGEX, Pattern.MULTILINE);
         Matcher matcher = patternArguments.matcher(sourceLines);
-        List<String> args = new LinkedList<>();
+        List<String> args = new ArrayList<>();
         while (matcher.find()) {
             args.add(matcher.group(1));
         }

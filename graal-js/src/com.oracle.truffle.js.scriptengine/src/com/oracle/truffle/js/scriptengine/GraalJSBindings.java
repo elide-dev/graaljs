@@ -60,6 +60,7 @@ import org.graalvm.polyglot.TypeLiteral;
 import org.graalvm.polyglot.Value;
 import org.graalvm.polyglot.proxy.ProxyExecutable;
 import org.graalvm.polyglot.proxy.ProxyObject;
+import org.jspecify.annotations.Nullable;
 
 import com.oracle.truffle.js.scriptengine.GraalJSScriptEngine.MagicBindingsOptionSetter;
 
@@ -88,16 +89,16 @@ final class GraalJSBindings extends AbstractMap<String, Object> implements Bindi
     private static final TypeLiteral<Map<String, Object>> STRING_MAP = new TypeLiteral<>() {
     };
 
-    private Context context;
-    private Map<String, Object> global;
-    private Value deleteProperty;
-    private Value clear;
-    private Context.Builder contextBuilder;
+    private @Nullable Context context;
+    private @Nullable Map<String, Object> global;
+    private @Nullable Value deleteProperty;
+    private @Nullable Value clear;
+    private Context.@Nullable Builder contextBuilder;
     // ScriptContext of the ScriptEngine where these bindings form ENGINE_SCOPE bindings
-    private ScriptContext engineScriptContext;
+    private @Nullable ScriptContext engineScriptContext;
     private ScriptEngine engineBinding;
 
-    GraalJSBindings(Context.Builder contextBuilder, ScriptContext scriptContext, ScriptEngine engine) {
+    GraalJSBindings(Context.Builder contextBuilder, @Nullable ScriptContext scriptContext, ScriptEngine engine) {
         this.contextBuilder = contextBuilder;
         this.engineScriptContext = scriptContext;
         this.engineBinding = engine;
@@ -117,12 +118,13 @@ final class GraalJSBindings extends AbstractMap<String, Object> implements Bindi
     }
 
     private void initContext() {
+        assert contextBuilder != null;
         context = GraalJSScriptEngine.createDefaultContext(contextBuilder, engineScriptContext);
         initGlobal();
     }
 
     private void initGlobal() {
-        this.global = context.eval(GraalJSScriptEngine.GLOBAL_THIS).as(STRING_MAP);
+        this.global = getContext().eval(GraalJSScriptEngine.GLOBAL_THIS).as(STRING_MAP);
         updateEngineBinding();
         updateContextBinding();
     }
@@ -141,19 +143,19 @@ final class GraalJSBindings extends AbstractMap<String, Object> implements Bindi
         // The default globals must not keep their owning script engine or script context alive.
         WeakReference<Object> ref = new WeakReference<>(value);
         ProxyExecutable read = args -> ref.get();
-        context.eval(UPDATE_BINDING).execute(key, read);
+        getContext().eval(UPDATE_BINDING).execute(key, read);
     }
 
     private Value deletePropertyFunction() {
         if (this.deleteProperty == null) {
-            this.deleteProperty = context.eval(DELETE_PROPERTY);
+            this.deleteProperty = getContext().eval(DELETE_PROPERTY);
         }
         return this.deleteProperty;
     }
 
     private Value clearFunction() {
         if (this.clear == null) {
-            this.clear = context.eval(CLEAR);
+            this.clear = getContext().eval(CLEAR);
         }
         return this.clear;
     }
@@ -167,7 +169,7 @@ final class GraalJSBindings extends AbstractMap<String, Object> implements Bindi
                 if (optionSetter == null) {
                     throw new IllegalArgumentException("unkown graal-js option \"" + name + "\"");
                 } else {
-                    contextBuilder = optionSetter.setOption(contextBuilder, v);
+                    contextBuilder = optionSetter.setOption(Objects.requireNonNull(contextBuilder), v);
                     return true;
                 }
             } else {
@@ -176,6 +178,7 @@ final class GraalJSBindings extends AbstractMap<String, Object> implements Bindi
         }
         try {
             requireContext();
+            assert global != null;
             return global.put(name, v);
         } finally {
             Reference.reachabilityFence(this);
@@ -221,13 +224,14 @@ final class GraalJSBindings extends AbstractMap<String, Object> implements Bindi
     }
 
     @Override
-    public Object get(Object key) {
+    public @Nullable Object get(Object key) {
         checkKey((String) key);
         try {
             requireContext();
             if (engineScriptContext != null) {
                 importGlobalBindings(engineScriptContext);
             }
+            assert global != null;
             return global.get(key);
         } finally {
             Reference.reachabilityFence(this);
@@ -242,7 +246,7 @@ final class GraalJSBindings extends AbstractMap<String, Object> implements Bindi
     }
 
     @Override
-    public Object remove(Object key) {
+    public @Nullable Object remove(Object key) {
         try {
             requireContext();
             Object prev = get(key);
@@ -255,12 +259,14 @@ final class GraalJSBindings extends AbstractMap<String, Object> implements Bindi
 
     public Context getContext() {
         requireContext();
+        assert context != null;
         return context;
     }
 
     @Override
     public Set<Entry<String, Object>> entrySet() {
         requireContext();
+        assert global != null;
         return global.entrySet();
     }
 
@@ -283,7 +289,7 @@ final class GraalJSBindings extends AbstractMap<String, Object> implements Bindi
         }
     }
 
-    void updateEngineScriptContext(ScriptContext scriptContext) {
+    void updateEngineScriptContext(@Nullable ScriptContext scriptContext) {
         engineScriptContext = scriptContext;
         if (context != null) {
             updateContextBinding();

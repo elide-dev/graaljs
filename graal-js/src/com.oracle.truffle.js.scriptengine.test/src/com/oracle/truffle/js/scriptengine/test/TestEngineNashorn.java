@@ -241,7 +241,7 @@ public class TestEngineNashorn {
         }
 
         try {
-            script.eval();
+            Objects.requireNonNull(script).eval();
         } catch (final ScriptException | NullPointerException se) {
             se.printStackTrace();
             fail(se.getMessage());
@@ -255,7 +255,7 @@ public class TestEngineNashorn {
         }
 
         try {
-            script.eval();
+            Objects.requireNonNull(script).eval();
         } catch (final ScriptException | NullPointerException se) {
             se.printStackTrace();
             fail(se.getMessage());

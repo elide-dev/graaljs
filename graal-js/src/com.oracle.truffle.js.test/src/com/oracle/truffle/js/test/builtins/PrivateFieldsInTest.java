@@ -41,6 +41,9 @@
 
 package com.oracle.truffle.js.test.builtins;
 
+import static org.hamcrest.CoreMatchers.containsString;
+import static org.hamcrest.MatcherAssert.assertThat;
+
 import com.oracle.truffle.js.lang.JavaScriptLanguage;
 import com.oracle.truffle.js.runtime.JSContextOptions;
 import com.oracle.truffle.js.test.JSTest;
@@ -61,7 +64,7 @@ public class PrivateFieldsInTest {
                             "}");
             Assert.fail("Should have thrown Parser error");
         } catch (Exception e) {
-            Assert.assertTrue(e.getMessage().contains("Expected an operand but found private_ident"));
+            assertThat(e.getMessage(), containsString("Expected an operand but found private_ident"));
         }
     }
 
@@ -75,7 +78,7 @@ public class PrivateFieldsInTest {
                             "}");
             Assert.fail("Should have thrown Parser error");
         } catch (Exception e) {
-            Assert.assertTrue(e.getMessage().contains("Expected an operand but found private_ident"));
+            assertThat(e.getMessage(), containsString("Expected an operand but found private_ident"));
         }
     }
 
@@ -127,7 +130,7 @@ public class PrivateFieldsInTest {
             context.eval(JavaScriptLanguage.ID, "class C { #foo; static m(o) { for (#foo in o); } }");
             Assert.fail("Should have thrown Parser error");
         } catch (Exception e) {
-            Assert.assertTrue(e.getMessage().contains("Expected an operand but found private_ident"));
+            assertThat(e.getMessage(), containsString("Expected an operand but found private_ident"));
         }
     }
 
@@ -146,7 +149,7 @@ public class PrivateFieldsInTest {
             context.eval(JavaScriptLanguage.ID, "class C { static #foo; static isC(o) { 1 * #foo in o; } }");
             Assert.fail("Should have thrown Parser error");
         } catch (Exception e) {
-            Assert.assertTrue(e.getMessage().contains("Expected an operand but found private_ident"));
+            assertThat(e.getMessage(), containsString("Expected an operand but found private_ident"));
         }
     }
 }

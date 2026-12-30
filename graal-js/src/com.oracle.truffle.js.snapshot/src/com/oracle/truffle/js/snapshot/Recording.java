@@ -78,6 +78,8 @@ import java.util.function.Supplier;
 import java.util.stream.Collectors;
 import java.util.stream.IntStream;
 
+import org.jspecify.annotations.Nullable;
+
 import com.oracle.truffle.api.CallTarget;
 import com.oracle.truffle.api.RootCallTarget;
 import com.oracle.truffle.api.frame.FrameDescriptor;
@@ -143,13 +145,13 @@ public class Recording {
     private final Map<Inst, Collection<Inst>> usageMap = new HashMap<>();
     private final List<InstBatch> instBatches = new ArrayList<>();
 
-    private Source source;
+    private @Nullable Source source;
 
     private static final class MethodCall {
         final Method method;
-        final Object[] args;
+        final @Nullable Object[] args;
 
-        MethodCall(Method method, Object[] args) {
+        MethodCall(Method method, @Nullable Object[] args) {
             this.method = method;
             this.args = args;
         }
@@ -185,23 +187,24 @@ public class Recording {
 
         private int resultId;
         private final Class<?> declaredType;
-        private final Type genericDeclaredType;
+        private final @Nullable Type genericDeclaredType;
         private int index = UNASSIGNED_ID;
         private int varCount;
 
         protected Inst() {
-            this(ROOT_ID, null, null);
+            // Root instructions have no result value.
+            this(ROOT_ID, void.class, null);
         }
 
         protected Inst(Class<?> declaredType) {
             this(declaredType, null);
         }
 
-        protected Inst(Class<?> declaredType, Type genericDeclaredType) {
+        protected Inst(Class<?> declaredType, @Nullable Type genericDeclaredType) {
             this(UNASSIGNED_ID, Objects.requireNonNull(declaredType, "declaredType"), genericDeclaredType);
         }
 
-        private Inst(int resultId, Class<?> declaredType, Type genericDeclaredType) {
+        private Inst(int resultId, Class<?> declaredType, @Nullable Type genericDeclaredType) {
             this.resultId = resultId;
             this.declaredType = declaredType;
             this.genericDeclaredType = genericDeclaredType;
@@ -233,7 +236,7 @@ public class Recording {
             return declaredType;
         }
 
-        public Type getGenericDeclaredType() {
+        public @Nullable Type getGenericDeclaredType() {
             return genericDeclaredType;
         }
 
@@ -333,9 +336,9 @@ public class Recording {
     private static class NodeInst extends Inst {
         private final Method method;
         private final Inst[] args;
-        private final Object result;
+        private final @Nullable Object result;
 
-        NodeInst(int id, Method method, Inst[] args, Object result) {
+        NodeInst(int id, Method method, Inst[] args, @Nullable Object result) {
             super(id, method.getReturnType(), method.getGenericReturnType());
             this.method = method;
             this.args = args;
@@ -375,10 +378,10 @@ public class Recording {
     }
 
     private static class ConstInst extends Inst {
-        private final Object constant;
+        private final @Nullable Object constant;
         private final boolean inVar;
 
-        ConstInst(Object constant, Class<?> declaredType, boolean inVar) {
+        ConstInst(@Nullable Object constant, Class<?> declaredType, boolean inVar) {
             super(declaredType);
             this.constant = constant;
             this.inVar = inVar;
@@ -451,9 +454,9 @@ public class Recording {
 
     private static class CollectInst extends Inst {
         private final List<Inst> args;
-        private final Type parameterizedType;
+        private final @Nullable Type parameterizedType;
 
-        CollectInst(Class<?> type, List<Inst> args, Type genericType) {
+        CollectInst(Class<?> type, List<Inst> args, @Nullable Type genericType) {
             super(type);
             this.args = args;
             this.parameterizedType = genericType;
@@ -475,7 +478,7 @@ public class Recording {
         }
 
         @Override
-        public Type getGenericDeclaredType() {
+        public @Nullable Type getGenericDeclaredType() {
             return parameterizedType;
         }
 
@@ -1109,9 +1112,9 @@ public class Recording {
     private static final class VarIdTable {
         private static final int FIRST_ID = 1;
         private int nextId = FIRST_ID;
-        private final Map<Object, Integer> varIndexMap = new HashMap<>();
+        private final Map<@Nullable Object, Integer> varIndexMap = new HashMap<>();
 
-        private static Object getKey(Object node) {
+        private static @Nullable Object getKey(@Nullable Object node) {
             if (node == null || JSRuntime.isJSPrimitive(node) || node instanceof Long || node.getClass().isEnum()) {
                 return node;
             } else {
@@ -1124,7 +1127,7 @@ public class Recording {
                     }
 
                     @Override
-                    public boolean equals(Object other) {
+                    public boolean equals(@Nullable Object other) {
                         return other instanceof IdentityKey && this.obj == ((IdentityKey) other).obj;
                     }
 
@@ -1142,7 +1145,7 @@ public class Recording {
             }
         }
 
-        public int put(Object node) {
+        public int put(@Nullable Object node) {
             Object key = getKey(node);
             if (varIndexMap.containsKey(key)) {
                 throw new RuntimeException("Duplicate put: " + node);
@@ -1152,7 +1155,7 @@ public class Recording {
             return id;
         }
 
-        public int getId(Object node) {
+        public int getId(@Nullable Object node) {
             Object key = getKey(node);
             if (!varIndexMap.containsKey(key)) {
                 throw new RuntimeException("Entry not found: " + node + "(" + (node != null ? node.getClass() : "null") + ")");
@@ -1160,13 +1163,13 @@ public class Recording {
             return varIndexMap.get(key);
         }
 
-        public boolean contains(Object node) {
+        public boolean contains(@Nullable Object node) {
             Object key = getKey(node);
             return varIndexMap.containsKey(key);
         }
     }
 
-    public <T> Inst getOrPut(T arg, Function<T, Inst> makeInst) {
+    public <T extends @Nullable Object> Inst getOrPut(T arg, Function<T, Inst> makeInst) {
         if (table.contains(arg)) {
             return getInst(arg);
         } else {
@@ -1180,12 +1183,12 @@ public class Recording {
     public Recording() {
     }
 
-    public void recordCall(Method method, Object[] args) {
+    public void recordCall(Method method, @Nullable Object[] args) {
         processFixUps(true);
         callStack.push(new MethodCall(method, args));
     }
 
-    private Inst[] encodeParameterArray(Object[] args, Class<?>[] paramTypes, Type[] genericTypes) {
+    private Inst[] encodeParameterArray(@Nullable Object[] args, Class<?>[] paramTypes, Type[] genericTypes) {
         Inst[] encoding = new Inst[args.length];
         for (int i = 0; i < args.length; i++) {
             encoding[i] = encode(args[i], paramTypes[i], genericTypes != null ? genericTypes[i] : null);
@@ -1193,7 +1196,7 @@ public class Recording {
         return encoding;
     }
 
-    private Inst[] encodeArray(Object args, Class<?> declaredType, Type genericType) {
+    private Inst[] encodeArray(Object args, Class<?> declaredType, @Nullable Type genericType) {
         assert declaredType.isArray();
         assert args.getClass().isArray();
         Class<?> elementType = declaredType.getComponentType();
@@ -1206,7 +1209,7 @@ public class Recording {
         return encoding;
     }
 
-    private ArrayList<Inst> encodeList(List<?> args, Type genericType) {
+    private ArrayList<Inst> encodeList(List<?> args, @Nullable Type genericType) {
         Type elementGenericType = genericType instanceof ParameterizedType ? ((ParameterizedType) genericType).getActualTypeArguments()[0] : null;
         Class<?> elementType = getRawType(elementGenericType, Object.class);
         ArrayList<Inst> encoding = new ArrayList<>(args.size());
@@ -1216,7 +1219,7 @@ public class Recording {
         return encoding;
     }
 
-    private static Class<?> getRawType(Type genericType, Class<?> defaultRawType) {
+    private static Class<?> getRawType(@Nullable Type genericType, Class<?> defaultRawType) {
         if (genericType == null) {
             return defaultRawType;
         } else if (genericType instanceof Class<?>) {
@@ -1228,12 +1231,12 @@ public class Recording {
         }
     }
 
-    private Inst getInst(Object arg) {
+    private Inst getInst(@Nullable Object arg) {
         int id = table.getId(arg);
-        return defs.get(id);
+        return Objects.requireNonNull(defs.get(id));
     }
 
-    private Inst dumpConst(Object arg, Class<?> declaredType) {
+    private Inst dumpConst(@Nullable Object arg, Class<?> declaredType) {
         return getOrPut(arg, (v) -> new ConstInst(v, arg == null ? Object.class : declaredType, CONST_IN_VAR));
     }
 
@@ -1250,7 +1253,7 @@ public class Recording {
         return getOrPut(arg, (v) -> new CollectInst(arrayClass, Arrays.asList(v), null));
     }
 
-    private Inst dumpCollectList(List<Inst> arg, Type genericType) {
+    private Inst dumpCollectList(List<Inst> arg, @Nullable Type genericType) {
         return getOrPut(arg, (v) -> new CollectInst(v.getClass(), v, genericType));
     }
 
@@ -1296,7 +1299,7 @@ public class Recording {
         return getOrPut(arg, (v) -> new SourceSectionInst(dumpSource(arg.getSource()).asVar(), v));
     }
 
-    private Inst encode(Object arg, Class<?> declaredType, Type genericType) {
+    private Inst encode(@Nullable Object arg, Class<?> declaredType, @Nullable Type genericType) {
         Inst enc;
         if (arg == null || JSRuntime.isJSPrimitive(arg) || arg instanceof Long || arg instanceof String || arg == Dead.instance()) {
             enc = dumpConst(arg, unboxedType(arg, declaredType));
@@ -1334,7 +1337,7 @@ public class Recording {
         return enc.asVar();
     }
 
-    private static Class<?> unboxedType(Object arg, Class<?> declaredType) {
+    private static Class<?> unboxedType(@Nullable Object arg, Class<?> declaredType) {
         if (arg instanceof Boolean) {
             return boolean.class;
         } else if (arg instanceof Integer) {
@@ -1347,7 +1350,7 @@ public class Recording {
         return declaredType;
     }
 
-    public <T> T recordReturn(Method method, T result) {
+    public <T extends @Nullable Object> T recordReturn(Method method, T result) {
         MethodCall methodCall = callStack.pop();
         assert methodCall.method == method;
         if (method.getName().startsWith("fix")) {
@@ -1372,7 +1375,7 @@ public class Recording {
         }
     }
 
-    private void addNodeFixUps(NodeInst nodeInst, Object result) {
+    private void addNodeFixUps(NodeInst nodeInst, @Nullable Object result) {
         if (result instanceof JSFunctionData) {
             JSFunctionData functionData = (JSFunctionData) result;
             TruffleString originalName = functionData.getName();
@@ -1400,6 +1403,7 @@ public class Recording {
                 addFixUp((earlyFixup) -> {
                     if (jsnode.hasSourceSection()) {
                         SourceSection sourceSection = jsnode.getSourceSection();
+                        assert sourceSection != null;
                         insts.add(new FixUpNodeSourceSectionInst(nodeInst.asVar(), dumpSource(sourceSection.getSource()).asVar(), sourceSection));
                         return true;
                     }
@@ -1490,7 +1494,7 @@ public class Recording {
                 if (!in.inVar()) {
                     return;
                 }
-                usageMap.get(in).add(inst);
+                Objects.requireNonNull(usageMap.get(in)).add(inst);
             });
         }
     }
@@ -1505,8 +1509,8 @@ public class Recording {
         class BatchWorkItem {
             final Inst startInst;
             final BitSet outerExtractedSet;
-            final BatchWorkItem caller;
-            BitSet extractedSet;
+            final @Nullable BatchWorkItem caller;
+            @Nullable BitSet extractedSet;
 
             BatchWorkItem(Inst startInst) {
                 this.startInst = startInst;
@@ -1643,11 +1647,12 @@ public class Recording {
                 int index = in.getIndex();
                 usageSet.clear(index);
                 for (BatchWorkItem caller = batchBoundary.caller; caller != null; caller = caller.caller) {
+                    assert caller.extractedSet != null;
                     if (caller.extractedSet.get(index)) {
                         break;
                     }
                     // not found in caller batch, look for it in the arguments
-                    List<Inst> callerArgs = extractedMethodMap.get(caller.startInst).args;
+                    List<Inst> callerArgs = Objects.requireNonNull(extractedMethodMap.get(caller.startInst)).args;
                     if (!callerArgs.stream().anyMatch(callerArg -> callerArg.getId() == in.getId())) {
                         // ~= (!callerArgs.contains(in))
                         // value is not directly provided by or used in the caller but needs to
@@ -1691,7 +1696,7 @@ public class Recording {
                 batchInsts.add(new ReturnInst(ret.asVar()));
             }
 
-            CallInfo callInfo = extractedMethodMap.get(ret);
+            CallInfo callInfo = Objects.requireNonNull(extractedMethodMap.get(ret));
             instBatches.add(new InstBatch(batchInsts, ret instanceof ReturnInst ? ENTRY_METHOD_NAME : callInfo.name, callInfo.args.stream().map(ParamInst::new).collect(Collectors.toList()),
                             ret instanceof ReturnInst ? Object.class : callInfo.returnType));
         }
@@ -1702,7 +1707,7 @@ public class Recording {
     }
 
     private Inst deref(Inst var) {
-        return defs.get(var.getId());
+        return Objects.requireNonNull(defs.get(var.getId()));
     }
 
     private static String mangleName(String nameSuffix) {
@@ -1788,13 +1793,14 @@ public class Recording {
 
     private void addFixUpsToSet(BitSet usageSet, Inst startInst, BitSet outerExtractedSet) {
         usageSet.stream().mapToObj(insts::get).forEach(inst -> {
-            if (inst instanceof FunctionDataInst && !usageMap.get(inst).stream().filter(usage -> isBatchBoundary(usage)).allMatch(boundary -> boundary == startInst)) {
+            Collection<Inst> usages = Objects.requireNonNull(usageMap.get(inst));
+            if (inst instanceof FunctionDataInst && !usages.stream().filter(usage -> isBatchBoundary(usage)).allMatch(boundary -> boundary == startInst)) {
                 // if this is the function data of an extracted function (a boundary), skip it
                 return;
             }
 
             // if inst has a fix-up inst usage, add the usage to the set
-            usageMap.get(inst).stream().filter(usage -> usage instanceof FixUpInst && ((FixUpInst) usage).getFixUpTarget().getId() == inst.getId()).forEach(fixup -> {
+            usages.stream().filter(usage -> usage instanceof FixUpInst && ((FixUpInst) usage).getFixUpTarget().getId() == inst.getId()).forEach(fixup -> {
                 int index = fixup.getIndex();
                 if (!usageSet.get(index) && !outerExtractedSet.get(index)) {
                     logv("fixup %s -> %s", fixup, inst);
@@ -1822,18 +1828,19 @@ public class Recording {
         return rec;
     }
 
-    public void saveToStream(String fileName, OutputStream outs, boolean binary) {
+    public void saveToStream(@Nullable String fileName, OutputStream outs, boolean binary) {
         logv("dumping %s", fileName);
         if (binary) {
             saveAsBinary(outs);
         } else {
-            saveAsJava(fileName, outs);
+            saveAsJava(Objects.requireNonNull(fileName, "Java snapshots require a file name"), outs);
         }
     }
 
     private ByteBuffer saveAsBinary(OutputStream outs) {
         BinaryEncoder sink = new BinaryEncoder();
-        JSNodeEncoder encoder = new JSNodeEncoder(sink, source.getCharacters());
+        Source recordedSource = Objects.requireNonNull(source, "Recording is incomplete");
+        JSNodeEncoder encoder = new JSNodeEncoder(sink, recordedSource.getCharacters());
 
         if (!instBatches.isEmpty()) {
             for (InstBatch instBatch : instBatches) {
@@ -1849,7 +1856,7 @@ public class Recording {
         }
 
         if (TEST_DECODE) {
-            testDecode(sink.getBuffer());
+            testDecode(sink.getBuffer(), recordedSource);
         }
 
         return sink.getBuffer();
@@ -1927,7 +1934,7 @@ public class Recording {
         encoder.endMethod();
     }
 
-    private void testDecode(ByteBuffer buffer) {
+    private static void testDecode(ByteBuffer buffer, Source source) {
         BinarySnapshotProvider snapshot = new BinarySnapshotProvider(buffer);
         JSContext context = JavaScriptLanguage.getCurrentJSRealm().getContext();
         snapshot.apply(NodeFactory.getDefaultInstance(), context, source);
@@ -1979,7 +1986,7 @@ public class Recording {
         }
     }
 
-    static void logv(String format, Object... args) {
+    static void logv(String format, @Nullable Object... args) {
         if (VERBOSE) {
             System.out.println(String.format(Locale.ROOT, format, args));
         }

@@ -53,7 +53,6 @@ import java.nio.file.Paths;
 import java.util.ArrayList;
 import java.util.Arrays;
 import java.util.HashMap;
-import java.util.LinkedList;
 import java.util.List;
 import java.util.ListIterator;
 import java.util.Map;
@@ -66,6 +65,7 @@ import org.graalvm.polyglot.Engine;
 import org.graalvm.polyglot.PolyglotException;
 import org.graalvm.polyglot.Source;
 import org.graalvm.polyglot.Value;
+import org.jspecify.annotations.Nullable;
 
 public class JSLauncher extends AbstractLanguageLauncher {
     static final String MODULE_MIME_TYPE = "application/javascript+module";
@@ -78,10 +78,10 @@ public class JSLauncher extends AbstractLanguageLauncher {
     private boolean printResult = false;
     private boolean allowExperimentalOptions = false;
     private boolean useSharedEngine = false;
-    private String[] programArgs;
-    private final List<UnparsedSource> unparsedSources = new LinkedList<>();
+    private String @Nullable [] programArgs;
+    private final List<UnparsedSource> unparsedSources = new ArrayList<>();
     private VersionAction versionAction = VersionAction.None;
-    private Map<String, String> enginePolyglotOptions;
+    private @Nullable Map<String, String> enginePolyglotOptions;
 
     @Override
     protected void launch(Context.Builder contextBuilder) {
@@ -203,7 +203,7 @@ public class JSLauncher extends AbstractLanguageLauncher {
         return Unhandled;
     }
 
-    protected PreprocessResult preprocessArgument(String argument, String value) {
+    protected PreprocessResult preprocessArgument(String argument, @Nullable String value) {
         switch (argument) {
             case "eval":
                 if (value == null) {
@@ -233,7 +233,7 @@ public class JSLauncher extends AbstractLanguageLauncher {
         return Unhandled;
     }
 
-    protected String expandShortFlag(char f) {
+    protected @Nullable String expandShortFlag(char f) {
         switch (f) {
             case 'e':
                 return "eval";
@@ -452,7 +452,7 @@ public class JSLauncher extends AbstractLanguageLauncher {
         }
     }
 
-    private static Value getErrorsFromAggregateError(Value guestException) {
+    private static @Nullable Value getErrorsFromAggregateError(Value guestException) {
         if (guestException.isException() && guestException.hasMembers()) {
             Value errorMetaObject = guestException.getMetaObject();
             if (errorMetaObject != null && "AggregateError".equals(errorMetaObject.getMetaSimpleName())) {
@@ -534,7 +534,7 @@ public class JSLauncher extends AbstractLanguageLauncher {
     private static final class UnparsedSource {
         private final String src;
         private final SourceType type;
-        private Source parsedSource;
+        private @Nullable Source parsedSource;
 
         private UnparsedSource(String src, SourceType type) {
             this.src = src;

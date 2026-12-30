@@ -45,12 +45,14 @@ import java.lang.invoke.MethodHandle;
 import java.lang.invoke.MethodHandles;
 import java.lang.invoke.MethodType;
 
+import org.jspecify.annotations.Nullable;
+
 public final class ConsoleHelper {
 
     private ConsoleHelper() {
     }
 
-    private static final MethodHandle IS_TERMINAL_METHOD;
+    private static final @Nullable MethodHandle IS_TERMINAL_METHOD;
 
     static {
         MethodHandle isTerminal;

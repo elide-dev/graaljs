@@ -49,6 +49,7 @@ import java.util.Arrays;
 import java.util.HashMap;
 import java.util.List;
 import java.util.Map;
+import java.util.Objects;
 
 import org.graalvm.polyglot.Context;
 import org.graalvm.polyglot.Value;
@@ -265,7 +266,7 @@ public class ProxyObjectTest {
         context.getBindings(ID).putMember("proxyObj", proxyObject);
         context.eval(ID, "proxyObj[42] = 'foo'");
         Value value = (Value) map.get("42");
-        assertEquals(value.asString(), "foo");
+        assertEquals(Objects.requireNonNull(value).asString(), "foo");
     }
 
     @Test
@@ -275,7 +276,7 @@ public class ProxyObjectTest {
         context.getBindings(ID).putMember("proxyObj", proxyObject);
         context.eval(ID, "proxyObj['42'] = 'foo'");
         Value value = (Value) map.get("42");
-        assertEquals(value.asString(), "foo");
+        assertEquals(Objects.requireNonNull(value).asString(), "foo");
     }
 
     @Test

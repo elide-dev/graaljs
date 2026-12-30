@@ -42,10 +42,12 @@ package com.oracle.truffle.js.test.threading;
 
 import static org.junit.Assert.assertEquals;
 
+import java.util.Objects;
 import java.util.concurrent.Callable;
 
 import org.graalvm.polyglot.Context;
 import org.graalvm.polyglot.Value;
+import org.jspecify.annotations.Nullable;
 import org.junit.After;
 import org.junit.Before;
 import org.junit.Test;
@@ -80,7 +82,7 @@ public class SingleThreadAccess {
         });
 
         t.start();
-        assertEquals(t.joinWithReturnValue().asInt(), 42);
+        assertEquals(Objects.requireNonNull(t.joinWithReturnValue()).asInt(), 42);
         cx.close();
     }
 
@@ -98,7 +100,7 @@ public class SingleThreadAccess {
         });
 
         t.start();
-        assertEquals(t.joinWithReturnValue().execute().asInt(), 42);
+        assertEquals(Objects.requireNonNull(t.joinWithReturnValue()).execute().asInt(), 42);
         cx.close();
     }
 
@@ -123,7 +125,7 @@ public class SingleThreadAccess {
         });
 
         t.start();
-        assertEquals(t.joinWithReturnValue().asInt(), 42);
+        assertEquals(Objects.requireNonNull(t.joinWithReturnValue()).asInt(), 42);
         cx.close();
     }
 
@@ -148,14 +150,14 @@ public class SingleThreadAccess {
         });
 
         t.start();
-        assertEquals(t.joinWithReturnValue().asInt(), 42);
+        assertEquals(Objects.requireNonNull(t.joinWithReturnValue()).asInt(), 42);
         cx.close();
     }
 
     static class TestingThread extends Thread {
 
-        private final Runnable task;
-        private volatile Object result;
+        private final @Nullable Runnable task;
+        private volatile @Nullable Object result;
 
         TestingThread(Callable<Value> task) {
             this.result = null;
@@ -175,10 +177,10 @@ public class SingleThreadAccess {
 
         @Override
         public void run() {
-            task.run();
+            Objects.requireNonNull(task).run();
         }
 
-        public Value joinWithReturnValue() {
+        public @Nullable Value joinWithReturnValue() {
             try {
                 join();
             } catch (InterruptedException e) {

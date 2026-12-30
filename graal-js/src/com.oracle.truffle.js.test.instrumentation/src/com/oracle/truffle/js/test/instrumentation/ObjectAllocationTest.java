@@ -44,6 +44,8 @@ import static org.junit.Assert.assertTrue;
 
 import org.junit.Test;
 
+import java.util.Objects;
+
 import com.oracle.truffle.js.nodes.instrumentation.JSTags.BuiltinRootTag;
 import com.oracle.truffle.js.nodes.instrumentation.JSTags.LiteralTag;
 import com.oracle.truffle.js.nodes.instrumentation.JSTags.ObjectAllocationTag;
@@ -92,7 +94,7 @@ public class ObjectAllocationTest extends FineGrainedAccessTest {
             prop.input(assertGlobalObjectInput);
             enter(LiteralTag.class).exit();
             prop.input((e1) -> {
-                assertTrue(JSArray.isJSArray(e1.val));
+                assertTrue(JSArray.isJSArray(Objects.requireNonNull(e1.val)));
             });
         }).exit();
     }
@@ -127,11 +129,11 @@ public class ObjectAllocationTest extends FineGrainedAccessTest {
                     assertAttribute(e2, LITERAL_TYPE, LiteralTag.Type.ArrayLiteral.name());
                 }).exit();
                 lit.input((e2) -> {
-                    assertTrue(JSArray.isJSArray(e2.val));
+                    assertTrue(JSArray.isJSArray(Objects.requireNonNull(e2.val)));
                 });
             }).exit();
             prop.input((e1) -> {
-                assertTrue(JSArray.isJSArray(e1.val));
+                assertTrue(JSArray.isJSArray(Objects.requireNonNull(e1.val)));
             });
         }).exit();
 
@@ -144,7 +146,7 @@ public class ObjectAllocationTest extends FineGrainedAccessTest {
                     assertAttribute(e2, LITERAL_TYPE, LiteralTag.Type.ArrayLiteral.name());
                 }).exit();
                 lit.input((e2) -> {
-                    assertTrue(JSArray.isJSArray(e2.val));
+                    assertTrue(JSArray.isJSArray(Objects.requireNonNull(e2.val)));
                 });
             }).exit();
             prop.input((e1) -> {

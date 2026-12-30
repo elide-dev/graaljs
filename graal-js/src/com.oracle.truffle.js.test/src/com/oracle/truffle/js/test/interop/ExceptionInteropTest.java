@@ -48,6 +48,7 @@ import static org.junit.Assert.fail;
 import java.io.IOException;
 import java.util.Arrays;
 import java.util.Map;
+import java.util.Objects;
 
 import com.oracle.truffle.js.runtime.Strings;
 import org.graalvm.polyglot.Context;
@@ -56,6 +57,7 @@ import org.graalvm.polyglot.HostAccess;
 import org.graalvm.polyglot.PolyglotException;
 import org.graalvm.polyglot.Source;
 import org.graalvm.polyglot.Value;
+import org.jspecify.annotations.Nullable;
 import org.junit.BeforeClass;
 import org.junit.Test;
 
@@ -69,15 +71,15 @@ import com.oracle.truffle.js.test.JSTest;
 public class ExceptionInteropTest {
 
     public static class ToBePassedToJS {
-        private final Engine engine;
-        private final HostAccess hostAccess;
-        private Exception exception;
-        private String exceptionName;
-        private String exceptionMessage;
-        private Map<?, ?> map;
-        private GraalJSException.JSStackTraceElement[] jsStackTrace;
+        private final @Nullable Engine engine;
+        private final @Nullable HostAccess hostAccess;
+        private @Nullable Exception exception;
+        private @Nullable String exceptionName;
+        private @Nullable String exceptionMessage;
+        private @Nullable Map<?, ?> map;
+        private GraalJSException.JSStackTraceElement @Nullable [] jsStackTrace;
 
-        public ToBePassedToJS(Engine engine, HostAccess hostAccess) {
+        public ToBePassedToJS(@Nullable Engine engine, @Nullable HostAccess hostAccess) {
             this.engine = engine;
             this.hostAccess = hostAccess;
         }
@@ -222,7 +224,7 @@ public class ExceptionInteropTest {
 
             // For the same reason as above, the keySet is empty even though for example get("name")
             // is not empty.
-            assertTrue(objectFromJava.map.keySet().isEmpty());
+            assertTrue(Objects.requireNonNull(objectFromJava.map).keySet().isEmpty());
             assertEquals("ReferenceError", objectFromJava.map.get("name"));
             assertEquals("isNotDefined is not defined", objectFromJava.map.get("message"));
             assertEquals("ReferenceError: isNotDefined is not defined\n" +
@@ -330,9 +332,9 @@ public class ExceptionInteropTest {
             assertEquals(this.getClass().getSimpleName() + ".java", hostExceptionStackTrace[0].getFileName());
             assertEquals(EXCEPTION_LINE_NUMBER, hostExceptionStackTrace[0].getLineNumber());
 
-            assertEquals(Strings.constant("isnotdefinedcaught.js"), objectFromJava.jsStackTrace[0].getFileName());
+            assertEquals(Strings.constant("isnotdefinedcaught.js"), Objects.requireNonNull(objectFromJava.jsStackTrace)[0].getFileName());
             assertEquals(3, objectFromJava.jsStackTrace[0].getLineNumber());
-            assertEquals(objectFromJava.exception.getClass().getName(), objectFromJava.exceptionName);
+            assertEquals(Objects.requireNonNull(objectFromJava.exception).getClass().getName(), objectFromJava.exceptionName);
             assertEquals(objectFromJava.exception.getMessage(), objectFromJava.exceptionMessage);
         }
     }

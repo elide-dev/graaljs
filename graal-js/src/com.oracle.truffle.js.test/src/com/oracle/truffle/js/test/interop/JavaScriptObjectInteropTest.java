@@ -42,6 +42,7 @@ package com.oracle.truffle.js.test.interop;
 
 import static com.oracle.truffle.js.lang.JavaScriptLanguage.ID;
 import static org.junit.Assert.assertEquals;
+import static org.junit.Assert.assertNotNull;
 import static org.junit.Assert.assertTrue;
 
 import java.util.HashMap;
@@ -53,6 +54,7 @@ import org.graalvm.polyglot.Context;
 import org.graalvm.polyglot.HostAccess;
 import org.graalvm.polyglot.Value;
 import org.graalvm.polyglot.proxy.ProxyObject;
+import org.jspecify.annotations.Nullable;
 import org.junit.Test;
 
 import com.oracle.truffle.js.test.JSTest;
@@ -85,7 +87,7 @@ public class JavaScriptObjectInteropTest {
     private static final String JS_OBJECT_STRING = JAVA_MAP.entrySet().stream().map(JavaScriptObjectInteropTest::convertMapEntry).collect(Collectors.joining(", ", "{", "}"));
 
     public static class ToBePassedToJS {
-        private Map<?, ?> map;
+        private @Nullable Map<?, ?> map;
 
         @HostAccess.Export
         public void methodWithMapArgument(Map<?, ?> argMap) {
@@ -98,11 +100,14 @@ public class JavaScriptObjectInteropTest {
         }
     }
 
-    private static void mapsEqual(Map<?, ?> map1, Map<?, ?> map2) {
+    private static void mapsEqual(Map<?, ?> map1, @Nullable Map<?, ?> map2) {
+        assertNotNull(map2);
         assertEquals(map1.size(), map2.size());
         for (Map.Entry<?, ?> map1Entry : map1.entrySet()) {
             if (map1Entry.getValue() instanceof Double) {
-                assertEquals((Double) map1Entry.getValue(), (Double) map2.get(map1Entry.getKey()), 0.0000000001d);
+                Double actual = (Double) map2.get(map1Entry.getKey());
+                assertNotNull(actual);
+                assertEquals((Double) map1Entry.getValue(), actual, 0.0000000001d);
             } else {
                 assertEquals(map1Entry.getValue(), map2.get(map1Entry.getKey()));
             }

@@ -58,6 +58,7 @@ import java.util.List;
 import java.util.Random;
 
 import org.graalvm.polyglot.Context;
+import org.jspecify.annotations.Nullable;
 import org.junit.Test;
 
 import com.oracle.truffle.api.interop.InteropLibrary;
@@ -383,7 +384,7 @@ public class JSHashMapTest {
         }
     }
 
-    private static Object tryTinyDouble(JSHashMap map, double key) {
+    private static @Nullable Object tryTinyDouble(JSHashMap map, double key) {
         return map.tryGetDouble(key, "absent", null, InlinedConditionProfile.getUncached(), InlinedConditionProfile.getUncached());
     }
 
@@ -1276,7 +1277,7 @@ public class JSHashMapTest {
             return find(key) != null;
         }
 
-        Object get(int key) {
+        @Nullable Object get(int key) {
             ModelEntry entry = find(key);
             return entry == null ? null : entry.value;
         }
@@ -1285,7 +1286,7 @@ public class JSHashMapTest {
             return new ModelCursor(this);
         }
 
-        private ModelEntry find(int key) {
+        private @Nullable ModelEntry find(int key) {
             for (ModelEntry entry : entries) {
                 if (entry.alive && entry.key == key) {
                     return entry;
@@ -1530,11 +1531,11 @@ public class JSHashMapTest {
             map.put(key, hashCode, value);
         }
 
-        Object putIfAbsent(Object key, Object value) {
+        @Nullable Object putIfAbsent(Object key, Object value) {
             return map.putIfAbsent(key, key.hashCode(), value);
         }
 
-        Object putIfAbsent(Object key, int hashCode, Object value) {
+        @Nullable Object putIfAbsent(Object key, int hashCode, Object value) {
             return map.putIfAbsent(key, hashCode, value);
         }
 
@@ -1546,15 +1547,15 @@ public class JSHashMapTest {
             return map.getOrInsert(key, hashCode, value);
         }
 
-        Object get(Object key) {
+        @Nullable Object get(Object key) {
             return map.get(key, key.hashCode());
         }
 
-        Object get(Object key, int hashCode) {
+        @Nullable Object get(Object key, int hashCode) {
             return map.get(key, hashCode);
         }
 
-        Object getOrDefault(Object key, int hashCode, Object defaultValue) {
+        @Nullable Object getOrDefault(Object key, int hashCode, @Nullable Object defaultValue) {
             return map.getOrDefault(key, hashCode, defaultValue);
         }
 

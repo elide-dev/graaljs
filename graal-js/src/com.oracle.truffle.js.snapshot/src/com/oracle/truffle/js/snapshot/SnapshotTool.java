@@ -56,6 +56,7 @@ import java.util.concurrent.ForkJoinWorkerThread;
 
 import org.graalvm.polyglot.Context;
 import org.graalvm.polyglot.io.IOAccess;
+import org.jspecify.annotations.Nullable;
 
 import com.oracle.truffle.api.source.Source;
 import com.oracle.truffle.js.lang.JavaScriptLanguage;
@@ -73,8 +74,8 @@ public class SnapshotTool {
     private boolean binary = false;
     private boolean javaSource = false;
     private boolean wrapped = false;
-    private String outDir = null;
-    private String inDir = null;
+    private @Nullable String outDir;
+    private @Nullable String inDir;
     private List<String> srcFiles = new ArrayList<>();
     private int parallelism = Math.min(4, Runtime.getRuntime().availableProcessors());
 
@@ -130,6 +131,7 @@ public class SnapshotTool {
 
     @SuppressWarnings("try")
     private void snapshotFiles(TimeStats timeStats, boolean binaryOutput, boolean bytecodeOutput) throws InterruptedException, ExecutionException {
+        assert outDir != null;
         String extension = bytecodeOutput ? ".bci" : binaryOutput ? ".bin" : ".java";
         List<Callable<Void>> tasks = new ArrayList<>();
         for (String srcFileName : srcFiles) {
@@ -171,7 +173,7 @@ public class SnapshotTool {
     }
 
     private static final class JSContextWorkerThread extends ForkJoinWorkerThread {
-        private Context polyglotContext;
+        private @Nullable Context polyglotContext;
 
         private final boolean bytecode;
 
@@ -188,9 +190,11 @@ public class SnapshotTool {
         }
 
         @Override
-        protected void onTermination(Throwable exception) {
-            polyglotContext.leave();
-            polyglotContext.close();
+        protected void onTermination(@Nullable Throwable exception) {
+            if (polyglotContext != null) {
+                polyglotContext.leave();
+                polyglotContext.close();
+            }
         }
     }
 

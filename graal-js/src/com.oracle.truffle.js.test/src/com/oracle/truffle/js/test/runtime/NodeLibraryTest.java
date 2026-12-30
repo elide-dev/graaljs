@@ -42,6 +42,7 @@ package com.oracle.truffle.js.test.runtime;
 
 import java.util.stream.IntStream;
 
+import org.jspecify.annotations.Nullable;
 import org.junit.Assert;
 import org.junit.Test;
 
@@ -133,7 +134,7 @@ public class NodeLibraryTest extends JSTest {
         }
     }
 
-    private static TagTreeNode findTagNode(TagTree tree, int line) {
+    private static @Nullable TagTreeNode findTagNode(TagTree tree, int line) {
         if (tree == null) {
             return null;
         }

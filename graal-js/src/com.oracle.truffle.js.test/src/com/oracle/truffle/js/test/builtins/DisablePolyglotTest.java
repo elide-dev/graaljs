@@ -40,6 +40,8 @@
  */
 package com.oracle.truffle.js.test.builtins;
 
+import static org.hamcrest.CoreMatchers.containsString;
+import static org.hamcrest.MatcherAssert.assertThat;
 import static org.junit.Assert.assertTrue;
 
 import org.graalvm.polyglot.Context;
@@ -65,7 +67,7 @@ public class DisablePolyglotTest {
             context.eval(src);
             Assert.fail("should have thrown");
         } catch (PolyglotException ex) {
-            assertTrue(ex.getMessage().contains("Polyglot is not defined"));
+            assertThat(ex.getMessage(), containsString("Polyglot is not defined"));
         }
     }
 }

@@ -47,6 +47,7 @@ import org.graalvm.polyglot.Value;
 import org.graalvm.polyglot.proxy.ProxyExecutable;
 import org.graalvm.polyglot.proxy.ProxyInstantiable;
 import org.graalvm.polyglot.proxy.ProxyObject;
+import org.jspecify.annotations.Nullable;
 import org.junit.Test;
 
 import com.oracle.truffle.js.runtime.JSContextOptions;
@@ -98,7 +99,7 @@ public class GR62870 {
                 }
 
                 @Override
-                public Object getMember(String key) {
+                public @Nullable Object getMember(String key) {
                     return key.equals("resolve") ? resolve : null;
                 }
 

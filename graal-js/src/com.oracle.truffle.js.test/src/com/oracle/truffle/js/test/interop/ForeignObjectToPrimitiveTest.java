@@ -49,6 +49,7 @@ import static org.junit.Assert.assertTrue;
 import java.time.Instant;
 import java.util.List;
 import java.util.Map;
+import java.util.Objects;
 
 import org.graalvm.polyglot.Context;
 import org.graalvm.polyglot.HostAccess;
@@ -56,6 +57,7 @@ import org.graalvm.polyglot.Value;
 import org.graalvm.polyglot.proxy.ProxyArray;
 import org.graalvm.polyglot.proxy.ProxyExecutable;
 import org.graalvm.polyglot.proxy.ProxyObject;
+import org.jspecify.annotations.Nullable;
 import org.junit.Test;
 import org.junit.runner.RunWith;
 import org.junit.runners.Parameterized;
@@ -73,10 +75,10 @@ public class ForeignObjectToPrimitiveTest {
         return List.of(ForeignObjectPrototypeMode.values());
     }
 
-    @Parameter(value = 0) public ForeignObjectPrototypeMode foreignObjectPrototype;
+    @Parameter(value = 0) public @Nullable ForeignObjectPrototypeMode foreignObjectPrototype;
 
     private Context newContext() {
-        return JSTest.newContextBuilder(ID).option(FOREIGN_OBJECT_PROTOTYPE_NAME, foreignObjectPrototype.toString()).allowHostAccess(HostAccess.ALL).build();
+        return JSTest.newContextBuilder(ID).option(FOREIGN_OBJECT_PROTOTYPE_NAME, Objects.requireNonNull(foreignObjectPrototype).toString()).allowHostAccess(HostAccess.ALL).build();
     }
 
     @Test

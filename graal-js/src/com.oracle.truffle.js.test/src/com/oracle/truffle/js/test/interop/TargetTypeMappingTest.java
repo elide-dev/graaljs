@@ -48,11 +48,13 @@ import static org.junit.Assert.assertSame;
 import java.util.Arrays;
 import java.util.Collection;
 import java.util.List;
+import java.util.Objects;
 import java.util.stream.Collectors;
 
 import org.graalvm.polyglot.Context;
 import org.graalvm.polyglot.HostAccess;
 import org.graalvm.polyglot.Value;
+import org.jspecify.annotations.Nullable;
 import org.junit.Rule;
 import org.junit.Test;
 import org.junit.rules.ExpectedException;
@@ -67,7 +69,7 @@ public class TargetTypeMappingTest {
     @SuppressWarnings("deprecation") @Rule public ExpectedException expectedException = ExpectedException.none();
 
     public static class ToBePassedToJS {
-        private JsonObject jsonObject;
+        private @Nullable JsonObject jsonObject;
 
         @HostAccess.Export
         public void json(JsonObject c) {
@@ -109,7 +111,7 @@ public class TargetTypeMappingTest {
             Value convertedValue = context.eval(ID, "(function () { return " + jsObjectString + "; })()");
             context.eval(ID, "objectFromJava.json(" + jsObjectString + ")");
             assertEquals(serializedValue.asString(), convertedValue.as(JsonObject.class).stringify());
-            assertEquals(serializedValue.asString(), objectFromJava.jsonObject.stringify());
+            assertEquals(serializedValue.asString(), Objects.requireNonNull(objectFromJava.jsonObject).stringify());
 
             String jsArrayString = "[true, 'abc', 1, 1.034, {a: 'one', b: 'two'}]";
             serializedValue = context.eval(ID, "JSON.stringify(" + jsArrayString + ")");

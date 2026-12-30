@@ -45,6 +45,8 @@ import java.io.IOException;
 import java.nio.charset.StandardCharsets;
 import java.nio.file.Files;
 
+import org.jspecify.annotations.Nullable;
+
 import com.fasterxml.jackson.annotation.JsonInclude;
 import com.fasterxml.jackson.core.JsonGenerationException;
 import com.fasterxml.jackson.core.JsonGenerator;
@@ -69,7 +71,7 @@ public final class JSONUtil {
         assert false;
     }
 
-    public static void serialize(File result, Object object) throws IOException {
+    public static void serialize(File result, @Nullable Object object) throws IOException {
         OBJECT_MAPPER.writeValue(result, object);
     }
 

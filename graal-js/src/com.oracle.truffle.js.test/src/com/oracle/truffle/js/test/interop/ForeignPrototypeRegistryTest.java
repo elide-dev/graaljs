@@ -57,6 +57,7 @@ import org.graalvm.polyglot.Engine;
 import org.graalvm.polyglot.HostAccess;
 import org.graalvm.polyglot.Source;
 import org.graalvm.polyglot.Value;
+import org.jspecify.annotations.Nullable;
 import org.junit.Test;
 
 import com.oracle.truffle.api.interop.InteropLibrary;
@@ -363,9 +364,9 @@ public class ForeignPrototypeRegistryTest {
 
     @ExportLibrary(InteropLibrary.class)
     static final class TestResource implements TruffleObject {
-        final TestMeta meta;
+        final @Nullable TestMeta meta;
 
-        TestResource(TestMeta meta) {
+        TestResource(@Nullable TestMeta meta) {
             this.meta = meta;
         }
 

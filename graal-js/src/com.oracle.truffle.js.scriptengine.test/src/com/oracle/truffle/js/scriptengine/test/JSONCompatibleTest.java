@@ -47,11 +47,13 @@ import static org.junit.Assert.assertEquals;
 import java.util.Arrays;
 import java.util.List;
 import java.util.Map;
+import java.util.Objects;
 
 import javax.script.ScriptEngine;
 import javax.script.ScriptEngineManager;
 import javax.script.ScriptException;
 
+import org.jspecify.annotations.Nullable;
 import org.junit.Ignore;
 import org.junit.Test;
 
@@ -93,17 +95,17 @@ public class JSONCompatibleTest {
         final Object val = engine.eval("Java.asJSONCompatible({x: [1, {y: [2, {z: [3]}]}, [4, 5]]})");
         final Map<String, Object> root = asMap(val);
         final List<Object> x = asList(root.get("x"));
-        assertEquals(x.get(0), 1);
+        assertEquals(Objects.requireNonNull(x).get(0), 1);
         final Map<String, Object> x1 = asMap(x.get(1));
         final List<Object> y = asList(x1.get("y"));
-        assertEquals(y.get(0), 2);
+        assertEquals(Objects.requireNonNull(y).get(0), 2);
         final Map<String, Object> y1 = asMap(y.get(1));
         assertEquals(asList(y1.get("z")), Arrays.asList(3));
         assertEquals(asList(x.get(2)), Arrays.asList(4, 5));
     }
 
     @SuppressWarnings("unchecked")
-    private static List<Object> asList(final Object obj) {
+    private static @Nullable List<Object> asList(final @Nullable Object obj) {
         assertThat(obj, instanceOf(List.class));
         return (List<Object>) obj;
     }

@@ -44,12 +44,14 @@ import static org.junit.Assert.assertEquals;
 import static org.junit.Assert.assertTrue;
 
 import java.io.ByteArrayOutputStream;
+import java.util.Objects;
 
 import org.graalvm.polyglot.Context;
 import org.graalvm.polyglot.PolyglotAccess;
 import org.graalvm.polyglot.PolyglotException;
 import org.graalvm.polyglot.Source;
 import org.graalvm.polyglot.Value;
+import org.jspecify.annotations.Nullable;
 import org.junit.Rule;
 import org.junit.Test;
 import org.junit.rules.ExpectedException;
@@ -90,7 +92,7 @@ public class InnerContextTest {
                             innerContext.initializePublic(this, TestLanguage.ID);
                             TruffleLanguage.Env innerEnv = TestLanguage.getCurrentContext().getEnv();
                             CallTarget answer = innerEnv.parsePublic(com.oracle.truffle.api.source.Source.newBuilder(JavaScriptLanguage.ID, "42", "test.js").build());
-                            return answer.call();
+                            return answer.call(this);
                         } finally {
                             innerContext.leave(this, prev);
                             innerContext.close();
@@ -133,7 +135,7 @@ public class InnerContextTest {
                             com.oracle.truffle.api.source.Source source = com.oracle.truffle.api.source.Source.newBuilder(
                                             JavaScriptLanguage.ID, jsCode, "test.js").build();
                             CallTarget answer = innerEnv.parsePublic(source, "b", "s", "i", "l", "f", "d", "c", "str");
-                            return answer.call((byte) 1, (short) 2, 3, 4L, 0.1f, 1.5, ':', "test");
+                            return answer.call(this, (byte) 1, (short) 2, 3, 4L, 0.1f, 1.5, ':', "test");
                         } finally {
                             innerContext.leave(this, prev);
                             innerContext.close();
@@ -275,9 +277,9 @@ public class InnerContextTest {
 
     @ExportLibrary(InteropLibrary.class)
     static final class ExecutableObject implements TruffleObject {
-        private final CallTarget target;
+        private final @Nullable CallTarget target;
 
-        ExecutableObject(CallTarget target) {
+        ExecutableObject(@Nullable CallTarget target) {
             this.target = target;
         }
 
@@ -287,8 +289,9 @@ public class InnerContextTest {
         }
 
         @ExportMessage
+        @TruffleBoundary
         static Object execute(ExecutableObject obj, Object[] args) {
-            Object res = obj.target.call(args);
+            Object res = Objects.requireNonNull(obj.target).call(args);
             return res == null ? new ExecutableObject(null) : res;
         }
 
@@ -309,7 +312,7 @@ public class InnerContextTest {
         protected CallTarget parse(TruffleLanguage.ParsingRequest request) throws Exception {
             final String jsCode = request.getSource().getCharacters().toString();
             class ParseJsRootNode extends RootNode {
-                ParseJsRootNode(TruffleLanguage<?> language) {
+                ParseJsRootNode(@Nullable TruffleLanguage<?> language) {
                     super(language);
                 }
 

@@ -48,6 +48,8 @@ import java.util.Map;
 import java.util.Objects;
 import java.util.function.Predicate;
 
+import org.jspecify.annotations.Nullable;
+
 import com.fasterxml.jackson.annotation.JsonCreator;
 import com.fasterxml.jackson.annotation.JsonIgnore;
 import com.fasterxml.jackson.annotation.JsonProperty;
@@ -76,14 +78,14 @@ public final class TestFile {
     };
 
     private final String filePath;
-    private EcmaVersion ecmaVersion;
-    private JavaVersion javaVersion;
-    private Status status;
-    private EnumMap<StatusOverrideCondition, Status> statusOverrides;
-    private Boolean runInIsolation;
-    private String blockedBy;
-    private String comment;
-    @JsonIgnore private volatile Result result;
+    private @Nullable EcmaVersion ecmaVersion;
+    private @Nullable JavaVersion javaVersion;
+    private @Nullable Status status;
+    private @Nullable EnumMap<StatusOverrideCondition, Status> statusOverrides;
+    private @Nullable Boolean runInIsolation;
+    private @Nullable String blockedBy;
+    private @Nullable String comment;
+    @JsonIgnore private volatile @Nullable Result result;
 
     @JsonCreator
     public TestFile(@JsonProperty("filePath") String filePath) {
@@ -94,66 +96,66 @@ public final class TestFile {
         return filePath;
     }
 
-    public EcmaVersion getEcmaVersion() {
+    public @Nullable EcmaVersion getEcmaVersion() {
         return ecmaVersion;
     }
 
-    public void setEcmaVersion(EcmaVersion ecmaVersion) {
+    public void setEcmaVersion(@Nullable EcmaVersion ecmaVersion) {
         this.ecmaVersion = ecmaVersion;
     }
 
-    public JavaVersion getJavaVersion() {
+    public @Nullable JavaVersion getJavaVersion() {
         return javaVersion;
     }
 
-    public void setJavaVersion(JavaVersion javaVersion) {
+    public void setJavaVersion(@Nullable JavaVersion javaVersion) {
         this.javaVersion = javaVersion;
     }
 
     /**
      * Method {@link #getRealStatus(SuiteConfig)} should be preferred.
      */
-    public Status getStatus() {
+    public @Nullable Status getStatus() {
         return status;
     }
 
-    public void setStatus(Status status) {
+    public void setStatus(@Nullable Status status) {
         this.status = status;
     }
 
-    public EnumMap<StatusOverrideCondition, Status> getStatusOverrides() {
+    public @Nullable EnumMap<StatusOverrideCondition, Status> getStatusOverrides() {
         return statusOverrides;
     }
 
-    public void setStatusOverrides(EnumMap<StatusOverrideCondition, Status> statusOverrides) {
+    public void setStatusOverrides(@Nullable EnumMap<StatusOverrideCondition, Status> statusOverrides) {
         this.statusOverrides = statusOverrides;
     }
 
-    public Boolean getRunInIsolation() {
+    public @Nullable Boolean getRunInIsolation() {
         return runInIsolation;
     }
 
-    public void setRunInIsolation(Boolean runInIsolation) {
+    public void setRunInIsolation(@Nullable Boolean runInIsolation) {
         this.runInIsolation = runInIsolation;
     }
 
-    public String getBlockedBy() {
+    public @Nullable String getBlockedBy() {
         return blockedBy;
     }
 
-    public void setBlockedBy(String blockedBy) {
+    public void setBlockedBy(@Nullable String blockedBy) {
         this.blockedBy = blockedBy;
     }
 
-    public String getComment() {
+    public @Nullable String getComment() {
         return comment;
     }
 
-    public void setComment(String comment) {
+    public void setComment(@Nullable String comment) {
         this.comment = comment;
     }
 
-    public Result getResult() {
+    public @Nullable Result getResult() {
         return result;
     }
 
@@ -192,7 +194,7 @@ public final class TestFile {
      * @return real status
      */
     @JsonIgnore
-    public Status getRealStatus(SuiteConfig config) {
+    public @Nullable Status getRealStatus(SuiteConfig config) {
         if (javaVersion != null && !javaVersion.isSupported(Runtime.version())) {
             return Status.SKIP;
         }
@@ -253,12 +255,12 @@ public final class TestFile {
         public static final int MAX_VERSION = JSConfig.StagingECMAScriptVersion;
 
         private final int[] allVersions;
-        private final int[] versions;
-        private final Integer minVersion;
-        private final Integer maxVersion;
+        private final int @Nullable [] versions;
+        private final @Nullable Integer minVersion;
+        private final @Nullable Integer maxVersion;
 
         @JsonCreator
-        public EcmaVersion(@JsonProperty("versions") int[] versions, @JsonProperty("minVersion") Integer minVersion, @JsonProperty("maxVersion") Integer maxVersion) {
+        public EcmaVersion(@JsonProperty("versions") int @Nullable [] versions, @JsonProperty("minVersion") @Nullable Integer minVersion, @JsonProperty("maxVersion") @Nullable Integer maxVersion) {
             if (versions != null) {
                 Arrays.sort(versions);
             }
@@ -268,8 +270,7 @@ public final class TestFile {
             allVersions = createAllVersions(versions, minVersion, maxVersion);
         }
 
-        @SuppressWarnings("all")
-        private static int[] createAllVersions(int[] versions, Integer minVersion, Integer maxVersion) {
+        private static int[] createAllVersions(int @Nullable [] versions, @Nullable Integer minVersion, @Nullable Integer maxVersion) {
             if (versions != null) {
                 assert versions.length > 0 : "'versions' cannot be empty";
                 assert minVersion == null : "'versions' set, 'minVersion' should be null";
@@ -295,15 +296,15 @@ public final class TestFile {
             return allVersions;
         }
 
-        public int[] getVersions() {
+        public int @Nullable [] getVersions() {
             return versions;
         }
 
-        public Integer getMinVersion() {
+        public @Nullable Integer getMinVersion() {
             return minVersion;
         }
 
-        public Integer getMaxVersion() {
+        public @Nullable Integer getMaxVersion() {
             return maxVersion;
         }
 
@@ -431,10 +432,10 @@ public final class TestFile {
         public static final Result PASSED = new Result(null, false);
         public static final Result IGNORED = new Result(null, false);
 
-        private final String details;
+        private final @Nullable String details;
         private final boolean timeout;
 
-        private Result(String details, boolean timeout) {
+        private Result(@Nullable String details, boolean timeout) {
             this.details = details;
             this.timeout = timeout;
         }
@@ -443,7 +444,7 @@ public final class TestFile {
             return details != null || timeout;
         }
 
-        public String getDetails() {
+        public @Nullable String getDetails() {
             return details;
         }
 

@@ -54,6 +54,7 @@ import java.util.Set;
 import org.graalvm.polyglot.Context;
 import org.graalvm.polyglot.PreinitializedSources;
 import org.graalvm.polyglot.Source;
+import org.jspecify.annotations.Nullable;
 import org.junit.Test;
 
 import com.oracle.truffle.api.RootCallTarget;
@@ -238,7 +239,7 @@ public class PreinitializationCallTargetsTest {
         return JSFunction.getFunctionData((JSFunctionObject) JSObject.get(realm.getGlobalObject(), Strings.fromJavaString(OUTER)));
     }
 
-    private static void collectFunctions(RootNode root, Map<String, JSFunctionData> functions) {
+    private static void collectFunctions(@Nullable RootNode root, Map<String, JSFunctionData> functions) {
         if (root == null) {
             return;
         }

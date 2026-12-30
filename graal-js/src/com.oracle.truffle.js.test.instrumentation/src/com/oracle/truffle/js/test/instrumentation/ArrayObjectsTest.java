@@ -43,6 +43,8 @@ package com.oracle.truffle.js.test.instrumentation;
 import static org.junit.Assert.assertEquals;
 import static org.junit.Assert.assertTrue;
 
+import java.util.Objects;
+
 import org.junit.Test;
 
 import com.oracle.truffle.js.nodes.instrumentation.JSTags.FunctionCallTag;
@@ -67,7 +69,7 @@ public class ArrayObjectsTest extends FineGrainedAccessTest {
             call.input(42);
         }).exit((e) -> {
             Object[] vals = (Object[]) e.val;
-            assertTrue(JSFunction.isJSFunction(vals[1]));
+            assertTrue(JSFunction.isJSFunction(Objects.requireNonNull(vals)[1]));
             assertEquals(42, vals[2]);
         });
     }
@@ -86,7 +88,7 @@ public class ArrayObjectsTest extends FineGrainedAccessTest {
             call.input(42);
         }).exit((e) -> {
             Object[] vals = (Object[]) e.val;
-            assertEquals(vals[1], Undefined.instance);
+            assertEquals(Objects.requireNonNull(vals)[1], Undefined.instance);
             assertEquals(vals[3], 42);
         });
     }
@@ -105,7 +107,7 @@ public class ArrayObjectsTest extends FineGrainedAccessTest {
             call.input(42);
         }).exit((e) -> {
             Object[] vals = (Object[]) e.val;
-            assertTrue(vals.length == 4);
+            assertTrue(Objects.requireNonNull(vals).length == 4);
             assertTrue(JSDynamicObject.isJSDynamicObject(vals[1]));
             assertTrue(!JSFunction.isJSFunction(vals[1]));
             assertTrue(JSFunction.isJSFunction(vals[2]));
@@ -129,7 +131,7 @@ public class ArrayObjectsTest extends FineGrainedAccessTest {
             call.input(40);
         }).exit((e) -> {
             Object[] vals = (Object[]) e.val;
-            assertTrue(vals.length == 6);
+            assertTrue(Objects.requireNonNull(vals).length == 6);
             assertTrue(JSDynamicObject.isJSDynamicObject(vals[1]));
             assertTrue(!JSFunction.isJSFunction(vals[1]));
             assertTrue(JSFunction.isJSFunction(vals[2]));

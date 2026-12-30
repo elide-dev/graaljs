@@ -56,6 +56,7 @@ import org.graalvm.polyglot.HostAccess;
 import org.graalvm.polyglot.Value;
 import org.graalvm.polyglot.proxy.ProxyArray;
 import org.graalvm.polyglot.proxy.ProxyExecutable;
+import org.jspecify.annotations.Nullable;
 import org.junit.Assert;
 import org.junit.Test;
 
@@ -293,7 +294,7 @@ public class ForeignObjectPrototypeTest {
 
         @ExportMessage
         @SuppressWarnings("static-method")
-        Object getHashEntriesIterator() {
+        @Nullable Object getHashEntriesIterator() {
             return null;
         }
     }

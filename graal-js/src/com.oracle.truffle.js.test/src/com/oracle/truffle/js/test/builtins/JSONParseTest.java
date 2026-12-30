@@ -44,6 +44,8 @@ import static com.oracle.truffle.js.lang.JavaScriptLanguage.ID;
 import static org.junit.Assert.assertEquals;
 import static org.junit.Assert.assertTrue;
 
+import java.util.Objects;
+
 import org.graalvm.polyglot.Context;
 import org.graalvm.polyglot.PolyglotException;
 import org.graalvm.polyglot.Value;
@@ -68,7 +70,7 @@ public class JSONParseTest {
         try (Context context = JSTest.newContextBuilder().build()) {
             assertTrue(context.eval(ID, """
                             (() => {
-                                const names = ["name", "name", "named", "nAme", "name", "🚀π", "🚀π",
+                                const names = ["name", "name", "named", "nAme", "name", "\uD83D\uDE80\u03C0", "\uD83D\uDE80\u03C0",
                                     "a".repeat(64), "a".repeat(65), "a".repeat(64), "", "x", "00"];
                                 const rows = names.map((name, i) => ({[name]: i, nested: {value: i}, text: name}));
                                 const text = JSON.stringify(rows);
@@ -153,7 +155,7 @@ public class JSONParseTest {
             assertTrue(ex.isSyntaxError());
             String message = ex.getMessage();
             String posStrPattern = "position ";
-            int idx = message.indexOf(posStrPattern);
+            int idx = Objects.requireNonNull(message).indexOf(posStrPattern);
             Assert.assertTrue(idx >= 0);
             String posStr = message.substring(idx + posStrPattern.length());
             int pos = Integer.parseInt(posStr);

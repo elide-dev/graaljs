@@ -58,6 +58,7 @@ import org.graalvm.polyglot.Context;
 import org.graalvm.polyglot.PolyglotException;
 import org.graalvm.polyglot.Source;
 import org.graalvm.polyglot.io.IOAccess;
+import org.jspecify.annotations.Nullable;
 import org.junit.Test;
 import org.junit.runner.RunWith;
 import org.junit.runners.Parameterized;
@@ -75,7 +76,7 @@ public class GR61889 {
         return List.of("none", "throw", "warn");
     }
 
-    @Parameter(0) public String unhandledRejections;
+    @Parameter(0) public @Nullable String unhandledRejections;
 
     /**
      * Do not treat rejected module evaluation promises as unhandled rejections.

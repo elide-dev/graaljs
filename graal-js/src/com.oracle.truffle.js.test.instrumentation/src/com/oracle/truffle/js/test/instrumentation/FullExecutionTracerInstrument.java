@@ -42,10 +42,13 @@ package com.oracle.truffle.js.test.instrumentation;
 
 import java.io.File;
 import java.io.IOException;
+import java.util.Objects;
 
 import org.graalvm.polyglot.Context;
 import org.graalvm.polyglot.Source;
+import org.jspecify.annotations.Nullable;
 
+import com.oracle.truffle.api.CompilerDirectives.TruffleBoundary;
 import com.oracle.truffle.api.frame.VirtualFrame;
 import com.oracle.truffle.api.instrumentation.EventContext;
 import com.oracle.truffle.api.instrumentation.ExecutionEventNode;
@@ -77,18 +80,18 @@ public class FullExecutionTracerInstrument extends TruffleInstrument {
 
     public static final String ID = "FullExecutionTracerInstrument";
 
-    private Env environment;
+    private @Nullable Env environment;
 
     public static void main(String[] args) throws IOException {
         try (Context c = TestUtil.newContextBuilder().build()) {
-            c.getEngine().getInstruments().get(ID).lookup(FullExecutionTracerInstrument.class);
+            Objects.requireNonNull(c.getEngine().getInstruments().get(ID)).lookup(FullExecutionTracerInstrument.class);
             c.eval(Source.newBuilder("js", new File(args[0])).build());
         }
     }
 
     public static void trace(String code) {
         try (Context c = TestUtil.newContextBuilder().build()) {
-            c.getEngine().getInstruments().get(ID).lookup(FullExecutionTracerInstrument.class);
+            Objects.requireNonNull(c.getEngine().getInstruments().get(ID)).lookup(FullExecutionTracerInstrument.class);
             c.eval(Source.create("js", code));
         }
     }
@@ -116,6 +119,7 @@ public class FullExecutionTracerInstrument extends TruffleInstrument {
             public ExecutionEventNode create(EventContext c) {
                 return new ExecutionEventNode() {
 
+                    @TruffleBoundary
                     private void log(String s) {
                         StringBuilder sb = new StringBuilder();
                         int d = depth;
@@ -126,6 +130,7 @@ public class FullExecutionTracerInstrument extends TruffleInstrument {
                         System.out.println(sb.toString());
                     }
 
+                    @TruffleBoundary
                     private String getValueDescription(Object inputValue) {
                         if (JSFunction.isJSFunction(inputValue)) {
                             return "JSFunction:'" + JSFunction.getName((JSFunctionObject) inputValue) + "'";
@@ -135,6 +140,11 @@ public class FullExecutionTracerInstrument extends TruffleInstrument {
 
                     @Override
                     protected void onInputValue(VirtualFrame frame, EventContext i, int inputIndex, Object inputValue) {
+                        logInputValue(i, inputIndex, inputValue);
+                    }
+
+                    @TruffleBoundary
+                    private void logInputValue(EventContext i, int inputIndex, Object inputValue) {
                         String format = String.format("%-7s|tag: %-20s @ %-20s|val: %-25s|from: %-20s", "IN " + (1 + inputIndex) + "/" + getInputCount(),
                                         FineGrainedAccessTest.getTagNames(c.getInstrumentedNode()),
                                         c.getInstrumentedNode().getClass().getSimpleName(), getValueDescription(inputValue), i.getInstrumentedNode().getClass().getSimpleName());
@@ -143,6 +153,11 @@ public class FullExecutionTracerInstrument extends TruffleInstrument {
 
                     @Override
                     public void onEnter(VirtualFrame frame) {
+                        logEnter();
+                    }
+
+                    @TruffleBoundary
+                    private void logEnter() {
                         String format = String.format("%-7s|tag: %-20s @ %-20s |attr: %-20s", "ENTER", FineGrainedAccessTest.getTagNames(c.getInstrumentedNode()),
                                         c.getInstrumentedNode().getClass().getSimpleName(), getAttributesDescription(c));
                         log(format);
@@ -151,6 +166,11 @@ public class FullExecutionTracerInstrument extends TruffleInstrument {
 
                     @Override
                     protected void onReturnValue(VirtualFrame frame, Object result) {
+                        logReturnValue(result);
+                    }
+
+                    @TruffleBoundary
+                    private void logReturnValue(Object result) {
                         depth--;
                         String format = String.format("%-7s|tag: %-20s @ %-20s |rval: %-20s |attr: %-20s", "RETURN", FineGrainedAccessTest.getTagNames(c.getInstrumentedNode()),
                                         c.getInstrumentedNode().getClass().getSimpleName(), result, getAttributesDescription(c));
@@ -159,12 +179,18 @@ public class FullExecutionTracerInstrument extends TruffleInstrument {
 
                     @Override
                     protected void onReturnExceptional(VirtualFrame frame, Throwable exception) {
+                        logReturnExceptional(exception);
+                    }
+
+                    @TruffleBoundary
+                    private void logReturnExceptional(Throwable exception) {
                         depth--;
                         String format = String.format("%-7s|tag: %-20s @ %-20s |rval: %-20s |attr: %-20s", "RET-EXC", FineGrainedAccessTest.getTagNames(c.getInstrumentedNode()),
                                         c.getInstrumentedNode().getClass().getSimpleName(), exception.getClass().getSimpleName(), getAttributesDescription(c));
                         log(format);
                     }
 
+                    @TruffleBoundary
                     private String getAttributeFrom(EventContext cx, String name) {
                         try {
                             return (String) InteropLibrary.getUncached().readMember(((InstrumentableNode) cx.getInstrumentedNode()).getNodeObject(), name);
@@ -173,6 +199,7 @@ public class FullExecutionTracerInstrument extends TruffleInstrument {
                         }
                     }
 
+                    @TruffleBoundary
                     private String getAttributesDescription(EventContext cx) {
                         String extra = "";
                         JavaScriptNode n = (JavaScriptNode) cx.getInstrumentedNode();
@@ -204,7 +231,7 @@ public class FullExecutionTracerInstrument extends TruffleInstrument {
         return factory;
     }
 
-    public Env getEnvironment() {
+    public @Nullable Env getEnvironment() {
         return environment;
     }
 

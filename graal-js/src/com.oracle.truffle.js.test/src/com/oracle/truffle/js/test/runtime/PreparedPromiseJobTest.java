@@ -53,6 +53,7 @@ import java.util.List;
 import org.graalvm.polyglot.Context;
 import org.graalvm.polyglot.PolyglotException;
 import org.graalvm.polyglot.proxy.ProxyExecutable;
+import org.jspecify.annotations.Nullable;
 import org.junit.Test;
 
 import com.oracle.truffle.api.CompilerDirectives.TruffleBoundary;
@@ -82,7 +83,7 @@ public class PreparedPromiseJobTest {
         int checkpoints;
         final List<Boolean> completions = new ArrayList<>();
         boolean routing;
-        JSFunctionObject accepted;
+        @Nullable JSFunctionObject accepted;
         final List<JSFunctionObject> routed = new ArrayList<>();
 
         Agent() {
@@ -110,7 +111,7 @@ public class PreparedPromiseJobTest {
         }
 
         @Override
-        protected boolean routePromiseJob(JSFunctionObject job, PromiseReactionRecord reaction, JobCallback then) {
+        protected boolean routePromiseJob(JSFunctionObject job, @Nullable PromiseReactionRecord reaction, @Nullable JobCallback then) {
             assertNull(reaction);
             assertNull(then);
             routed.add(job);

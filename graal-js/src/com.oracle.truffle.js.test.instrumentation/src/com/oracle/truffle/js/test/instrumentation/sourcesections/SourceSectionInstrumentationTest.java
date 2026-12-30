@@ -45,6 +45,7 @@ import static org.junit.Assert.assertTrue;
 
 import java.util.ArrayList;
 import java.util.List;
+import java.util.Objects;
 import java.util.Timer;
 import java.util.TimerTask;
 
@@ -151,8 +152,8 @@ public class SourceSectionInstrumentationTest extends FineGrainedAccessTest {
     public void initTest() {
         context = TestUtil.newContextBuilder().build();
 
-        instrument = context.getEngine().getInstruments().get(TestingExecutionInstrument.ID).lookup(TestingExecutionInstrument.class);
-        instrumenter = instrument.getEnvironment().getInstrumenter();
+        instrument = Objects.requireNonNull(context.getEngine().getInstruments().get(TestingExecutionInstrument.ID)).lookup(TestingExecutionInstrument.class);
+        instrumenter = Objects.requireNonNull(instrument.getEnvironment()).getInstrumenter();
 
         context.enter();
     }

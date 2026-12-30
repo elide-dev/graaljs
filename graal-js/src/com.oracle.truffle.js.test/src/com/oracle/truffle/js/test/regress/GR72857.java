@@ -44,6 +44,8 @@ import static org.junit.Assert.assertEquals;
 import static org.junit.Assert.assertTrue;
 import static org.junit.Assert.fail;
 
+import java.util.Objects;
+
 import com.oracle.truffle.js.lang.JavaScriptLanguage;
 import com.oracle.truffle.js.test.JSTest;
 
@@ -96,7 +98,7 @@ public class GR72857 {
                 reject.execute(error);
                 fail("should have thrown");
             } catch (PolyglotException ex) {
-                assertTrue(ex.getMessage().contains(error));
+                assertTrue(Objects.requireNonNull(ex.getMessage()).contains(error));
             }
             assertTrue(rejected[0]);
         }
@@ -135,7 +137,7 @@ public class GR72857 {
                 context.eval(source);
                 fail("should have thrown");
             } catch (PolyglotException ex) {
-                assertTrue(ex.getMessage().contains("someError"));
+                assertTrue(Objects.requireNonNull(ex.getMessage()).contains("someError"));
             }
             String log = context.getBindings("js").getMember("log").asString();
             assertEquals("ABCD", log);

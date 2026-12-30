@@ -42,6 +42,7 @@ package com.oracle.truffle.js.fuzzillilauncher;
 
 import com.oracle.truffle.js.shell.JSLauncher;
 import org.graalvm.polyglot.Context;
+import org.jspecify.annotations.Nullable;
 
 import java.io.IOException;
 import java.nio.file.Files;
@@ -57,7 +58,7 @@ import java.util.Arrays;
  */
 public class JSFuzzilliLauncher extends JSLauncher {
     // Holds the script to run for reproduction of a crash
-    String reproduceScript = null;
+    @Nullable String reproduceScript = null;
 
     public static void main(String[] args) {
         // Scan for '--reproduce=<script>' argument
@@ -80,7 +81,7 @@ public class JSFuzzilliLauncher extends JSLauncher {
         }).toArray(String[]::new));
     }
 
-    public JSFuzzilliLauncher(String reproduceScript) {
+    public JSFuzzilliLauncher(@Nullable String reproduceScript) {
         this.reproduceScript = reproduceScript;
     }
 

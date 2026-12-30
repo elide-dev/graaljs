@@ -49,11 +49,13 @@ import org.graalvm.polyglot.Context;
 import org.graalvm.polyglot.HostAccess;
 import org.graalvm.polyglot.Value;
 import org.graalvm.polyglot.proxy.ProxyIterable;
+import org.jspecify.annotations.Nullable;
 import org.junit.Assert;
 import org.junit.Test;
 
 import java.util.Arrays;
 import java.util.Iterator;
+import java.util.Objects;
 import java.util.function.Consumer;
 import java.util.function.Supplier;
 
@@ -64,7 +66,7 @@ public class SyncAsyncIteratorsInteropTest {
      * the object should expose two fields called <code>value</code> and <code>done</code>. They
      * will be used by Graal.js to advance Async iterations.
      */
-    public static class IterableProtocolObject<T> {
+    public static class IterableProtocolObject<T extends @Nullable Object> {
 
         public T value;
         public boolean done;
@@ -201,7 +203,7 @@ public class SyncAsyncIteratorsInteropTest {
 
             final IterableProtocolObject<String> iteratorStep = new IterableProtocolObject<>("", false);
 
-            Supplier<Boolean> hasNextFromJava = () -> iteratorStep.value.length() < 3;
+            Supplier<Boolean> hasNextFromJava = () -> Objects.requireNonNull(iteratorStep.value).length() < 3;
 
             Thenable nextFromJava = (resolve, reject) -> {
                 iteratorStep.value += "x";
@@ -254,7 +256,7 @@ public class SyncAsyncIteratorsInteropTest {
                     if (javaIterator.hasNext()) {
                         onResolve.execute(new IterableProtocolObject<>(javaIterator.next(), false));
                     } else {
-                        onResolve.execute(new IterableProtocolObject<>(null, true));
+                        onResolve.execute(new IterableProtocolObject<@Nullable String>(null, true));
                     }
                 };
             });

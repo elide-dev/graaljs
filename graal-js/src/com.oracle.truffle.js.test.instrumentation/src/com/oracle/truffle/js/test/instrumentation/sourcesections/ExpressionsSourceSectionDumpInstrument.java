@@ -42,9 +42,11 @@ package com.oracle.truffle.js.test.instrumentation.sourcesections;
 
 import java.io.File;
 import java.io.IOException;
+import java.util.Objects;
 
 import org.graalvm.polyglot.Context;
 import org.graalvm.polyglot.Source;
+import org.jspecify.annotations.Nullable;
 
 import com.oracle.truffle.api.frame.VirtualFrame;
 import com.oracle.truffle.api.instrumentation.EventContext;
@@ -63,11 +65,11 @@ public class ExpressionsSourceSectionDumpInstrument extends TruffleInstrument {
 
     public static final String ID = "ExpressionsSourceSectionDumpInstrument";
 
-    private Env environment;
+    private @Nullable Env environment;
 
     public static void main(String[] args) throws IOException {
         try (Context c = TestUtil.newContextBuilder().build()) {
-            c.getEngine().getInstruments().get(ID).lookup(ExpressionsSourceSectionDumpInstrument.class);
+            Objects.requireNonNull(c.getEngine().getInstruments().get(ID)).lookup(ExpressionsSourceSectionDumpInstrument.class);
             c.eval(Source.newBuilder("js", new File(args[0])).build());
         }
     }
@@ -97,7 +99,7 @@ public class ExpressionsSourceSectionDumpInstrument extends TruffleInstrument {
         };
     }
 
-    public Env getEnvironment() {
+    public @Nullable Env getEnvironment() {
         return this.environment;
     }
 }

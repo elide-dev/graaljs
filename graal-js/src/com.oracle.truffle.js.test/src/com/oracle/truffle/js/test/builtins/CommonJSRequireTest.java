@@ -46,6 +46,8 @@ import static com.oracle.truffle.js.runtime.JSContextOptions.COMMONJS_REQUIRE_CW
 import static com.oracle.truffle.js.runtime.JSContextOptions.COMMONJS_REQUIRE_NAME;
 import static com.oracle.truffle.js.runtime.JSContextOptions.ECMASCRIPT_VERSION_NAME;
 import static com.oracle.truffle.js.runtime.JSContextOptions.GLOBAL_PROPERTY_NAME;
+import static org.hamcrest.CoreMatchers.containsString;
+import static org.hamcrest.MatcherAssert.assertThat;
 import static org.junit.Assert.assertEquals;
 
 import java.io.ByteArrayOutputStream;
@@ -646,7 +648,7 @@ public class CommonJSRequireTest {
             cx.eval(ID, "require('./github-621').foo;");
             Assert.fail("Should throw");
         } catch (PolyglotException e) {
-            Assert.assertTrue(e.getMessage().contains("Expected eof but found }"));
+            assertThat(e.getMessage(), containsString("Expected eof but found }"));
         }
     }
 

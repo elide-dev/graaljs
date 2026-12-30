@@ -47,13 +47,15 @@ import java.io.InputStreamReader;
 import java.io.OutputStream;
 import java.io.PrintStream;
 
+import org.jspecify.annotations.Nullable;
+
 public class DefaultConsoleHandler implements ConsoleHandler {
 
     private final BufferedReader in;
     private final PrintStream out;
-    private final String prompt;
+    private final @Nullable String prompt;
 
-    public DefaultConsoleHandler(InputStream in, OutputStream out, String prompt) {
+    public DefaultConsoleHandler(InputStream in, OutputStream out, @Nullable String prompt) {
         this.in = new BufferedReader(new InputStreamReader(in));
         this.out = out instanceof PrintStream ? (PrintStream) out : new PrintStream(out);
         this.prompt = prompt;

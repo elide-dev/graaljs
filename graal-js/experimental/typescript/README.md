@@ -368,9 +368,9 @@ tests, layout generator tests and the Java integration suite against debug and o
 libraries. The optimized run repeats the frontend suite with type hints
 enabled. Use `TS_RELEASE=1 TS_CHECK_HINTS=1 ./run.sh` to repeat both settings
 without rebuilding the debug library. `./check.sh` also runs
-[Trufflecheck and NullAway](TRUFFLECHECK.md) as errors. The TypeScript frontend
-and five engine packages use JSpecify non-null defaults. The check runs locally
-after the mx build, independently of the default JS build and CI. For rapid
+[Trufflecheck and NullAway](TRUFFLECHECK.md) as errors. Every Java package uses JSpecify non-null defaults.
+The frontend check covers the parser, engine and TypeScript adapter. Run
+`./trufflecheck.py --build` to include Node.js, tests, benchmarks and tools. For rapid
 iteration, `./run.sh` runs just the Java suite against one build.
 
 | Contract | Evidence |

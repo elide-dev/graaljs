@@ -78,7 +78,9 @@ public final class JSWebAssembly {
 
     public static Object getExportedFunction(JSDynamicObject function) {
         assert isExportedFunction(function);
-        return JSObjectUtil.getHiddenProperty(function, JSWebAssembly.FUNCTION_ADDRESS);
+        Object address = JSObjectUtil.getHiddenProperty(function, JSWebAssembly.FUNCTION_ADDRESS);
+        assert address != null;
+        return address;
     }
 
     /** Wraps a JS value with JSTag so it can be caught inside Wasm as well as by JS callers. */

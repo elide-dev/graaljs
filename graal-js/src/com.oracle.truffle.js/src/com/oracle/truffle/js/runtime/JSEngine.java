@@ -85,7 +85,7 @@ public final class JSEngine {
         MODULE_LOADER_FACTORY = factory;
     }
 
-    public static void setCjsResolverHook(CommonJSResolverHook hook) {
+    public static void setCjsResolverHook(@Nullable CommonJSResolverHook hook) {
         CJS_RESOLVER_HOOK = hook;
     }
 

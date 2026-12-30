@@ -9,6 +9,7 @@ import org.graalvm.options.OptionDescriptors;
 import org.graalvm.options.OptionKey;
 import org.graalvm.options.OptionStability;
 import org.graalvm.options.OptionType;
+import org.graalvm.options.OptionValues;
 import org.jspecify.annotations.Nullable;
 
 import com.oracle.truffle.api.CallTarget;
@@ -23,6 +24,7 @@ import com.oracle.truffle.js.lang.JavaScriptLanguage;
 
 /** Optional adapter. Only explicit "ts" inputs cross the native seam. */
 @TruffleLanguage.Registration(id = "ts", name = "TypeScript", dependentLanguages = "js",
+                contextPolicy = TruffleLanguage.ContextPolicy.SHARED,
                 fileTypeDetectors = TypeScriptLanguage.FileTypeDetector.class,
                 characterMimeTypes = {"application/typescript", "text/typescript", "application/typescript+typed", "application/typescript+strip",
                                 "application/typescript+module", "application/typescript+tsx", "application/javascript+jsx"},
@@ -127,18 +129,22 @@ public final class TypeScriptLanguage extends TruffleLanguage<TypeScriptLanguage
     }
 
     @Override
-    protected boolean patchContext(State state, Env newEnv) {
-        // A pre-parsed call target can already embody JSX, import elision, or type hint choices.
-        // Without one the runtime can freely supply its own effective tsconfig and base directory.
-        if (state.workspace.parsedDuringPreinit()) {
-            var before = state.env.getOptions();
-            var after = newEnv.getOptions();
-            for (var descriptor : after.getDescriptors()) {
-                var key = descriptor.getKey();
-                if (!before.get(key).equals(after.get(key))) {
-                    return false;
-                }
+    protected boolean areOptionsCompatible(OptionValues firstOptions, OptionValues newOptions) {
+        // Cached call targets can embody JSX, import elision and type hint choices.
+        for (var descriptor : newOptions.getDescriptors()) {
+            var key = descriptor.getKey();
+            if (!firstOptions.get(key).equals(newOptions.get(key))) {
+                return false;
             }
+        }
+        return true;
+    }
+
+    @Override
+    protected boolean patchContext(State state, Env newEnv) {
+        // Without a pre-parsed target the runtime can supply its own tsconfig and base directory.
+        if (state.workspace.parsedDuringPreinit() && !areOptionsCompatible(state.env.getOptions(), newEnv.getOptions())) {
+            return false;
         }
         state.workspace.close();
         state.install(newEnv);

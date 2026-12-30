@@ -40,6 +40,8 @@
  */
 package com.oracle.truffle.js.runtime;
 
+import org.jspecify.annotations.Nullable;
+
 import com.oracle.truffle.js.runtime.objects.JSModuleLoader;
 
 /**
@@ -50,7 +52,7 @@ public interface JSModuleLoaderFactory {
      * Create an instance of the JavaScript module loader.
      *
      * @param realm JavaScript realm which intends to own this loader.
-     * @return Loader instance.
+     * @return the loader, or {@code null} to use the standard module loader
      */
-    JSModuleLoader createLoader(JSRealm realm);
+    @Nullable JSModuleLoader createLoader(JSRealm realm);
 }

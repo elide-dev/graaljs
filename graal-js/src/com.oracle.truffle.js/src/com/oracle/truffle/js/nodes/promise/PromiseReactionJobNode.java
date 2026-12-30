@@ -87,7 +87,6 @@ import com.oracle.truffle.js.runtime.objects.Undefined;
 @GenerateUncached
 public abstract class PromiseReactionJobNode extends JavaScriptBaseNode {
     static final HiddenKey REACTION_KEY = new HiddenKey("Reaction");
-    static final HiddenKey ARGUMENT_KEY = new HiddenKey("Argument");
 
     protected PromiseReactionJobNode() {
     }
@@ -108,13 +107,13 @@ public abstract class PromiseReactionJobNode extends JavaScriptBaseNode {
 
     @Specialization
     protected JSFunctionObject doExecute(PromiseReactionRecord reaction, Object argument,
-                    @Cached DynamicObject.PutNode setReaction,
-                    @Cached DynamicObject.PutNode setArgument) {
+                    @Cached DynamicObject.PutNode setReaction) {
         JSContext context = getJSContext();
         JSFunctionData functionData = context.getOrCreateBuiltinFunctionData(JSContext.BuiltinFunctionKey.PromiseReactionJob, (c) -> createPromiseReactionJobImpl(c));
-        JSFunctionObject function = JSFunction.create(getRealm(), functionData);
+        // Keep the reaction visible to host queue routing. Capture the arbitrary settlement
+        // value in the call-only function's lexical slot so it cannot specialize the job's shape.
+        JSFunctionObject function = JSFunction.createLexicalThis(getRealm(), functionData, JSFrameUtil.NULL_MATERIALIZED_FRAME, argument);
         setReaction.execute(function, REACTION_KEY, reaction);
-        setArgument.execute(function, ARGUMENT_KEY, argument);
         return function;
     }
 
@@ -202,7 +201,6 @@ public abstract class PromiseReactionJobNode extends JavaScriptBaseNode {
 
     public static final class PromiseReactionJobRootNode extends AbstractPromiseJobRootNode {
         @Child private PropertyGetNode getReaction;
-        @Child private PropertyGetNode getArgument;
         @Child private @Nullable JSFunctionCallNode callResolveNode;
         @Child private @Nullable JSFunctionCallNode callRejectNode;
         @Child private @Nullable JSFunctionCallNode callHandlerNode;
@@ -212,7 +210,6 @@ public abstract class PromiseReactionJobNode extends JavaScriptBaseNode {
         PromiseReactionJobRootNode(JSContext context) {
             super(context);
             this.getReaction = PropertyGetNode.createGetHidden(REACTION_KEY, context);
-            this.getArgument = PropertyGetNode.createGetHidden(ARGUMENT_KEY, context);
         }
 
         private PromiseReactionRecord reaction(Frame frame) {
@@ -220,9 +217,9 @@ public abstract class PromiseReactionJobNode extends JavaScriptBaseNode {
             return (PromiseReactionRecord) (JSArguments.getUserArgumentCount(args) == 2 ? JSArguments.getUserArgument(args, 0) : getReaction.getValue(JSFrameUtil.getFunctionObject(frame)));
         }
 
-        private Object argument(Frame frame) {
+        private static Object argument(Frame frame) {
             Object[] args = frame.getArguments();
-            return JSArguments.getUserArgumentCount(args) == 2 ? JSArguments.getUserArgument(args, 1) : getArgument.getValue(JSFrameUtil.getFunctionObject(frame));
+            return JSArguments.getUserArgumentCount(args) == 2 ? JSArguments.getUserArgument(args, 1) : JSFunction.getLexicalThis(JSFrameUtil.getFunctionObject(frame));
         }
 
         @Override

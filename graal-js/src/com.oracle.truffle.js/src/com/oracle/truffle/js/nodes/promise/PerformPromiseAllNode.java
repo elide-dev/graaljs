@@ -219,6 +219,7 @@ public abstract class PerformPromiseAllNode extends PerformPromiseCombinatorNode
             public AsyncStackTraceInfo getAsyncStackTraceInfo(JSFunctionObject handlerFunction) {
                 assert JSFunction.isJSFunction(handlerFunction) && ((RootCallTarget) JSFunction.getFunctionData(handlerFunction).getCallTarget()).getRootNode() == this;
                 ResolveElementArgs resolveArgs = (ResolveElementArgs) JSObjectUtil.getHiddenProperty(handlerFunction, PerformPromiseAllNode.RESOLVE_ELEMENT_ARGS_KEY);
+                assert resolveArgs != null;
                 int promiseIndex = resolveArgs.index;
                 JSRealm realm = JSFunction.getRealm(handlerFunction);
                 TruffleStackTraceElement asyncStackTraceElement = createPromiseAllStackTraceElement(promiseIndex, realm, realm.getPromiseAllFunctionObject());

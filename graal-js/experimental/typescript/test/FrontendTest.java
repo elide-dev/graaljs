@@ -5,6 +5,7 @@ import java.util.List;
 import java.util.Objects;
 
 import org.graalvm.polyglot.Context;
+import org.graalvm.polyglot.Engine;
 import org.graalvm.polyglot.PolyglotException;
 import org.graalvm.polyglot.Source;
 
@@ -222,6 +223,22 @@ public final class FrontendTest {
         System.out.println("PASS " + count + " arithmetic comparisons against GraalJS");
     }
 
+    private static void lazySharedEngine(boolean bci) {
+        // Leave the languages unspecified so JS claims the sharing layer before ts is known.
+        var source = oxc("((n: number) => n * 2)(globalThis.input)", "twice.ts");
+        try (var engine = Engine.newBuilder().useSystemProperties(false).allowExperimentalOptions(true)
+                        .option("js.bci", Boolean.toString(bci)).build();
+                        var first = Context.newBuilder().engine(engine).build()) {
+            first.eval("js", "globalThis.input = 42");
+            try (var second = Context.newBuilder().engine(engine).build()) {
+                second.eval("js", "globalThis.input = 21");
+                check(second.eval(source).asInt() == 42, "lazy TypeScript initialization");
+                check(first.eval(source).asInt() == 84, "shared code must use the current realm");
+            }
+            check(first.eval(oxc("globalThis.input as number", "after.ts")).asInt() == 42, "independent parser workspace");
+        }
+    }
+
     private static void options(boolean bci) {
         try (var context = Context.newBuilder("js", "ts").allowExperimentalOptions(true)
                         .option("js.bci", Boolean.toString(bci)).option("js.v8-compat", "true").build()) {
@@ -252,6 +269,7 @@ public final class FrontendTest {
         BoundaryTest.run();
         verifyFrontend();
         for (boolean bci : List.of(false, true)) {
+            lazySharedEngine(bci);
             verifyEngine(bci);
             FunctionTest.run(bci);
             FlowTest.run(bci);

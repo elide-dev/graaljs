@@ -84,12 +84,12 @@ public final class SyntheticModuleRecord extends AbstractModuleRecord {
     private CyclicModuleRecord.Status status = CyclicModuleRecord.Status.New;
     private @Nullable AbstractTruffleException evaluationError;
 
-    public SyntheticModuleRecord(JSContext context, Source source, Object hostDefined,
+    public SyntheticModuleRecord(JSContext context, Source source, @Nullable Object hostDefined,
                     List<TruffleString> exportedNames, Consumer<SyntheticModuleRecord> evaluationSteps) {
         this(context, source, hostDefined, SharedData.fromExportNames(exportedNames), evaluationSteps);
     }
 
-    public SyntheticModuleRecord(JSContext context, Source source, Object hostDefined,
+    public SyntheticModuleRecord(JSContext context, Source source, @Nullable Object hostDefined,
                     SharedData shared, Consumer<SyntheticModuleRecord> evaluationSteps) {
         super(context, source, hostDefined, shared.frameDescriptor);
         this.exportedNames = Objects.requireNonNull(shared.exportNames);

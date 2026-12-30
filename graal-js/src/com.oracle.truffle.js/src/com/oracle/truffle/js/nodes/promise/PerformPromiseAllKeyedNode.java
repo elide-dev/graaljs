@@ -278,6 +278,7 @@ public final class PerformPromiseAllKeyedNode extends JavaScriptBaseNode {
         @Override
         public AsyncStackTraceInfo getAsyncStackTraceInfo(JSFunctionObject handlerFunction) {
             ResolveElementArgs args = (ResolveElementArgs) JSObjectUtil.getHiddenProperty(handlerFunction, RESOLVE_ELEMENT_ARGS_KEY);
+            assert args != null;
             JSRealm realm = JSFunction.getRealm(handlerFunction);
             JSFunctionObject combinatorFunction = settled ? realm.getPromiseAllSettledKeyedFunctionObject() : realm.getPromiseAllKeyedFunctionObject();
             TruffleStackTraceElement stackTraceElement = PerformPromiseAllNode.createPromiseAllStackTraceElement(args.index, realm, combinatorFunction);

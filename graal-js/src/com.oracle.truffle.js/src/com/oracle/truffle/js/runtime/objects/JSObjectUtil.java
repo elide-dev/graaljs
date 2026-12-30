@@ -479,7 +479,7 @@ public final class JSObjectUtil {
         Properties.putUncached(obj, key, value);
     }
 
-    public static Object getHiddenProperty(JSDynamicObject obj, Object key) {
+    public static @Nullable Object getHiddenProperty(JSDynamicObject obj, Object key) {
         assert key instanceof HiddenKey;
         return Properties.getOrDefaultUncached(obj, key, null);
     }

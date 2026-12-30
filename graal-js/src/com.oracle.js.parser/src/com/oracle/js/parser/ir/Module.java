@@ -236,7 +236,7 @@ public final class Module {
     private final @Nullable List<ExportNode> exports;
 
     public Module(Collection<ModuleRequest> requestedModules, List<ImportEntry> importEntries, List<ExportEntry> localExportEntries, List<ExportEntry> indirectExportEntries,
-                    List<ExportEntry> starExportEntries, List<ImportNode> imports, List<ExportNode> exports) {
+                    List<ExportEntry> starExportEntries, @Nullable List<ImportNode> imports, @Nullable List<ExportNode> exports) {
         this.requestedModules = List.copyOf(requestedModules);
         this.importEntries = List.copyOf(importEntries);
         this.localExportEntries = List.copyOf(localExportEntries);

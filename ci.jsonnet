@@ -1,6 +1,5 @@
 local common = import 'common.jsonnet';
 local graalJs = import 'graal-js/ci.jsonnet';
-local graalNodeJs = import 'graal-nodejs/ci.jsonnet';
 
 {
   // Used to run fewer jobs
@@ -111,7 +110,7 @@ local graalNodeJs = import 'graal-nodejs/ci.jsonnet';
 
   websiteBuilds: [jsWebsiteBuild, jsWebsiteDeployStaging, jsWebsiteDeployProduction],
 
-  builds: graalJs.builds + graalNodeJs.builds + self.websiteBuilds,
+  builds: graalJs.builds + self.websiteBuilds,
 
   // Set this flag to false to switch off the use of artifacts (pipelined builds).
   useArtifacts:: useOverlay,
@@ -249,15 +248,8 @@ local graalNodeJs = import 'graal-nodejs/ci.jsonnet';
           # GRAAL{VM,JDK_?E}_*_JAVA??
           "graal/sdk/mxbuild/" + os + '-' + arch + "/GRAAL*JAVA??",
         ] else []) +
-        (if build.suite_prefix == "nodejs" then [
-           # {js,main}/graal-nodejs/out/{Release,Debug}/node
-          "*/graal-nodejs/out/*/node*",
-          "*/graal-nodejs/out/headers",
-        ] + if os == 'windows' then [] else [
-          "*/graal-nodejs/out/lib",
-        ] else []) +
         (if build.build_standalones then [
-          "*/*/mxbuild/" + os + '-' + arch + "/GRAAL*JS*_STANDALONE",
+          "*/graal-js/mxbuild/" + os + '-' + arch + "/GRAALJS_*_STANDALONE",
         ] else []),
       },
     ],

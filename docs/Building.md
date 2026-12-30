@@ -56,7 +56,7 @@ Treat these files as sensitive and keep them out of Git.
 * git (to download, update, and locate repositories)
 * Java JDK 21 or newer
 
-Building the Node.js support is optional, and requires additional tools, see futher below.
+The Elide fork deprecates GraalNode. The [GraalNode build instructions](#nodejs-on-graalvm-javascript) apply only to local builds from a full Git checkout. Elide source archives omit `graal-nodejs/`.
 
 ### Building
 

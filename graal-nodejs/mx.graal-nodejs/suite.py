@@ -178,10 +178,7 @@ suite = {
         "sdk:JLINE3",
       ],
       "description" : "Graal Node.js bridge",
-      "maven" : {
-        "artifactId" : "trufflenode",
-        "tag" : ["default", "public"],
-      },
+      "maven" : False,
       "useModulePath": True,
     },
 
@@ -192,10 +189,7 @@ suite = {
         "truffle:TRUFFLE_RUNTIME",
       ],
       "description" : "Graal Node JVM runtime. This POM dependency includes the Node.js bridge, GraalJS, and the optimizing Truffle runtime.",
-      "maven" : {
-        "artifactId" : "node",
-        "tag" : ["default", "public"],
-      },
+      "maven" : False,
       "license" : "UPL",
     },
 
@@ -323,25 +317,6 @@ suite = {
           },
         ],
       },
-    },
-
-    "GRAALNODEJS_NATIVE_STANDALONE_RELEASE_ARCHIVE": {
-        "class": "DeliverableStandaloneArchive",
-        "platformDependent": True,
-        "standalone_dist": "GRAALNODEJS_NATIVE_STANDALONE",
-        "community_archive_name": "graalnode24-community",
-        "enterprise_archive_name": "graalnode24",
-        "language_id": "nodejs",
-    },
-
-    "GRAALNODEJS_JVM_STANDALONE_RELEASE_ARCHIVE": {
-        "class": "DeliverableStandaloneArchive",
-        "platformDependent": True,
-        "deploy": False,
-        "standalone_dist": "GRAALNODEJS_JVM_STANDALONE",
-        "community_archive_name": "graalnode24-community-jvm",
-        "enterprise_archive_name": "graalnode24-jvm",
-        "language_id": "nodejs",
     },
 
     "TRUFFLENODE_TEST" : {

@@ -5,6 +5,7 @@ import java.util.HashSet;
 import java.util.LinkedHashMap;
 import java.util.LinkedHashSet;
 import java.util.List;
+import java.util.Objects;
 
 import org.jspecify.annotations.Nullable;
 
@@ -70,7 +71,7 @@ final class ModuleEntries {
             } else if (entry.getModuleRequest() != null) {
                 indirect.add(entry);
             } else {
-                String name = entry.getLocalName().toJavaStringUncached();
+                String name = Objects.requireNonNull(entry.getLocalName()).toJavaStringUncached();
                 if (!scope.hasSymbol(name)) {
                     throw new TypeScriptSyntaxError("Export is not defined " + name);
                 }
@@ -78,7 +79,7 @@ final class ModuleEntries {
                 if (imported == null) {
                     local.add(entry);
                 } else {
-                    indirect.add(ExportEntry.exportIndirect(entry.getExportName(), imported.getModuleRequest(), imported.getImportName()));
+                    indirect.add(ExportEntry.exportIndirect(entry.getExportName(), Objects.requireNonNull(imported.getModuleRequest()), imported.getImportName()));
                 }
             }
         }

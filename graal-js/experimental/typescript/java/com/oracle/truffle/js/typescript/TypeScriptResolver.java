@@ -1,6 +1,7 @@
 package com.oracle.truffle.js.typescript;
 
 import java.util.List;
+import java.util.Objects;
 
 import org.jspecify.annotations.Nullable;
 
@@ -90,7 +91,7 @@ interface TypeScriptResolver extends NpmCompatibleESModuleLoader.ModuleFormatRes
     static JSModuleRecord javaScriptModule(JSContext context, Source source, JSModuleLoader loader, @Nullable String url) {
         try {
             var tree = GraalJSParserHelper.parseModule(context, source, context.getParserOptions().withStrict(true));
-            var data = new ModuleData(tree.getModule(), context, source);
+            var data = new ModuleData(Objects.requireNonNull(tree.getModule()), context, source);
             JavaScriptTranslator.translateParsedModule(NodeFactory.getInstance(context), data, tree, null);
             return new TypeScriptModuleRecord(data, loader, url, List.of());
         } catch (ParserException error) {

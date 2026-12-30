@@ -33,6 +33,7 @@ final class OxcExpressions {
         if (value instanceof ClassNode clazz && clazz.isAnonymous()) {
             var constructor = clazz.getConstructor();
             var fn = (FunctionNode) constructor.getValue();
+            assert fn != null;
             return clazz.setConstructor(constructor.setValue(fn.setName(null, name)));
         }
         return value;

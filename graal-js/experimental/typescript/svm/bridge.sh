@@ -8,8 +8,9 @@ here=$(cd "$(dirname "$0")" && pwd)
 tmp=$(mktemp -d)
 trap 'rm -r -- "$tmp"' EXIT
 sdk="$JAVA_HOME/lib/svm"
+jspecify=${JSPECIFY_JAR:-$(cd "$here/../../.." && mx classpath JSPECIFY)}
 "$JAVA_HOME/bin/javac" -proc:none -Xlint:unchecked,rawtypes -Werror -d "$tmp" \
-    -cp "$cp:$sdk/svm-shared.jar:$sdk/svm-guest-staging.jar:$sdk/svm-guest.jar" \
+    -cp "$cp:$jspecify:$sdk/svm-shared.jar:$sdk/svm-guest-staging.jar:$sdk/svm-guest.jar" \
     "$here"/generated/com/oracle/truffle/js/typescript/{TsNatives,TsNativesDirectives,TsConfigNativeSnapshot}.java \
     "$here/SvmOxcMemory.java" "$here/guest/OxcImage.java"
 "$JAVA_HOME/bin/jar" --create --file "$out" -C "$tmp" com -C "$here/generated" META-INF

@@ -2,10 +2,11 @@ package com.oracle.truffle.js.typescript;
 
 import org.graalvm.word.Pointer;
 import org.graalvm.word.WordFactory;
+import org.jspecify.annotations.Nullable;
 
 /** Native Image reader. A borrow must end before the parse lease or source pin is released. */
 final class SvmOxcMemory extends OxcMemory implements AutoCloseable {
-    private Thread owner = Thread.currentThread();
+    private @Nullable Thread owner = Thread.currentThread();
 
     private SvmOxcMemory(long base, long bytes) {
         super(base, bytes);

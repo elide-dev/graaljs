@@ -1,6 +1,7 @@
 package com.oracle.truffle.js.typescript;
 
 import java.util.List;
+import java.util.Objects;
 
 import org.graalvm.polyglot.Context;
 import org.graalvm.polyglot.Source;
@@ -30,7 +31,7 @@ final class DeclarationTest {
             TypeScript.declarations("export interface Broken { field: }");
             throw new AssertionError("Invalid signature accepted");
         } catch (IllegalArgumentException expected) {
-            check(expected.getMessage().contains("byte"), expected);
+            check(Objects.requireNonNull(expected.getMessage()).contains("byte"), expected);
         }
         check(types.getFirst().span().text(code).startsWith("import type"), "facts expired");
         for (var mode : TypeScript.Mode.values()) {

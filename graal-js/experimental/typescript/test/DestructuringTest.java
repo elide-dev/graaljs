@@ -1,6 +1,7 @@
 package com.oracle.truffle.js.typescript;
 
 import java.util.List;
+import java.util.Objects;
 import java.util.Set;
 
 import org.graalvm.polyglot.Context;
@@ -102,7 +103,7 @@ final class DestructuringTest {
         check(elements.size() == 3 && elements.getFirst() == null, elements);
         var object = (ObjectNode) elements.get(1);
         var nested = (LiteralNode.ArrayLiteralNode) object.getElements().getFirst().getValue();
-        var init = (BinaryNode) nested.getElementExpressions().getFirst();
+        var init = (BinaryNode) Objects.requireNonNull(nested).getElementExpressions().getFirst();
         check(text.substring(init.getStart(), init.getFinish()).equals("左 /* = */ = 42"), init);
         var rest = elements.getLast();
         check(text.substring(rest.getStart(), rest.getFinish()).equals("...尾"), rest);
@@ -114,7 +115,7 @@ final class DestructuringTest {
             context.eval(source);
             throw new AssertionError("Expected " + kind + " for " + source.getCharacters());
         } catch (PolyglotException e) {
-            check(e.isGuestException() && !e.isSyntaxError() && e.getMessage().contains(kind), e);
+            check(e.isGuestException() && !e.isSyntaxError() && Objects.requireNonNull(e.getMessage()).contains(kind), e);
         }
     }
 

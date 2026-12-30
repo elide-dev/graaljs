@@ -70,7 +70,7 @@ record OxcProgram(FunctionNode root, List<TypeNode> types, boolean commonJS, boo
                     RegexCompilerInterface.validate(context, regex.getExpression(), regex.getOptions(), context.getParserOptions().ecmaScriptVersion());
                 }
             } catch (JSException error) {
-                throw new TypeScriptSyntaxError(error.getRawMessage());
+                throw new TypeScriptSyntaxError(Objects.requireNonNullElse(error.getRawMessage(), "Invalid regular expression"));
             }
         }
         if (root.isScript() && context.getParserOptions().strict()) {
@@ -101,7 +101,7 @@ record OxcProgram(FunctionNode root, List<TypeNode> types, boolean commonJS, boo
     JSModuleData translateModule(JSContext context, Source input) {
         checkOptions(context);
         Options settings = options;
-        var data = new TypeScriptResolver.ModuleData(root.getModule(), context, input);
+        var data = new TypeScriptResolver.ModuleData(Objects.requireNonNull(root.getModule()), context, input);
         return JavaScriptTranslator.translateParsedModule(NodeFactory.getInstance(context), data, root, () -> parse(input, MODULE, settings, null).root());
     }
 

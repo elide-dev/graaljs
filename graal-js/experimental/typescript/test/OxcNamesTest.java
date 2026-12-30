@@ -1,6 +1,7 @@
 package com.oracle.truffle.js.typescript;
 
 import java.util.List;
+import java.util.Objects;
 
 import org.graalvm.polyglot.Context;
 import org.graalvm.polyglot.PolyglotException;
@@ -64,9 +65,9 @@ final class OxcNamesTest {
             check(table.value(table.intern("Aa", 0, 2, hash)) == saved, "exact hit missed");
             for (String spelling : new String[]{"Aa", "BB", "Ππ", "Aa", "𐐀", "δ", "é", "é"}) {
                 int slot = table.intern(spelling, 0, spelling.length(), hash);
-                check(table.spelling(slot).equals(spelling) && table.value(slot).toJavaStringUncached().equals(spelling), spelling);
+                check(Objects.requireNonNull(table.spelling(slot)).equals(spelling) && Objects.requireNonNull(table.value(slot)).toJavaStringUncached().equals(spelling), spelling);
             }
-            check(saved.toJavaStringUncached().equals("Aa"), "eviction mutated an existing name");
+            check(Objects.requireNonNull(saved).toJavaStringUncached().equals("Aa"), "eviction mutated an existing name");
         }
         var table = new OxcNames();
         String longName = "x".repeat(65);

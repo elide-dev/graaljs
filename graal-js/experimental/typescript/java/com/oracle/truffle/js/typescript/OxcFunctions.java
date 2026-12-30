@@ -4,6 +4,7 @@ import static com.oracle.truffle.js.typescript.TypeScript.require;
 
 import java.util.ArrayList;
 import java.util.List;
+import java.util.Objects;
 
 import org.jspecify.annotations.Nullable;
 
@@ -57,6 +58,7 @@ final class OxcFunctions {
             var id = candidate.id();
             String name = id.getName();
             for (var scope = candidate.block().getParent(); scope != body; scope = scope.getParent()) {
+                assert scope != null;
                 var symbol = scope.getExistingSymbol(name);
                 if (symbol != null && symbol.isBlockScoped() && !symbol.isCatchParameter()) {
                     continue next;
@@ -64,13 +66,13 @@ final class OxcFunctions {
             }
             var existing = body.getExistingSymbol(name);
             if ((existing != null && (existing.isBlockScoped() || existing.isParam())) ||
-                            (!body.isFunctionTopScope() && body.getParent().hasSymbol(name))) {
+                            (!body.isFunctionTopScope() && Objects.requireNonNull(body.getParent()).hasSymbol(name))) {
                 continue;
             }
             if (existing == null) {
                 OxcScript.declare(body, id, Symbol.IS_VAR | (body.isGlobalScope() ? Symbol.IS_GLOBAL : 0));
             }
-            candidate.block().getExistingSymbol(name).setHoistedBlockFunctionDeclaration();
+            candidate.block().requireExistingSymbol(name).setHoistedBlockFunctionDeclaration();
         }
     }
 

@@ -130,7 +130,7 @@ final class OxcJsx {
         }
         boolean multiple = spread || children.size() > 1;
         if (!classic && !children.isEmpty()) {
-            var value = multiple ? LiteralNode.newInstance(Token.toDesc(TokenType.LBRACKET, start, 0), end, children, spread, false) : children.getFirst();
+            var value = multiple ? LiteralNode.newInstance(Token.toDesc(TokenType.LBRACKET, start, 0), end, new ArrayList<@Nullable Expression>(children), spread, false) : children.getFirst();
             properties.add(property("children", value, start, end));
         }
         var props = new ObjectNode(Token.toDesc(TokenType.LBRACE, start, 0), end, properties, false);

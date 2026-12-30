@@ -4,6 +4,7 @@ import java.io.IOException;
 import java.nio.file.Files;
 import java.nio.file.Path;
 import java.util.List;
+import java.util.Objects;
 import java.util.Set;
 
 import org.graalvm.polyglot.Context;
@@ -51,7 +52,7 @@ final class ModuleTest {
             context.eval(source);
             throw new AssertionError("Expected module failure in " + source.getCharacters());
         } catch (PolyglotException e) {
-            check(e.isGuestException() && !e.isInternalError() && e.getMessage().contains(detail), e);
+            check(e.isGuestException() && !e.isInternalError() && Objects.requireNonNull(e.getMessage()).contains(detail), e);
         }
     }
 

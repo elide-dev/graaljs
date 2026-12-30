@@ -7,6 +7,7 @@ import java.util.ArrayList;
 import java.util.LinkedHashMap;
 import java.util.List;
 import java.util.Map;
+import java.util.Objects;
 
 import org.graalvm.polyglot.Context;
 import org.graalvm.polyglot.PolyglotException;
@@ -30,6 +31,12 @@ final class ConfigTest {
         }
     }
 
+    // Exercise validation for callers without a static nullness checker.
+    @SuppressWarnings("NullAway")
+    private static void nullJsxSource() {
+        new CompilerOptions(false, null, Map.of(), List.of(""), null);
+    }
+
     private static void models() {
         var config = TypeScriptConfig.parse("""
                         \uFEFF{
@@ -42,10 +49,10 @@ final class ConfigTest {
                           },
                         }""");
         var opts = config.compilerOptions();
-        check(opts.verbatimModuleSyntax() && opts.baseUrl().equals("π"), opts);
-        check(opts.jsxImportSource().equals("@example/π"), opts);
+        check(opts.verbatimModuleSyntax() && "π".equals(opts.baseUrl()), opts);
+        check(Objects.requireNonNull(opts.jsxImportSource()).equals("@example/π"), opts);
         check(opts.moduleSuffixes().equals(List.of(".web", "")), opts);
-        check(opts.paths().get("z/*").getFirst().equals("🪶/*"), opts);
+        check(Objects.requireNonNull(opts.paths().get("z/*")).getFirst().equals("🪶/*"), opts);
         check(List.copyOf(opts.paths().keySet()).equals(List.of("z/*", "a")), opts);
         check(TypeScriptConfig.parse("{\"compilerOptions\":{\"moduleSuffixes\":[]}}").equals(TypeScriptConfig.DEFAULT), "empty suffix list");
         var ordered = new LinkedHashMap<String, List<String>>();
@@ -53,9 +60,9 @@ final class ConfigTest {
         ordered.put("a*x", List.of("second"));
         check(!new CompilerOptions(false, null, ordered, List.of()).equals(new CompilerOptions(false, null, ordered.reversed(), List.of())), "alias tie order");
         check(TypeScriptConfig.parse("{}").equals(TypeScriptConfig.DEFAULT), "empty options");
-        check(TypeScriptConfig.DEFAULT.compilerOptions().jsxImportSource().equals("react"), "default JSX source");
+        check(Objects.requireNonNull(TypeScriptConfig.DEFAULT.compilerOptions().jsxImportSource()).equals("react"), "default JSX source");
         check(!new CompilerOptions(false, null, Map.of(), List.of(), "preact").equals(TypeScriptConfig.DEFAULT.compilerOptions()), "JSX source equality");
-        check(TypeScriptConfig.parse(config.options("dir").get("ts.config")).equals(config), "config round trip");
+        check(TypeScriptConfig.parse(Objects.requireNonNull(config.options("dir").get("ts.config"))).equals(config), "config round trip");
 
         var paths = new LinkedHashMap<String, List<String>>();
         var targets = new ArrayList<>(List.of("./a/\"π\"/file", "./back\\slash"));
@@ -63,10 +70,10 @@ final class ConfigTest {
         var typed = new TypeScriptConfig(new CompilerOptions(true, "source", paths, List.of("")));
         paths.clear();
         targets.clear();
-        check(typed.compilerOptions().paths().get("@a").size() == 2, "mutable replacement list");
+        check(Objects.requireNonNull(typed.compilerOptions().paths().get("@a")).size() == 2, "mutable replacement list");
         reject(UnsupportedOperationException.class, () -> typed.compilerOptions().paths().clear());
-        reject(UnsupportedOperationException.class, () -> typed.compilerOptions().paths().get("@a").clear());
-        check(TypeScriptConfig.parse(typed.options(".").get("ts.config")).equals(typed), "escaped paths");
+        reject(UnsupportedOperationException.class, () -> Objects.requireNonNull(typed.compilerOptions().paths().get("@a")).clear());
+        check(TypeScriptConfig.parse(Objects.requireNonNull(typed.options(".").get("ts.config"))).equals(typed), "escaped paths");
         try (var context = Context.newBuilder("ts", "js").options(typed.options(".")).build()) {
             check(context.eval("ts", "const value: number = 42; value").asInt() == 42, "embedded options");
         }
@@ -87,7 +94,7 @@ final class ConfigTest {
             });
         }
         reject(IllegalArgumentException.class, () -> new CompilerOptions(false, "\uD800", Map.of(), List.of("")));
-        reject(NullPointerException.class, () -> new CompilerOptions(false, null, Map.of(), List.of(""), null));
+        reject(NullPointerException.class, ConfigTest::nullJsxSource);
         for (String source : List.of("", "a\0b", "\uD800")) {
             reject(IllegalArgumentException.class, () -> new CompilerOptions(false, null, Map.of(), List.of(""), source));
         }
@@ -106,7 +113,7 @@ final class ConfigTest {
             var data = arena.allocateFrom(java.lang.foreign.ValueLayout.JAVA_BYTE, frame);
             config = TypeScriptConfig.decode(OxcBindings.current().borrowConfig(data, frame.length, arena));
         }
-        check(config.compilerOptions().paths().get("alias/*").equals(List.of("./π/*", "./π/*")), config);
+        check(Objects.requireNonNull(config.compilerOptions().paths().get("alias/*")).equals(List.of("./π/*", "./π/*")), config);
         for (int length : new int[]{0, frame.length - 1, frame.length + 1}) {
             var invalid = MemorySegment.ofArray(Arrays.copyOf(frame, length));
             reject(TsConfigException.class, () -> TsConfigSnapshot.fromSegment(invalid));

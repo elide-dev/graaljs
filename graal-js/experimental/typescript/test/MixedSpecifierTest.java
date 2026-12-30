@@ -3,6 +3,7 @@ package com.oracle.truffle.js.typescript;
 import java.nio.charset.StandardCharsets;
 import java.util.Base64;
 import java.util.List;
+import java.util.Objects;
 import java.util.Set;
 
 import org.graalvm.polyglot.Context;
@@ -94,7 +95,7 @@ final class MixedSpecifierTest {
             ts.eval(source(mode, "missing.ts", "import {type Ghost, missing} from '" + dep + "'; export { missing };"));
             throw new AssertionError("Missing value binding was erased");
         } catch (PolyglotException e) {
-            check(e.isGuestException() && !e.isInternalError() && e.getMessage().contains("Could not resolve indirect export entry"), e);
+            check(e.isGuestException() && !e.isInternalError() && Objects.requireNonNull(e.getMessage()).contains("Could not resolve indirect export entry"), e);
         }
         try {
             ts.parse(source(mode, "bad.ts", "import { type A as, value } from 'bad';"));

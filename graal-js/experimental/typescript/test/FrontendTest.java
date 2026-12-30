@@ -2,6 +2,7 @@ package com.oracle.truffle.js.typescript;
 
 import java.io.IOException;
 import java.util.List;
+import java.util.Objects;
 
 import org.graalvm.polyglot.Context;
 import org.graalvm.polyglot.PolyglotException;
@@ -67,7 +68,7 @@ public final class FrontendTest {
             context.parse(input);
             throw new AssertionError(input);
         } catch (PolyglotException e) {
-            check(e.isSyntaxError() && !e.isInternalError() && e.getMessage().startsWith("SyntaxError: "), e);
+            check(e.isSyntaxError() && !e.isInternalError() && Objects.requireNonNull(e.getMessage()).startsWith("SyntaxError: "), e);
         }
     }
 
@@ -78,7 +79,7 @@ public final class FrontendTest {
             throw new AssertionError(source);
         } catch (PolyglotException error) {
             check(error.isSyntaxError() && !error.isInternalError(), error);
-            check(error.getMessage().startsWith("SyntaxError: broken.ts:" + line + ":" + (column - 1) + " "), error);
+            check(Objects.requireNonNull(error.getMessage()).startsWith("SyntaxError: broken.ts:" + line + ":" + (column - 1) + " "), error);
             if (text.startsWith("\t")) {
                 check(error.getMessage().endsWith(System.lineSeparator() + text + System.lineSeparator() + "\t      ^"), error);
             }
@@ -148,7 +149,7 @@ public final class FrontendTest {
             context.eval(oxc("before; const before: number = 1;", "tdz.ts"));
             throw new AssertionError("Expected a temporal dead zone error");
         } catch (PolyglotException e) {
-            check(e.isGuestException() && e.getMessage().contains("ReferenceError"), e);
+            check(e.isGuestException() && Objects.requireNonNull(e.getMessage()).contains("ReferenceError"), e);
         }
     }
 
@@ -228,7 +229,7 @@ public final class FrontendTest {
                 context.parse(oxc("const bad: = 1", "raw.ts"));
                 throw new AssertionError("Invalid TypeScript accepted");
             } catch (PolyglotException error) {
-                check(error.isSyntaxError() && error.getMessage().equals("SyntaxError: Unexpected token"), error);
+                check(error.isSyntaxError() && Objects.requireNonNull(error.getMessage()).equals("SyntaxError: Unexpected token"), error);
                 check(error.getSourceLocation().getStartColumn() == 12, error);
             }
         }

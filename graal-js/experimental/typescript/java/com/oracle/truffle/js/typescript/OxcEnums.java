@@ -156,7 +156,7 @@ final class OxcEnums {
         // A prior member can have been replaced with a getter between declarations.
         // Only read it if the new initializer list actually references it.
         if (previousCount > 0) {
-            statements.subList(0, previousCount).removeIf(stmt -> !scope.getExistingSymbol(((VarNode) stmt).getName().getName()).isUsed());
+            statements.subList(0, previousCount).removeIf(stmt -> !scope.requireExistingSymbol(((VarNode) stmt).getName().getName()).isUsed());
         }
         var inner = new Block(token, end, Block.IS_SYNTHETIC, scope, statements);
         var block = new Block(token, end, Block.IS_SYNTHETIC, outer, List.of(save, new BlockStatement(line, inner)));

@@ -1,6 +1,7 @@
 package com.oracle.truffle.js.typescript;
 
 import java.util.List;
+import java.util.Objects;
 
 import org.graalvm.polyglot.Context;
 import org.graalvm.polyglot.PolyglotException;
@@ -163,7 +164,7 @@ final class ExpressionCoverageTest {
                 ts.eval(oxc(code));
                 throw new AssertionError("Expected TypeError for " + code);
             } catch (PolyglotException e) {
-                check(e.isGuestException() && !e.isSyntaxError() && e.getMessage().contains("TypeError"), code + " " + e);
+                check(e.isGuestException() && !e.isSyntaxError() && Objects.requireNonNull(e.getMessage()).contains("TypeError"), code + " " + e);
             }
         }
     }

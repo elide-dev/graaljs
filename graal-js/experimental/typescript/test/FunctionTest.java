@@ -1,6 +1,7 @@
 package com.oracle.truffle.js.typescript;
 
 import java.util.List;
+import java.util.Objects;
 import java.util.concurrent.atomic.AtomicInteger;
 
 import org.graalvm.polyglot.Context;
@@ -187,7 +188,7 @@ final class FunctionTest {
             context.eval(source);
             throw new AssertionError("Expected " + kind + " for " + source.getCharacters());
         } catch (PolyglotException e) {
-            check(e.isGuestException() && !e.isSyntaxError() && e.getMessage().contains(kind), e);
+            check(e.isGuestException() && !e.isSyntaxError() && Objects.requireNonNull(e.getMessage()).contains(kind), e);
         }
     }
 
@@ -257,7 +258,7 @@ final class FunctionTest {
             ts.eval(typescript(text));
             throw new AssertionError("Calling a number should fail");
         } catch (PolyglotException e) {
-            check(e.isGuestException() && e.getMessage().contains("TypeError"), e);
+            check(e.isGuestException() && Objects.requireNonNull(e.getMessage()).contains("TypeError"), e);
             var section = e.getSourceLocation();
             check(section != null && section.getCharacters().toString().equals("π(42)"), section);
             check(section.getSource().getName().equals("functions.ts") && section.getStartLine() == 2, section);

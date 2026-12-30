@@ -188,7 +188,7 @@ final class OxcScript {
         int start = start(node);
         int end = end(node);
         int slot = intern(node, start, end);
-        return new IdentNode(Token.toDesc(TokenType.IDENT, start, end - start), end, names.spelling(slot), names.value(slot)).setIsPropertyName();
+        return new IdentNode(Token.toDesc(TokenType.IDENT, start, end - start), end, Objects.requireNonNull(names.spelling(slot)), Objects.requireNonNull(names.value(slot))).setIsPropertyName();
     }
 
     IdentNode identifier(long node) {
@@ -198,8 +198,8 @@ final class OxcScript {
 
     private IdentNode identifier(long node, int start, int end) {
         int slot = intern(node, start, end);
-        String name = names.spelling(slot);
-        return new IdentNode(Token.toDesc(TokenType.IDENT, start, end - start), end, name, names.value(slot));
+        String name = Objects.requireNonNull(names.spelling(slot));
+        return new IdentNode(Token.toDesc(TokenType.IDENT, start, end - start), end, name, Objects.requireNonNull(names.value(slot)));
     }
 
     static final class Statements {
@@ -234,7 +234,7 @@ final class OxcScript {
             }
             throw new TypeScriptSyntaxError("Duplicate declaration of " + id.getName(), id.getStart());
         }
-        if ((flags & Symbol.IS_VAR) != 0 && scope.isFunctionBodyScope() && !scope.isFunctionTopScope() && scope.getParent().hasSymbol(id.getName())) {
+        if ((flags & Symbol.IS_VAR) != 0 && scope.isFunctionBodyScope() && !scope.isFunctionTopScope() && Objects.requireNonNull(scope.getParent()).hasSymbol(id.getName())) {
             // The body starts with its own copy, leaving closures over the parameter intact.
             flags |= Symbol.IS_VAR_REDECLARED_HERE;
         }
@@ -247,7 +247,7 @@ final class OxcScript {
     void declareVar(Scope scope, IdentNode name) {
         Scope target = scope;
         while (!target.isFunctionBodyScope()) {
-            target = target.getParent();
+            target = Objects.requireNonNull(target.getParent());
         }
         var existing = target.getExistingSymbol(name.getName());
         if (existing == null || !existing.isVar()) {
@@ -280,10 +280,10 @@ final class OxcScript {
         if ((frame.flags & FunctionNode.IS_ARROW) == 0) {
             boolean eval = (frame.flags & (FunctionNode.HAS_EVAL | FunctionNode.HAS_ARROW_EVAL)) != 0;
             if (eval || (frame.flags & (FunctionNode.USES_THIS | FunctionNode.USES_SUPER | FunctionNode.HAS_DIRECT_SUPER)) != 0) {
-                scope.putSymbol(new Symbol(TokenType.THIS.getNameTS(), flags | Symbol.IS_THIS));
+                scope.putSymbol(new Symbol(TokenType.THIS.requireNameTS(), flags | Symbol.IS_THIS));
             }
             if ((frame.flags & FunctionNode.USES_SUPER) != 0 || (eval && (frame.flags & FunctionNode.IS_METHOD) != 0)) {
-                scope.putSymbol(new Symbol(TokenType.SUPER.getNameTS(), flags | Symbol.IS_SUPER));
+                scope.putSymbol(new Symbol(TokenType.SUPER.requireNameTS(), flags | Symbol.IS_SUPER));
             }
             if (eval || (frame.flags & FunctionNode.USES_NEW_TARGET) != 0) {
                 scope.putSymbol(new Symbol(Strings.constant("new.target"), flags | Symbol.IS_NEW_TARGET));
@@ -472,6 +472,7 @@ final class OxcScript {
                     body.items.add(new VarNode(line, token, finish, name.setIsDeclaredHere(), initial, flags));
                 }
             } else {
+                assert value != null; // Destructuring declarations require an initializer.
                 var assignment = new BinaryNode(Token.recast(token, TokenType.ASSIGN_INIT), binding, value);
                 body.items.add(new ExpressionStatement(line, assignment.getToken(), finish, assignment));
             }
@@ -481,7 +482,7 @@ final class OxcScript {
     IdentNode thisExpression(Scope scope, int start, int end) {
         frame.flags |= FunctionNode.USES_THIS;
         scope.addIdentifierReference("this");
-        return new IdentNode(Token.toDesc(TokenType.THIS, start, 4), end, TokenType.THIS.getNameTS()).setIsThis();
+        return new IdentNode(Token.toDesc(TokenType.THIS, start, 4), end, TokenType.THIS.requireNameTS()).setIsThis();
     }
 
     Expression expression(Scope scope, long expr, int depth) {
@@ -533,7 +534,7 @@ final class OxcScript {
             }
             case OxcLayout.Expression.Super -> {
                 scope.addIdentifierReference("this");
-                yield new IdentNode(Token.toDesc(TokenType.SUPER, start, 5), end, TokenType.SUPER.getNameTS()).setIsSuper();
+                yield new IdentNode(Token.toDesc(TokenType.SUPER, start, 5), end, TokenType.SUPER.requireNameTS()).setIsSuper();
             }
             case OxcLayout.Expression.SequenceExpression -> {
                 long vec = node + SequenceExpression.expressions;
@@ -594,7 +595,7 @@ final class OxcScript {
                 needsImportAttributes |= attributes || trailingImportComma(specifier.getFinish(), end);
                 var args = attributes ? List.of(specifier, expression(scope, options, depth + 1)) : List.of(specifier);
                 long token = Token.toDesc(TokenType.IMPORT, start, 6);
-                var callee = new IdentNode(token, start + 6, TokenType.IMPORT.getNameTS());
+                var callee = new IdentNode(token, start + 6, TokenType.IMPORT.requireNameTS());
                 yield CallNode.forImport(input.getLineNumber(start), token, start, end, callee, args, com.oracle.js.parser.ir.Module.ImportPhase.Evaluation);
             }
             case OxcLayout.Expression.NewExpression -> {

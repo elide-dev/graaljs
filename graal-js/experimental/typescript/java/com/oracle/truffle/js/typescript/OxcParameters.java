@@ -147,6 +147,7 @@ record OxcParameters(Scope bodyScope, int length, int count, List<IdentNode> nam
         // Defaults see the parameter scope, including later bindings in their TDZ,
         // while the inner body is free to introduce its own local variables.
         var scope = bodyScope.getParent();
+        assert scope != null;
         script.finishFunctionScope(scope);
         scope.close();
         initializers.add(new BlockStatement(body.getFirstStatementLineNumber(), body));

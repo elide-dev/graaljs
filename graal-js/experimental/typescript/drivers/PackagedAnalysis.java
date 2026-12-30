@@ -1,6 +1,8 @@
 import java.util.List;
 import java.util.Objects;
 
+import org.jspecify.annotations.Nullable;
+
 import com.oracle.truffle.js.typescript.TypeScript;
 import com.oracle.truffle.js.typescript.TypeScript.ModuleReference;
 import com.oracle.truffle.js.typescript.TypeScript.ReferenceKind;
@@ -78,7 +80,7 @@ public final class PackagedAnalysis {
         }
     }
 
-    private static void equal(Object expected, Object actual) {
+    private static void equal(Object expected, @Nullable Object actual) {
         if (!Objects.equals(expected, actual)) {
             throw new AssertionError("Expected " + expected + ", got " + actual);
         }

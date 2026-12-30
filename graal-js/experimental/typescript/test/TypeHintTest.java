@@ -4,6 +4,7 @@ import java.io.IOException;
 import java.nio.file.Files;
 import java.nio.file.Path;
 import java.util.List;
+import java.util.Objects;
 
 import org.graalvm.polyglot.Context;
 import org.graalvm.polyglot.Engine;
@@ -92,6 +93,7 @@ final class TypeHintTest {
             count += NodeUtil.findAllNodeInstances(root, TypeHintNode.class).size();
         }
         check(count == expected, name + " expected " + expected + " guards, found " + count);
+        assert root != null;
         return root;
     }
 
@@ -100,7 +102,7 @@ final class TypeHintTest {
         var program = OxcProgram.parse(input, false, false);
         var declaration = (VarNode) program.root().getBody().getStatements().getFirst();
         var fn = (FunctionNode) declaration.getInit();
-        var hints = fn.getParameters().stream().map(IdentNode::getTypeHint).toList();
+        var hints = Objects.requireNonNull(fn).getParameters().stream().map(IdentNode::getTypeHint).toList();
         check(hints.equals(enabled ? List.of(TypeHint.NUMBER, TypeHint.STRING, TypeHint.BOOLEAN, TypeHint.BIGINT)
                         : List.of(TypeHint.NONE, TypeHint.NONE, TypeHint.NONE, TypeHint.NONE)), hints);
         check(program.types().equals(OxcProgram.parse(input).types()), "guards changed detached facts");

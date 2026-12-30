@@ -960,9 +960,9 @@ public final class TsNativesFFM {
         public CriticalLibraryBinding(SymbolLookup lookup) {
             java.util.Objects.requireNonNull(lookup);
             this.compatible_address = lookup.find("graaljs_ts_compatible").orElse(null);
-            this.compatible$loader = matchesLoader(this.compatible_address, "graaljs_ts_compatible") && TsNativesFFM.compatible_Binding.ADDRESS == this.compatible_address.address();
+            this.compatible$loader = this.compatible_address != null && matchesLoader(this.compatible_address, "graaljs_ts_compatible") && TsNativesFFM.compatible_Binding.ADDRESS == this.compatible_address.address();
             this.park_address = lookup.find("graaljs_ts_park").orElse(null);
-            this.park$loader = matchesLoader(this.park_address, "graaljs_ts_park") && TsNativesFFM.park_Binding.ADDRESS == this.park_address.address();
+            this.park$loader = this.park_address != null && matchesLoader(this.park_address, "graaljs_ts_park") && TsNativesFFM.park_Binding.ADDRESS == this.park_address.address();
         }
         /** The resolved address of graaljs_ts_compatible, valid while the library arena is open.
          * @return the resolved symbol segment
@@ -1035,7 +1035,7 @@ public final class TsNativesFFM {
              * @return the non-null consumer owner
              * @throws Throwable if adoption fails
              */
-            T adopt(MemorySegment address, NativeDestructor destructor, Thread requiredThread) throws Throwable;
+            T adopt(MemorySegment address, NativeDestructor destructor, @org.jspecify.annotations.Nullable Thread requiredThread) throws Throwable;
         }
     /** Lifecycle factories for owned resource {@code ParseArena}. */
     public static final class ParseArena {
@@ -1118,7 +1118,7 @@ public final class TsNativesFFM {
          * @return the adopted owner, or fallback result
          * @throws Throwable if creation or adoption fails
          */
-        public static <T> T create(LibraryBinding binding, ResourceFactory<T> factory, MemorySegment arg0) throws Throwable {
+        public static <T> @org.jspecify.annotations.Nullable T create(LibraryBinding binding, ResourceFactory<T> factory, MemorySegment arg0) throws Throwable {
             java.util.Objects.requireNonNull(factory);
             MemorySegment address = binding.park(arg0);
             if (address.address() == 0) return null;

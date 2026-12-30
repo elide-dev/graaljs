@@ -3,6 +3,7 @@ import java.nio.file.Files;
 import java.nio.file.Path;
 import java.nio.file.StandardOpenOption;
 import java.util.Map;
+import java.util.Objects;
 
 import org.graalvm.polyglot.Context;
 import org.graalvm.polyglot.PolyglotAccess;
@@ -87,7 +88,7 @@ public final class PackagedFrontend {
             throw new AssertionError("Invalid TypeScript accepted: " + source);
         } catch (PolyglotException error) {
             var location = error.getSourceLocation();
-            if (!error.isGuestException() || !error.isSyntaxError() || !error.getMessage().startsWith("SyntaxError: ") ||
+            if (!error.isGuestException() || !error.isSyntaxError() || !Objects.requireNonNull(error.getMessage()).startsWith("SyntaxError: ") ||
                             location == null || !source.equals(location.getSource()) || location.getStartLine() != 2 || location.getStartColumn() != 12 ||
                             !location.getCharacters().toString().equals("=")) {
                 throw new AssertionError("Expected a SyntaxError at the assignment token, got " + location, error);

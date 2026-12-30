@@ -5,6 +5,7 @@ import java.nio.file.Files;
 import java.nio.file.Path;
 import java.util.Comparator;
 import java.util.List;
+import java.util.Objects;
 import java.util.concurrent.TimeUnit;
 
 import org.graalvm.polyglot.Context;
@@ -137,7 +138,7 @@ final class ResolutionTest {
             context.eval(source);
             throw new AssertionError("A missing .mjs must not resolve to .ts");
         } catch (PolyglotException error) {
-            if (!error.isGuestException() || error.isInternalError() || !error.getMessage().contains("onlyTs.mjs")) {
+            if (!error.isGuestException() || error.isInternalError() || !Objects.requireNonNull(error.getMessage()).contains("onlyTs.mjs")) {
                 throw new AssertionError(error);
             }
         }

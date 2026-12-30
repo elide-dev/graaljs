@@ -37,6 +37,8 @@ fn main() {
         .unwrap();
     assert!(status.success());
 
+    annotate_bindings(&out);
+
     // Consume the pinned fork's generated schema from Cargo's actual checkout.
     println!("cargo:rerun-if-changed=generate-layout.py");
     println!("cargo:rerun-if-changed=Cargo.lock");
@@ -77,4 +79,91 @@ fn main() {
             fs::copy(generated, checked_in).unwrap();
         }
     }
+}
+
+// Myna 0.31.0 emits unannotated optional columns, validation results and owners.
+// Keep the generated sources in the same null-marked package as their clients.
+// Check the patterns on every regeneration so generator changes require review.
+fn annotate_bindings(out: &Path) {
+    let annotate = |name: &str, edits: &[(&str, &str, usize)]| {
+        let file = out.join(name);
+        let mut source = fs::read_to_string(&file).unwrap();
+        for &(before, after, count) in edits {
+            assert_eq!(
+                source.matches(before).count(),
+                count,
+                "unexpected {name} signature: {before}"
+            );
+            source = source.replace(before, after);
+        }
+        fs::write(file, source).unwrap();
+    };
+    annotate(
+        "TsConfigSnapshot.java",
+        &[
+            (
+                "long[] enumVals",
+                "long @org.jspecify.annotations.Nullable [] enumVals",
+                1,
+            ),
+            (
+                "HeaderCheck accept",
+                "@org.jspecify.annotations.Nullable HeaderCheck accept",
+                2,
+            ),
+            (
+                "int[] check",
+                "int @org.jspecify.annotations.Nullable [] check",
+                3,
+            ),
+            (
+                "int[] validateCols",
+                "int @org.jspecify.annotations.Nullable [] validateCols",
+                1,
+            ),
+            (
+                "String options_baseUrl(",
+                "@org.jspecify.annotations.Nullable String options_baseUrl(",
+                1,
+            ),
+            (
+                "String baseUrl()",
+                "@org.jspecify.annotations.Nullable String baseUrl()",
+                1,
+            ),
+        ],
+    );
+    annotate(
+        "TsConfigNativeSnapshot.java",
+        &[(
+            "int[] checkPointer",
+            "int @org.jspecify.annotations.Nullable [] checkPointer",
+            1,
+        )],
+    );
+    annotate(
+        "TsNativesFFM.java",
+        &[
+            (
+                "= matchesLoader(this.compatible_address",
+                "= this.compatible_address != null && matchesLoader(this.compatible_address",
+                1,
+            ),
+            (
+                "= matchesLoader(this.park_address",
+                "= this.park_address != null && matchesLoader(this.park_address",
+                1,
+            ),
+            (
+                "NativeDestructor destructor, Thread requiredThread",
+                "NativeDestructor destructor, @org.jspecify.annotations.Nullable Thread requiredThread",
+                1,
+            ),
+            (
+                "<T> T create(LibraryBinding binding, ResourceFactory<T> factory, MemorySegment",
+                "<T> @org.jspecify.annotations.Nullable T create(LibraryBinding binding, ResourceFactory<T> factory, MemorySegment",
+                1,
+            ),
+        ],
+    );
 }

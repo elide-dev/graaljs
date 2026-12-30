@@ -35,7 +35,7 @@ public final class TsConfigNativeSnapshot extends TsConfigSnapshot {
    * @param byteLength the frame byte length
    * @return {@code null} when valid, or {@code int[] {kind, offset, row}} on error
    */
-  public static int[] checkPointer(Pointer pointer, long byteLength) {
+  public static int @org.jspecify.annotations.Nullable [] checkPointer(Pointer pointer, long byteLength) {
     if (byteLength < 0L || (byteLength > 0L && pointer.isNull()))
       throw new IllegalArgumentException("invalid native snapshot extent");
     return new TsConfigNativeSnapshot(pointer, byteLength).check(null);

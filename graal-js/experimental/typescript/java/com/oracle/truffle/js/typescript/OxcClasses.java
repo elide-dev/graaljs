@@ -311,7 +311,7 @@ final class OxcClasses {
         int flags = FunctionNode.IS_METHOD | FunctionNode.IS_STRICT | FunctionNode.IS_CLASS_CONSTRUCTOR;
         if (heritage != null) {
             flags |= FunctionNode.IS_DERIVED_CONSTRUCTOR | FunctionNode.HAS_DIRECT_SUPER;
-            var base = new IdentNode(id, finish, TokenType.SUPER.getNameTS()).setIsDirectSuper();
+            var base = new IdentNode(id, finish, TokenType.SUPER.requireNameTS()).setIsDirectSuper();
             var args = new IdentNode(id, finish, Strings.constant("args")).setIsRestParameter();
             var spread = new UnaryNode(Token.recast(token, TokenType.SPREAD_ARGUMENT), args);
             var call = CallNode.forCall(line, token, Token.descPosition(token), finish, base, List.of(spread), false, false, false, false, true, false);
@@ -428,6 +428,6 @@ final class OxcClasses {
     }
 
     private static IdentNode receiver(Expression expr) {
-        return new IdentNode(Token.recast(expr.getToken(), TokenType.THIS), expr.getFinish(), TokenType.THIS.getNameTS()).setIsThis();
+        return new IdentNode(Token.recast(expr.getToken(), TokenType.THIS), expr.getFinish(), TokenType.THIS.requireNameTS()).setIsThis();
     }
 }

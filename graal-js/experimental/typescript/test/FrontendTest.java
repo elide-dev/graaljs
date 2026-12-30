@@ -236,6 +236,7 @@ public final class FrontendTest {
                 check(first.eval(source).asInt() == 84, "shared code must use the current realm");
             }
             check(first.eval(oxc("globalThis.input as number", "after.ts")).asInt() == 42, "independent parser workspace");
+            check(first.eval("ts", "enum Scale { Twice = 2 } Scale.Twice * globalThis.input").asInt() == 84, "plain TypeScript snippet");
         }
     }
 

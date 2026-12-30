@@ -131,16 +131,18 @@ final class ConfigTest {
         var nativeOnly = Source.newBuilder("ts", "function f(){return <number>\n42;} f()", "assert.ts").mimeType("application/typescript").buildLiteral();
         var parsed = Source.newBuilder("ts", "import.source('./unsupported.wasm')", "explicit.ts").mimeType("application/typescript").buildLiteral();
         try (var defaults = Context.newBuilder("js", "ts").build();
+                        var strip = Context.newBuilder("js", "ts").option("ts.mode", "strip").build();
                         var typed = Context.newBuilder("js", "ts").option("ts.mode", "typed").build()) {
-            check(defaults.eval(spread).asInt() == 42, "plain ts must use stripping");
+            check(strip.eval(spread).asInt() == 42, "plain ts with strip mode");
             check(typed.eval(spread).asInt() == 42, "plain ts with typed mode");
             // Spread is now accepted by all modes. A runtime enum still distinguishes erasure.
             String declaration = "enum Answer { Value = 42 } Answer.Value";
             var plain = Source.newBuilder("ts", declaration, "enum.ts").buildLiteral();
-            for (var context : List.of(defaults, typed)) {
+            check(defaults.eval(plain).asInt() == 42, "plain TypeScript uses the AST reader");
+            for (var context : List.of(strip, typed)) {
                 try {
                     context.parse(plain);
-                    throw new AssertionError("Plain ts silently switched from erasure to the AST reader");
+                    throw new AssertionError("Explicit erasure silently switched to the AST reader");
                 } catch (PolyglotException error) {
                     check(error.isSyntaxError() && !error.isInternalError(), error);
                 }

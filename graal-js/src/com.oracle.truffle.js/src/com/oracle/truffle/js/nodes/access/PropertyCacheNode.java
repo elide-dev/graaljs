@@ -895,6 +895,33 @@ public abstract class PropertyCacheNode<T extends PropertyCacheNode.CacheNode<T>
 
     }
 
+    /** Bound specialization churn for both property lookups and existence checks. */
+    abstract static class ReadCache<T extends CacheNode<T>> extends PropertyCacheNode<T> {
+        // Only accessed by createSpecialization under the node lock.
+        @SuppressWarnings("TruffleMutableNodeField")
+        private int specializationCount;
+
+        ReadCache(Object key, JSContext context) {
+            super(key, context);
+        }
+
+        @Override
+        @TruffleBoundary
+        protected @Nullable T createSpecialization(Object thisObj, @Nullable T currentHead, int cachedCount, @Nullable Object value) {
+            // Pruning obsolete shapes can leave a perpetually short cache. Count installed cases
+            // even after eviction so shape churn eventually reaches the same generic fallback as
+            // ordinary polymorphism. Retrying a shape transition does not install a case.
+            if (specializationCount >= context.getPropertyCacheLimit()) {
+                return rewriteToGeneric(currentHead, specializationCount, "specialization limit reached");
+            }
+            T specialized = super.createSpecialization(thisObj, currentHead, cachedCount, value);
+            if (specialized != null) {
+                specializationCount++;
+            }
+            return specialized;
+        }
+    }
+
     protected final Object key;
     protected final JSContext context;
     @CompilationFinal private @Nullable Assumption invalidationAssumption;

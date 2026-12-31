@@ -73,14 +73,11 @@ import com.oracle.truffle.js.runtime.util.JSClassProfile;
 /**
  * @see PropertyGetNode
  */
-public class HasPropertyCacheNode extends PropertyCacheNode<HasPropertyCacheNode.HasCacheNode> {
+public class HasPropertyCacheNode extends PropertyCacheNode.ReadCache<HasPropertyCacheNode.HasCacheNode> {
     private final boolean hasOwnProperty;
     // Read and updated only while specializing in the interpreter.
     @SuppressWarnings("TruffleMutableNodeField")
     private boolean propertyAssumptionCheckEnabled = true;
-    // Only accessed by createSpecialization under the node lock.
-    @SuppressWarnings("TruffleMutableNodeField")
-    private int specializationCount;
     @Child protected @Nullable HasCacheNode cacheNode;
 
     @NeverDefault
@@ -139,22 +136,6 @@ public class HasPropertyCacheNode extends PropertyCacheNode<HasPropertyCacheNode
     private boolean hasPropertyAndSpecialize(Object thisObj) {
         HasCacheNode c = specialize(thisObj);
         return c.hasProperty(thisObj, this);
-    }
-
-    @Override
-    @TruffleBoundary
-    protected @Nullable HasCacheNode createSpecialization(Object thisObj, @Nullable HasCacheNode currentHead, int cachedCount, @Nullable Object value) {
-        // Pruning obsolete shapes can leave a perpetually short cache. Count installed cases
-        // even after eviction so shape churn eventually reaches the same generic fallback as
-        // ordinary polymorphism. Retrying a shape transition does not install a case.
-        if (specializationCount >= context.getPropertyCacheLimit()) {
-            return rewriteToGeneric(currentHead, specializationCount, "specialization limit reached");
-        }
-        HasCacheNode specialized = super.createSpecialization(thisObj, currentHead, cachedCount, value);
-        if (specialized != null) {
-            specializationCount++;
-        }
-        return specialized;
     }
 
     @Override

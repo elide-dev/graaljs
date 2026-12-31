@@ -88,6 +88,8 @@ import com.oracle.truffle.js.runtime.JSRuntime;
 import com.oracle.truffle.js.runtime.Strings;
 import com.oracle.truffle.js.runtime.Symbol;
 import com.oracle.truffle.js.runtime.builtins.BuiltinEnum;
+import com.oracle.truffle.js.runtime.builtins.JSArray;
+import com.oracle.truffle.js.runtime.builtins.JSArrayObject;
 import com.oracle.truffle.js.runtime.builtins.JSFunction;
 import com.oracle.truffle.js.runtime.builtins.JSFunctionData;
 import com.oracle.truffle.js.runtime.builtins.JSFunctionObject;
@@ -494,11 +496,13 @@ public final class FunctionPrototypeBuiltins extends JSBuiltinsContainer.SwitchE
 
         @Child private JSFunctionCallNode call;
         @Child private JSToObjectArrayNode toObjectArray;
+        private final @Nullable JSFunctionData fromCodePoint;
 
         public JSApplyNode(JSContext context, JSBuiltin builtin) {
             super(context, builtin);
             this.call = JSFunctionCallNode.createCall();
             this.toObjectArray = JSToObjectArrayNode.create(true);
+            this.fromCodePoint = context.getBuiltinFunctionData(StringFunctionBuiltins.BUILTINS.lookupFunctionByKey(StringFunctionBuiltins.StringFunction.fromCodePoint.getKey()));
         }
 
         @Specialization(guards = "isJSFunction(function)")
@@ -514,7 +518,29 @@ public final class FunctionPrototypeBuiltins extends JSBuiltinsContainer.SwitchE
 
         private Object apply(Object function, Object target, Object args) {
             int maxApplyArgumentLength = getContext().getLanguageOptions().maxApplyArgumentLength();
+            if (args instanceof JSArrayObject array && function instanceof JSFunctionObject fn && JSFunction.getFunctionData(fn) == fromCodePoint && JSArray.hasPackedIntElements(array)) {
+                long length = JSArray.arrayGetLength(array);
+                if (length > 1 && length <= maxApplyArgumentLength && length <= getContext().getStringLengthLimit() / 2 && JSArray.arrayGetArray(array) instanceof int[] elements) {
+                    TruffleString result = fromPackedCodePoints(elements, (int) length);
+                    if (result != null) {
+                        return result;
+                    }
+                }
+            }
             return call.executeCall(toObjectArray.executeApplyArguments(target, function, args, maxApplyArgumentLength));
+        }
+
+        // All indices are own integer data properties. No guest code can run between reading
+        // the backing array and constructing the string. Leave errors to the original builtin
+        // so its realm, stack and first invalid code point are preserved.
+        @TruffleBoundary
+        private static @Nullable TruffleString fromPackedCodePoints(int[] elements, int length) {
+            for (int i = 0; i < length; i++) {
+                if (!Character.isValidCodePoint(elements[i])) {
+                    return null;
+                }
+            }
+            return Strings.fromJavaString(new String(elements, 0, length));
         }
 
         @SuppressWarnings("unused")

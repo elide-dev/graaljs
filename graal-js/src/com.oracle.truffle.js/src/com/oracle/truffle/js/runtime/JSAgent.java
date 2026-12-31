@@ -218,7 +218,7 @@ public abstract class JSAgent {
         try {
             interopBoundaryEnter();
             boolean pendingCheckpoint = interopCallStackDepth == 1;
-            boolean checkWaiterRecords = !waitAsyncJobsQueue.isEmpty();
+            boolean checkWaiterRecords = hasWaitAsyncJobs();
             while (!promiseJobsQueue.isEmpty() || checkWaiterRecords) {
                 if (checkWaiterRecords) {
                     checkWaiterRecords = processWaitAsyncJobs();
@@ -229,7 +229,7 @@ public abstract class JSAgent {
                     checkpointStarted = true;
                     beforePromiseJobs();
                     // The callback may have drained jobs or registered a waiter through nested JS.
-                    checkWaiterRecords = !waitAsyncJobsQueue.isEmpty();
+                    checkWaiterRecords = hasWaitAsyncJobs();
                 }
                 if (!promiseJobsQueue.isEmpty()) {
                     Object[] nextJob = promiseJobsQueue.pollLast();
@@ -239,7 +239,7 @@ public abstract class JSAgent {
                         topLevelRejection = ex;
                     }
                     // A reaction may have registered or notified a waiter, even in the last job.
-                    checkWaiterRecords = asyncWaiterSeen && !waitAsyncJobsQueue.isEmpty();
+                    checkWaiterRecords = hasWaitAsyncJobs();
                 }
             }
         } catch (Throwable t) {
@@ -271,6 +271,12 @@ public abstract class JSAgent {
         if (weakRefTargets != null) {
             weakRefTargets.clear();
         }
+    }
+
+    // The flag is set before the first enqueue, even when another agent wakes a waiter.
+    // Avoid touching the concurrent deque on agents that have never had an async waiter.
+    private boolean hasWaitAsyncJobs() {
+        return asyncWaiterSeen && !waitAsyncJobsQueue.isEmpty();
     }
 
     private boolean processWaitAsyncJobs() {

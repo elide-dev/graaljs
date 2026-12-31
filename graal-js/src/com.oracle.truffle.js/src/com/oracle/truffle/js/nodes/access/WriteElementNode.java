@@ -176,6 +176,7 @@ public class WriteElementNode extends JSTargetableNode {
     final boolean writeOwn;
     final boolean superProperty;
     @CompilationFinal private byte indexState;
+    @CompilationFinal private boolean seenDenseIntWrite;
     private static final byte INDEX_INT = 1;
     private static final byte INDEX_OBJECT = 2;
 
@@ -457,10 +458,15 @@ public class WriteElementNode extends JSTargetableNode {
     }
 
     public final void executeWithTargetAndIndexAndValue(Object target, int index, Object value, Object receiver) {
-        // Let the first store populate the cache. Compiled code specializes that dispatch
-        // directly and does not need a second set of array guards.
-        if (CompilerDirectives.inInterpreter() && typeCacheNode != null && target == receiver && target instanceof JSArrayObject array &&
-                        value instanceof Integer intValue && JSArray.tryWriteInt(array, index, intValue, context, writeOwn)) {
+        // Warm the ordinary element cache first. Compile the shortcut only at sites where
+        // it succeeded, so the interpreter and compiled loop agree on the dispatch profile.
+        if ((CompilerDirectives.inInterpreter() || seenDenseIntWrite) && value instanceof Integer intValue &&
+                        target == receiver && target instanceof JSArrayObject array && typeCacheNode != null &&
+                        JSArray.tryWriteInt(array, index, intValue, context, writeOwn)) {
+            if (!seenDenseIntWrite) {
+                CompilerDirectives.transferToInterpreterAndInvalidate();
+                seenDenseIntWrite = true;
+            }
             return;
         }
         getTypeCacheNode().executeWithTargetAndIndexUnguarded(target, index, value, receiver, this);

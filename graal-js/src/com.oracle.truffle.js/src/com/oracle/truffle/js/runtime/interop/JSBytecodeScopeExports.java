@@ -841,7 +841,9 @@ public final class JSBytecodeScopeExports {
         @TruffleBoundary
         @Override
         Object read() {
-            return Properties.getOrDefault(DynamicObject.GetNode.getUncached(), scope, key, Undefined.instance);
+            Object result = Properties.getOrDefault(DynamicObject.GetNode.getUncached(), scope, key, Undefined.instance);
+            assert result != null;
+            return result;
         }
 
         @Override

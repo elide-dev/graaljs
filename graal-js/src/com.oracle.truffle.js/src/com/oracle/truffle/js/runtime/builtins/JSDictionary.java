@@ -376,7 +376,7 @@ public final class JSDictionary extends JSNonProxy {
     @SuppressWarnings("unchecked")
     static EconomicMap<Object, PropertyDescriptor> getHashMap(JSDynamicObject obj) {
         assert JSDictionary.isJSDictionaryObject(obj);
-        return (EconomicMap<Object, PropertyDescriptor>) JSDynamicObject.getOrNull(obj, HASHMAP_PROPERTY_NAME);
+        return (EconomicMap<Object, PropertyDescriptor>) JSDynamicObject.getRequired(obj, HASHMAP_PROPERTY_NAME);
     }
 
     public static void registerShapeProperty(JSDynamicObject obj, Object key) {
@@ -446,8 +446,7 @@ public final class JSDictionary extends JSNonProxy {
     }
 
     private static Shape makeEmptyShapeForNewType(JSContext context, Shape currentShape, JSClass jsclass, JSDynamicObject fromObject) {
-        Property prototypeProperty = JSShape.getPrototypeProperty(currentShape);
-        if (!prototypeProperty.getLocation().isConstant()) {
+        if (!JSShape.isPrototypeInShape(currentShape)) {
             return context.makeEmptyShapeWithPrototypeInObject(jsclass);
         } else {
             JSDynamicObject prototype = JSObjectUtil.getPrototype(fromObject);

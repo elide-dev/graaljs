@@ -57,30 +57,30 @@ public final class Properties {
         return !(key instanceof String) && !(value instanceof String);
     }
 
-    public static void putWithFlags(DynamicObject.PutNode putNode, DynamicObject obj, Object key, Object value, int flags) {
+    public static void putWithFlags(DynamicObject.PutNode putNode, DynamicObject obj, Object key, @Nullable Object value, int flags) {
         assert validKeyValue(key, value);
         putNode.executeWithFlags(obj, key, value, flags);
     }
 
-    public static void putWithFlagsUncached(DynamicObject obj, Object key, Object value, int flags) {
+    public static void putWithFlagsUncached(DynamicObject obj, Object key, @Nullable Object value, int flags) {
         putWithFlags(DynamicObject.PutNode.getUncached(), obj, key, value, flags);
     }
 
-    public static void putConstant(DynamicObject.PutConstantNode putConstantNode, DynamicObject obj, Object key, Object value, int flags) {
+    public static void putConstant(DynamicObject.PutConstantNode putConstantNode, DynamicObject obj, Object key, @Nullable Object value, int flags) {
         assert validKeyValue(key, value);
         putConstantNode.executeWithFlags(obj, key, value, flags);
     }
 
-    public static void putConstantUncached(DynamicObject obj, Object key, Object value, int flags) {
+    public static void putConstantUncached(DynamicObject obj, Object key, @Nullable Object value, int flags) {
         putConstant(DynamicObject.PutConstantNode.getUncached(), obj, key, value, flags);
     }
 
-    public static Object getOrDefault(DynamicObject.GetNode getNode, DynamicObject obj, Object key, @Nullable Object defaultValue) {
+    public static @Nullable Object getOrDefault(DynamicObject.GetNode getNode, DynamicObject obj, Object key, @Nullable Object defaultValue) {
         assert validKeyValue(key, defaultValue);
         return getNode.execute(obj, key, defaultValue);
     }
 
-    public static Object getOrDefaultUncached(DynamicObject obj, Object key, @Nullable Object defaultValue) {
+    public static @Nullable Object getOrDefaultUncached(DynamicObject obj, Object key, @Nullable Object defaultValue) {
         return getOrDefault(DynamicObject.GetNode.getUncached(), obj, key, defaultValue);
     }
 

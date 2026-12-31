@@ -131,7 +131,7 @@ public final class JSDate extends JSNonProxy implements JSConstructorFactory.Def
         JSObjectUtil.putFunctionsFromContainer(realm, datePrototype, DatePrototypeBuiltins.BUILTINS);
 
         if (ctx.isOptionAnnexB()) {
-            Object utcStringFunction = JSDynamicObject.getOrNull(datePrototype, Strings.TO_UTC_STRING);
+            Object utcStringFunction = JSDynamicObject.getRequired(datePrototype, Strings.TO_UTC_STRING);
             JSObjectUtil.putDataProperty(datePrototype, Strings.TO_GMT_STRING, utcStringFunction, JSAttributes.getDefaultNotEnumerable());
         }
         return datePrototype;

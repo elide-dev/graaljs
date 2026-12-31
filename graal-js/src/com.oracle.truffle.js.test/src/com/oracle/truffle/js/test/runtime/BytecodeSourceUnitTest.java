@@ -599,7 +599,7 @@ public class BytecodeSourceUnitTest extends JSTest {
             try {
                 ScriptNode script = helper.parse("var evalFunction; (function() { let value = 40; evalFunction = eval('(function() { return value + 2; })'); })();");
                 script.run(helper.getRealm());
-                JSFunctionObject functionObject = (JSFunctionObject) helper.getBinding(Strings.fromJavaString("evalFunction"));
+                JSFunctionObject functionObject = (JSFunctionObject) helper.requireBinding(Strings.fromJavaString("evalFunction"));
                 JSBytecodeRootNode functionRoot = (JSBytecodeRootNode) functionObject.getFunctionData().getRootNode();
 
                 assertEquals(2, Objects.requireNonNull(functionRoot).getRootNodes().count());

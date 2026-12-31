@@ -159,7 +159,7 @@ public abstract class CyclicModuleRecord extends AbstractModuleRecord {
     }
 
     @TruffleBoundary
-    public final AbstractModuleRecord getLoadedModule(ModuleRequest moduleRequest) {
+    public final @Nullable AbstractModuleRecord getLoadedModule(ModuleRequest moduleRequest) {
         return loadedModules.get(LoadedModuleRequest.of(moduleRequest));
     }
 

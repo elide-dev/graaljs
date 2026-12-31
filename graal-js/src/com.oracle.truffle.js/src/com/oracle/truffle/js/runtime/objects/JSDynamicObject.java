@@ -384,11 +384,18 @@ public abstract sealed class JSDynamicObject extends DynamicObject implements Tr
         return DynamicObject.GetPropertyArrayNode.getUncached().execute(obj);
     }
 
-    public static Object getOrNull(JSDynamicObject obj, Object key) {
+    /** Reads an own property known to be present with a non-null value. */
+    public static Object getRequired(JSDynamicObject obj, Object key) {
+        Object value = getOrNull(obj, key);
+        assert value != null : key;
+        return value;
+    }
+
+    public static @Nullable Object getOrNull(JSDynamicObject obj, Object key) {
         return Properties.getOrDefaultUncached(obj, key, null);
     }
 
-    public static Object getOrDefault(JSDynamicObject obj, Object key, @Nullable Object defaultValue) {
+    public static @Nullable Object getOrDefault(JSDynamicObject obj, Object key, @Nullable Object defaultValue) {
         return Properties.getOrDefaultUncached(obj, key, defaultValue);
     }
 

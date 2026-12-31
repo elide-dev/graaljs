@@ -142,7 +142,8 @@ public abstract class JSObjectFactory {
     }
 
     public static boolean verifyPrototype(Shape shape, JSDynamicObject prototype) {
-        return JSShape.getPrototypeProperty(shape).getLocation().isConstant() && JSShape.getPrototypeProperty(shape).getLocation().getConstantValue() == prototype;
+        Property property = JSShape.getPrototypeProperty(shape);
+        return property != null && property.getLocation().isConstant() && property.getLocation().getConstantValue() == prototype;
     }
 
     public abstract JSDynamicObject getPrototype(JSRealm realm);

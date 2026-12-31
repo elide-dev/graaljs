@@ -178,10 +178,11 @@ public final class JSShape {
     }
 
     public static boolean isPrototypeInShape(Shape shape) {
-        return getPrototypeProperty(shape).getLocation().isConstant();
+        Property prototype = getPrototypeProperty(shape);
+        return prototype != null && prototype.getLocation().isConstant();
     }
 
-    public static Property getPrototypeProperty(Shape shape) {
+    public static @Nullable Property getPrototypeProperty(Shape shape) {
         return shape.getProperty(JSObject.HIDDEN_PROTO);
     }
 

@@ -132,8 +132,12 @@ public class TestHelper implements AutoCloseable {
         return getRealm().getGlobalObject();
     }
 
-    public Object getBinding(TruffleString key) {
+    public @Nullable Object getBinding(TruffleString key) {
         return Properties.getOrDefaultUncached(getGlobalObject(), key, null);
+    }
+
+    public Object requireBinding(TruffleString key) {
+        return Objects.requireNonNull(getBinding(key), key::toString);
     }
 
     public void putBinding(TruffleString key, Object value) {

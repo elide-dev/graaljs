@@ -353,7 +353,7 @@ public class PromiseReactionTest {
                                     try { seen = await pending; } catch (error) { seen = 'caught ' + error; }
                                 })();
                                 """);
-                JSPromiseObject pending = (JSPromiseObject) helper.getBinding(Strings.constant("pending"));
+                JSPromiseObject pending = (JSPromiseObject) helper.requireBinding(Strings.constant("pending"));
                 Object snapshot = fulfill.get(pending);
                 assertEquals(true, snapshot instanceof AbstractAwaitNode.AwaitState);
                 assertSame(snapshot, reject.get(pending));
@@ -389,7 +389,7 @@ public class PromiseReactionTest {
                                 pending.then(v => log.push("b" + v), e => log.push("b" + e));
                                 observe("c");
                                 """);
-                JSPromiseObject pending = (JSPromiseObject) helper.getBinding(Strings.constant("pending"));
+                JSPromiseObject pending = (JSPromiseObject) helper.requireBinding(Strings.constant("pending"));
                 assertNull(pending.getSingleFulfillReaction());
                 assertEquals(3, Objects.requireNonNull(pending.getPromiseFulfillReactions()).size());
                 assertEquals(3, Objects.requireNonNull(pending.getPromiseRejectReactions()).size());
@@ -487,7 +487,7 @@ public class PromiseReactionTest {
                                 log.push(await identity(second));
                             })();
                             """);
-            JSPromiseObject first = (JSPromiseObject) helper.getBinding(Strings.constant("first"));
+            JSPromiseObject first = (JSPromiseObject) helper.requireBinding(Strings.constant("first"));
             assertEquals(1, AbstractAwaitNode.findAsyncStackFramesFromPromise(first).size());
             PromiseReactionRecord fulfillment = first.getSingleFulfillReaction();
             assertNotNull(fulfillment);
@@ -507,7 +507,7 @@ public class PromiseReactionTest {
             assertSame(target, JSObjectUtil.getHiddenProperty(fulfilled, AbstractAwaitNode.ASYNC_TARGET));
             assertSame(frame, JSObjectUtil.getHiddenProperty(fulfilled, AbstractAwaitNode.ASYNC_CONTEXT));
             assertSame(callNode, JSObjectUtil.getHiddenProperty(fulfilled, AbstractAwaitNode.ASYNC_CALL_NODE));
-            JSPromiseObject second = (JSPromiseObject) helper.getBinding(Strings.constant("second"));
+            JSPromiseObject second = (JSPromiseObject) helper.requireBinding(Strings.constant("second"));
             PromiseReactionRecord next = second.getSingleFulfillReaction();
             assertNotNull(next);
             assertNotSame(fulfilled, Objects.requireNonNull(next.getHandler()).callback());
@@ -520,8 +520,8 @@ public class PromiseReactionTest {
     public void testHandlerIdentityAndContext() {
         try (TestHelper helper = new TestHelper()) {
             helper.runVoid("var handler = x => x, p = new Promise(() => {}); p.then(handler);");
-            Object callback = helper.getBinding(Strings.constant("handler"));
-            JSPromiseObject promise = (JSPromiseObject) helper.getBinding(Strings.constant("p"));
+            Object callback = helper.requireBinding(Strings.constant("handler"));
+            JSPromiseObject promise = (JSPromiseObject) helper.requireBinding(Strings.constant("p"));
             PromiseReactionRecord reaction = promise.getSingleFulfillReaction();
             JobCallback job = Objects.requireNonNull(reaction).getHandler();
             assertSame(callback, Objects.requireNonNull(job).callback());
@@ -551,9 +551,9 @@ public class PromiseReactionTest {
                             }
                             (async () => { log.push(await Promise.resolve(p)); })();
                             """);
-            Object promise = helper.getBinding(Strings.constant("p"));
+            Object promise = helper.requireBinding(Strings.constant("p"));
             for (String name : List.of("yes", "no")) {
-                JSFunctionObject function = (JSFunctionObject) helper.getBinding(Strings.constant(name));
+                JSFunctionObject function = (JSFunctionObject) helper.requireBinding(Strings.constant(name));
                 RootCallTarget target = (RootCallTarget) JSFunction.getFunctionData(function).getCallTarget();
                 AsyncHandlerRootNode root = (AsyncHandlerRootNode) target.getRootNode();
                 assertSame(promise, root.getAsyncStackTraceInfo(function).promise);
@@ -679,11 +679,11 @@ public class PromiseReactionTest {
                             """);
             JSAgent agent = helper.getRealm().getAgent();
             for (String name : List.of("a", "b")) {
-                JSPromiseObject promise = (JSPromiseObject) helper.getBinding(Strings.fromJavaString(name));
+                JSPromiseObject promise = (JSPromiseObject) helper.requireBinding(Strings.fromJavaString(name));
                 var rejections = promise.getPromiseRejectReactions();
                 assertNotNull(rejections);
                 int previousSize = rejections.size();
-                var handler = agent.hostMakeJobCallback(helper.getBinding(Strings.constant("handler")));
+                var handler = agent.hostMakeJobCallback(helper.requireBinding(Strings.constant("handler")));
                 rejections.addUncached(PromiseReactionRecord.create(null, handler, false, agent.getAsyncContextMapping(), Undefined.instance));
                 helper.runVoid(name + ".catch(e => log.push('late' + e));");
                 assertSame(rejections, promise.getPromiseRejectReactions());
@@ -732,7 +732,7 @@ public class PromiseReactionTest {
             } finally {
                 agent.asyncContextSwap(previous);
             }
-            JSPromiseObject promise = (JSPromiseObject) helper.getBinding(Strings.constant("p"));
+            JSPromiseObject promise = (JSPromiseObject) helper.requireBinding(Strings.constant("p"));
             PromiseReactionRecord first = promise.getSingleFulfillReaction();
             var fulfillments = promise.getPromiseFulfillReactions();
             assertNotNull(fulfillments);
@@ -745,7 +745,7 @@ public class PromiseReactionTest {
             assertSame(Objects.requireNonNull(first).getCapability(), rejection.getCapability());
             assertSame(mapping, rejection.getAsyncContextMapping());
             assertSame(mapping, Objects.requireNonNull(rejection.getHandler()).asyncContextSnapshot());
-            assertSame(helper.getBinding(Strings.constant("handler")), rejection.getHandler().callback());
+            assertSame(helper.requireBinding(Strings.constant("handler")), rejection.getHandler().callback());
             helper.runVoid("reject(42);");
             assertEquals(42, helper.run("seen"));
         }
@@ -1407,7 +1407,7 @@ public class PromiseReactionTest {
             JSAgent agent = helper.getRealm().getAgent();
             helper.enterContext();
             try {
-                JSDynamicObject jobs = (JSDynamicObject) helper.getBinding(Strings.constant("jobs"));
+                JSDynamicObject jobs = (JSDynamicObject) helper.requireBinding(Strings.constant("jobs"));
                 for (int i = 0; i < 4097; i++) {
                     agent.enqueuePromiseJob((JSFunctionObject) JSObject.get(jobs, i));
                 }
@@ -1431,7 +1431,7 @@ public class PromiseReactionTest {
                             }
                             """);
             JSAgent agent = helper.getRealm().getAgent();
-            JSFunctionObject job = (JSFunctionObject) helper.getBinding(Strings.constant("job"));
+            JSFunctionObject job = (JSFunctionObject) helper.requireBinding(Strings.constant("job"));
             helper.enterContext();
             try {
                 assertFalse(PromiseReactionJobNode.isReactionJobTarget(JSFunction.getCallTarget(job)));

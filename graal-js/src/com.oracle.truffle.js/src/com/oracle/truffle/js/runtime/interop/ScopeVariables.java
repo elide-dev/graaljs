@@ -527,7 +527,9 @@ public final class ScopeVariables implements TruffleObject {
                         }
                         getNode = get;
                     }
-                    return Properties.getOrDefault(get, scope, key, Undefined.instance);
+                    Object result = Properties.getOrDefault(get, scope, key, Undefined.instance);
+                    assert result != null;
+                    return result;
                 }
             }
             return new EvalRead();

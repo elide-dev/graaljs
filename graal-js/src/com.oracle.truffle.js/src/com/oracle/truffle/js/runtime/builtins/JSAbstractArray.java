@@ -166,11 +166,15 @@ public abstract class JSAbstractArray extends JSNonProxy {
 
     public static Object arrayGetRegexResult(JSDynamicObject thisObj, DynamicObject.GetNode getLazyRegexResult) {
         assert JSArray.isJSArray(thisObj);
-        return Properties.getOrDefault(getLazyRegexResult, thisObj, LAZY_REGEX_RESULT_ID, null);
+        Object result = Properties.getOrDefault(getLazyRegexResult, thisObj, LAZY_REGEX_RESULT_ID, null);
+        assert result != null;
+        return result;
     }
 
     public static TruffleString arrayGetRegexResultOriginalInput(JSDynamicObject thisObj, DynamicObject.GetNode getLazyRegexResultOriginalInput) {
-        return (TruffleString) Properties.getOrDefault(getLazyRegexResultOriginalInput, thisObj, LAZY_REGEX_ORIGINAL_INPUT_ID, null);
+        TruffleString input = (TruffleString) Properties.getOrDefault(getLazyRegexResultOriginalInput, thisObj, LAZY_REGEX_ORIGINAL_INPUT_ID, null);
+        assert input != null;
+        return input;
     }
 
     public static final Comparator<Object> DEFAULT_JSARRAY_COMPARATOR = new DefaultJSArrayComparator();

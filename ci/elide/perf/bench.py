@@ -153,7 +153,8 @@ def overlay(directory, base, deps, sources):
     output = directory / "patch"
     processors = subprocess.check_output(["mx", "classpath", "TRUFFLE_DSL_PROCESSOR"],
                                          cwd=SUITE, text=True).strip()
-    cp = os.pathsep.join(map(str, [base, *deps]))
+    jspecify = subprocess.check_output(["mx", "classpath", "JSPECIFY"], cwd=SUITE, text=True).strip()
+    cp = os.pathsep.join(map(str, [base, *deps, jspecify]))
     subprocess.run([java_tool("javac"), "-J-XX:TieredStopAtLevel=1", "-proc:full",
                     "-processorpath", processors, "-cp", cp, "-d", output, *sources], check=True)
     return output

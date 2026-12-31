@@ -45,6 +45,8 @@ import static org.junit.Assert.assertEquals;
 import static org.junit.Assert.assertFalse;
 import static org.junit.Assert.assertTrue;
 
+import java.io.ByteArrayOutputStream;
+
 import org.graalvm.polyglot.Context;
 import org.graalvm.polyglot.Engine;
 import org.junit.Test;
@@ -93,6 +95,37 @@ public class DeoptCycleTest {
                 context.leave();
             }
         }
+    }
+
+    @Test
+    public void denseWritesDoNotRepeatedlyInvalidateCompiledLoops() {
+        ByteArrayOutputStream log = new ByteArrayOutputStream();
+        Context.Builder builder = JSTest.newContextBuilder().err(log);
+        if (Engine.supportsCompilation()) {
+            builder.option("engine.BackgroundCompilation", "false").option("engine.CompilationFailureAction", "Throw");
+            builder.option("engine.OSRCompilationThreshold", "16384").option("engine.TraceCompilationDetails", "true");
+        }
+        try (Context context = builder.build()) {
+            assertEquals(96 * 4095, context.eval(ID, """
+                            function denseWrites() {
+                                const a = [];
+                                let sum = 0;
+                                for (let round = 0; round < 96; round++) {
+                                    a.length = 0;
+                                    for (let i = 0; i < 4096; i++) {
+                                        a[i] = i;
+                                    }
+                                    sum += a[4095];
+                                }
+                                return sum;
+                            }
+                            denseWrites();
+                            """).asInt());
+        }
+        // Allow initial specialization, but catch a loop that deoptimizes on every append.
+        String trace = log.toString();
+        long invalidations = trace.lines().filter(line -> line.contains("opt inval.") && line.contains("<OSR>")).count();
+        assertTrue(trace, invalidations < 8);
     }
 
     @Test

@@ -186,6 +186,7 @@ public final class JavaScriptLanguage extends TruffleLanguage<JSRealm> {
     }
 
     private int realmCount;
+    private boolean preinitializedWithRealmHook;
 
     public JavaScriptLanguage() {
         this.promiseJobsQueueEmptyAssumption = Truffle.getRuntime().createAssumption("PromiseJobsQueueEmpty");
@@ -433,6 +434,9 @@ public final class JavaScriptLanguage extends TruffleLanguage<JSRealm> {
         realm.initialize();
         var hook = JSEngine.getRealmInitializedHook();
         if (hook != null) {
+            if (realm.getEnv().isPreInitialization()) {
+                preinitializedWithRealmHook = true;
+            }
             hook.accept(realm);
         }
     }
@@ -443,7 +447,7 @@ public final class JavaScriptLanguage extends TruffleLanguage<JSRealm> {
         validateSandbox(newEnv);
         assert realm.getContext().getLanguage() == this;
 
-        if (optionsAllowPreInitializedContext(realm.getEnv(), newEnv) && realm.patchContext(newEnv)) {
+        if (optionsAllowPreInitializedContext(realm.getEnv(), newEnv) && realm.patchContext(newEnv, preinitializedWithRealmHook)) {
             return true;
         } else {
             languageContext = null;
@@ -489,6 +493,8 @@ public final class JavaScriptLanguage extends TruffleLanguage<JSRealm> {
                     JSContextOptions.SHELL,
                     JSContextOptions.V8_COMPATIBILITY_MODE,
                     JSContextOptions.SOURCE_PHASE_IMPORTS,
+                    // JSRealm.patchContext can enable the Test262 globals and agent at run time.
+                    JSContextOptions.TEST262_MODE,
                     JSContextOptions.GLOBAL_PROPERTY,
                     JSContextOptions.GLOBAL_ARGUMENTS,
                     JSContextOptions.DIRECT_BYTE_BUFFER,

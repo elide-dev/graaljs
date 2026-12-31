@@ -150,6 +150,7 @@ import com.oracle.truffle.js.runtime.array.dyn.LazyRegexResultIndicesArray;
 import com.oracle.truffle.js.runtime.builtins.JSAbstractArray;
 import com.oracle.truffle.js.runtime.builtins.JSArray;
 import com.oracle.truffle.js.runtime.builtins.JSArrayBufferView;
+import com.oracle.truffle.js.runtime.builtins.JSArrayObject;
 import com.oracle.truffle.js.runtime.builtins.JSBigInt;
 import com.oracle.truffle.js.runtime.builtins.JSBoolean;
 import com.oracle.truffle.js.runtime.builtins.JSNumber;
@@ -175,6 +176,7 @@ public class WriteElementNode extends JSTargetableNode {
     final boolean writeOwn;
     final boolean superProperty;
     @CompilationFinal private byte indexState;
+    @CompilationFinal private boolean seenDenseIntAppend;
     private static final byte INDEX_INT = 1;
     private static final byte INDEX_OBJECT = 2;
 
@@ -456,6 +458,18 @@ public class WriteElementNode extends JSTargetableNode {
     }
 
     public final void executeWithTargetAndIndexAndValue(Object target, int index, Object value, Object receiver) {
+        // Warm the element cache first. Overwrite-only sites already specialize well. Enable
+        // the shortcut for both tiers once this site successfully extends a dense int prefix.
+        if ((CompilerDirectives.inInterpreter() || seenDenseIntAppend) && value instanceof Integer intValue &&
+                        target == receiver && target instanceof JSArrayObject array && typeCacheNode != null &&
+                        (seenDenseIntAppend || index == JSArray.arrayGetUsedLength(array)) &&
+                        JSArray.tryWriteInt(array, index, intValue, context, writeOwn)) {
+            if (!seenDenseIntAppend) {
+                CompilerDirectives.transferToInterpreterAndInvalidate();
+                seenDenseIntAppend = true;
+            }
+            return;
+        }
         getTypeCacheNode().executeWithTargetAndIndexUnguarded(target, index, value, receiver, this);
     }
 

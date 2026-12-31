@@ -243,6 +243,7 @@ import com.oracle.truffle.js.runtime.objects.Null;
 import com.oracle.truffle.js.runtime.objects.PropertyDescriptor;
 import com.oracle.truffle.js.runtime.objects.PropertyProxy;
 import com.oracle.truffle.js.runtime.objects.Undefined;
+import com.oracle.truffle.js.runtime.util.DebugJSAgent;
 import com.oracle.truffle.js.runtime.util.IntlUtil;
 import com.oracle.truffle.js.runtime.util.LRUCache;
 import com.oracle.truffle.js.runtime.util.PrintWriterWrapper;
@@ -2331,7 +2332,7 @@ public class JSRealm {
             putGlobalProperty(Strings.fromJavaString(JSContextOptions.MLE_PROPERTY_NAME), createMleObject());
         }
         if (getContextOptions().isTest262Mode()) {
-            putGlobalProperty(JSTest262.GLOBAL_PROPERTY_NAME, JSTest262.create(this));
+            addTest262Global();
         }
         if (getContextOptions().isTestV8Mode()) {
             putGlobalProperty(JSTestV8.CLASS_NAME, JSTestV8.create(this));
@@ -2581,6 +2582,10 @@ public class JSRealm {
             setupJavaInterop();
         }
         addCommonJSGlobals();
+    }
+
+    private void addTest262Global() {
+        putGlobalProperty(JSTest262.GLOBAL_PROPERTY_NAME, JSTest262.create(this));
     }
 
     private void addStackTraceAPI() {
@@ -3338,9 +3343,20 @@ public class JSRealm {
         return truffleLanguageEnv;
     }
 
-    public boolean patchContext(TruffleLanguage.Env newEnv) {
+    public boolean patchContext(TruffleLanguage.Env newEnv, boolean preinitializedWithRealmHook) {
         CompilerAsserts.neverPartOfCompilation();
         Objects.requireNonNull(newEnv, "New env cannot be null.");
+
+        boolean patchTest262 = getContextOptions().isTest262Mode() != newEnv.getOptions().get(JSContextOptions.TEST262_MODE);
+        if (patchTest262) {
+            // A realm hook can retain the default agent in prepared host jobs. Re-run the
+            // hook on a fresh realm if the agent would change, or if $262 is already present.
+            boolean canReplaceAgent = agent instanceof MainJSAgent && !preinitializedWithRealmHook;
+            if (getContextOptions().isTest262Mode() || JSObject.hasOwnProperty(getGlobalObject(), JSTest262.GLOBAL_PROPERTY_NAME) ||
+                            !(canReplaceAgent || agent instanceof DebugJSAgent)) {
+                return false;
+            }
+        }
 
         truffleLanguageEnv = newEnv;
         getContext().setAllocationReporter(newEnv);
@@ -3348,6 +3364,16 @@ public class JSRealm {
         getContextOptions().setOptionValues(policy, newEnv.getOptions());
         getContext().patchLanguageAndParserOptions(JSLanguageOptions.fromContextOptions(policy, contextOptions));
         getContext().updateStableOptions(contextOptions, StableContextOptionValue.UpdateKind.PATCH);
+
+        if (patchTest262) {
+            // The Test262 builtins require a DebugJSAgent. Keep an embedder's subclass and its
+            // preinitialized state. Use the normal factory for the default agent so the runtime
+            // blocking policy and promise rejection tracker are honored.
+            if (agent instanceof MainJSAgent) {
+                setAgent(context.createAgent());
+            }
+            addTest262Global();
+        }
 
         setOutputStreamsFromEnv(newEnv);
 

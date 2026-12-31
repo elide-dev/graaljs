@@ -987,7 +987,7 @@ public class JSContext {
         return newRealm;
     }
 
-    private JSAgent createAgent() {
+    JSAgent createAgent() {
         JSAgent agent;
         if (languageOptions.test262Mode() || languageOptions.testV8Mode()) {
             agent = new DebugJSAgent(languageOptions.agentCanBlock());

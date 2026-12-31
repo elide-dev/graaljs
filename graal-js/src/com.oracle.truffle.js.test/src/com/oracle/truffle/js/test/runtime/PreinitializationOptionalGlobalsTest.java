@@ -42,7 +42,6 @@ package com.oracle.truffle.js.test.runtime;
 
 import static org.junit.Assert.assertEquals;
 import static org.junit.Assert.assertFalse;
-import static org.junit.Assert.assertNotNull;
 import static org.junit.Assert.assertSame;
 import static org.junit.Assert.assertThrows;
 import static org.junit.Assert.assertTrue;
@@ -66,6 +65,7 @@ import com.oracle.truffle.js.runtime.JSEngine;
 import com.oracle.truffle.js.runtime.JSRealm;
 import com.oracle.truffle.js.runtime.Strings;
 import com.oracle.truffle.js.runtime.objects.JSObject;
+import com.oracle.truffle.js.runtime.util.DebugJSAgent;
 
 /**
  * With {@link JSContextOptions#PREINIT_OPTIONAL_GLOBALS}, context pre-initialization defines the
@@ -125,6 +125,87 @@ public class PreinitializationOptionalGlobalsTest {
         } finally {
             JSEngine.setRealmInitializedHook(previous);
         }
+    }
+
+    @Test
+    public void test262ModeUsesPreinitializedRealm() throws Exception {
+        Map<String, String> runtime = Map.of(JSContextOptions.TEST262_MODE_NAME, "true", JSContextOptions.SOURCE_PHASE_IMPORTS_NAME, "true");
+        String code = """
+                        const child = $262.createRealm();
+                        const buffer = new ArrayBuffer(8);
+                        $262.detachArrayBuffer(buffer);
+                        [$262.global === globalThis, $262.evalScript("40 + 2"), buffer.byteLength,
+                         typeof $262.AbstractModuleSource, $262.agent.getReport() === null,
+                         child.global !== globalThis, child.global.$262 === child, child.agent.getReport() === null].join()
+                        """;
+        for (boolean optionalGlobals : List.of(false, true)) {
+            assertEquals("true,42,0,function,true,true,true,true", preinitializeAndEval(Map.of(), runtime, code, optionalGlobals));
+        }
+        assertEquals("undefined", preinitializeAndEval(Map.of(), Map.of(), "typeof $262"));
+    }
+
+    @Test
+    public void disablingTest262RequiresFreshRealm() throws Exception {
+        assertEquals("undefined", preinitializeAndEval(Map.of(JSContextOptions.TEST262_MODE_NAME, "true"), Map.of(), "typeof $262", true, PatchExpectation.FRESH));
+    }
+
+    @Test
+    public void test262ModeDoesNotOverwriteEmbedderGlobal() throws Exception {
+        var previous = JSEngine.getRealmInitializedHook();
+        try {
+            JSEngine.setRealmInitializedHook(realm -> {
+                if (realm.getEnv().isPreInitialization()) {
+                    realm.setAgent(new DebugJSAgent(true));
+                    JSObject.set(realm.getGlobalObject(), Strings.constant("$262"), 42);
+                }
+            });
+            assertEquals("object", preinitializeAndEval(Map.of(), Map.of(JSContextOptions.TEST262_MODE_NAME, "true"), "typeof $262", true, PatchExpectation.FRESH));
+        } finally {
+            JSEngine.setRealmInitializedHook(previous);
+        }
+    }
+
+    @Test
+    public void test262ModeReinitializesHookUsingDefaultAgent() throws Exception {
+        var previous = JSEngine.getRealmInitializedHook();
+        try {
+            JSEngine.setRealmInitializedHook(realm -> {
+                boolean testAgent = realm.getAgent() instanceof DebugJSAgent;
+                JSObject.set(realm.getGlobalObject(), Strings.constant("hasTestAgent"), testAgent);
+            });
+            assertEquals("true", preinitializeAndEval(Map.of(), Map.of(JSContextOptions.TEST262_MODE_NAME, "true"), "String(hasTestAgent)", true, PatchExpectation.FRESH));
+        } finally {
+            JSEngine.setRealmInitializedHook(previous);
+        }
+    }
+
+    @Test
+    public void test262ModePreservesEmbedderAgent() throws Exception {
+        var previous = JSEngine.getRealmInitializedHook();
+        try {
+            JSEngine.setRealmInitializedHook(realm -> {
+                if (realm.getEnv().isPreInitialization()) {
+                    realm.setAgent(new DebugJSAgent(true) {
+                        @Override
+                        public Object getReport() {
+                            return 42;
+                        }
+                    });
+                }
+            });
+            assertEquals("42", preinitializeAndEval(Map.of(), Map.of(JSContextOptions.TEST262_MODE_NAME, "true"), "String($262.agent.getReport())"));
+        } finally {
+            JSEngine.setRealmInitializedHook(previous);
+        }
+    }
+
+    @Test
+    public void test262AgentStartsInPatchedContext() throws Exception {
+        String code = """
+                        $262.agent.start("$262.agent.report('ready'); $262.agent.leaving();");
+                        $262.agent.getReport()
+                        """;
+        assertEquals("ready", preinitializeAndEval(Map.of(), Map.of(JSContextOptions.TEST262_MODE_NAME, "true"), code, true, PatchExpectation.REUSE_WITH_THREADS));
     }
 
     @Test
@@ -328,6 +409,15 @@ public class PreinitializationOptionalGlobalsTest {
     }
 
     private static String preinitializeAndEval(Map<String, String> preinitOptions, Map<String, String> runtimeOptions, String code, boolean preinitOptionalGlobals) throws Exception {
+        return preinitializeAndEval(preinitOptions, runtimeOptions, code, preinitOptionalGlobals, PatchExpectation.REUSE);
+    }
+
+    private enum PatchExpectation {
+        REUSE, REUSE_WITH_THREADS, FRESH
+    }
+
+    private static String preinitializeAndEval(Map<String, String> preinitOptions, Map<String, String> runtimeOptions, String code, boolean preinitOptionalGlobals,
+                    PatchExpectation expectation) throws Exception {
         Class<?> holder = Class.forName("org.graalvm.polyglot.Engine$ImplHolder", true, PreinitializationOptionalGlobalsTest.class.getClassLoader());
         Method preInitializeEngine = holder.getDeclaredMethod("preInitializeEngine");
         Method resetPreInitializedEngine = holder.getDeclaredMethod("resetPreInitializedEngine");
@@ -346,11 +436,14 @@ public class PreinitializationOptionalGlobalsTest {
         } finally {
             properties.keySet().forEach(System::clearProperty);
         }
-        try (Context context = newContextBuilder(runtimeOptions).build()) {
+        boolean allowCreateThread = expectation == PatchExpectation.REUSE_WITH_THREADS;
+        try (Context context = newContextBuilder(runtimeOptions).allowCreateThread(allowCreateThread).build()) {
             String result = context.eval("js", code).asString();
             context.enter();
             try {
-                assertNotNull("the context must use the pre-initialized context", preinitIntlObject(JavaScriptLanguage.getJSRealm(context)));
+                JSRealm realm = JavaScriptLanguage.getJSRealm(context);
+                assertEquals("pre-initialized context reuse", expectation != PatchExpectation.FRESH, preinitIntlObject(realm) != null);
+                assertEquals("runtime thread creation permission", allowCreateThread, realm.getEnv().isCreateThreadAllowed());
             } finally {
                 context.leave();
             }

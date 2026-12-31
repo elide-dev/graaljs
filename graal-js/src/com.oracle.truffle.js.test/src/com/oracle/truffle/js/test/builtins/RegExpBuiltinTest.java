@@ -81,6 +81,20 @@ public class RegExpBuiltinTest {
     }
 
     @Test
+    public void overlongSequenceFailsOnFirstEvaluation() {
+        try (Context context = JSTest.newContextBuilder().build()) {
+            Assert.assertTrue(context.eval(JavaScriptLanguage.ID, """
+                            const make = eval('() => /' + 'a'.repeat(32768) + '/');
+                            for (let i = 0; i < 2; i++) {
+                                try { make(); throw Error("missing sequence length error"); }
+                                catch (e) { if (!(e instanceof SyntaxError)) throw e; }
+                            }
+                            true;
+                            """).asBoolean());
+        }
+    }
+
+    @Test
     public void testForeignExecOnSharedEngine() {
         try (Engine engine = JSTest.newEngineBuilder().build();
                         Context context = JSTest.newContextBuilder().engine(engine).option("js.load", "true").build()) {

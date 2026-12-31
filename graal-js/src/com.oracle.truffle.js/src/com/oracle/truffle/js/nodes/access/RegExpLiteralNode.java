@@ -94,7 +94,7 @@ public class RegExpLiteralNode extends JavaScriptNode {
                 createRegExpNode = insert(CreateRegExpNode.create(context));
                 // A one-shot literal may only be inspected through .source. On a second
                 // evaluation use the normal per-site matcher cache.
-                if (RegexCompilerInterface.isPlainLiteral(pattern, flags)) {
+                if (RegexCompilerInterface.isPlainLiteral(context, pattern, flags)) {
                     return createRegExpNode.createPlainLiteral(Strings.fromJavaString(pattern));
                 }
             }

@@ -105,8 +105,10 @@ public final class RegexCompilerInterface {
      * The only escapes accepted here are non-ASCII identity escapes, which cannot introduce
      * syntax without a Unicode flag. The source needs no escaping in either case.
      */
-    public static boolean isPlainLiteral(String pattern, String flags) {
-        if (!flags.isEmpty() || pattern.isEmpty()) {
+    public static boolean isPlainLiteral(JSContext context, String pattern, String flags) {
+        // Large sequences can hit TRegex parser limits even without syntax. Compile them
+        // immediately, and preserve eager validation and the regex debugging options.
+        if (!flags.isEmpty() || pattern.isEmpty() || pattern.length() > 256 || !context.getRegexOptions().isEmpty()) {
             return false;
         }
         for (int i = 0; i < pattern.length(); i++) {
@@ -126,7 +128,7 @@ public final class RegexCompilerInterface {
 
     @TruffleBoundary
     public static void validate(JSContext context, String pattern, String flags, int ecmaScriptVersion) {
-        if (isPlainLiteral(pattern, flags)) {
+        if (isPlainLiteral(context, pattern, flags)) {
             return;
         }
         Source regexSource = createRegexSource(pattern, flags, context.getRegexValidateOptions());

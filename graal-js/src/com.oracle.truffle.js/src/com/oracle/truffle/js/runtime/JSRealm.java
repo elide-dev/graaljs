@@ -3395,8 +3395,11 @@ public class JSRealm {
         // Patch the RegExp constructor's static result properties
         addStaticRegexResultProperties();
 
-        // Reset usage metadata for singleton Symbols.
-        getContext().resetSymbolUsageMarker();
+        // A shared call site may already have returned its cached Symbol to another realm.
+        // Adopting this realm must not make that Symbol available again.
+        if (!getContext().isMultiContext()) {
+            getContext().resetSymbolUsageMarker();
+        }
 
         return true;
     }

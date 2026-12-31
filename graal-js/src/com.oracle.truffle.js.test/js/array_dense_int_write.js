@@ -63,12 +63,14 @@ assertThrows(() => store(Object.freeze(makeArray()), 1, 9), TypeError);
 // The RHS can change the storage or the property attributes after evaluating the index.
 function assign(a, rhs) {
     'use strict';
-    return a[1] = rhs(a);
+    return a[a.length] = rhs(a);
 }
 const changed = makeArray();
 assign(changed, () => 5);
 assertThrows(() => assign(changed, a => { Object.freeze(a); return 6; }), TypeError);
-assertSame(5, changed[1]);
+assertSame(5, changed[5]);
+assertSame(6, changed.length);
+assertFalse(6 in changed);
 
 let called;
 const slow = makeArray();
@@ -80,6 +82,10 @@ const child = {__proto__: parent, put(i, v) { super[i] = v; }};
 child.put(1, 10);
 assertSame(10, child[1]);
 assertSame(1, parent[1]);
+child.put(5, 11);
+assertSame(11, child[5]);
+assertSame(5, parent.length);
+assertFalse(Object.hasOwn(parent, 5));
 
 // An inherited setter intercepts an append even if storage has spare capacity.
 const intercepted = makeArray();

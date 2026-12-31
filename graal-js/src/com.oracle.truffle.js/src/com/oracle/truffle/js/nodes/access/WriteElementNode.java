@@ -176,7 +176,7 @@ public class WriteElementNode extends JSTargetableNode {
     final boolean writeOwn;
     final boolean superProperty;
     @CompilationFinal private byte indexState;
-    @CompilationFinal private boolean seenDenseIntWrite;
+    @CompilationFinal private boolean seenDenseIntAppend;
     private static final byte INDEX_INT = 1;
     private static final byte INDEX_OBJECT = 2;
 
@@ -460,12 +460,12 @@ public class WriteElementNode extends JSTargetableNode {
     public final void executeWithTargetAndIndexAndValue(Object target, int index, Object value, Object receiver) {
         // Warm the ordinary element cache first. Compile the shortcut only at sites where
         // it succeeded, so the interpreter and compiled loop agree on the dispatch profile.
-        if ((CompilerDirectives.inInterpreter() || seenDenseIntWrite) && value instanceof Integer intValue &&
+        if ((CompilerDirectives.inInterpreter() || seenDenseIntAppend) && value instanceof Integer intValue &&
                         target == receiver && target instanceof JSArrayObject array && typeCacheNode != null &&
-                        JSArray.tryWriteInt(array, index, intValue, context, writeOwn)) {
-            if (!seenDenseIntWrite) {
+                        JSArray.tryAppendInt(array, index, intValue, context, writeOwn)) {
+            if (!seenDenseIntAppend) {
                 CompilerDirectives.transferToInterpreterAndInvalidate();
-                seenDenseIntWrite = true;
+                seenDenseIntAppend = true;
             }
             return;
         }

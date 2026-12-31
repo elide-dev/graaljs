@@ -29,6 +29,37 @@ assertFalse(10000 in dense);
 assertSame(-2147483648, dense[1]);
 assertSame(10002, dense.length);
 
+// A discarded assignment can stop producing integers. The index and value must
+// each run once, even when the value itself invalidates the dense write.
+function appendDiscarded(array, index, value) {
+    'use strict';
+    array[index()] = value();
+}
+const discarded = [];
+let indices = 0;
+let values = 0;
+const nextIndex = () => indices++;
+for (let i = 0; i < 100; i++) {
+    appendDiscarded(discarded, nextIndex, () => ++values);
+}
+appendDiscarded(discarded, nextIndex, () => (++values, 'changed'));
+assertSame(101, indices);
+assertSame(101, values);
+assertSame('changed', discarded[100]);
+appendDiscarded(discarded, () => 'named', () => 7);
+assertSame(7, discarded.named);
+
+function appendAndFreeze(array, freeze) {
+    'use strict';
+    array[array.length] = freeze ? (Object.freeze(array), 8) : 7;
+}
+const frozen = [];
+for (let i = 0; i < 10; i++) {
+    appendAndFreeze(frozen, false);
+}
+assertThrows(() => appendAndFreeze(frozen, true), TypeError);
+assertSame(10, frozen.length);
+
 const sized = new Array(20);
 for (let i = 0; i < 10; i++) {
     store(sized, i, 42);

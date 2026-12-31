@@ -48,9 +48,42 @@ import org.junit.Assert;
 import org.junit.Test;
 
 import com.oracle.truffle.js.lang.JavaScriptLanguage;
+import com.oracle.truffle.js.runtime.builtins.JSRegExpObject;
 import com.oracle.truffle.js.test.JSTest;
+import com.oracle.truffle.js.test.TestHelper;
 
 public class RegExpBuiltinTest {
+
+    @Test
+    public void flagReadsPreserveLazyLiteral() {
+        try (TestHelper helper = new TestHelper()) {
+            JSRegExpObject literal = (JSRegExpObject) helper.runNoPolyglot("""
+                            const re = /plain/;
+                            if (re.flags !== '' || String(re) !== '/plain/') throw Error('flags');
+                            re;
+                            """);
+            Assert.assertNotNull(literal.getUncompiledPattern());
+            Assert.assertTrue(helper.runBoolean("re.test('plain') && re.flags === ''"));
+            Assert.assertNull(literal.getUncompiledPattern());
+        }
+    }
+
+    @Test
+    public void flagReadsObserveOverridesAndRecompilation() {
+        try (Context context = JSTest.newContextBuilder().build()) {
+            Assert.assertTrue(context.eval(JavaScriptLanguage.ID, """
+                            const re = /before/;
+                            const getGlobal = Object.getOwnPropertyDescriptor(RegExp.prototype, 'global').get;
+                            let calls = 0;
+                            Object.defineProperty(re, 'global', {get() {
+                                calls++;
+                                re.compile('after', 'im');
+                                return 1;
+                            }});
+                            !getGlobal.call(re) && re.flags === 'gim' && calls === 1 && !getGlobal.call(re) && re.test('AFTER');
+                            """).asBoolean());
+        }
+    }
 
     @Test
     public void flaglessLiteralSourceBeforeAndAfterExecution() {

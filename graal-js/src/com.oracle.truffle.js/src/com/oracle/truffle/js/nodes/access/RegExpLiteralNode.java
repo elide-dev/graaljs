@@ -92,7 +92,7 @@ public class RegExpLiteralNode extends JavaScriptNode {
             JSRealm realm = getRealm();
             if (createRegExpNode == null) {
                 createRegExpNode = insert(CreateRegExpNode.create(context));
-                // A one-shot literal may only be inspected through .source. On a second
+                // A one-shot literal may only be inspected through .source or .flags. On a second
                 // evaluation use the normal per-site matcher cache.
                 if (RegexCompilerInterface.isPlainLiteral(context, pattern, flags)) {
                     return createRegExpNode.createPlainLiteral(Strings.fromJavaString(pattern));

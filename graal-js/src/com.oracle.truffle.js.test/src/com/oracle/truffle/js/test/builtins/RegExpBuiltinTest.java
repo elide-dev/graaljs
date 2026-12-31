@@ -64,8 +64,8 @@ public class RegExpBuiltinTest {
                             if (first.source !== 'plain' || first.flags !== '') throw Error("compiled");
                             const next = make();
                             if (next === first || next.lastIndex !== 0 || next.test("miss")) throw Error("reuse");
-                            const identity = /\\é/;
-                            if (identity.source !== '\\\\é' || !identity.test('é') || identity.source !== '\\\\é') throw Error("escape");
+                            const identity = /\\\u00e9/;
+                            if (identity.source !== '\\\\\u00e9' || !identity.test('\u00e9') || identity.source !== '\\\\\u00e9') throw Error("escape");
                             const copy = new RegExp(/copy/);
                             if (!copy.test('copy') || copy.source !== 'copy') throw Error("copy");
                             const changed = /before/;

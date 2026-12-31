@@ -90,7 +90,8 @@ public class StringPrototypeTest {
                                 catch (e) { if (!(e instanceof RangeError)) throw e; }
                             }
                             const events = [];
-                            const sparse = [0x41, , { valueOf() { events.push("number"); return 67; } }];
+                            const sparse = [0x41, 0, { valueOf() { events.push("number"); return 67; } }];
+                            delete sparse[1];
                             Object.setPrototypeOf(sparse, {get 1() { events.push("get"); return 66; }});
                             if (convert(sparse) !== "ABC" || events.join() !== "get,number") throw Error("order");
                             String.fromCodePoint = function fromCodePoint() { return arguments.length; };

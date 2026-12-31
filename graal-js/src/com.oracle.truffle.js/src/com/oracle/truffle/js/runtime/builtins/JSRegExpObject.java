@@ -74,6 +74,11 @@ public final class JSRegExpObject extends JSNonProxyObject implements JSCopyable
         return compiledRegex instanceof TruffleString pattern ? pattern : null;
     }
 
+    /** Returns null only for a flagless literal awaiting compilation. */
+    public @Nullable Object getCompiledRegexIfAvailable() {
+        return compiledRegex instanceof TruffleString ? null : compiledRegex;
+    }
+
     public Object getCompiledRegex() {
         if (compiledRegex instanceof TruffleString pattern) {
             compiledRegex = compileLiteral(pattern);

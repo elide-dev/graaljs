@@ -1931,7 +1931,11 @@ public final class RegExpPrototypeBuiltins extends JSBuiltinsContainer.SwitchEnu
         @Specialization
         Object doRegExp(JSRegExpObject obj,
                         @Cached TRegexUtil.TRegexCompiledRegexSingleFlagAccessorNode readFlag) {
-            return readFlag.execute(this, JSRegExp.getCompiledRegex(obj), flagName);
+            Object compiledRegex = obj.getCompiledRegexIfAvailable();
+            if (compiledRegex == null) {
+                return false;
+            }
+            return readFlag.execute(this, compiledRegex, flagName);
         }
 
         @Specialization(guards = "isRegExpPrototype(obj)")

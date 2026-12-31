@@ -457,8 +457,10 @@ public class WriteElementNode extends JSTargetableNode {
     }
 
     public final void executeWithTargetAndIndexAndValue(Object target, int index, Object value, Object receiver) {
-        if (target == receiver && target instanceof JSArrayObject array && value instanceof Integer intValue &&
-                        JSArray.tryWriteInt(array, index, intValue, context, writeOwn)) {
+        // Let the first store populate the cache. Compiled code specializes that dispatch
+        // directly and does not need a second set of array guards.
+        if (CompilerDirectives.inInterpreter() && typeCacheNode != null && target == receiver && target instanceof JSArrayObject array &&
+                        value instanceof Integer intValue && JSArray.tryWriteInt(array, index, intValue, context, writeOwn)) {
             return;
         }
         getTypeCacheNode().executeWithTargetAndIndexUnguarded(target, index, value, receiver, this);

@@ -56,3 +56,16 @@ On Linux x86-64, [native-toolchain](../bin/native-toolchain) looks for `ELIDE_TO
 Before adoption, check both cold and warm behavior, repeat noisy results, run relevant correctness tests and CI, and compare neighboring workloads. If the hot path belongs in Graal or Elide runtime, file a reproducer with the comparison ID, builds, measurement scope and before/after evidence.
 
 Run the offline reporting tests with `python3 -B -m unittest discover -s ci/elide/perf`.
+
+## Fixed work on a busy host
+
+Use the same workload, round count and batch size for both engines. Start with the interpreter and then add synchronous JIT. For the production scheduling comparison use a separate run with `--jit --background`.
+
+```sh
+python3 "$P/bench.py" compare "$B/base" points regexp-source --native --candidate "$B/change" --no-jit --rounds 7 --batch 4 --json "$B/interpreter.json"
+python3 "$P/bench.py" compare "$B/base" points regexp-source --native --candidate "$B/change" --jit --no-background --rounds 7 --batch 4 --json "$B/sync.json"
+```
+
+The paired columns report the median of `1 - candidate / baseline` for retired user instructions and its median absolute deviation (MAD) in percentage points. A single pair has no spread estimate. The other columns compare the medians of each build separately. The JSON records fractional savings, round numbers and the compilation mode. The probe rejects inconsistent checksums and counters without 100% reported coverage.
+
+Instructions and allocation counts are less sensitive to other workloads than elapsed time. They still include work such as GC or compilation that falls inside the measurement window. Synchronous compilation makes that work more repeatable. Check the spread, the individual pairs and an unchanged control before attributing small differences to the patch. Recheck timing on a quiet machine.

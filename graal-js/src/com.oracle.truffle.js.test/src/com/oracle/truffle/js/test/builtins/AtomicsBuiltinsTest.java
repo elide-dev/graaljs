@@ -135,7 +135,7 @@ public class AtomicsBuiltinsTest {
         for (double timeout : new double[]{60_000, Double.POSITIVE_INFINITY}) {
             try (TestHelper helper = new TestHelper(JSTest.newContextBuilder().option(JSContextOptions.ECMASCRIPT_VERSION_NAME, JSContextOptions.ECMASCRIPT_VERSION_STAGING))) {
                 helper.runVoid("var sab = new SharedArrayBuffer(4);");
-                JSDynamicObject buffer = (JSDynamicObject) helper.getBinding(Strings.constant("sab"));
+                JSDynamicObject buffer = (JSDynamicObject) helper.requireBinding(Strings.constant("sab"));
                 JSAgentWaiterListEntry list = JSSharedArrayBuffer.getWaiterList(buffer).getListForIndex(0);
                 Value bindings = helper.getPolyglotContext().getBindings(JavaScriptLanguage.ID);
                 bindings.putMember("timeout", timeout);

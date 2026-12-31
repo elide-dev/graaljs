@@ -54,6 +54,7 @@ import org.junit.Test;
 import com.oracle.truffle.api.nodes.NodeUtil;
 import com.oracle.truffle.js.lang.JavaScriptLanguage;
 import com.oracle.truffle.js.nodes.access.HasPropertyCacheNode;
+import com.oracle.truffle.js.nodes.access.PropertyGetNode;
 import com.oracle.truffle.js.runtime.JSContextOptions;
 import com.oracle.truffle.js.runtime.Strings;
 import com.oracle.truffle.js.runtime.builtins.JSOrdinary;
@@ -72,11 +73,13 @@ public class DeoptCycleTest {
     }
 
     @Test
-    public void obsoleteShapesCountTowardsHasPropertyLimit() {
+    public void obsoleteShapesCountTowardsReadCacheLimits() {
         try (Context context = JSTest.newContextBuilder().build()) {
             var realm = JavaScriptLanguage.getJSRealm(context);
             var jsContext = realm.getContext();
             var has = HasPropertyCacheNode.create(Strings.VALUE, jsContext);
+            var own = HasPropertyCacheNode.create(Strings.VALUE, jsContext, true);
+            var read = PropertyGetNode.create(Strings.VALUE, jsContext);
             context.enter();
             try {
                 // Invalidate each entry before the next miss, so the live chain never grows.
@@ -85,12 +88,19 @@ public class DeoptCycleTest {
                     JSObject.set(descriptor, Strings.fromJavaString("key" + i), 0);
                     JSObject.set(descriptor, Strings.VALUE, 1);
                     assertTrue(has.hasProperty(descriptor));
+                    assertTrue(own.hasProperty(descriptor));
+                    assertEquals(1, read.getValue(descriptor));
                     var shape = descriptor.getShape();
                     JSObject.set(descriptor, Strings.VALUE, Strings.EMPTY_STRING);
                     assertFalse(shape.isValid());
                 }
                 assertEquals(1, NodeUtil.findAllNodeInstances(has, HasPropertyCacheNode.GenericHasPropertyCacheNode.class).size());
-                assertFalse(has.hasProperty(JSOrdinary.create(jsContext, realm)));
+                assertEquals(1, NodeUtil.findAllNodeInstances(own, HasPropertyCacheNode.GenericHasPropertyCacheNode.class).size());
+                assertEquals(1, NodeUtil.findAllNodeInstances(read, PropertyGetNode.GenericPropertyGetNode.class).size());
+                JSObject empty = JSOrdinary.create(jsContext, realm);
+                assertFalse(has.hasProperty(empty));
+                assertFalse(own.hasProperty(empty));
+                assertEquals(42, read.getValueOrDefault(empty, 42));
             } finally {
                 context.leave();
             }
@@ -144,6 +154,33 @@ public class DeoptCycleTest {
                             }
                             correct && !formatProperty(Object.getOwnPropertyDescriptor({get x() {}}, 'x'))
                                 && formatProperty(Object.create({value: 0}));
+                            """).asBoolean());
+        }
+    }
+
+    @Test
+    public void compiledDescriptorKinds() {
+        try (Engine engine = newEngine("formatProperty");
+                        Context context = JSTest.newContextBuilder().engine(engine).build()) {
+            assertTrue(context.eval(ID, """
+                            function formatProperty(desc, expected, own, inherited) {
+                                return ('value' in desc) === (own || inherited) &&
+                                    Object.prototype.hasOwnProperty.call(desc, 'value') === own &&
+                                    desc.value === expected;
+                            }
+                            const values = [1, 'x', undefined, null, 2.5, {}, Symbol(), 1n];
+                            const accessor = Object.getOwnPropertyDescriptor({get x() { throw Error(); }}, 'x');
+                            const inherited = Object.create({value: 7});
+                            let correct = true;
+                            for (let i = 0; i < 64; i++) {
+                                const v = values[i % values.length];
+                                const data = Object.getOwnPropertyDescriptor({x: v}, 'x');
+                                correct &&= formatProperty(data, v, true, false);
+                                correct &&= formatProperty(accessor, undefined, false, false);
+                                correct &&= formatProperty({value: v, enumerable: true}, v, true, false);
+                                correct &&= formatProperty(inherited, 7, false, true);
+                            }
+                            correct;
                             """).asBoolean());
         }
     }

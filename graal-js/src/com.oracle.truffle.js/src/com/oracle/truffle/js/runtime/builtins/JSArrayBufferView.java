@@ -396,10 +396,10 @@ public final class JSArrayBufferView extends JSNonProxy {
 
         // The initial value of the @@iterator property is the same function object as the initial
         // value of the %TypedArray%.prototype.values property.
-        Object valuesFunction = JSDynamicObject.getOrNull(prototype, Strings.VALUES);
+        Object valuesFunction = JSDynamicObject.getRequired(prototype, Strings.VALUES);
         JSObjectUtil.putDataProperty(prototype, Symbol.SYMBOL_ITERATOR, valuesFunction, JSAttributes.getDefaultNotEnumerable());
         // %TypedArray%.prototype.toString is the same function object as Array.prototype.toString
-        Object toStringFunction = JSDynamicObject.getOrNull(realm.getArrayPrototype(), Strings.TO_STRING);
+        Object toStringFunction = JSDynamicObject.getRequired(realm.getArrayPrototype(), Strings.TO_STRING);
         JSObjectUtil.putDataProperty(prototype, Strings.TO_STRING, toStringFunction, JSAttributes.getDefaultNotEnumerable());
         return prototype;
     }

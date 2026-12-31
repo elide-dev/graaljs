@@ -68,6 +68,9 @@ def parse_metrics(counters, stdout, peak_kib, cold):
                 raise ValueError(f"Duplicate counter: {parts[2]}")
             if not parts[0].isdigit():
                 raise ValueError(f"perf counter unavailable: {line}")
+            # perf scales multiplexed counters. Reject partial coverage even when it reports a count.
+            if parts[2] == "instructions:u" and (len(parts) < 5 or float(parts[4]) != 100):
+                raise ValueError(f"Missing or partial perf counter coverage: {line}")
             metrics[parts[2]] = int(parts[0])
     if not metrics.get("instructions:u"):
         raise ValueError("No retired user instructions. Check Linux perf event access.")
@@ -103,6 +106,21 @@ def measure(command, script, opts, directory):
     return parse_metrics(counters.read_text(), p.stdout, peak.read_text(), opts.cold)
 
 
+def paired_instructions(rows):
+    """Relative instruction savings per adjacent pair, independent of execution order."""
+    if not rows or len(rows) % 2:
+        raise ValueError("Expected complete measurement pairs")
+    savings = []
+    for index in range(0, len(rows), 2):
+        counts = {s["engine"]: s["instructions"] for s in rows[index:index + 2]}
+        if counts.keys() != {"base", "candidate"}:
+            raise ValueError("Expected a baseline and a candidate per pair")
+        savings.append(1 - counts["candidate"] / counts["base"])
+    median = statistics.median(savings)
+    mad = statistics.median(abs(x - median) for x in savings) if len(savings) > 1 else None
+    return dict(median=median, mad=mad)
+
+
 def summary(name, rows):
     if len({sample["checksum"] for sample in rows}) != 1:
         raise ValueError(f"{name}: inconsistent result across trials or engines")
@@ -111,6 +129,8 @@ def summary(name, rows):
         return [statistics.median(r[metric] / scale for r in rows if r["engine"] == engine)
                 for engine in ("base", "candidate")]
 
+    paired = paired_instructions(rows)
+    spread = "—" if paired["mad"] is None else f"{paired['mad'] * 100:.2f} pp"
     before, after = pair("instructions", 1e6)
     rss, new_rss = pair("peak_kib", 1024)
     ms, new_ms = pair("ns", 1e6)
@@ -119,7 +139,7 @@ def summary(name, rows):
         a, b = pair("allocated", 1024**2)
         allocated = f"{a - b:+.2f}"
     return (f"| {name} | {before:,.2f} → {after:,.2f} | {before-after:+,.2f} ({1-after/before:+.1%}) "
-            f"| {rss-new_rss:+.2f} | {ms-new_ms:+.2f} | {allocated} |")
+            f"| {rss-new_rss:+.2f} | {ms-new_ms:+.2f} | {allocated} | {paired['median']:+.2%} | {spread} |")
 
 
 def identity(path):
@@ -141,8 +161,8 @@ def overlay(directory, base, deps, sources):
 
 def compare(opts, directory):
     flags = ["-Xmx512m", "-XX:ActiveProcessorCount=4"]
-    if opts.jit and not opts.cold:
-        flags.append("-Dpolyglot.engine.BackgroundCompilation=false")
+    if opts.jit:
+        flags.append(f"-Dpolyglot.engine.BackgroundCompilation={str(opts.background).lower()}")
     if opts.native:
         if not opts.candidate:
             raise ValueError("--native needs two executables. Pass --candidate PATH.")
@@ -162,13 +182,13 @@ def compare(opts, directory):
         for pipe in ("control", "ack"):
             os.mkfifo(directory / pipe)
     report = {"engines": [identity(p) for p in engines], "cold": opts.cold, "native": opts.native,
-              "jit": opts.jit, "bci": opts.bci, "batch": 1 if opts.cold else opts.batch, "cases": {}}
+              "jit": opts.jit, "background": opts.background, "bci": opts.bci, "batch": 1 if opts.cold else opts.batch, "cases": {}}
     if opts.source:
         report["sources"] = [identity(p) for p in opts.source]
     scope = "fresh process" if opts.cold else f"warm batch of {opts.batch}, calling-thread allocations"
     print(f"{scope}. RSS is the process peak. Positive savings mean less work or memory.\n")
-    print("| Workload | Instructions (M) | Saved (M) | Peak RSS saved (MiB) | Time saved (ms) | Allocated MiB saved |")
-    print("|---|---:|---:|---:|---:|---:|")
+    print("| Workload | Instructions (M) | Saved (M) | Peak RSS saved (MiB) | Time saved (ms) | Allocated MiB saved | Paired instructions saved | MAD |")
+    print("|---|---:|---:|---:|---:|---:|---:|---:|")
     for case in opts.cases:
         script = Path(case) if case.endswith(".js") else HERE / "cases" / (case + ".js")
         if not script.is_file():
@@ -177,8 +197,9 @@ def compare(opts, directory):
         for i in range(opts.rounds):
             for which in (i % 2, 1 - i % 2):
                 row = measure(commands[which], script, opts, directory)
-                rows.append(dict(row, engine=("base", "candidate")[which]))
-        report["cases"][case] = {"workload": identity(script), "samples": rows}
+                rows.append(dict(row, round=i + 1, engine=("base", "candidate")[which]))
+        report["cases"][case] = {"workload": identity(script), "samples": rows,
+                                  "paired_instruction_savings": paired_instructions(rows)}
         print(summary(case, rows), flush=True)
     if opts.json:
         opts.json.write_text(json.dumps(report, indent=2) + "\n")
@@ -203,6 +224,8 @@ def main():
     run.add_argument("--cold", action="store_true", help="measure a fresh process including startup")
     run.add_argument("--jit", action=argparse.BooleanOptionalAction,
                      help="enable guest compilation (default on for native, off for JVM)")
+    run.add_argument("--background", action=argparse.BooleanOptionalAction,
+                     help="allow concurrent guest compilation (default on for cold JIT only)")
     run.add_argument("--bci", action="store_true", help="use GraalJS bytecode mode")
     run.add_argument("--rounds", type=int, default=3, help="number of paired fresh processes")
     run.add_argument("--batch", type=int, help="invocations per warm batch (default 12 with JIT, 4 without)")
@@ -212,6 +235,10 @@ def main():
         if opts.action == "compare":
             if opts.jit is None:
                 opts.jit = opts.native
+            if opts.background is None:
+                opts.background = opts.jit and opts.cold
+            if opts.background and not opts.jit:
+                parser.error("background compilation requires --jit")
             if opts.batch is None:
                 opts.batch = 12 if opts.jit else 4
             if opts.source and (opts.native or opts.cold):

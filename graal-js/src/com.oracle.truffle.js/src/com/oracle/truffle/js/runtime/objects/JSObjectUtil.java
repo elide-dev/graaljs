@@ -337,7 +337,7 @@ public final class JSObjectUtil {
         assert extensible == JSShape.isExtensible(obj.getShape());
     }
 
-    static JSPrototypeData getPrototypeData(JSDynamicObject obj) {
+    static @Nullable JSPrototypeData getPrototypeData(JSDynamicObject obj) {
         return (JSPrototypeData) JSDynamicObject.getOrNull(obj, PROTOTYPE_DATA);
     }
 
@@ -402,7 +402,9 @@ public final class JSObjectUtil {
             assert proto == JSDynamicObject.getOrDefault(thisObj, JSObject.HIDDEN_PROTO, Null.instance);
             return proto;
         }
-        return (JSDynamicObject) JSDynamicObject.getOrDefault(thisObj, JSObject.HIDDEN_PROTO, Null.instance);
+        JSDynamicObject prototype = (JSDynamicObject) JSDynamicObject.getOrDefault(thisObj, JSObject.HIDDEN_PROTO, Null.instance);
+        assert prototype != null;
+        return prototype;
     }
 
     public static <T> T checkForNoSuchPropertyOrMethod(JSContext context, T key) {

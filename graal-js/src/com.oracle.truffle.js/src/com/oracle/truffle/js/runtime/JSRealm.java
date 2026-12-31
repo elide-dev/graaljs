@@ -765,9 +765,9 @@ public class JSRealm {
         this.functionConstructor = JSFunction.createFunctionConstructor(this);
         JSFunction.fillFunctionPrototype(this);
 
-        this.applyFunctionObject = JSDynamicObject.getOrNull(getFunctionPrototype(), Strings.APPLY);
-        this.callFunctionObject = JSDynamicObject.getOrNull(getFunctionPrototype(), Strings.CALL);
-        this.objectToStringFunctionObject = JSDynamicObject.getOrNull(getObjectPrototype(), Strings.TO_STRING);
+        this.applyFunctionObject = JSDynamicObject.getRequired(getFunctionPrototype(), Strings.APPLY);
+        this.callFunctionObject = JSDynamicObject.getRequired(getFunctionPrototype(), Strings.CALL);
+        this.objectToStringFunctionObject = JSDynamicObject.getRequired(getObjectPrototype(), Strings.TO_STRING);
 
         JSConstructor ctor;
         ctor = JSArray.createConstructor(this);
@@ -833,7 +833,7 @@ public class JSRealm {
         this.errorConstructors = new JSFunctionObject[JSErrorType.errorTypes().length];
         this.errorPrototypes = new JSDynamicObject[JSErrorType.errorTypes().length];
         initializeErrorConstructors();
-        this.errorToStringFunctionObject = JSDynamicObject.getOrNull(getErrorPrototype(JSErrorType.Error), Strings.TO_STRING);
+        this.errorToStringFunctionObject = JSDynamicObject.getRequired(getErrorPrototype(JSErrorType.Error), Strings.TO_STRING);
         if (env.isPreInitialization()) {
             // Keep the structured stack helpers in the image for preinitialized realms.
             this.callSiteClass = JSError.createCallSiteConstructor(this);
@@ -942,7 +942,7 @@ public class JSRealm {
             ctor = JSFunction.createGeneratorFunctionConstructor(this);
             this.generatorFunctionConstructor = ctor.getFunctionObject();
             this.generatorFunctionPrototype = ctor.getPrototype();
-            this.generatorObjectPrototype = (JSDynamicObject) JSDynamicObject.getOrNull(generatorFunctionPrototype, JSObject.PROTOTYPE);
+            this.generatorObjectPrototype = (JSDynamicObject) JSDynamicObject.getRequired(generatorFunctionPrototype, JSObject.PROTOTYPE);
         } else {
             this.generatorFunctionConstructor = null;
             this.generatorFunctionPrototype = null;
@@ -950,7 +950,9 @@ public class JSRealm {
         }
         this.enumerateIteratorPrototype = JSFunction.createEnumerateIteratorPrototype(this);
         this.forInIteratorPrototype = JSFunction.createForInIteratorPrototype(this);
-        this.arrayProtoValuesIterator = (JSDynamicObject) JSDynamicObject.getOrDefault(getArrayPrototype(), Symbol.SYMBOL_ITERATOR, Undefined.instance);
+        var valuesIterator = (JSDynamicObject) JSDynamicObject.getOrDefault(getArrayPrototype(), Symbol.SYMBOL_ITERATOR, Undefined.instance);
+        assert valuesIterator != null;
+        this.arrayProtoValuesIterator = valuesIterator;
 
         if (context.isOptionSharedArrayBuffer()) {
             ctor = JSSharedArrayBuffer.createConstructor(this);
@@ -977,7 +979,7 @@ public class JSRealm {
             ctor = JSFunction.createAsyncGeneratorFunctionConstructor(this);
             this.asyncGeneratorFunctionConstructor = ctor.getFunctionObject();
             this.asyncGeneratorFunctionPrototype = ctor.getPrototype();
-            this.asyncGeneratorObjectPrototype = (JSDynamicObject) JSDynamicObject.getOrNull(asyncGeneratorFunctionPrototype, JSObject.PROTOTYPE);
+            this.asyncGeneratorObjectPrototype = (JSDynamicObject) JSDynamicObject.getRequired(asyncGeneratorFunctionPrototype, JSObject.PROTOTYPE);
         } else {
             this.asyncFromSyncIteratorPrototype = null;
             this.asyncGeneratorFunctionConstructor = null;
@@ -2542,7 +2544,7 @@ public class JSRealm {
         if (getContextOptions().isPerformance()) {
             JSObject performanceObj = preinitPerformanceObject != null ? preinitPerformanceObject : PerformanceBuiltins.createPerformanceObject(this);
             var performancePrototype = JSObject.getPrototype(performanceObj);
-            var performanceConstructor = (JSFunctionObject) JSDynamicObject.getOrNull(performancePrototype, JSObject.CONSTRUCTOR);
+            var performanceConstructor = (JSFunctionObject) JSDynamicObject.getRequired(performancePrototype, JSObject.CONSTRUCTOR);
             this.performanceObject = performanceObj;
             putGlobalProperty(PerformanceBuiltins.FUNCTION_NAME, performanceConstructor);
             putGlobalProperty(PerformanceBuiltins.OBJECT_NAME, performanceObj);
@@ -3395,8 +3397,11 @@ public class JSRealm {
         // Patch the RegExp constructor's static result properties
         addStaticRegexResultProperties();
 
-        // Reset usage metadata for singleton Symbols.
-        getContext().resetSymbolUsageMarker();
+        // A shared call site may already have returned its cached Symbol to another realm.
+        // Adopting this realm must not make that Symbol available again.
+        if (!getContext().isMultiContext()) {
+            getContext().resetSymbolUsageMarker();
+        }
 
         return true;
     }
@@ -4371,7 +4376,7 @@ public class JSRealm {
     }
 
     @TruffleBoundary
-    public void setLocalTimeZone(String tzId) {
+    public void setLocalTimeZone(@Nullable String tzId) {
         ZoneId newZoneId;
         TimeZone newTimeZone;
         try {

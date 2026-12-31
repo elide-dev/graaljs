@@ -54,6 +54,19 @@ import com.oracle.truffle.js.runtime.objects.Undefined;
 public class BuiltinOperationTest extends FineGrainedAccessTest {
 
     @Test
+    public void packedCodePointApply() {
+        evalWithTags("for (let i = 0; i < 3; i++) String.fromCodePoint.apply(null, [0x10000, 0x10001]);",
+                        new Class<?>[]{FunctionCallTag.class, BuiltinRootTag.class}, new Class<?>[]{});
+        for (int i = 0; i < 3; i++) {
+            var call = enter(FunctionCallTag.class);
+            var apply = enter(BuiltinRootTag.class, e -> assertAttribute(e, NAME, "Function.prototype.apply"));
+            enter(BuiltinRootTag.class, e -> assertAttribute(e, NAME, "String.fromCodePoint")).exit();
+            apply.exit();
+            call.exit();
+        }
+    }
+
+    @Test
     public void mathRandom() {
         evalAllTags("var a = Math.random; a();");
 

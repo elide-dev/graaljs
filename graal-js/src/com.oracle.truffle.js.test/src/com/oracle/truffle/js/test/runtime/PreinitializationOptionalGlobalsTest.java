@@ -56,6 +56,7 @@ import java.util.Objects;
 import java.util.concurrent.atomic.AtomicInteger;
 
 import org.graalvm.polyglot.Context;
+import org.graalvm.polyglot.Engine;
 import org.graalvm.polyglot.PolyglotException;
 import org.junit.Test;
 
@@ -76,6 +77,28 @@ public class PreinitializationOptionalGlobalsTest {
 
     private static final String GLOBALS = "[typeof global === 'object' && global === globalThis, typeof print, typeof printErr, typeof console, typeof performance, " +
                     "typeof require, typeof __dirname, typeof module].join()";
+
+    @Test
+    public void adoptingAnotherPreparedRealmPreservesFreshSymbols() throws Exception {
+        try (var state = Engine.newBuilder("js").preinitialize(2, engine -> {
+            try (var warmup = Context.newBuilder("js").engine(engine).build()) {
+                warmup.initialize("js");
+            }
+        }); var engine = Engine.newBuilder(state).build();
+                        var first = Context.newBuilder("js").engine(engine).build()) {
+            first.eval("js", "function fresh() { return Symbol('x'); } const original = fresh();");
+            JSRealm firstRealm = JavaScriptLanguage.getJSRealm(first);
+            assertTrue(firstRealm.getContext().isMultiContext());
+            assertTrue(preinitIntlObject(firstRealm) != null);
+            try (var second = Context.newBuilder("js").engine(engine).build()) {
+                second.initialize("js");
+                JSRealm secondRealm = JavaScriptLanguage.getJSRealm(second);
+                assertSame(firstRealm.getContext(), secondRealm.getContext());
+                assertTrue(preinitIntlObject(secondRealm) != null);
+                assertFalse(first.eval("js", "original === fresh()").asBoolean());
+            }
+        }
+    }
 
     @Test
     public void realmHookRunsOnceBeforePatchAndOnceForEachFreshContext() throws Exception {

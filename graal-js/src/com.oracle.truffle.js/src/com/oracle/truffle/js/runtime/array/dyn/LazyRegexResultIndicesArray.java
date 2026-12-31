@@ -87,7 +87,7 @@ public final class LazyRegexResultIndicesArray extends AbstractConstantLazyArray
 
     private static Object getRegexResultSlow(JSDynamicObject object) {
         assert JSArray.isJSArray(object) && JSArray.arrayGetArrayType(object) instanceof LazyRegexResultIndicesArray;
-        return JSDynamicObject.getOrNull(object, JSRegExp.GROUPS_RESULT_ID);
+        return JSDynamicObject.getRequired(object, JSRegExp.GROUPS_RESULT_ID);
     }
 
     public static Object getIntIndicesArray(JSContext context, Object regexResult, int index,

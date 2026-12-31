@@ -72,6 +72,37 @@ public class StringPrototypeTest {
     }
 
     @Test
+    public void applyFromCodePointPreservesArrayAndCallSemantics() {
+        try (Context context = JSTest.newContextBuilder().build()) {
+            assertTrue(context.eval(JavaScriptLanguage.ID, """
+                            const original = String.fromCodePoint;
+                            function convert(xs) { return String.fromCodePoint.apply(null, xs); }
+                            const xs = [0x1f642, 0xd800, 0x41, 0x10ffff];
+                            const expected = original(...xs);
+                            if (convert(xs) !== expected) throw Error("UTF-16");
+                            xs.length = 0;
+                            for (let i = 0; i < 10000; i++) xs.push(0x10000 + i);
+                            if (convert(xs) !== original(...xs)) throw Error("dense");
+                            xs.length = 2;
+                            if (convert(xs) !== original(0x10000, 0x10001)) throw Error("length");
+                            for (const invalid of [-1, 0x110000, 1.5]) {
+                                try { convert([0x41, invalid]); throw Error("no error"); }
+                                catch (e) { if (!(e instanceof RangeError)) throw e; }
+                            }
+                            const events = [];
+                            const sparse = [0x41, 0, { valueOf() { events.push("number"); return 67; } }];
+                            delete sparse[1];
+                            Object.setPrototypeOf(sparse, {get 1() { events.push("get"); return 66; }});
+                            if (convert(sparse) !== "ABC" || events.join() !== "get,number") throw Error("order");
+                            String.fromCodePoint = function fromCodePoint() { return arguments.length; };
+                            if (convert(xs) !== 2) throw Error("overridden function");
+                            String.fromCodePoint = new Proxy(original, {apply() { return "proxy"; }});
+                            convert(xs) === "proxy" && original.apply(null, xs) === original(...xs);
+                            """).asBoolean());
+        }
+    }
+
+    @Test
     public void testCodePointAtRotatingIndices() {
         try (Context context = JSTest.newContextBuilder().build()) {
             assertTrue(context.eval(JavaScriptLanguage.ID, """

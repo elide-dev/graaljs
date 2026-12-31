@@ -160,7 +160,7 @@ public final class JSProperty {
     }
 
     private static boolean setValueAccessor(Property property, JSDynamicObject store, Object thisObj, Object value, boolean isStrict, @Nullable Node encapsulatingNode) {
-        Object setter = ((Accessor) JSDynamicObject.getOrNull(store, property.getKey())).getSetter();
+        Object setter = ((Accessor) JSDynamicObject.getRequired(store, property.getKey())).getSetter();
         if (setter != Undefined.instance) {
             JSRuntime.call(setter, thisObj, new Object[]{value}, encapsulatingNode);
             return true;
@@ -172,7 +172,7 @@ public final class JSProperty {
     }
 
     private static boolean setValueProxy(Property property, JSDynamicObject store, Object thisObj, Object value, boolean isStrict, @Nullable Node encapsulatingNode) {
-        boolean ret = ((PropertyProxy) JSDynamicObject.getOrNull(store, property.getKey())).set(store, value);
+        boolean ret = ((PropertyProxy) JSDynamicObject.getRequired(store, property.getKey())).set(store, value);
         if (!ret && isStrict) {
             throw Errors.createTypeErrorNotWritableProperty(property.getKey(), thisObj, encapsulatingNode);
         }

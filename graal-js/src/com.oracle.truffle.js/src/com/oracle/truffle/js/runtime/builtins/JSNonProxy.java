@@ -486,7 +486,7 @@ public abstract class JSNonProxy extends JSClass {
     public static PropertyDescriptor ordinaryGetOwnPropertyIntl(JSDynamicObject thisObj, Object key, Property prop) {
         PropertyDescriptor desc;
         if (JSProperty.isData(prop)) {
-            Object value = JSDynamicObject.getOrNull(thisObj, key);
+            Object value = JSDynamicObject.getRequired(thisObj, key);
             if (JSProperty.isProxy(prop)) {
                 value = ((PropertyProxy) value).get(thisObj);
             } else {
@@ -495,7 +495,7 @@ public abstract class JSNonProxy extends JSClass {
             desc = PropertyDescriptor.createData(value);
             desc.setWritable(JSProperty.isWritable(prop));
         } else if (JSProperty.isAccessor(prop)) {
-            Accessor acc = (Accessor) JSDynamicObject.getOrNull(thisObj, key);
+            Accessor acc = (Accessor) JSDynamicObject.getRequired(thisObj, key);
             desc = PropertyDescriptor.createAccessor(acc.getGetter(), acc.getSetter());
         } else {
             desc = PropertyDescriptor.createEmpty();

@@ -123,12 +123,12 @@ public final class JSException extends GraalJSException {
     }
 
     @TruffleBoundary
-    public static JSException createCapture(JSErrorType type, @Nullable String message, JSObject exceptionObj, JSRealm realm, int stackTraceLimit, JSDynamicObject skipFramesUpTo, boolean customSkip) {
+    public static JSException createCapture(JSErrorType type, @Nullable String message, @Nullable JSObject exceptionObj, JSRealm realm, int stackTraceLimit, JSDynamicObject skipFramesUpTo, boolean customSkip) {
         return fillInStackTrace(new JSException(type, message, null, exceptionObj, realm, stackTraceLimit, false), true, skipFramesUpTo, customSkip);
     }
 
     @TruffleBoundary
-    public static JSException createCapture(JSErrorType type, @Nullable String message, JSObject exceptionObj, JSRealm realm) {
+    public static JSException createCapture(JSErrorType type, @Nullable String message, @Nullable JSObject exceptionObj, JSRealm realm) {
         return createCapture(type, message, exceptionObj, realm, getStackTraceLimit(realm), Undefined.instance, false);
     }
 

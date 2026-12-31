@@ -100,8 +100,37 @@ public final class RegexCompilerInterface {
         return Source.newBuilder("regex", regexStr, regexStr).mimeType("application/tregex").options(options).internal(true).build();
     }
 
+    /**
+     * A flagless sequence of ordinary pattern characters cannot have captures or syntax errors.
+     * The only escapes accepted here are non-ASCII identity escapes, which cannot introduce
+     * syntax without a Unicode flag. The source needs no escaping in either case.
+     */
+    public static boolean isPlainLiteral(JSContext context, String pattern, String flags) {
+        // Large sequences can hit TRegex parser limits even without syntax. Compile them
+        // immediately, and preserve eager validation and the regex debugging options.
+        if (!flags.isEmpty() || pattern.isEmpty() || pattern.length() > 256 || !context.getRegexOptions().isEmpty()) {
+            return false;
+        }
+        for (int i = 0; i < pattern.length(); i++) {
+            switch (pattern.charAt(i)) {
+                case '\\':
+                    if (i + 1 == pattern.length() || pattern.charAt(i + 1) < 0x80) {
+                        return false;
+                    }
+                    // Check the escaped character for line terminators on the next iteration.
+                    break;
+                case '^', '$', '.', '*', '+', '?', '(', ')', '[', ']', '{', '}', '|', '/', '\r', '\n', '\u2028', '\u2029':
+                    return false;
+            }
+        }
+        return true;
+    }
+
     @TruffleBoundary
     public static void validate(JSContext context, String pattern, String flags, int ecmaScriptVersion) {
+        if (isPlainLiteral(context, pattern, flags)) {
+            return;
+        }
         Source regexSource = createRegexSource(pattern, flags, context.getRegexValidateOptions());
         if (context.isOptionNashornCompatibilityMode() && !flags.isEmpty()) {
             validateFlags(flags, ecmaScriptVersion, true, context.isOptionRegexpMatchIndices(), context.isOptionRegexpUnicodeSets());

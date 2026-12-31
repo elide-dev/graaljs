@@ -73,6 +73,7 @@ import com.oracle.truffle.js.nodes.access.HasPropertyCacheNode;
 import com.oracle.truffle.js.nodes.access.PropertyGetNode;
 import com.oracle.truffle.js.nodes.binary.InstanceofNode.OrdinaryHasInstanceNode;
 import com.oracle.truffle.js.nodes.cast.JSToObjectArrayNode;
+import com.oracle.truffle.js.nodes.function.FunctionRootNode;
 import com.oracle.truffle.js.nodes.function.JSBuiltin;
 import com.oracle.truffle.js.nodes.function.JSBuiltinNode;
 import com.oracle.truffle.js.nodes.function.JSFunctionCallNode;
@@ -88,6 +89,8 @@ import com.oracle.truffle.js.runtime.JSRuntime;
 import com.oracle.truffle.js.runtime.Strings;
 import com.oracle.truffle.js.runtime.Symbol;
 import com.oracle.truffle.js.runtime.builtins.BuiltinEnum;
+import com.oracle.truffle.js.runtime.builtins.JSArray;
+import com.oracle.truffle.js.runtime.builtins.JSArrayObject;
 import com.oracle.truffle.js.runtime.builtins.JSFunction;
 import com.oracle.truffle.js.runtime.builtins.JSFunctionData;
 import com.oracle.truffle.js.runtime.builtins.JSFunctionObject;
@@ -494,11 +497,15 @@ public final class FunctionPrototypeBuiltins extends JSBuiltinsContainer.SwitchE
 
         @Child private JSFunctionCallNode call;
         @Child private JSToObjectArrayNode toObjectArray;
+        private final @Nullable JSFunctionData fromCodePoint;
+        @SuppressWarnings("TruffleMutableNodeField")
+        private volatile boolean fromCodePointInvoked;
 
         public JSApplyNode(JSContext context, JSBuiltin builtin) {
             super(context, builtin);
             this.call = JSFunctionCallNode.createCall();
             this.toObjectArray = JSToObjectArrayNode.create(true);
+            this.fromCodePoint = context.getBuiltinFunctionData(StringFunctionBuiltins.BUILTINS.lookupFunctionByKey(StringFunctionBuiltins.StringFunction.fromCodePoint.getKey()));
         }
 
         @Specialization(guards = "isJSFunction(function)")
@@ -514,7 +521,44 @@ public final class FunctionPrototypeBuiltins extends JSBuiltinsContainer.SwitchE
 
         private Object apply(Object function, Object target, Object args) {
             int maxApplyArgumentLength = getContext().getLanguageOptions().maxApplyArgumentLength();
-            return call.executeCall(toObjectArray.executeApplyArguments(target, function, args, maxApplyArgumentLength));
+            boolean firstPackedCall = false;
+            if (args instanceof JSArrayObject array && fromCodePoint != null && function instanceof JSFunctionObject fn &&
+                            JSFunction.getFunctionData(fn) == fromCodePoint && JSFunction.getRealm(fn) == getRealm() && JSArray.hasPackedIntElements(array)) {
+                long length = JSArray.arrayGetLength(array);
+                if (length > 1 && length <= maxApplyArgumentLength && length <= getContext().getStringLengthLimit() / 2 && JSArray.arrayGetArray(array) instanceof int[] elements) {
+                    // Truffle installs execution probes on the first execution of the target root.
+                    firstPackedCall = !fromCodePointInvoked;
+                    if (!firstPackedCall) {
+                        TruffleString result = fromPackedCodePoints(fromCodePoint, elements, (int) length);
+                        if (result != null) {
+                            return result;
+                        }
+                    }
+                }
+            }
+            Object result = call.executeCall(toObjectArray.executeApplyArguments(target, function, args, maxApplyArgumentLength));
+            if (firstPackedCall) {
+                fromCodePointInvoked = true;
+            }
+            return result;
+        }
+
+        // All indices are own integer data properties. No guest code can run between reading
+        // the backing array and constructing the string. Leave errors to the original builtin
+        // so its realm, stack and first invalid code point are preserved.
+        @TruffleBoundary
+        private static @Nullable TruffleString fromPackedCodePoints(JSFunctionData functionData, int[] elements, int length) {
+            // Listeners can attach after warm-up. Recheck the target body outside partial
+            // evaluation so replacing it with a wrapper always restores the actual call.
+            if (!(functionData.getRootNode() instanceof FunctionRootNode root && root.getBody() instanceof JSBuiltinNode)) {
+                return null;
+            }
+            for (int i = 0; i < length; i++) {
+                if (!Character.isValidCodePoint(elements[i])) {
+                    return null;
+                }
+            }
+            return Strings.fromJavaString(new String(elements, 0, length));
         }
 
         @SuppressWarnings("unused")

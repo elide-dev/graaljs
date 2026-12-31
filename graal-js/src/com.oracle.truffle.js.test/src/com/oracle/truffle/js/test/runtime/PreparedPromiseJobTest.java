@@ -49,11 +49,16 @@ import static org.junit.Assert.assertTrue;
 
 import java.util.ArrayList;
 import java.util.List;
+import java.util.concurrent.Callable;
+import java.util.concurrent.ExecutorService;
+import java.util.concurrent.Executors;
 
 import org.graalvm.polyglot.Context;
+import org.graalvm.polyglot.Engine;
 import org.graalvm.polyglot.PolyglotException;
 import org.graalvm.polyglot.proxy.ProxyExecutable;
 import org.jspecify.annotations.Nullable;
+import org.junit.Assume;
 import org.junit.Test;
 
 import com.oracle.truffle.api.CompilerDirectives.TruffleBoundary;
@@ -81,6 +86,7 @@ import com.oracle.truffle.js.runtime.objects.Undefined;
 public class PreparedPromiseJobTest {
     private static final class Agent extends JSAgent {
         int checkpoints;
+        @Nullable Thread completionThread;
         final List<Boolean> completions = new ArrayList<>();
         boolean routing;
         @Nullable JSFunctionObject accepted;
@@ -102,6 +108,7 @@ public class PreparedPromiseJobTest {
 
         @Override
         protected void afterPromiseJobs(boolean drained) {
+            completionThread = Thread.currentThread();
             completions.add(drained);
         }
 
@@ -191,6 +198,46 @@ public class PreparedPromiseJobTest {
             } finally {
                 outer.leave();
             }
+        }
+    }
+
+    @Test
+    public void completionsFollowVirtualThreadOwners() throws Exception {
+        Assume.assumeTrue(Runtime.version().feature() >= 21);
+        // The test suite also builds on JDK 17.
+        var pool = (ExecutorService) Executors.class.getMethod("newVirtualThreadPerTaskExecutor").invoke(null);
+        try (Engine engine = Engine.create("js")) {
+            Callable<Thread> task = () -> {
+                Thread owner = Thread.currentThread();
+                try (Context context = Context.newBuilder("js").engine(engine).build()) {
+                    JSRealm realm = JavaScriptLanguage.getJSRealm(context);
+                    Agent agent = new Agent();
+                    realm.setAgent(agent);
+                    for (int i = 1; i <= 32; i++) {
+                        // Let another agent use the carrier between a direct and an interop drain.
+                        context.enter();
+                        try {
+                            agent.enqueuePromiseJob(hostJob(realm, Thread::yield));
+                            agent.processAllPromises(false);
+                        } finally {
+                            context.leave();
+                        }
+                        assertSame(owner, agent.completionThread);
+                        assertEquals(2 * i - 1, agent.completions.size());
+                        Thread.yield();
+                        context.eval("js", "Promise.resolve().then(() => 1).then(() => 2)");
+                        assertSame(owner, agent.completionThread);
+                        assertEquals(2 * i, agent.completions.size());
+                        assertEquals(agent.checkpoints, agent.completions.size());
+                    }
+                    assertFalse(agent.completions.contains(false));
+                }
+                return owner;
+            };
+            var owners = pool.invokeAll(List.of(task, task));
+            assertTrue(owners.get(0).get() != owners.get(1).get());
+        } finally {
+            pool.shutdownNow();
         }
     }
 

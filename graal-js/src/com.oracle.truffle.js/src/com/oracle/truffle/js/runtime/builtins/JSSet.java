@@ -100,7 +100,7 @@ public final class JSSet extends JSNonProxy implements JSConstructorFactory.Defa
         JSObjectUtil.putAccessorsFromContainer(realm, prototype, SetPrototypeBuiltins.BUILTINS);
         JSObjectUtil.putFunctionsFromContainer(realm, prototype, SetPrototypeBuiltins.BUILTINS);
         JSObjectUtil.putToStringTag(prototype, CLASS_NAME);
-        Object values = JSDynamicObject.getOrNull(prototype, Strings.VALUES);
+        Object values = JSDynamicObject.getRequired(prototype, Strings.VALUES);
         // The initial value of the keys and @@iterator properties is the same function object as
         // the initial value of the values property.
         JSObjectUtil.putDataProperty(prototype, Strings.KEYS, values, JSAttributes.getDefaultNotEnumerable());

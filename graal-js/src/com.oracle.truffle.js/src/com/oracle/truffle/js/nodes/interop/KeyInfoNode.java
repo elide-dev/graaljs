@@ -108,6 +108,7 @@ public abstract class KeyInfoNode extends JavaScriptBaseNode {
         }
         if (JSProperty.isAccessor(propertyFlags)) {
             Accessor accessor = (Accessor) Properties.getOrDefault(getValue, target, tStringKey, null);
+            assert accessor != null;
             if ((query & MODIFIABLE) != 0 && accessor.hasSetter()) {
                 return true;
             }
@@ -127,6 +128,7 @@ public abstract class KeyInfoNode extends JavaScriptBaseNode {
             }
             if ((query & INVOCABLE) != 0) {
                 Object value = Properties.getOrDefault(getValue, target, tStringKey, Undefined.instance);
+                assert value != null;
                 if (JSProperty.isDataSpecial(propertyFlags)) {
                     if (JSProperty.isProxy(propertyFlags)) {
                         proxyBranch.enter(node);

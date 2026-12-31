@@ -136,7 +136,7 @@ import com.oracle.truffle.js.runtime.util.TRegexUtil.TRegexMaterializeResult;
  * @see PropertyNode
  * @see GlobalPropertyNode
  */
-public class PropertyGetNode extends PropertyCacheNode<PropertyGetNode.GetCacheNode> {
+public class PropertyGetNode extends PropertyCacheNode.ReadCache<PropertyGetNode.GetCacheNode> {
     protected final boolean isGlobal;
     protected final boolean getOwnProperty;
     @CompilationFinal protected boolean isMethod;

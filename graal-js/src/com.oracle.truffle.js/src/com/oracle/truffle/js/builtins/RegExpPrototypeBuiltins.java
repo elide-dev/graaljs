@@ -1962,6 +1962,10 @@ public final class RegExpPrototypeBuiltins extends JSBuiltinsContainer.SwitchEnu
         @Specialization
         Object doRegExp(JSRegExpObject obj,
                         @Cached TRegexUtil.InteropReadStringMemberNode readPatternNode) {
+            TruffleString literal = obj.getUncompiledPattern();
+            if (literal != null) {
+                return literal;
+            }
             return JSRegExp.escapeRegExpPattern(readPatternNode.execute(this, JSRegExp.getCompiledRegex(obj), TRegexUtil.Props.CompiledRegex.PATTERN));
         }
 

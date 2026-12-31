@@ -90,7 +90,14 @@ public class RegExpLiteralNode extends JavaScriptNode {
         if (createRegExpNode == null || compiledRegex == null) {
             CompilerDirectives.transferToInterpreterAndInvalidate();
             JSRealm realm = getRealm();
-            createRegExpNode = insert(CreateRegExpNode.create(context));
+            if (createRegExpNode == null) {
+                createRegExpNode = insert(CreateRegExpNode.create(context));
+                // A one-shot literal may only be inspected through .source. On a second
+                // evaluation use the normal per-site matcher cache.
+                if (RegexCompilerInterface.isPlainLiteral(pattern, flags)) {
+                    return createRegExpNode.createPlainLiteral(Strings.fromJavaString(pattern));
+                }
+            }
             compiledRegex = RegexCompilerInterface.compile(pattern, flags, context, realm, InteropLibrary.getUncached());
         }
         return createRegExpNode.createRegExp(compiledRegex);

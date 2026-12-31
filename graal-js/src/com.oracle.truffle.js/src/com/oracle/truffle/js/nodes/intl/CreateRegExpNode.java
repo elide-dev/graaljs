@@ -42,6 +42,7 @@ package com.oracle.truffle.js.nodes.intl;
 
 import com.oracle.truffle.api.dsl.Specialization;
 import com.oracle.truffle.api.interop.InteropLibrary;
+import com.oracle.truffle.api.strings.TruffleString;
 import com.oracle.truffle.js.nodes.JavaScriptBaseNode;
 import com.oracle.truffle.js.nodes.access.PropertySetNode;
 import com.oracle.truffle.js.runtime.JSContext;
@@ -66,6 +67,12 @@ public abstract class CreateRegExpNode extends JavaScriptBaseNode {
 
     public static CreateRegExpNode create(JSContext context) {
         return CreateRegExpNodeGen.create(context);
+    }
+
+    public final JSRegExpObject createPlainLiteral(TruffleString pattern) {
+        JSRegExpObject obj = JSRegExp.create(context, getRealm(), pattern, null);
+        setLastIndex.setValueInt(obj, 0);
+        return obj;
     }
 
     public final JSRegExpObject createRegExp(Object compiledRegex) {

@@ -53,6 +53,34 @@ import com.oracle.truffle.js.test.JSTest;
 public class RegExpBuiltinTest {
 
     @Test
+    public void flaglessLiteralSourceBeforeAndAfterExecution() {
+        try (Context context = JSTest.newContextBuilder().build()) {
+            Assert.assertTrue(context.eval(JavaScriptLanguage.ID, """
+                            function make() { return /plain/; }
+                            const first = make();
+                            if (first.source !== 'plain' || first.lastIndex !== 0) throw Error("initial");
+                            first.lastIndex = 7;
+                            if (first.exec('xplain').index !== 1 || first.lastIndex !== 7) throw Error("exec");
+                            if (first.source !== 'plain' || first.flags !== '') throw Error("compiled");
+                            const next = make();
+                            if (next === first || next.lastIndex !== 0 || next.test("miss")) throw Error("reuse");
+                            const identity = /\\é/;
+                            if (identity.source !== '\\\\é' || !identity.test('é') || identity.source !== '\\\\é') throw Error("escape");
+                            const copy = new RegExp(/copy/);
+                            if (!copy.test('copy') || copy.source !== 'copy') throw Error("copy");
+                            const changed = /before/;
+                            changed.compile('(?<v>after)', 'i');
+                            if (changed.exec("AFTER").groups.v !== "AFTER" || changed.source !== "(?<v>after)") throw Error("compile");
+                            for (const bad of ['/(x/', '/[z-a]/', '/x/gg', '/x/uv']) {
+                                try { eval('if (false) ' + bad); throw Error("no early error for " + bad); }
+                                catch (e) { if (!(e instanceof SyntaxError)) throw e; }
+                            }
+                            /a\\/b/.source === 'a\\\\/b' && /a.b/.test('a_b') && /upper/i.test('UPPER');
+                            """).asBoolean());
+        }
+    }
+
+    @Test
     public void testForeignExecOnSharedEngine() {
         try (Engine engine = JSTest.newEngineBuilder().build();
                         Context context = JSTest.newContextBuilder().engine(engine).option("js.load", "true").build()) {

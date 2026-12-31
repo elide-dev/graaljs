@@ -47,6 +47,7 @@ import com.oracle.truffle.api.object.Shape;
 import com.oracle.truffle.api.strings.TruffleString;
 import com.oracle.truffle.js.lang.JavaScriptLanguage;
 import com.oracle.truffle.js.runtime.JSRealm;
+import com.oracle.truffle.js.runtime.RegexCompilerInterface;
 import com.oracle.truffle.js.runtime.Strings;
 import com.oracle.truffle.js.runtime.ToDisplayStringFormat;
 import com.oracle.truffle.js.runtime.objects.JSCopyableObject;
@@ -68,8 +69,21 @@ public final class JSRegExpObject extends JSNonProxyObject implements JSCopyable
         this.legacyFeaturesEnabled = legacyFeaturesEnabled;
     }
 
+    /** Only a flagless plain literal can be represented by its pattern alone. */
+    public @Nullable TruffleString getUncompiledPattern() {
+        return compiledRegex instanceof TruffleString pattern ? pattern : null;
+    }
+
     public Object getCompiledRegex() {
+        if (compiledRegex instanceof TruffleString pattern) {
+            compiledRegex = compileLiteral(pattern);
+        }
         return compiledRegex;
+    }
+
+    @TruffleBoundary
+    private Object compileLiteral(TruffleString pattern) {
+        return RegexCompilerInterface.compile(Strings.toJavaString(pattern), "", realm.getContext(), realm);
     }
 
     public void setCompiledRegex(Object compiledRegex) {

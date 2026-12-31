@@ -221,23 +221,29 @@ public final class JSArray extends JSAbstractArray implements JSConstructorFacto
     }
 
     /**
-     * Extend the dense int prefix without changing the storage strategy. The exact strategy
-     * excludes restricted integrity levels, and the class check excludes slow arrays.
+     * Overwrite or extend the dense int prefix without changing the storage strategy. The exact
+     * strategy excludes restricted integrity levels, and the class check excludes slow arrays.
      */
-    public static boolean tryAppendInt(JSArrayObject array, int index, int value, JSContext context, boolean writeOwn) {
-        if (JSConfig.TraceArrayWrites || index != array.usedLength || array.getArrayType() != ZeroBasedIntArray.createZeroBasedIntArray() || !isJSFastArray(array)) {
+    public static boolean tryWriteInt(JSArrayObject array, int index, int value, JSContext context, boolean writeOwn) {
+        if (JSConfig.TraceArrayWrites || array.getArrayType() != ZeroBasedIntArray.createZeroBasedIntArray() || !isJSFastArray(array)) {
             return false;
         }
         int[] storage = (int[]) array.getArray();
-        if (index >= storage.length || (!writeOwn && !context.getArrayPrototypeNoElementsAssumption().isValid())) {
+        int used = array.usedLength;
+        if (index < 0 || index > used || index >= storage.length) {
             return false;
         }
-        storage[index] = value;
-        array.usedLength = index + 1;
-        // A pre-sized array can have a longer logical length than its dense prefix.
-        if (array.length == index) {
-            array.length = index + 1;
+        if (index == used) {
+            if (!writeOwn && !context.getArrayPrototypeNoElementsAssumption().isValid()) {
+                return false;
+            }
+            array.usedLength = index + 1;
+            // A pre-sized array can have a longer logical length than its dense prefix.
+            if (array.length == index) {
+                array.length = index + 1;
+            }
         }
+        storage[index] = value;
         return true;
     }
 

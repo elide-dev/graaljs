@@ -458,11 +458,12 @@ public class WriteElementNode extends JSTargetableNode {
     }
 
     public final void executeWithTargetAndIndexAndValue(Object target, int index, Object value, Object receiver) {
-        // Warm the ordinary element cache first. Compile the shortcut only at sites where
-        // it succeeded, so the interpreter and compiled loop agree on the dispatch profile.
+        // Warm the element cache first. Overwrite-only sites already specialize well. Enable
+        // the shortcut for both tiers once this site successfully extends a dense int prefix.
         if ((CompilerDirectives.inInterpreter() || seenDenseIntAppend) && value instanceof Integer intValue &&
                         target == receiver && target instanceof JSArrayObject array && typeCacheNode != null &&
-                        JSArray.tryAppendInt(array, index, intValue, context, writeOwn)) {
+                        (seenDenseIntAppend || index == JSArray.arrayGetUsedLength(array)) &&
+                        JSArray.tryWriteInt(array, index, intValue, context, writeOwn)) {
             if (!seenDenseIntAppend) {
                 CompilerDirectives.transferToInterpreterAndInvalidate();
                 seenDenseIntAppend = true;

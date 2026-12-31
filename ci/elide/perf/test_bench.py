@@ -61,13 +61,28 @@ class MeasurementTest(unittest.TestCase):
             bench.parse_metrics("1,,instructions:u", "no result", "1024", True)
 
     def test_incomplete_or_ambiguous_samples(self):
-        instructions = "1,,instructions:u"
+        instructions = "1,,instructions:u,12,100.00"
         for counters in (instructions, instructions + "\n" + instructions, instructions + "\n0,ns,duration_time"):
             with self.assertRaises(ValueError):
                 bench.parse_metrics(counters, "RESULT 1", "1024", True)
         for result in ("RESULT 1 2", "RESULT 1 0 123", "RESULT 1 2 -1"):
             with self.assertRaises(ValueError):
                 bench.parse_metrics(instructions, result, "1024", False)
+
+    def test_incomplete_counters(self):
+        for fields in ("", ",123,99.98", ",123,0", ",123,NaN"):
+            with self.assertRaisesRegex(ValueError, "counter coverage"):
+                bench.parse_metrics("1000,,instructions:u" + fields, "RESULT 1 2 3", "1024", False)
+
+    def test_paired_savings(self):
+        base = dict(engine="base", instructions=100)
+        candidate = dict(engine="candidate", instructions=50)
+        rows = [base, candidate, candidate, dict(base, instructions=200), base, dict(candidate, instructions=100)]
+        self.assertEqual(bench.paired_instructions(rows), dict(median=0.5, mad=0.25))
+        self.assertIsNone(bench.paired_instructions(rows[:2])["mad"])
+        for invalid in ([], [base], [base, base]):
+            with self.assertRaises(ValueError):
+                bench.paired_instructions(invalid)
 
     def test_saved_and_regressed(self):
         base = dict(engine="base", instructions=10000000, ns=2000000, peak_kib=1024, checksum=42)

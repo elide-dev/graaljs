@@ -177,6 +177,7 @@ public class WriteElementNode extends JSTargetableNode {
     final boolean superProperty;
     @CompilationFinal private byte indexState;
     @CompilationFinal private boolean seenDenseIntAppend;
+    @CompilationFinal private boolean seenNonIntValue;
     private static final byte INDEX_INT = 1;
     private static final byte INDEX_OBJECT = 2;
 
@@ -274,6 +275,22 @@ public class WriteElementNode extends JSTargetableNode {
     public Object execute(VirtualFrame frame) {
         Object target = evaluateTarget(frame);
         return executeWithTarget(frame, target, evaluateReceiver(targetNode, frame, target));
+    }
+
+    @Override
+    public void executeVoid(VirtualFrame frame) {
+        // Compiled code can eliminate the box on the normal path. Keep its graph small.
+        if (CompilerDirectives.inInterpreter() && seenDenseIntAppend && indexState == INDEX_INT && !seenNonIntValue) {
+            try {
+                executeInt(frame);
+            } catch (UnexpectedResultException e) {
+                // executeInt already stored the unexpected value. Never replay the assignment.
+                CompilerDirectives.transferToInterpreterAndInvalidate();
+                seenNonIntValue = true;
+            }
+        } else {
+            execute(frame);
+        }
     }
 
     @Override
@@ -408,6 +425,10 @@ public class WriteElementNode extends JSTargetableNode {
     protected int executeWithTargetAndIndexInt(VirtualFrame frame, Object target, int index, Object receiver) throws UnexpectedResultException {
         try {
             int value = getValue().executeInt(frame);
+            if (CompilerDirectives.inInterpreter() && seenDenseIntAppend && target == receiver && target instanceof JSArrayObject array &&
+                            JSArray.tryWriteInt(array, index, value, context, writeOwn)) {
+                return value;
+            }
             executeWithTargetAndIndexAndValue(target, index, (Object) value, receiver);
             return value;
         } catch (UnexpectedResultException e) {

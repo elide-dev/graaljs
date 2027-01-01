@@ -129,6 +129,7 @@ public final class TokenLookup {
                     row[first - 'a'] = token;
                 }
             }
+            table[first - tableBase] = null; // Keywords have their own index above.
         }
     }
 
@@ -162,7 +163,7 @@ public final class TokenLookup {
     }
 
     private static @Nullable TokenType firstOperator(char first) {
-        if (first <= tableBase || first > tableLimit || ('a' <= first && first <= 'z')) {
+        if (first <= tableBase || first > tableLimit) {
             return null;
         }
         return table[first - tableBase];
@@ -176,6 +177,9 @@ public final class TokenLookup {
             return null;
         }
         int length = longest.getLength();
+        if (length == 1 && longest.getECMAScriptVersion() <= ecmaScriptVersion) {
+            return longest;
+        }
         char third = length >= 3 || first == '?' ? scanner.charAt(scanner.position + 2) : 0;
         char fourth = length >= 4 ? scanner.charAt(scanner.position + 3) : 0;
         return lookupOperator(longest, scanner.ch1, third, fourth, ecmaScriptVersion);

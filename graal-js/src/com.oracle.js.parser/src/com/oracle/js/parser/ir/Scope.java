@@ -506,7 +506,7 @@ public final class Scope {
      */
     private void addUsesFromInnerScope(String name, UseInfo useInfo) {
         assert !closed : "scope is closed";
-        if (useInfo.use == null && useInfo.innerUseScopes == null) {
+        if (useInfo.use == null && !useInfo.hasInnerUse()) {
             return;
         }
 
@@ -525,8 +525,9 @@ public final class Scope {
             assert foundUse.use == this || foundUse.use == null;
         }
 
-        if (useInfo.innerUseScopes != null) {
-            for (Scope innerScope : useInfo.innerUseScopes) {
+        if (useInfo.hasInnerUse()) {
+            for (int i = 0; i < useInfo.innerUseCount(); i++) {
+                Scope innerScope = useInfo.innerUseAt(i);
                 foundUse.addInnerUse(innerScope);
             }
         }
@@ -598,8 +599,9 @@ public final class Scope {
         if (useInfo.use != null) {
             markSymbolUsed(foundSymbol, defScope, useInfo.use);
         }
-        if (useInfo.innerUseScopes != null) {
-            for (Scope inner : useInfo.innerUseScopes) {
+        if (useInfo.hasInnerUse()) {
+            for (int i = 0; i < useInfo.innerUseCount(); i++) {
+                Scope inner = useInfo.innerUseAt(i);
                 UseInfo innerUse = inner.getUseInfo(name);
                 if (innerUse == null) {
                     innerUse = UseInfo.unresolved(name);
@@ -607,11 +609,11 @@ public final class Scope {
                     inner.putUseInfo(name, innerUse);
                 }
                 innerUse.def = defScope;
-                innerUse.innerUseScopes = null;
+                innerUse.clearInnerUses();
 
                 markSymbolUsed(foundSymbol, defScope, inner);
             }
-            useInfo.innerUseScopes = null;
+            useInfo.clearInnerUses();
         }
         useInfo.def = defScope;
     }
@@ -633,8 +635,9 @@ public final class Scope {
         String name = useInfo.name;
         assert useInfo.def == null : name; // must not be resolved
 
-        if (useInfo.innerUseScopes != null) {
-            for (Scope inner : useInfo.innerUseScopes) {
+        if (useInfo.hasInnerUse()) {
+            for (int i = 0; i < useInfo.innerUseCount(); i++) {
+                Scope inner = useInfo.innerUseAt(i);
                 UseInfo innerUse = inner.getUseInfo(name);
                 if (innerUse != null) {
                     assert innerUse.def == null : name; // must not be resolved
@@ -643,7 +646,7 @@ public final class Scope {
                     }
                 }
             }
-            useInfo.innerUseScopes = null;
+            useInfo.clearInnerUses();
         }
     }
 
@@ -778,7 +781,8 @@ public final class Scope {
         /** Local scope in which the symbol is used. */
         @Nullable Scope use;
         /** Inner scopes with unresolved uses of the symbol. */
-        @Nullable List<Scope> innerUseScopes;
+        @Nullable Scope firstInnerUse;
+        @Nullable List<Scope> otherInnerUses;
 
         private UseInfo(String name, @Nullable Scope use, @Nullable Scope def) {
             this.name = Objects.requireNonNull(name);
@@ -798,12 +802,29 @@ public final class Scope {
          * Add an unresolved use of the symbol in an inner scope.
          */
         void addInnerUse(Scope useScope) {
-            if (innerUseScopes == null) {
-                innerUseScopes = new ArrayList<>();
+            if (firstInnerUse == null) {
+                firstInnerUse = useScope;
+                return;
             }
-            // there should not be any duplicate scopes in the list
-            assert innerUseScopes.stream().noneMatch(s -> s == useScope) : name;
-            innerUseScopes.add(useScope);
+            if (otherInnerUses == null) {
+                otherInnerUses = new ArrayList<>();
+            }
+            assert firstInnerUse != useScope && !otherInnerUses.contains(useScope) : name;
+            otherInnerUses.add(useScope);
+        }
+
+        int innerUseCount() {
+            assert firstInnerUse != null;
+            return otherInnerUses == null ? 1 : 1 + otherInnerUses.size();
+        }
+
+        Scope innerUseAt(int index) {
+            return index == 0 ? Objects.requireNonNull(firstInnerUse) : Objects.requireNonNull(otherInnerUses).get(index - 1);
+        }
+
+        void clearInnerUses() {
+            firstInnerUse = null;
+            otherInnerUses = null;
         }
 
         boolean isResolved() {
@@ -811,11 +832,11 @@ public final class Scope {
         }
 
         boolean isUnresolved() {
-            return def == null || innerUseScopes != null;
+            return def == null || firstInnerUse != null;
         }
 
         boolean hasInnerUse() {
-            return innerUseScopes != null;
+            return firstInnerUse != null;
         }
     }
 }

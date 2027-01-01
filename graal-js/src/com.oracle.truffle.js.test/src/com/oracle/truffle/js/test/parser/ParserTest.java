@@ -291,4 +291,16 @@ public class ParserTest {
             Assert.assertFalse(source, call.isTaggedTemplateLiteral());
         }
     }
+
+    @Test
+    public void indentedReturnAndForwardReferences() {
+        try (Context context = JSTest.newContextBuilder().build()) {
+            for (String newline : new String[]{"\n", "\r\n", "\u2028"}) {
+                String source = "(function(){ function f(){return" + newline + "    42;} " +
+                                "const a = () => x, b = () => () => x, c = () => x; let x = 14;" +
+                                "return f() === undefined && a() + b()() + c() === 42; })()";
+                Assert.assertTrue(context.eval("js", source).asBoolean());
+            }
+        }
+    }
 }

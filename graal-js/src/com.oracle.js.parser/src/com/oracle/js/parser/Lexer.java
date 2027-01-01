@@ -443,7 +443,18 @@ public final class Lexer extends Scanner implements StringPool {
      */
     private void skipWhitespace(final boolean addEOL) {
         while (isWhitespace(ch0)) {
-            if (isEOL(ch0)) {
+            if (ch0 == '\n' && ch1 == ' ') {
+                // The line token points just past LF, before indentation.
+                line++;
+                if (addEOL) {
+                    add(EOL, position + 1, line);
+                }
+                int end = position + 2;
+                while (end < limit && content.charAt(end) == ' ') {
+                    end++;
+                }
+                reset(end);
+            } else if (isEOL(ch0)) {
                 skipEOL(addEOL);
             } else if (ch0 == ' ' && ch1 == ' ') {
                 int end = position + 2;

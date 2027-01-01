@@ -408,6 +408,29 @@ public class PreinitializationOptionalGlobalsTest {
         assertEquals("7", preinitializeAndEval(options, options, "String(Error.stackTraceLimit)"));
     }
 
+    @Test
+    public void restoredRegExpStaticsAndArgumentsFollowRuntimeOptions() throws Exception {
+        String code = """
+                        /(a)(b)/.exec('zab');
+                        const describe = key => {
+                            const d = Object.getOwnPropertyDescriptor(RegExp, key);
+                            return d && [d.configurable, d.enumerable, d.get.name, d.set?.name, RegExp[key]];
+                        };
+                        const args = Object.getOwnPropertyDescriptor(globalThis, 'arguments');
+                        JSON.stringify([Object.getOwnPropertyNames(RegExp), ['input', '$_', '$1', '$9', 'lastMatch', '$&'].map(describe),
+                                        args && [args.enumerable, Array.isArray(args.value), args.value.length, args.value.push(42)]]);
+                        """;
+        var defaults = Map.<String, String>of();
+        var disabled = Map.of(JSContextOptions.REGEXP_STATIC_RESULT_NAME, "false", JSContextOptions.GLOBAL_ARGUMENTS_NAME, "false");
+        var v8 = Map.of(JSContextOptions.V8_COMPATIBILITY_MODE_NAME, "true");
+        for (var runtime : List.of(defaults, disabled, v8)) {
+            String expected = preinitializeAndEval(defaults, runtime, code, false);
+            for (var preinit : List.of(defaults, disabled, v8)) {
+                assertEquals(preinit + " -> " + runtime, expected, preinitializeAndEval(preinit, runtime, code));
+            }
+        }
+    }
+
     private static Map<String, String> options(String print, String globalProperty, String console, String performance) {
         Map<String, String> options = new LinkedHashMap<>();
         options.put(JSContextOptions.COMMONJS_REQUIRE_NAME, "true");

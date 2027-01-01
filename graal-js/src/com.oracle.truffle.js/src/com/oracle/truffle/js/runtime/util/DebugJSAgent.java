@@ -204,6 +204,11 @@ public class DebugJSAgent extends JSAgent {
 
     @TruffleBoundary
     public void sleep(long time) {
+        var clock = JavaScriptLanguage.getCurrentJSRealm().getEnv().getGuestClock();
+        if (clock != null && time >= 0) {
+            clock.sleepNanos(TimeUnit.MILLISECONDS.toNanos(time));
+            return;
+        }
         try {
             Thread.sleep(time);
         } catch (InterruptedException e) {

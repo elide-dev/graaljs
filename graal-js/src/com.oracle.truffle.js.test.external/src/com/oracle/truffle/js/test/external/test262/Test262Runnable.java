@@ -132,6 +132,7 @@ public class Test262Runnable extends TestRunnable {
                     "Intl.NumberFormat-v3",
                     "Intl.RelativeTimeFormat",
                     "Intl.Segmenter",
+                    "IsHTMLDDA",
                     "Iterator.prototype.join",
                     "Map",
                     "Math.sumPrecise",
@@ -287,7 +288,6 @@ public class Test262Runnable extends TestRunnable {
     });
     private static final Set<String> UNSUPPORTED_FEATURES = featureSet(new String[]{
                     "Intl.Era-monthcode",
-                    "IsHTMLDDA",
                     "tail-call-optimization",
     });
     private static final Set<String> STAGING_FEATURES = featureSet(new String[]{

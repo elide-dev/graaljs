@@ -97,6 +97,13 @@ public abstract class JSFunctionFactory {
         return obj;
     }
 
+    final JSFunctionObject createHTMLDDA(JSRealm realm, JSFunctionData data) {
+        JSDynamicObject prototype = getPrototype(realm);
+        JSFunctionObject function = new JSFunctionObject.HTMLDDA(getShape(realm, prototype), prototype, data, realm);
+        initialize(function, realm, prototype, data);
+        return function;
+    }
+
     public final JSFunctionObject.PreparedJob createPreparedJob(JSRealm realm, JSFunctionData functionData, Object state) {
         CompilerAsserts.partialEvaluationConstant(this);
         if (realm.getContext() != context || functionData.getContext() != context || context.getFunctionFactory(functionData) != this ||

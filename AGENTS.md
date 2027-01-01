@@ -1,12 +1,14 @@
 # AGENTS.md
 
 ## Overview
-The `graaljs` repository contains two `mx` suites:
+The `graaljs` repository contains two suites.
 
 - `graal-js`: the GraalJS engine, implemented in Java on top of Truffle.
 - `graal-nodejs`: a Node.js fork wired to GraalJS through Java and native glue.
 
-Always run `mx` from a suite directory, not from the repository root. Use `graal-js/` for JavaScript engine work and `graal-nodejs/` for Node.js work.
+Use **GitHub Issues** in [elide-dev/graaljs](https://github.com/elide-dev/graaljs/issues) for bug reports, feature requests and follow-up work. Reference GitHub issue numbers in commits and PRs. Do not file Jira tickets or require a Jira ID. For Graal or Truffle changes, use [elide-dev/graal](https://github.com/elide-dev/graal/issues).
+
+Use **Bazel** through the repository's pinned Bazelisk launcher from the repository root for builds and tests. The launcher generates the Bazel workspace from suite metadata.
 
 ## Structure
 ```text
@@ -46,53 +48,32 @@ Always run `mx` from a suite directory, not from the repository root. Use `graal
 | User-facing docs | `docs/user/` | User guides, compatibility notes, and configuration reference. |
 
 ## Conventions
-- `mx` is the primary build, run, and test entrypoint for both suites.
-- `graal-js` imports dependencies from the sibling `graal/` checkout.
-- Always ask the user to run `mx sforceimports` to sync revisions, never run it yourself.
-- `graal-nodejs` imports `graal-js`; building `graal-nodejs` will also build the JavaScript engine pieces it needs.
-- `mx build` can clone missing imports, but it does not update existing ones.
-- The root `pyproject.toml` and `graal-nodejs/pyproject.toml` disable Black and `mx pyformat`. Do not assume Python auto-formatting is configured for this repo.
-- Prefer `mx js`, `mx node`, `mx npm`, `mx npx`, and `mx testnode` over raw launchers when running from source trees; the wrappers set required classpath, module-path, and JVM environment.
-- `graal-nodejs/out/` and any suite-local `mxbuild/` directories are generated outputs and should not be edited manually.
+- Read `ci/elide/bin/bazel`, `ci/elide/target.bazelrc` and `.github/workflows/rules-mx-fork-tip.yml` for the build and test configuration.
+- Use the pinned Graal revision by default. To test local Graal changes, set `GRAAL_SOURCE` to the absolute path of that checkout.
+- Keep `MX_ALT_OUTPUT_ROOT` unset for Bazel. The generator resolves suite paths relative to a temporary workspace.
+- Keep generated output outside the source checkout. Do not run `mx sforceimports`.
+- The root and Graal Node.js Python configurations disable Black. Do not assume automatic Python formatting is configured.
 
 ## Anti-patterns
 - Do not edit generated files under `mxbuild/` or `graal-nodejs/out/`.
 - Do not treat `graal-nodejs/src/`, `graal-nodejs/lib/` or `graal-nodejs/deps/` (with the exception of `graal-nodejs/deps/v8/src/graal`) as greenfield code. These files are upstream imports; keep diffs minimal and preserve upstream style.
-- Do not use plain `tools/test.py` for Graal Node.js unless you intentionally want to bypass the `mx` environment wrapper. Prefer `mx testnode`.
 - Do not update `graal-js/test/test262.json`, `graal-js/test/testV8.json` or `graal-js/test/testNashorn.json` unless you are intentionally changing expected failures or enabling new coverage.
 
 ## Commands
 
-### Build and run GraalJS
+Run the GraalJS CI targets from the repository root.
+
 ```bash
-cd graal-js
-mx build
-mx js -e 'console.log(42)'
-
-# If the compiler suite is available and you want optimized execution:
-mx --dynamicimports /compiler js -e 'console.log(42)'
-
-# To build with GraalWasm
-mx --dy /wasm build
+bazelisk build //graal/graaljs:build
+bazelisk test //graal/graaljs:test
 ```
 
-### Build and run Graal Node.js
-```bash
-cd graal-nodejs
-mx build
-mx node -e "console.log(42)"
-mx npm --version
-mx npx --version
-
-# Debug build / launcher
-mx build --debug
-mx node --debug -e "console.log(process.version)"
-```
+For local execution without remote services, set `GRAAL_BAZEL_REMOTE=off`. Use `bazelisk query` to discover additional targets. Report any missing coverage explicitly. The GraalJS smoke target does not establish Graal Node.js compatibility.
 
 ## Notes
-- Start non-trivial work by reading the relevant `suite.py` and `mx_*.py` files. They are the quickest source of truth for project names, distributions, gate tasks, and launcher behavior.
-- When fixing a GraalJS runtime bug, add the closest regression test under `graal-js/src/com.oracle.truffle.js.test/js/` or a JUnit test under `graal-js/src/com.oracle.truffle.js.test/src/`. Many focused JS regressions use `GR-*.js` filenames; follow nearby conventions.
+- Consult the relevant `suite.py` and `mx_*.py` files when inspecting metadata used by the Bazel generator.
+- When fixing a GraalJS runtime bug, add the closest regression test under `graal-js/src/com.oracle.truffle.js.test/js/` or a JUnit test under `graal-js/src/com.oracle.truffle.js.test/src/`. Use descriptive regression names or GitHub issue numbers. Preserve existing upstream test names.
 - When fixing Graal-specific Node.js behavior, prefer `graal-nodejs/test/graal/unit/` for focused regressions and `graal-nodejs/test/graal/instrument/` for instrumentation-specific behavior.
 - When fixing Node.js compatibility, add or update tests under the relevant upstream-style subtree in `graal-nodejs/test/`.
-- Never run the full gate locally (e.g., via `mx gate`), create a PR and run all tests on the CI instead.
+- Keep local checks focused and use PR CI for the full gate.
 - Native addon builds often need the source tree as `nodedir`. If `npm` or `node-gyp` must compile against this checkout, pass `--nodedir=<path-to-graal-nodejs>`.

@@ -3372,7 +3372,7 @@ public final class ConstructorBuiltins extends JSBuiltinsContainer.SwitchEnum<Co
         @Specialization
         protected final JSObject construct(JSDynamicObject newTarget) {
             JSRealm currentRealm = getRealm();
-            JSRealm shadowRealm = currentRealm.createChildRealm();
+            JSRealm shadowRealm = currentRealm.createShadowRealm();
             hostInitializeShadowRealm(shadowRealm);
             JSDynamicObject proto = getPrototype(currentRealm, newTarget);
             return JSShadowRealm.create(getContext(), currentRealm, proto, shadowRealm);

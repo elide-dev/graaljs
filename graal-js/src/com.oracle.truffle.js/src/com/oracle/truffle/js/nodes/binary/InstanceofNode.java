@@ -234,6 +234,11 @@ public abstract class InstanceofNode extends JSBinaryNode {
             return OrdinaryHasInstanceNodeGen.create(context);
         }
 
+        @NeverDefault
+        protected final GetMethodNode createBoundGetMethod() {
+            return InstanceofNode.createGetMethodHasInstance(this);
+        }
+
         private JSObject getConstructorPrototype(JSObject target, InlinedBranchProfile invalidPrototypeBranch) {
             Object proto = getPrototypeNode.getValue(target);
             if (!(proto instanceof JSObject)) {
@@ -275,8 +280,20 @@ public abstract class InstanceofNode extends JSBinaryNode {
 
         @Specialization
         protected boolean doBound(Object obj, JSFunctionObject.Bound bound,
-                        @Cached("create(context)") InstanceofNode instanceofNode) {
+                        @Bind JSRealm realm,
+                        @Cached("create(context)") InstanceofNode instanceofNode,
+                        @Cached("createBoundGetMethod()") GetMethodNode getMethodNode,
+                        @Cached("createCall()") JSFunctionCallNode callNode) {
             Object boundTargetFunction = bound.getBoundTargetFunction();
+            // Only nested bindings need this loop. Observe each @@hasInstance once and
+            // preserve the receiver when a custom method terminates the chain.
+            while (boundTargetFunction instanceof JSFunctionObject.Bound next) {
+                Object method = getMethodNode.executeWithTarget(next);
+                if (method != Undefined.instance && method != JSDynamicObject.getOrNull(realm.getFunctionPrototype(), Symbol.SYMBOL_HAS_INSTANCE)) {
+                    return JSRuntime.toBoolean(callNode.executeCall(JSArguments.createOneArg(next, method, obj)));
+                }
+                boundTargetFunction = next.getBoundTargetFunction();
+            }
             return instanceofNode.executeBoolean(obj, boundTargetFunction);
         }
 

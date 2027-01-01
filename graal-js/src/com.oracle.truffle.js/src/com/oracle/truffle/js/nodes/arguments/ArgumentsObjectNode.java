@@ -44,12 +44,16 @@ import java.util.Set;
 
 import org.jspecify.annotations.Nullable;
 
+import com.oracle.truffle.api.CompilerDirectives;
+import com.oracle.truffle.api.CompilerDirectives.CompilationFinal;
+import com.oracle.truffle.api.CompilerDirectives.TruffleBoundary;
 import com.oracle.truffle.api.dsl.Idempotent;
 import com.oracle.truffle.api.dsl.NeverDefault;
 import com.oracle.truffle.api.dsl.Specialization;
 import com.oracle.truffle.api.frame.VirtualFrame;
 import com.oracle.truffle.api.instrumentation.Tag;
 import com.oracle.truffle.api.object.DynamicObject;
+import com.oracle.truffle.api.object.Shape;
 import com.oracle.truffle.js.nodes.JavaScriptNode;
 import com.oracle.truffle.js.runtime.JSArguments;
 import com.oracle.truffle.js.runtime.JSConfig;
@@ -74,6 +78,9 @@ public abstract class ArgumentsObjectNode extends JavaScriptNode {
     private final int leadingArgCount;
     private final int parameterCount;
     private final JSContext context;
+
+    @CompilationFinal private @Nullable Shape argumentsShape;
+    @CompilationFinal private int cachedLength = -1;
 
     @Child private DynamicObject.PutNode putLengthNode;
     @Child private DynamicObject.PutNode putSymbolIteratorNode;
@@ -113,22 +120,56 @@ public abstract class ArgumentsObjectNode extends JavaScriptNode {
         return createUnmapped(frame.getArguments());
     }
 
+    // Wait for a repeated arity before specializing. The iterator and thrower are realm-specific.
+    private @Nullable Shape initialShape(JSRealm realm, JSObjectFactory factory, int length) {
+        if (!context.isSingleRealm()) {
+            return null;
+        }
+        if (cachedLength == length) {
+            if (argumentsShape == null || !argumentsShape.isValid()) {
+                CompilerDirectives.transferToInterpreterAndInvalidate();
+                argumentsShape = createShape(realm, factory, length);
+            }
+            return argumentsShape;
+        }
+        if (cachedLength == -1) {
+            CompilerDirectives.transferToInterpreterAndInvalidate();
+            cachedLength = length;
+        }
+        return null;
+    }
+
+    @TruffleBoundary
+    private Shape createShape(JSRealm realm, JSObjectFactory factory, int length) {
+        var builder = Shape.newBuilder(factory.getShape(realm))
+                        .addConstantProperty(JSArgumentsArray.LENGTH, length, JSAttributes.getDefaultNotEnumerable())
+                        .addConstantProperty(Symbol.SYMBOL_ITERATOR, realm.getArrayProtoValuesIterator(), JSAttributes.getDefaultNotEnumerable());
+        if (strict) {
+            builder.addConstantProperty(JSArgumentsArray.CALLEE, realm.getThrowerAccessor(), THROWER_ACCESSOR_PROPERTY_FLAGS);
+            if (context.getEcmaScriptVersion() < JSConfig.ECMAScript2017) {
+                builder.addConstantProperty(JSArgumentsArray.CALLER, realm.getThrowerAccessor(), THROWER_ACCESSOR_PROPERTY_FLAGS);
+            }
+        }
+        return builder.build();
+    }
+
     private JSArgumentsObject createUnmapped(Object[] callArguments) {
         Object[] arguments = JSArguments.extractUserArguments(callArguments, leadingArgCount);
         JSRealm realm = getRealm();
         assert realm == JSFunction.getRealm(getFunctionObject(callArguments));
 
         JSObjectFactory factory = context.getStrictArgumentsFactory();
-        JSArgumentsObject argumentsObject = JSArgumentsArray.createUnmapped(factory.getShape(realm), factory.getPrototype(realm), arguments);
+        Shape shape = initialShape(realm, factory, arguments.length);
+        JSArgumentsObject argumentsObject = JSArgumentsArray.createUnmapped(shape != null ? shape : factory.getShape(realm), factory.getPrototype(realm), arguments);
         factory.initProto(argumentsObject, realm);
-
-        Properties.putWithFlags(putLengthNode, argumentsObject, JSArgumentsArray.LENGTH, arguments.length, JSAttributes.getDefaultNotEnumerable());
-        Properties.putWithFlags(putSymbolIteratorNode, argumentsObject, Symbol.SYMBOL_ITERATOR, realm.getArrayProtoValuesIterator(), JSAttributes.getDefaultNotEnumerable());
-
-        Properties.putWithFlags(putCalleeNode, argumentsObject, JSArgumentsArray.CALLEE, realm.getThrowerAccessor(), THROWER_ACCESSOR_PROPERTY_FLAGS);
-        if (context.getEcmaScriptVersion() < JSConfig.ECMAScript2017) {
-            assert putCallerNode != null;
-            Properties.putWithFlags(putCallerNode, argumentsObject, JSArgumentsArray.CALLER, realm.getThrowerAccessor(), THROWER_ACCESSOR_PROPERTY_FLAGS);
+        if (shape == null) {
+            Properties.putWithFlags(putLengthNode, argumentsObject, JSArgumentsArray.LENGTH, arguments.length, JSAttributes.getDefaultNotEnumerable());
+            Properties.putWithFlags(putSymbolIteratorNode, argumentsObject, Symbol.SYMBOL_ITERATOR, realm.getArrayProtoValuesIterator(), JSAttributes.getDefaultNotEnumerable());
+            Properties.putWithFlags(putCalleeNode, argumentsObject, JSArgumentsArray.CALLEE, realm.getThrowerAccessor(), THROWER_ACCESSOR_PROPERTY_FLAGS);
+            if (context.getEcmaScriptVersion() < JSConfig.ECMAScript2017) {
+                assert putCallerNode != null;
+                Properties.putWithFlags(putCallerNode, argumentsObject, JSArgumentsArray.CALLER, realm.getThrowerAccessor(), THROWER_ACCESSOR_PROPERTY_FLAGS);
+            }
         }
         return context.trackAllocation(argumentsObject);
     }
@@ -149,12 +190,13 @@ public abstract class ArgumentsObjectNode extends JavaScriptNode {
         assert realm == JSFunction.getRealm(callee);
 
         JSObjectFactory factory = context.getNonStrictArgumentsFactory();
-        JSArgumentsObject argumentsObject = JSArgumentsArray.createMapped(factory.getShape(realm), factory.getPrototype(realm), arguments, parameterCount);
+        Shape shape = initialShape(realm, factory, arguments.length);
+        JSArgumentsObject argumentsObject = JSArgumentsArray.createMapped(shape != null ? shape : factory.getShape(realm), factory.getPrototype(realm), arguments, parameterCount);
         factory.initProto(argumentsObject, realm);
-
-        Properties.putWithFlags(putLengthNode, argumentsObject, JSArgumentsArray.LENGTH, arguments.length, JSAttributes.getDefaultNotEnumerable());
-        Properties.putWithFlags(putSymbolIteratorNode, argumentsObject, Symbol.SYMBOL_ITERATOR, realm.getArrayProtoValuesIterator(), JSAttributes.getDefaultNotEnumerable());
-
+        if (shape == null) {
+            Properties.putWithFlags(putLengthNode, argumentsObject, JSArgumentsArray.LENGTH, arguments.length, JSAttributes.getDefaultNotEnumerable());
+            Properties.putWithFlags(putSymbolIteratorNode, argumentsObject, Symbol.SYMBOL_ITERATOR, realm.getArrayProtoValuesIterator(), JSAttributes.getDefaultNotEnumerable());
+        }
         Properties.putWithFlags(putCalleeNode, argumentsObject, JSArgumentsArray.CALLEE, callee, JSAttributes.getDefaultNotEnumerable());
         return context.trackAllocation(argumentsObject);
     }

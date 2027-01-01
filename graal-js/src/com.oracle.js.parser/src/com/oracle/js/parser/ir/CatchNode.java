@@ -121,6 +121,12 @@ public final class CatchNode extends Statement {
         return visitor.enterCatchNode(this);
     }
 
+    /** Whether evaluating the handler can observe the exception binding. */
+    public boolean needsExceptionValue(Scope parameterScope) {
+        return isSyntheticRethrow || pattern != null || exceptionCondition != null || parameterScope.hasNestedEval() ||
+                        (exception != null && parameterScope.requireExistingSymbol(exception.getName()).isUsed());
+    }
+
     @Override
     public boolean isTerminal() {
         return body.isTerminal();

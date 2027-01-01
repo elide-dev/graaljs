@@ -421,12 +421,21 @@ public final class JavaScriptLanguage extends TruffleLanguage<JSRealm> {
             realmCount++;
         }
         realm.initialize();
+        warnIfOmittingBytecodeCatchBindings(realm, realm.getEnv());
         var hook = JSEngine.getRealmInitializedHook();
         if (hook != null) {
             if (realm.getEnv().isPreInitialization()) {
                 preinitializedWithRealmHook = true;
             }
             hook.accept(realm);
+        }
+    }
+
+    private static void warnIfOmittingBytecodeCatchBindings(JSRealm realm, Env env) {
+        var options = realm.getContext().getLanguageOptions();
+        if (options.bytecodeInterpreter() && options.omitUnusedCatchBindings() && options.scopeOptimization() && !env.isPreInitialization()) {
+            env.getLogger(JavaScriptLanguage.class).warning("js.omit-unused-catch-bindings is enabled in bytecode mode. " +
+                            "The debugger may show undefined instead of the caught exception for unused bindings.");
         }
     }
 
@@ -437,6 +446,7 @@ public final class JavaScriptLanguage extends TruffleLanguage<JSRealm> {
         assert realm.getContext().getLanguage() == this;
 
         if (optionsAllowPreInitializedContext(realm.getEnv(), newEnv) && realm.patchContext(newEnv, preinitializedWithRealmHook)) {
+            warnIfOmittingBytecodeCatchBindings(realm, newEnv);
             return true;
         } else {
             languageContext = null;

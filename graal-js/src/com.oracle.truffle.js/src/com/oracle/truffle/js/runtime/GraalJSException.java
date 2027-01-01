@@ -305,12 +305,9 @@ public abstract class GraalJSException extends AbstractTruffleException {
             this.inNashornMode = nashornMode;
         }
 
-        private int stackFrameType(Node callNode) {
-            if (callNode == null) {
-                return STACK_FRAME_SKIP;
-            }
+        private int stackFrameType(Node callNode, RootNode rootNode) {
             SourceSection sourceSection = callNode.getEncapsulatingSourceSection();
-            if (sourceSection == null && callNode.getRootNode() instanceof JSBytecodeRootNode bytecodeRoot) {
+            if (sourceSection == null && rootNode instanceof JSBytecodeRootNode bytecodeRoot) {
                 sourceSection = bytecodeRoot.ensureSourceSection();
             }
             if (sourceSection == null) {
@@ -322,7 +319,7 @@ public abstract class GraalJSException extends AbstractTruffleException {
             if (sourceSection.getSource().isInternal() || !sourceSection.isAvailable()) {
                 return STACK_FRAME_SKIP;
             }
-            if (JSRuntime.isJSRootNode(callNode.getRootNode())) {
+            if (JSRuntime.isJSRootNode(rootNode)) {
                 return STACK_FRAME_JS;
             } else {
                 return STACK_FRAME_FOREIGN;
@@ -439,26 +436,15 @@ public abstract class GraalJSException extends AbstractTruffleException {
             };
         }
 
-        private static Object @Nullable [] getFrameArguments(TruffleStackTraceElement element, @Nullable BytecodeFrame bytecodeFrame) {
-            if (bytecodeFrame != null) {
-                Object[] arguments = new Object[bytecodeFrame.getArgumentCount()];
-                for (int i = 0; i < arguments.length; i++) {
-                    arguments[i] = bytecodeFrame.getArgument(i);
-                }
-                return arguments;
-            }
-            return getElementFrameArguments(element);
-        }
-
         public boolean visitFrame(TruffleStackTraceElement element) {
+            RootNode elementRootNode = rootNode(element);
             Node callNode = element.getLocation();
             if (first) {
                 first = false;
-                if (JSRuntime.isJSRootNode(rootNode(element))) {
+                if (JSRuntime.isJSRootNode(elementRootNode)) {
                     callNode = originatingNode;
                 }
             }
-            RootNode elementRootNode = rootNode(element);
             JSBytecodeRootNode continuationSourceRootNode = null;
             if (elementRootNode instanceof ContinuationRootNode continuationRootNode && continuationRootNode.getSourceRootNode() instanceof JSBytecodeRootNode bytecodeRootNode &&
                             !bytecodeRootNode.getFunctionData().isAsync()) {
@@ -470,32 +456,37 @@ public abstract class GraalJSException extends AbstractTruffleException {
 
             // this check for code style analyzers
             if (callNode != null) {
-                switch (continuationSourceRootNode != null ? STACK_FRAME_JS : stackFrameType(callNode)) {
+                RootNode rootNode = continuationSourceRootNode != null ? continuationSourceRootNode : callNode.getRootNode();
+                switch (continuationSourceRootNode != null ? STACK_FRAME_JS : stackFrameType(callNode, rootNode)) {
                     case STACK_FRAME_JS: {
-                        RootNode rootNode = continuationSourceRootNode != null ? continuationSourceRootNode : callNode.getRootNode();
                         assert JSRuntime.isJSRootNode(rootNode);
                         BytecodeFrame bytecodeFrame = getBytecodeFrame(element, rootNode);
                         if (continuationSourceRootNode != null && bytecodeFrame == null) {
                             return true;
                         }
-                        final Object[] arguments = getFrameArguments(element, bytecodeFrame);
                         int promiseIndex = -1;
-                        if (arguments == null) {
-                            break;
-                        } else if (JSRuntime.isJSFunctionRootNode(rootNode) || ((JavaScriptRootNode) rootNode).isResumption()) {
-                            // regular function/resumption frame
-                        } else if (rootNode instanceof PromiseAllMarkerRootNode) {
-                            if (JSArguments.getUserArgumentCount(arguments) > 0) {
-                                Object promiseIndexArg = JSArguments.getUserArgument(arguments, 0);
-                                if (promiseIndexArg instanceof Integer) {
-                                    promiseIndex = (int) promiseIndexArg;
-                                }
-                            }
-                        } else {
+                        if (!JSRuntime.isJSFunctionRootNode(rootNode) && !((JavaScriptRootNode) rootNode).isResumption() && !(rootNode instanceof PromiseAllMarkerRootNode)) {
                             break;
                         }
-                        Object thisObj = JSArguments.getThisObject(arguments);
-                        Object functionObj = JSArguments.getFunctionObject(arguments);
+                        Object thisObj;
+                        Object functionObj;
+                        if (bytecodeFrame != null) {
+                            // Only read the frame header. User arguments may be numerous.
+                            assert !(rootNode instanceof PromiseAllMarkerRootNode);
+                            thisObj = bytecodeFrame.getArgument(JSArguments.THIS_OBJECT_INDEX);
+                            functionObj = bytecodeFrame.getArgument(JSArguments.FUNCTION_OBJECT_INDEX);
+                        } else {
+                            Object[] arguments = getElementFrameArguments(element);
+                            if (arguments == null) {
+                                break;
+                            }
+                            if (rootNode instanceof PromiseAllMarkerRootNode && JSArguments.getUserArgumentCount(arguments) > 0 &&
+                                            JSArguments.getUserArgument(arguments, 0) instanceof Integer index) {
+                                promiseIndex = index;
+                            }
+                            thisObj = JSArguments.getThisObject(arguments);
+                            functionObj = JSArguments.getFunctionObject(arguments);
+                        }
                         if (JSFunction.isJSFunction(functionObj)) {
                             JSFunctionObject function = (JSFunctionObject) functionObj;
                             JSFunctionData functionData = JSFunction.getFunctionData(function);

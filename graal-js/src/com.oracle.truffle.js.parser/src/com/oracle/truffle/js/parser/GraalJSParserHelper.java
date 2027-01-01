@@ -56,6 +56,7 @@ import com.oracle.js.parser.ScriptEnvironment.FunctionStatementBehavior;
 import com.oracle.js.parser.Token;
 import com.oracle.js.parser.TokenType;
 import com.oracle.js.parser.ir.Expression;
+import com.oracle.js.parser.ir.ExpressionStatement;
 import com.oracle.js.parser.ir.FunctionNode;
 import com.oracle.js.parser.ir.Scope;
 import com.oracle.truffle.api.CompilerAsserts;
@@ -157,6 +158,33 @@ public final class GraalJSParserHelper {
             throwErrors(truffleSource, errors, prologue.length(), context);
         }
         return Objects.requireNonNull(parsed);
+    }
+
+    /**
+     * The standard CommonJS wrapper has one function expression and its closing brace follows
+     * the newline supplied by the epilogue. Check the actual token boundaries, since a body
+     * could otherwise end the function early and open a second one. On any mismatch or syntax
+     * error fall back to the standalone body check to preserve its diagnostics.
+     */
+    static @Nullable FunctionNode tryParseCommonJS(JSContext context, com.oracle.truffle.api.source.Source input, String prologue, String epilogue) {
+        var options = context.getParserOptions();
+        var source = com.oracle.js.parser.Source.sourceFor(input.getName(), prologue + input.getCharacters() + epilogue);
+        var parser = createParser(context, makeScriptEnvironment(options), source, new ErrorManager.ThrowErrorManager(), options, context.getLanguageOptions().validateRegExpLiterals());
+        try {
+            var script = parser.parse();
+            if (script != null) {
+                var statements = script.getBody().getStatements();
+                if (statements.size() == 1 && statements.get(0) instanceof ExpressionStatement statement && statement.getExpression() instanceof FunctionNode wrapper &&
+                                Token.descType(wrapper.getFirstToken()) == TokenType.FUNCTION && Token.descPosition(wrapper.getFirstToken()) == 1 &&
+                                Token.descType(wrapper.getLastToken()) == TokenType.RBRACE &&
+                                Token.descPosition(wrapper.getLastToken()) == prologue.length() + input.getLength() + 1) {
+                    return script;
+                }
+            }
+        } catch (ParserException ex) {
+            // The original check reports locations relative to the unwrapped body.
+        }
+        return null;
     }
 
     public static Expression parseExpression(JSContext context, com.oracle.truffle.api.source.Source truffleSource, JSParserOptions parserOptions) {

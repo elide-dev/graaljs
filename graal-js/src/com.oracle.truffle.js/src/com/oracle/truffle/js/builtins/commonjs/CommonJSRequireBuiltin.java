@@ -113,6 +113,10 @@ public abstract class CommonJSRequireBuiltin extends GlobalBuiltins.JSFileLoadin
                     String.valueOf(false)
     };
 
+    public static boolean isModuleWrapper(String prolog, String epilog) {
+        return MODULE_PARSE_ARGS[1].equals(prolog) && MODULE_END.equals(epilog);
+    }
+
     public static final String UNSUPPORTED_NODE_FILE = "Unsupported .node file: ";
 
     /** Used to store the {@link Source} of a CJS module in its module object. */

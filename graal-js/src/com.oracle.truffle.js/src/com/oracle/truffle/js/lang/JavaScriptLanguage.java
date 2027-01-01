@@ -205,21 +205,7 @@ public final class JavaScriptLanguage extends TruffleLanguage<JSRealm> {
         List<String> argumentNames = parsingRequest.getArgumentNames();
         final JSContext context = getJSContext();
 
-        final ScriptNode program;
-        assert argumentNames != null;
-        if (argumentNames.size() == 4 && argumentNames.get(0).equals(NODE_ENV_PARSE_TOKEN)) {
-            String prolog = argumentNames.get(1);
-            String epilog = argumentNames.get(2);
-            boolean strict = Boolean.parseBoolean(argumentNames.get(3));
-            // Parse function body to check for syntax errors.
-            // Assume that the prolog and epilog are always valid.
-            context.getEvaluator().checkFunctionSyntax(context, context.getParserOptions(), "", source.getCharacters().toString(), false, false, source.getName());
-            program = parseScript(context, source, prolog, epilog, strict, List.of());
-        } else {
-            program = parseScript(context, source, "", "", context.getParserOptions().strict(), argumentNames);
-        }
-
-        return createParsedProgram(context, program);
+        return createParsedProgram(context, parseScript(context, source, argumentNames));
     }
 
     /** Wrap an already translated script with the standard interop boundary. */
@@ -374,11 +360,14 @@ public final class JavaScriptLanguage extends TruffleLanguage<JSRealm> {
     }
 
     @TruffleBoundary
-    private static ScriptNode parseScript(JSContext context, Source code, String prolog, String epilog, boolean strict, List<String> argumentNames) {
+    private static ScriptNode parseScript(JSContext context, Source code, List<String> argumentNames) {
         boolean profileTime = context.getLanguageOptions().profileTime();
         long startTime = profileTime ? System.nanoTime() : 0L;
         try {
-            return context.getEvaluator().parseScript(context, code, prolog, epilog, strict, argumentNames.isEmpty() ? null : argumentNames);
+            if (argumentNames.size() == 4 && argumentNames.get(0).equals(NODE_ENV_PARSE_TOKEN)) {
+                return context.getEvaluator().parseNodeScript(context, code, argumentNames.get(1), argumentNames.get(2), Boolean.parseBoolean(argumentNames.get(3)));
+            }
+            return context.getEvaluator().parseScript(context, code, "", "", context.getParserOptions().strict(), argumentNames.isEmpty() ? null : argumentNames);
         } finally {
             if (profileTime) {
                 context.getTimeProfiler().printElapsed(startTime, "parsing " + code.getName());

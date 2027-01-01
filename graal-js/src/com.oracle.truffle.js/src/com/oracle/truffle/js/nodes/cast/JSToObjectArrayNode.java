@@ -98,11 +98,15 @@ public abstract class JSToObjectArrayNode extends JavaScriptBaseNode {
     public abstract Object[] executeObjectArray(Object value, int arrayLengthLimit);
 
     public final Object[] executeApplyArguments(Object thisArgument, Object function, Object argumentsList, int arrayLengthLimit) {
-        if (argumentsList instanceof JSArrayObject array && JSArray.hasPackedIntElements(array)) {
+        if (argumentsList instanceof JSArrayObject array) {
             long length = JSArray.arrayGetLength(array);
-            if (length <= arrayLengthLimit) {
+            if (length <= arrayLengthLimit && JSArray.hasPackedIntElements(array)) {
                 Object[] args = JSArguments.createInitial(thisArgument, function, (int) length);
                 copyPackedInts(array, args, JSArguments.RUNTIME_ARGUMENT_COUNT);
+                return args;
+            } else if (length <= arrayLengthLimit && JSArray.hasPackedObjectElements(array)) {
+                Object[] args = JSArguments.createInitial(thisArgument, function, (int) length);
+                System.arraycopy(JSArray.arrayGetArray(array), 0, args, JSArguments.RUNTIME_ARGUMENT_COUNT, (int) length);
                 return args;
             }
         }

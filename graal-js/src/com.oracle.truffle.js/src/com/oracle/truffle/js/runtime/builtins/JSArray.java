@@ -220,6 +220,16 @@ public final class JSArray extends JSAbstractArray implements JSConstructorFacto
                         (type instanceof ZeroBasedIntArray && arrayGetUsedLength(array) == arrayGetLength(array));
     }
 
+    /** Every index is an own element in zero-based Object[] storage. */
+    public static boolean hasPackedObjectElements(JSArrayObject array) {
+        if (!isJSFastArray(array)) {
+            return false;
+        }
+        ScriptArray type = arrayGetArrayType(array);
+        return (type instanceof ConstantObjectArray constant && !constant.isHolesType()) ||
+                        ((type instanceof ZeroBasedObjectArray || type instanceof ZeroBasedJSObjectArray) && arrayGetUsedLength(array) == arrayGetLength(array));
+    }
+
     /**
      * Overwrite or extend the dense int prefix without changing the storage strategy. The exact
      * strategy excludes restricted integrity levels, and the class check excludes slow arrays.

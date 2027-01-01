@@ -80,6 +80,7 @@ import com.oracle.truffle.api.nodes.RootNode;
 import com.oracle.truffle.api.object.HiddenKey;
 import com.oracle.truffle.api.source.Source;
 import com.oracle.truffle.api.source.SourceSection;
+import com.oracle.truffle.js.builtins.commonjs.CommonJSRequireBuiltin;
 import com.oracle.truffle.js.lang.JavaScriptLanguage;
 import com.oracle.truffle.js.nodes.JavaScriptNode;
 import com.oracle.truffle.js.nodes.NodeFactory;
@@ -249,6 +250,23 @@ public final class GraalJSEvaluator implements JSParser {
         } catch (com.oracle.js.parser.ParserException e) {
             throw Errors.createSyntaxError(e, context);
         }
+    }
+
+    @TruffleBoundary
+    @Override
+    public ScriptNode parseNodeScript(JSContext context, Source source, String prolog, String epilog, boolean strict) {
+        if (!strict && !context.getParserOptions().strict() && !isModuleSource(source) &&
+                        CommonJSRequireBuiltin.isModuleWrapper(prolog, epilog)) {
+            var tree = GraalJSParserHelper.tryParseCommonJS(context, source, prolog, epilog);
+            if (tree != null) {
+                try {
+                    return JavaScriptTranslator.translateScriptTree(NodeFactory.getInstance(context), context, null, source, false, false, false, false, null, prolog, epilog, null, null, tree);
+                } catch (com.oracle.js.parser.ParserException e) {
+                    throw Errors.createSyntaxError(e, context);
+                }
+            }
+        }
+        return JSParser.super.parseNodeScript(context, source, prolog, epilog, strict);
     }
 
     private static boolean isModuleSource(Source source) {

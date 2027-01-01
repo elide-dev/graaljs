@@ -470,6 +470,11 @@ public final class Scope {
         if (foundSymbol != null) {
             // declared in this scope, can be resolved immediately.
             if (foundUse == null) {
+                // A local read needs no forwarding record once the declaration is known.
+                if (!isKillable()) {
+                    foundSymbol.setUsed();
+                    return;
+                }
                 foundUse = UseInfo.resolvedLocal(name, this);
                 putUseInfo(name, foundUse);
                 assert foundUse.use == this;

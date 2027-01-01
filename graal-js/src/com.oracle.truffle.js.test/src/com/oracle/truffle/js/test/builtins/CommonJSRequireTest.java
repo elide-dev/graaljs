@@ -79,6 +79,7 @@ import com.oracle.truffle.js.builtins.commonjs.CommonJSRequireBuiltin;
 import com.oracle.truffle.js.nodes.NodeFactory;
 import com.oracle.truffle.js.parser.JavaScriptTranslator;
 import com.oracle.truffle.js.runtime.JSEngine;
+import com.oracle.truffle.js.runtime.JSException;
 import com.oracle.truffle.js.runtime.objects.JSModuleRecord;
 import com.oracle.truffle.js.test.JSTest;
 import com.oracle.truffle.js.test.TestHelper;
@@ -950,6 +951,61 @@ public class CommonJSRequireTest {
                 }
                 // The parser is bound only to that wrapper's require.
                 Assert.assertThrows(PolyglotException.class, () -> helper.runValue("require('./sync.mjs')"));
+            }
+        } finally {
+            temp.delete();
+        }
+    }
+
+    @Test
+    public void nodeWrapperPreservesBodyDiagnostics() {
+        String standard = "(function (" + String.join(", ", CommonJSRequireBuiltin.MODULE_FUNCTION_ARGS) + ") {";
+        try (var helper = new TestHelper()) {
+            helper.enterContext();
+            try {
+                var context = helper.getJSContext();
+                var evaluator = context.getEvaluator();
+                for (String body : new String[]{"let x = ;", "return 1;\r\nlet x = ;", "}, function () {", "/*", "'use strict'; with ({}) {}"}) {
+                    var source = com.oracle.truffle.api.source.Source.newBuilder(ID, body, "body.cjs").build();
+                    JSException expected = Assert.assertThrows(JSException.class,
+                                    () -> evaluator.checkFunctionSyntax(context, context.getParserOptions(), "", body, false, false, source.getName()));
+                    for (String prefix : new String[]{standard, "(function (custom) {"}) {
+                        for (boolean strict : new boolean[]{false, true}) {
+                            JSException actual = Assert.assertThrows(JSException.class, () -> evaluator.parseNodeScript(context, source, prefix, "\n});", strict));
+                            assertEquals(expected.getErrorType(), actual.getErrorType());
+                            assertEquals(expected.getMessage(), actual.getMessage());
+                        }
+                    }
+                }
+            } finally {
+                helper.leaveContext();
+            }
+        }
+    }
+
+    @Test
+    public void requireFunctionBodyBoundaries() throws IOException {
+        TemporaryFolder temp = new TemporaryFolder();
+        temp.create();
+        try {
+            Path root = temp.getRoot().toPath().toRealPath();
+            Files.writeString(root.resolve("body.cjs"), """
+                            "use strict";
+                            const text = `block: ${{n: 42}.n}}`;
+                            module.exports = /}/.test(text) && typeof require === "function" && (function() { return this; })() === undefined;
+                            return; // }
+                            throw 0; // no newline""");
+            Files.writeString(root.resolve("escape.cjs"), "}); globalThis.escaped = true; (function () {");
+            Files.writeString(root.resolve("comma.cjs"), "}, function () {");
+            Files.writeString(root.resolve("strict.cjs"), "'use strict'; with ({}) {}");
+            Files.writeString(root.resolve("invalid.cjs"), "module.exports = 1;\nlet x = ;");
+            try (Context cx = testContext(root)) {
+                Assert.assertTrue(cx.eval(ID, "require('./body.cjs')").asBoolean());
+                for (String name : new String[]{"escape", "comma", "strict", "invalid"}) {
+                    PolyglotException error = Assert.assertThrows(PolyglotException.class, () -> cx.eval(ID, "require('./" + name + ".cjs')"));
+                    Assert.assertTrue(error.getMessage(), error.isSyntaxError());
+                }
+                Assert.assertFalse(cx.eval(ID, "'escaped' in globalThis").asBoolean());
             }
         } finally {
             temp.delete();

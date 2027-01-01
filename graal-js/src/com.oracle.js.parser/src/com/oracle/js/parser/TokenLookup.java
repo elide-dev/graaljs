@@ -70,10 +70,14 @@ public final class TokenLookup {
      */
     private static final int tableLength = tableLimit - tableBase + 1;
 
+    // First token of each equal-length run in the existing first-character chains.
+    private static final TokenType[][] keywords;
+
     static {
         // Construct the table.
         table = new TokenType[tableLength];
 
+        int maxKeywordLength = 0;
         // For each token type.
         for (final TokenType tokenType : TokenType.getValues()) {
             // Get the name.
@@ -94,6 +98,9 @@ public final class TokenLookup {
 
                 // Get the length of the token so that the longest come first.
                 final int length = tokenType.getLength();
+                if ('a' <= first && first <= 'z') {
+                    maxKeywordLength = Math.max(maxKeywordLength, length);
+                }
                 // Prepare for table insert.
                 TokenType prev = null;
                 TokenType next = table[index];
@@ -114,6 +121,16 @@ public final class TokenLookup {
                 }
             }
         }
+        keywords = new TokenType[maxKeywordLength + 1]['z' - 'a' + 1];
+        for (char first = 'a'; first <= 'z'; first++) {
+            for (TokenType token = table[first - tableBase]; token != null; token = token.getNext()) {
+                TokenType[] row = keywords[token.getLength()];
+                if (row[first - 'a'] == null) {
+                    row[first - 'a'] = token;
+                }
+            }
+            table[first - tableBase] = null; // Keywords have their own index above.
+        }
     }
 
     private TokenLookup() {
@@ -129,39 +146,43 @@ public final class TokenLookup {
      * @return token type for keyword
      */
     public static TokenType lookupKeyword(final String content, final int position, final int length) {
-        // First character of keyword.
-        final char first = content.charAt(position);
-
-        // Must be lower case character.
+        if (length < 2 || length >= keywords.length) {
+            return IDENT;
+        }
+        char first = content.charAt(position);
         if ('a' <= first && first <= 'z') {
-            // Convert to table index.
-            final int index = first - tableBase;
-            // Get first bucket entry.
-            TokenType tokenType = table[index];
-
-            // Search bucket list.
-            while (tokenType != null) {
-                final int tokenLength = tokenType.getLength();
-
-                // if we have a length match maybe a keyword.
-                if (tokenLength == length) {
-                    // Do an exact compare of string.
-                    if (content.regionMatches(position, tokenType.getName(), 0, length)) {
-                        // Found a match.
-                        return tokenType;
-                    }
-                } else if (tokenLength < length) {
-                    // Rest of tokens are shorter.
-                    break;
+            TokenType token = keywords[length][first - 'a'];
+            while (token != null && token.getLength() == length) {
+                if (content.regionMatches(position, token.getName(), 0, length)) {
+                    return token;
                 }
-
-                // Try next token.
-                tokenType = tokenType.getNext();
+                token = token.getNext();
             }
         }
-
-        // Not found.
         return IDENT;
+    }
+
+    private static @Nullable TokenType firstOperator(char first) {
+        if (first <= tableBase || first > tableLimit) {
+            return null;
+        }
+        return table[first - tableBase];
+    }
+
+    // Only long operators and optional chaining need more than one character of lookahead.
+    static @Nullable TokenType lookupOperator(Scanner scanner, int ecmaScriptVersion) {
+        char first = scanner.ch0;
+        TokenType longest = firstOperator(first);
+        if (longest == null) {
+            return null;
+        }
+        int length = longest.getLength();
+        if (length == 1 && longest.getECMAScriptVersion() <= ecmaScriptVersion) {
+            return longest;
+        }
+        char third = length >= 3 || first == '?' ? scanner.charAt(scanner.position + 2) : 0;
+        char fourth = length >= 4 ? scanner.charAt(scanner.position + 3) : 0;
+        return lookupOperator(longest, scanner.ch1, third, fourth, ecmaScriptVersion);
     }
 
     /**
@@ -175,51 +196,47 @@ public final class TokenLookup {
      * @return the token type for the operator
      */
     public static @Nullable TokenType lookupOperator(final char ch0, final char ch1, final char ch2, final char ch3, final int ecmaScriptVersion) {
-        // Ignore keyword entries.
-        if (tableBase < ch0 && ch0 <= tableLimit && !('a' <= ch0 && ch0 <= 'z')) {
-            // Convert to index.
-            final int index = ch0 - tableBase;
-            // Get first bucket entry.
-            TokenType tokenType = table[index];
+        return lookupOperator(firstOperator(ch0), ch1, ch2, ch3, ecmaScriptVersion);
+    }
 
-            // Search bucket list.
-            while (tokenType != null) {
-                if (tokenType.getECMAScriptVersion() <= ecmaScriptVersion) {
-                    final String name = tokenType.getNameOrType();
+    private static @Nullable TokenType lookupOperator(@Nullable TokenType tokenType, char ch1, char ch2, char ch3, int ecmaScriptVersion) {
+        // Search bucket list.
+        while (tokenType != null) {
+            if (tokenType.getECMAScriptVersion() <= ecmaScriptVersion) {
+                final String name = tokenType.getNameOrType();
 
-                    switch (name.length()) {
-                        case 1:
-                            // One character entry.
+                switch (name.length()) {
+                    case 1:
+                        // One character entry.
+                        return tokenType;
+                    case 2:
+                        // Two character entry.
+                        if (name.charAt(1) == ch1) {
+                            // OptionalChainingPunctuator :: ?.[lookahead not in DecimalDigit]
+                            if (tokenType != TokenType.OPTIONAL_CHAIN || ch2 < '0' || '9' < ch2) {
+                                return tokenType;
+                            }
+                        }
+                        break;
+                    case 3:
+                        // Three character entry.
+                        if (name.charAt(1) == ch1 && name.charAt(2) == ch2) {
                             return tokenType;
-                        case 2:
-                            // Two character entry.
-                            if (name.charAt(1) == ch1) {
-                                // OptionalChainingPunctuator :: ?.[lookahead not in DecimalDigit]
-                                if (tokenType != TokenType.OPTIONAL_CHAIN || ch2 < '0' || '9' < ch2) {
-                                    return tokenType;
-                                }
-                            }
-                            break;
-                        case 3:
-                            // Three character entry.
-                            if (name.charAt(1) == ch1 && name.charAt(2) == ch2) {
-                                return tokenType;
-                            }
-                            break;
-                        case 4:
-                            // Four character entry.
-                            if (name.charAt(1) == ch1 && name.charAt(2) == ch2 && name.charAt(3) == ch3) {
-                                return tokenType;
-                            }
-                            break;
-                        default:
-                            break;
-                    }
+                        }
+                        break;
+                    case 4:
+                        // Four character entry.
+                        if (name.charAt(1) == ch1 && name.charAt(2) == ch2 && name.charAt(3) == ch3) {
+                            return tokenType;
+                        }
+                        break;
+                    default:
+                        break;
                 }
-
-                // Try next token.
-                tokenType = tokenType.getNext();
             }
+
+            // Try next token.
+            tokenType = tokenType.getNext();
         }
 
         // Not found.

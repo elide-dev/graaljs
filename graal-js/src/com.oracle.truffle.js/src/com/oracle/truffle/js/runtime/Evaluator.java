@@ -140,6 +140,12 @@ public interface Evaluator {
 
     ScriptNode parseScript(JSContext context, Source source, String prolog, String epilog, boolean isStrict, @Nullable List<String> argumentNames);
 
+    /** Parse a Node script, ensuring that the guest body cannot close the host wrapper early. */
+    default ScriptNode parseNodeScript(JSContext context, Source source, String prolog, String epilog, boolean strict) {
+        checkFunctionSyntax(context, context.getParserOptions(), "", source.getCharacters().toString(), false, false, source.getName());
+        return parseScript(context, source, prolog, epilog, strict);
+    }
+
     ScriptNode parseScript(JSContext context, String sourceString);
 
     Expression parseExpression(JSContext context, String sourceString);

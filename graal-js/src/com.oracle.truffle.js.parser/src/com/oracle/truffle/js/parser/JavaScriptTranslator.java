@@ -106,6 +106,12 @@ public final class JavaScriptTranslator {
         Scope parentScope = directEval == null ? null : directEval.scope;
         FunctionNode parserFunctionNode = GraalJSParserHelper.parseScript(context, source, context.getParserOptions().withStrict(isParentStrict), isEval, evalInFunction, parentScope, prologue,
                         epilogue, argumentNames);
+        return translateScriptTree(factory, context, env, source, isParentStrict, isEval, evalInFunction, isInline, directEval, prologue, epilogue, argumentNames, activeScriptOrModule, parserFunctionNode);
+    }
+
+    static ScriptNode translateScriptTree(NodeFactory factory, JSContext context, @Nullable Environment env, Source source, boolean isParentStrict,
+                    boolean isEval, boolean evalInFunction, boolean isInline, @Nullable DirectEvalContext directEval, String prologue, String epilogue, @Nullable List<String> argumentNames,
+                    @Nullable ScriptOrModule activeScriptOrModule, FunctionNode parserFunctionNode) {
         JSLanguageOptions languageOptions = context.getLanguageOptions();
         Source src = applyExplicitSourceURL(source, parserFunctionNode, languageOptions);
         LexicalContext lc = new LexicalContext();

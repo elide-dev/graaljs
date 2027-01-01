@@ -232,6 +232,20 @@ applyAfterAwait(13, 14).then(result => {
 (function testApplyArrayStorage() {
     for (const invoke of [args => collect.apply(null, args), args => Reflect.apply(collect, null, args)]) {
         assertSameContent([1, 2, 3], invoke([1, 2, 3]));
+        const item = {};
+        assertSameContent([item, null, "x"], invoke(Object.freeze([item, null, "x"])));
+        const objects = [];
+        objects.push(item, item);
+        assertSameContent([item, item], invoke(objects));
+        objects.length = 3;
+        Object.setPrototypeOf(objects, {2: "inherited"});
+        assertSameContent([item, item, "inherited"], invoke(objects));
+        const sparse = ["a", , "c"];
+        Object.setPrototypeOf(sparse, {1: item});
+        assertSameContent(["a", item, "c"], invoke(sparse));
+        Object.defineProperty(sparse, 0, {get() { sparse[2] = "changed"; return "first"; }});
+        assertSameContent(["first", item, "changed"], invoke(sparse));
+        assertThrows(() => invoke(["a", "b", "c", "d"]), RangeError);
         const args = [];
         args.push(-1, 0, 2147483647);
         assertSameContent([-1, 0, 2147483647], invoke(args));

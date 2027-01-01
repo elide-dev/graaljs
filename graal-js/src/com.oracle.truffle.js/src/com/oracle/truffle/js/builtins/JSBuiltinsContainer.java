@@ -44,6 +44,7 @@ import java.util.function.BiConsumer;
 import java.util.function.Consumer;
 
 import org.graalvm.collections.EconomicMap;
+import org.graalvm.collections.Equivalence;
 import org.graalvm.collections.Pair;
 import org.jspecify.annotations.Nullable;
 
@@ -55,6 +56,7 @@ import com.oracle.truffle.js.runtime.JSConfig;
 import com.oracle.truffle.js.runtime.JSContext;
 import com.oracle.truffle.js.runtime.JSRuntime;
 import com.oracle.truffle.js.runtime.Strings;
+import com.oracle.truffle.js.runtime.Symbol;
 import com.oracle.truffle.js.runtime.builtins.BuiltinEnum;
 import com.oracle.truffle.js.runtime.objects.JSAttributes;
 
@@ -62,9 +64,25 @@ import com.oracle.truffle.js.runtime.objects.JSAttributes;
  * Intended to be subclassed by definitions of builtin functions.
  */
 public class JSBuiltinsContainer {
+    /*
+     * Keep the registration order observable by JavaScript. Symbol identity is significant
+     * for lookup, but its identity hash would change collision chains in every native image.
+     */
+    private static final Equivalence BUILTIN_KEYS = new Equivalence() {
+        @Override
+        public boolean equals(Object a, Object b) {
+            return a.equals(b);
+        }
+
+        @Override
+        public int hashCode(Object key) {
+            return key instanceof Symbol symbol ? symbol.getName().hashCode() : key.hashCode();
+        }
+    };
+
     private final @Nullable TruffleString name;
-    private final EconomicMap<Object, JSBuiltin> functions = EconomicMap.create();
-    private final EconomicMap<Object, Pair<JSBuiltin, JSBuiltin>> accessors = EconomicMap.create();
+    private final EconomicMap<Object, JSBuiltin> functions = EconomicMap.create(BUILTIN_KEYS);
+    private final EconomicMap<Object, Pair<JSBuiltin, JSBuiltin>> accessors = EconomicMap.create(BUILTIN_KEYS);
 
     protected JSBuiltinsContainer() {
         this.name = null;

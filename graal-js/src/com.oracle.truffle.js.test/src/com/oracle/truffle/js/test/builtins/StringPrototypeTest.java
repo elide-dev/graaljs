@@ -42,6 +42,8 @@ package com.oracle.truffle.js.test.builtins;
 
 import static org.junit.Assert.assertEquals;
 import static org.junit.Assert.assertFalse;
+import static org.junit.Assert.assertNotNull;
+import static org.junit.Assert.assertNull;
 import static org.junit.Assert.assertTrue;
 
 import org.graalvm.polyglot.Context;
@@ -49,14 +51,25 @@ import org.graalvm.polyglot.Source;
 import org.graalvm.polyglot.Value;
 import org.junit.Test;
 
+import com.oracle.truffle.js.builtins.StringPrototypeBuiltins;
 import com.oracle.truffle.js.lang.JavaScriptLanguage;
 import com.oracle.truffle.js.runtime.JSContextOptions;
+import com.oracle.truffle.js.runtime.Symbol;
 import com.oracle.truffle.js.test.JSTest;
 
 /**
  * String.prototype.* behavior not sufficiently tested by test262.
  */
 public class StringPrototypeTest {
+
+    @Test
+    public void iteratorLookupUsesSymbolIdentity() {
+        var builtins = StringPrototypeBuiltins.BUILTINS;
+        var iterator = Symbol.SYMBOL_ITERATOR;
+        assertNotNull(builtins.lookupFunctionByKey(iterator));
+        assertNull(builtins.lookupFunctionByKey(Symbol.create(iterator.getName())));
+        assertNull(builtins.lookupFunctionByKey(iterator.getName()));
+    }
 
     private static boolean testIntl(String sourceText) {
         try (Context context = JSTest.newContextBuilder().build()) {

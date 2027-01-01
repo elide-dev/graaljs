@@ -479,9 +479,6 @@ public abstract class GraalJSException extends AbstractTruffleException {
                             return true;
                         }
                         final Object[] arguments = getFrameArguments(element, bytecodeFrame);
-                        SourceSection bytecodeSourceSection = bytecodeFrame == null ? null : bytecodeFrame.getLocation().ensureSourceInformation().getSourceLocation();
-                        boolean bytecodeCall = bytecodeFrame != null && isBytecodeCall(bytecodeFrame);
-                        SourceSection bytecodeTargetSourceSection = bytecodeFrame != null && bytecodeCall ? getBytecodeTargetSourceSection(bytecodeFrame, rootNode) : null;
                         int promiseIndex = -1;
                         if (arguments == null) {
                             break;
@@ -522,6 +519,9 @@ public abstract class GraalJSException extends AbstractTruffleException {
                                     // async function calls produce two frames, skip one
                                     return true;
                                 }
+                                SourceSection bytecodeSourceSection = bytecodeFrame == null ? null : bytecodeFrame.getLocation().ensureSourceInformation().getSourceLocation();
+                                boolean bytecodeCall = bytecodeFrame != null && isBytecodeCall(bytecodeFrame);
+                                SourceSection bytecodeTargetSourceSection = bytecodeFrame != null && bytecodeCall ? getBytecodeTargetSourceSection(bytecodeFrame, rootNode) : null;
                                 stackTrace.add(processJSFrame(rootNode, callNode, bytecodeSourceSection, bytecodeCall, bytecodeTargetSourceSection, thisObj, function, inStrictMode, inNashornMode,
                                                 async, promiseIndex));
                             }
@@ -552,10 +552,9 @@ public abstract class GraalJSException extends AbstractTruffleException {
         Node callNode = node;
         SourceSection callNodeSourceSection = bytecodeSourceSection;
         if (callNodeSourceSection == null) {
-            while (callNode.getSourceSection() == null) {
+            while ((callNodeSourceSection = callNode.getSourceSection()) == null) {
                 callNode = callNode.getParent();
             }
-            callNodeSourceSection = callNode.getSourceSection();
         }
         Source source = callNodeSourceSection.getSource();
 
@@ -955,23 +954,33 @@ public abstract class GraalJSException extends AbstractTruffleException {
             return name;
         }
 
-        @TruffleBoundary
-        public int getLineNumber() {
+        private record LineAndColumn(int line, int column) {
+        }
+
+        private LineAndColumn getLineAndColumn() {
             if (sourceSection == null) {
-                return -1;
+                return new LineAndColumn(-1, -1);
             }
-            int lineNumber = sourceSection.getStartLine();
+            int line = sourceSection.getStartLine();
+            int column = sourceSection.getStartColumn();
             if (!inNashornMode && targetSourceSection != null) {
-                // for V8
                 int offset = sourceSectionOffset(sourceSection, targetSourceSection);
                 CharSequence chars = sourceSection.getCharacters();
                 for (int pos = 0; pos < offset; pos++) {
                     if (chars.charAt(pos) == '\n') {
-                        lineNumber++;
+                        line++;
+                        column = 1;
+                    } else {
+                        column++;
                     }
                 }
             }
-            return lineNumber;
+            return new LineAndColumn(line, column);
+        }
+
+        @TruffleBoundary
+        public int getLineNumber() {
+            return inNashornMode || targetSourceSection == null ? (sourceSection == null ? -1 : sourceSection.getStartLine()) : getLineAndColumn().line();
         }
 
         @TruffleBoundary
@@ -985,23 +994,7 @@ public abstract class GraalJSException extends AbstractTruffleException {
 
         @TruffleBoundary
         public int getColumnNumber() {
-            if (sourceSection == null) {
-                return -1;
-            }
-            int columnNumber = sourceSection.getStartColumn();
-            if (!inNashornMode && targetSourceSection != null) {
-                // for V8
-                int offset = sourceSectionOffset(sourceSection, targetSourceSection);
-                CharSequence chars = sourceSection.getCharacters();
-                for (int pos = 0; pos < offset; pos++) {
-                    if (chars.charAt(pos) == '\n') {
-                        columnNumber = 1;
-                    } else {
-                        columnNumber++;
-                    }
-                }
-            }
-            return columnNumber;
+            return inNashornMode || targetSourceSection == null ? (sourceSection == null ? -1 : sourceSection.getStartColumn()) : getLineAndColumn().column();
         }
 
         public int getPosition() {
@@ -1138,9 +1131,10 @@ public abstract class GraalJSException extends AbstractTruffleException {
                     Strings.builderAppend(sb, Strings.COMMA_ANONYMOUS_BRACKETS);
                 }
                 Strings.builderAppend(sb, Strings.COLON);
-                Strings.builderAppend(sb, getLineNumber());
+                LineAndColumn location = getLineAndColumn();
+                Strings.builderAppend(sb, location.line());
                 Strings.builderAppend(sb, Strings.COLON);
-                Strings.builderAppend(sb, getColumnNumber());
+                Strings.builderAppend(sb, location.column());
             }
             if (includeMethodName) {
                 Strings.builderAppend(sb, Strings.PAREN_CLOSE);

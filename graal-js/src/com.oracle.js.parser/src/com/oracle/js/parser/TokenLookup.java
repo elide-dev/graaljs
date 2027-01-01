@@ -70,10 +70,14 @@ public final class TokenLookup {
      */
     private static final int tableLength = tableLimit - tableBase + 1;
 
+    // First token of each equal-length run in the existing first-character chains.
+    private static final TokenType[][] keywords;
+
     static {
         // Construct the table.
         table = new TokenType[tableLength];
 
+        int maxKeywordLength = 0;
         // For each token type.
         for (final TokenType tokenType : TokenType.getValues()) {
             // Get the name.
@@ -94,6 +98,9 @@ public final class TokenLookup {
 
                 // Get the length of the token so that the longest come first.
                 final int length = tokenType.getLength();
+                if ('a' <= first && first <= 'z') {
+                    maxKeywordLength = Math.max(maxKeywordLength, length);
+                }
                 // Prepare for table insert.
                 TokenType prev = null;
                 TokenType next = table[index];
@@ -114,6 +121,15 @@ public final class TokenLookup {
                 }
             }
         }
+        keywords = new TokenType[maxKeywordLength + 1]['z' - 'a' + 1];
+        for (char first = 'a'; first <= 'z'; first++) {
+            for (TokenType token = table[first - tableBase]; token != null; token = token.getNext()) {
+                TokenType[] row = keywords[token.getLength()];
+                if (row[first - 'a'] == null) {
+                    row[first - 'a'] = token;
+                }
+            }
+        }
     }
 
     private TokenLookup() {
@@ -129,38 +145,19 @@ public final class TokenLookup {
      * @return token type for keyword
      */
     public static TokenType lookupKeyword(final String content, final int position, final int length) {
-        // First character of keyword.
-        final char first = content.charAt(position);
-
-        // Must be lower case character.
+        if (length < 2 || length >= keywords.length) {
+            return IDENT;
+        }
+        char first = content.charAt(position);
         if ('a' <= first && first <= 'z') {
-            // Convert to table index.
-            final int index = first - tableBase;
-            // Get first bucket entry.
-            TokenType tokenType = table[index];
-
-            // Search bucket list.
-            while (tokenType != null) {
-                final int tokenLength = tokenType.getLength();
-
-                // if we have a length match maybe a keyword.
-                if (tokenLength == length) {
-                    // Do an exact compare of string.
-                    if (content.regionMatches(position, tokenType.getName(), 0, length)) {
-                        // Found a match.
-                        return tokenType;
-                    }
-                } else if (tokenLength < length) {
-                    // Rest of tokens are shorter.
-                    break;
+            TokenType token = keywords[length][first - 'a'];
+            while (token != null && token.getLength() == length) {
+                if (content.regionMatches(position, token.getName(), 0, length)) {
+                    return token;
                 }
-
-                // Try next token.
-                tokenType = tokenType.getNext();
+                token = token.getNext();
             }
         }
-
-        // Not found.
         return IDENT;
     }
 

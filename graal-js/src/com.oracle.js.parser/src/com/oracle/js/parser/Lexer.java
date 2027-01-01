@@ -1186,6 +1186,18 @@ public final class Lexer extends Scanner implements StringPool {
                 // Convert CR-LF or CR to LF line terminator.
                 sb.append('\n');
                 skip(ch1 == '\n' ? 2 : 1);
+            } else if (position + 1 < end && ch1 != '\\' && ch1 != '\r') {
+                // Copy plain text up to the next escape or CR in this token.
+                int next = position + 2;
+                while (next < end) {
+                    char c = content.charAt(next);
+                    if (c == '\\' || c == '\r') {
+                        break;
+                    }
+                    next++;
+                }
+                sb.append(content, position, next);
+                reset(next);
             } else {
                 // Add regular character.
                 sb.append(ch0);
@@ -1230,6 +1242,19 @@ public final class Lexer extends Scanner implements StringPool {
                     skipEOL(false);
                     continue;
                 }
+            } else {
+                // The scanner only needs lookahead again at the next boundary. LS and PS
+                // are ordinary string characters, unlike in a template.
+                int end = position + 1;
+                while (end < limit) {
+                    char c = content.charAt(end);
+                    if (c == quote || c == '\\' || isStringLineTerminator(c)) {
+                        break;
+                    }
+                    end++;
+                }
+                skip(end - position);
+                continue;
             }
             // Skip literal character.
             skip(1);
@@ -1314,6 +1339,17 @@ public final class Lexer extends Scanner implements StringPool {
             } else if (isEOL(ch0)) {
                 // LineTerminatorSequence
                 skipEOL(false);
+                continue;
+            } else {
+                int end = position + 1;
+                while (end < limit) {
+                    char c = content.charAt(end);
+                    if (c == '`' || c == '$' || c == '\\' || isEOL(c)) {
+                        break;
+                    }
+                    end++;
+                }
+                skip(end - position);
                 continue;
             }
 

@@ -51,6 +51,9 @@ import com.oracle.js.parser.Parser;
 import com.oracle.js.parser.ParserException;
 import com.oracle.js.parser.ScriptEnvironment;
 import com.oracle.js.parser.Source;
+import com.oracle.js.parser.TokenKind;
+import com.oracle.js.parser.TokenLookup;
+import com.oracle.js.parser.TokenType;
 import com.oracle.js.parser.ir.BlockStatement;
 import com.oracle.js.parser.ir.CallNode;
 import com.oracle.js.parser.ir.ExpressionStatement;
@@ -61,6 +64,17 @@ import com.oracle.js.parser.ir.VarNode;
 import com.oracle.truffle.js.test.JSTest;
 
 public class ParserTest {
+
+    @Test
+    public void keywordLookup() {
+        for (TokenType token : TokenType.values()) {
+            String name = token.getName();
+            if (name != null && token.getKind() != TokenKind.SPECIAL && name.charAt(0) >= 'a' && name.charAt(0) <= 'z') {
+                Assert.assertSame(name, token, TokenLookup.lookupKeyword(" " + name + " ", 1, name.length()));
+                Assert.assertSame(name, TokenType.IDENT, TokenLookup.lookupKeyword(name + "$", 0, name.length() + 1));
+            }
+        }
+    }
 
     static <T> T assertPresent(@Nullable T value) {
         Assert.assertNotNull(value);

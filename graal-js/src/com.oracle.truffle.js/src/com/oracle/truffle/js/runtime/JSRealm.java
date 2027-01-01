@@ -483,6 +483,7 @@ public class JSRealm {
     private @Nullable JSDynamicObject preinitConsoleBuiltinObject;
     private @Nullable JSFunctionObject preinitCryptoFunctionObject;
     private @Nullable JSObject preinitCryptoObject;
+    private @Nullable List<RegExpStatic> preinitRegExpStatics;
     private @Nullable JSObject preinitPerformanceObject;
     private @Nullable JSObject performanceObject;
 
@@ -3248,8 +3249,11 @@ public class JSRealm {
         return obj;
     }
 
+    private record RegExpStatic(TruffleString name, Accessor accessor) {
+    }
+
     private void addStaticRegexResultProperties() {
-        if (context.isOptionRegexpStaticResult()) {
+        if (contextOptions.isRegexpStaticResult()) {
             if (context.isOptionNashornCompatibilityMode()) {
                 putRegExpStaticPropertyAccessor(null, Strings.INPUT);
                 putRegExpStaticPropertyAccessor(BuiltinFunctionKey.RegExpMultiLine, JSRegExp.MULTILINE);
@@ -3295,7 +3299,7 @@ public class JSRealm {
         if (setterBuiltin != null) {
             assert Strings.equals(propertyName, Strings.INPUT) || Strings.equals(propertyName, JSRegExp.$_);
             setter = JSFunction.create(this, setterBuiltin.createFunctionData(context));
-        } else if (context.isOptionV8CompatibilityMode()) {
+        } else if (contextOptions.isV8CompatibilityMode()) {
             // set empty setter for V8 compatibility, see testv8/mjsunit/regress/regress-5566.js
             TruffleString setterName = Strings.concat(Strings.SET_SPC, getterName);
             assert builtinKey != null;
@@ -3308,7 +3312,11 @@ public class JSRealm {
 
         // https://github.com/tc39/proposal-regexp-legacy-features#additional-properties-of-the-regexp-constructor
         int propertyAttributes = context.isOptionNashornCompatibilityMode() ? JSAttributes.notConfigurableEnumerableWritable() : JSAttributes.configurableNotEnumerableWritable();
-        JSObjectUtil.putBuiltinAccessorProperty(regExpConstructor, propertyName, getter, setter, propertyAttributes);
+        if (preinitRegExpStatics != null) {
+            preinitRegExpStatics.add(new RegExpStatic(propertyName, new Accessor(getter, setter)));
+        } else {
+            JSObjectUtil.putBuiltinAccessorProperty(regExpConstructor, propertyName, getter, setter, propertyAttributes);
+        }
     }
 
     public void setArguments(TruffleString[] arguments) {
@@ -3387,8 +3395,18 @@ public class JSRealm {
         dateTimeFormatCache = null;
         initTimeOffsetAndRandom();
 
-        // Patch the RegExp constructor's static result properties
-        addStaticRegexResultProperties();
+        // The runtime may disable legacy properties or request V8's no-op setters.
+        var prepared = preinitRegExpStatics;
+        preinitRegExpStatics = null;
+        if (prepared != null && !contextOptions.isV8CompatibilityMode()) {
+            if (contextOptions.isRegexpStaticResult()) {
+                for (var entry : prepared) {
+                    JSObjectUtil.putBuiltinAccessorProperty(regExpConstructor, entry.name(), entry.accessor(), JSAttributes.configurableNotEnumerableWritable());
+                }
+            }
+        } else {
+            addStaticRegexResultProperties();
+        }
 
         // A shared call site may already have returned its cached Symbol to another realm.
         // Adopting this realm must not make that Symbol available again.
@@ -3435,6 +3453,15 @@ public class JSRealm {
         preinitPerformanceObject = PerformanceBuiltins.createPerformanceObject(this);
         if (getContextOptions().isPreinitOptionalGlobals()) {
             preinitializeOptionalGlobals();
+            // Warm the default array shape without capturing the runtime arguments or changing
+            // the order in which the global properties are installed.
+            context.getArrayFactory().getShape(this);
+            // Prepare functions only. Installing the properties here would require deleting
+            // them from the constructor when the runtime changes the options.
+            if (contextOptions.isRegexpStaticResult() && !contextOptions.isNashornCompatibilityMode() && !contextOptions.isV8CompatibilityMode()) {
+                preinitRegExpStatics = new ArrayList<>();
+                addStaticRegexResultProperties();
+            }
         }
     }
 

@@ -3479,14 +3479,15 @@ public class JSRealm {
     public Object getStaticRegexResult(JSContext ctx, Node node, TRegexUtil.InvokeExecMethodNode invokeExec) {
         CompilerAsserts.partialEvaluationConstant(ctx);
         assert ctx.isOptionRegexpStaticResult();
-        if (staticRegexResultCompiledRegex != null && ctx.getRegExpStaticResultUnusedAssumption().isValid()) {
-            // switch from lazy to eager static RegExp result
+        if (staticRegexResult == null) {
+            if (staticRegexResultCompiledRegex == null) {
+                return ctx.getTRegexEmptyResult();
+            }
+            // A sibling realm can invalidate the shared assumption while this realm still
+            // has a deferred match. Materialize it on this realm's first read.
             ctx.getRegExpStaticResultUnusedAssumption().invalidate();
             assert staticRegexResultOriginalInputString != null;
             staticRegexResult = TRegexCompiledRegexAccessor.exec(staticRegexResultCompiledRegex, staticRegexResultOriginalInputString, staticRegexResultFromIndex, node, invokeExec);
-        }
-        if (staticRegexResult == null) {
-            staticRegexResult = ctx.getTRegexEmptyResult();
         }
         return staticRegexResult;
     }

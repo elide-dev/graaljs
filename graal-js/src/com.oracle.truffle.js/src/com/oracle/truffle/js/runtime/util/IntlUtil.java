@@ -1,5 +1,5 @@
 /*
- * Copyright (c) 2018, 2026, Oracle and/or its affiliates. All rights reserved.
+ * Copyright (c) 2018, 2027, Oracle and/or its affiliates. All rights reserved.
  * DO NOT ALTER OR REMOVE COPYRIGHT NOTICES OR THIS FILE HEADER.
  *
  * The Universal Permissive License (UPL), Version 1.0
@@ -52,7 +52,6 @@ import java.util.IllformedLocaleException;
 import java.util.List;
 import java.util.Locale;
 import java.util.Map;
-
 import java.util.Set;
 import java.util.TreeMap;
 import java.util.regex.Matcher;
@@ -477,11 +476,11 @@ public final class IntlUtil {
 
     @TruffleBoundary
     public static Locale lookupMatcher(JSContext ctx, String[] requestedLocales) {
-        return lookupMatcher(ctx, requestedLocales, "");
+        return lookupMatcher(ctx, requestedLocales, LocaleService.FORMATTING);
     }
 
     @TruffleBoundary
-    public static Locale lookupMatcher(JSContext ctx, String[] requestedLocales, String service) {
+    public static Locale lookupMatcher(JSContext ctx, String[] requestedLocales, LocaleService service) {
         for (String locale : requestedLocales) {
             Locale requestedLocale = Locale.forLanguageTag(locale);
             Locale noExtensionsLocale = requestedLocale.stripExtensions();
@@ -498,7 +497,7 @@ public final class IntlUtil {
     }
 
     @TruffleBoundary
-    public static List<Object> supportedLocales(JSContext ctx, String[] requestedLocales, @SuppressWarnings("unused") String matcher, String service) {
+    public static List<Object> supportedLocales(String[] requestedLocales, @SuppressWarnings("unused") String matcher, LocaleService service) {
         List<Object> result = new ArrayList<>();
         for (String locale : requestedLocales) {
             Locale noExtensionsLocale = Locale.forLanguageTag(locale).stripExtensions();
@@ -510,11 +509,17 @@ public final class IntlUtil {
         return result;
     }
 
-    private static Set<Locale> inventory(String service) {
+    public enum LocaleService {
+        FORMATTING,
+        PLURAL_RULES,
+        SEGMENTATION
+    }
+
+    private static Set<Locale> inventory(LocaleService service) {
         return switch (service) {
-            case "PluralRules.supportedLocalesOf" -> LocaleAvailability.pluralRules();
-            case "Segmenter.supportedLocalesOf" -> LocaleAvailability.segmentation();
-            default -> LocaleAvailability.formatting();
+            case PLURAL_RULES -> LocaleAvailability.pluralRules();
+            case SEGMENTATION -> LocaleAvailability.segmentation();
+            case FORMATTING -> LocaleAvailability.formatting();
         };
     }
 

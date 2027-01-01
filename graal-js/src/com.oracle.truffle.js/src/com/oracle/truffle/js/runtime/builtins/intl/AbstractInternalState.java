@@ -1,5 +1,5 @@
 /*
- * Copyright (c) 2025, 2025, Oracle and/or its affiliates. All rights reserved.
+ * Copyright (c) 2025, 2027, Oracle and/or its affiliates. All rights reserved.
  * DO NOT ALTER OR REMOVE COPYRIGHT NOTICES OR THIS FILE HEADER.
  *
  * The Universal Permissive License (UPL), Version 1.0
@@ -60,7 +60,7 @@ public abstract class AbstractInternalState {
 
     @TruffleBoundary
     public void resolveLocaleAndNumberingSystem(JSContext ctx, String[] locales, @Nullable String numberingSystemOpt) {
-        Locale selectedLocale = IntlUtil.lookupMatcher(ctx, locales, this instanceof JSPluralRules.InternalState ? "PluralRules.supportedLocalesOf" : "");
+        Locale selectedLocale = IntlUtil.lookupMatcher(ctx, locales, this instanceof JSPluralRules.InternalState ? IntlUtil.LocaleService.PLURAL_RULES : IntlUtil.LocaleService.FORMATTING);
         Locale strippedLocale = selectedLocale.stripExtensions();
         if (strippedLocale.toLanguageTag().equals(IntlUtil.UND)) {
             selectedLocale = ctx.getLocale();

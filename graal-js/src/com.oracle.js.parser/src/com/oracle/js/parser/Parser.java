@@ -4167,7 +4167,8 @@ public class Parser extends AbstractParser {
                     } else {
                         if (isBindingIdentifier() || !(ES6_DESTRUCTURING && isES6())) {
                             pattern = null;
-                            IdentNode catchParameter = bindingIdentifier(yield, await, CONTEXT_CATCH_PARAMETER);
+                            // Only references in the condition or body consume the caught value.
+                            IdentNode catchParameter = identifier(yield, await, CONTEXT_CATCH_PARAMETER, true);
                             exception = catchParameter.setIsCatchParameter();
                         } else {
                             pattern = bindingPattern(yield, await);

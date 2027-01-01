@@ -98,6 +98,27 @@ public class ParserTest {
     }
 
     @Test
+    public void testUnusedCatchBindings() {
+        try (Context context = JSTest.newContextBuilder().allowExperimentalOptions(true).option("js.omit-unused-catch-bindings", "true").build()) {
+            Assert.assertEquals(42, context.eval("js", """
+                            (function () {
+                                function fail() { null.missing; }
+                                let result = 0, read, captured;
+                                try { fail(); } catch (unused) { result++; }
+                                try { fail(); } catch (e) { read = () => e; }
+                                if (read() instanceof TypeError && read().stack.includes('fail')) result++;
+                                try { throw 10; } catch (e) { result += eval('e'); }
+                                try { throw 10; } catch (e) { captured = () => eval('e'); }
+                                result += captured();
+                                try { throw {get x() { result += 10; }}; } catch ({x}) {}
+                                try { try { throw 10; } catch (e) { throw e; } } catch (e) { result += e; }
+                                return result;
+                            })()
+                            """).asInt());
+        }
+    }
+
+    @Test
     public void testOptionalCatchBindingToString() {
         FunctionNode program = testHelper("try {} catch {}");
         BlockStatement outer = (BlockStatement) program.getBody().getStatements().get(0);

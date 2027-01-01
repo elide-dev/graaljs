@@ -41,12 +41,14 @@
 package com.oracle.truffle.js.test.builtins;
 
 import static com.oracle.truffle.js.lang.JavaScriptLanguage.ID;
+import static com.oracle.truffle.js.runtime.JSContextOptions.COMMONJS_CONFIGURABLE_MODULE_EXPORTS_NAME;
 import static com.oracle.truffle.js.runtime.JSContextOptions.COMMONJS_CORE_MODULES_REPLACEMENTS_NAME;
 import static com.oracle.truffle.js.runtime.JSContextOptions.COMMONJS_REQUIRE_CWD_NAME;
 import static com.oracle.truffle.js.runtime.JSContextOptions.COMMONJS_REQUIRE_NAME;
 import static com.oracle.truffle.js.runtime.JSContextOptions.ECMASCRIPT_VERSION_NAME;
 import static com.oracle.truffle.js.runtime.JSContextOptions.GLOBAL_PROPERTY_NAME;
 import static com.oracle.truffle.js.runtime.JSContextOptions.MODULE_LOADER_FACTORY_NAME;
+import static com.oracle.truffle.js.runtime.JSContextOptions.SHADOW_REALM_NAME;
 import static org.hamcrest.CoreMatchers.containsString;
 import static org.hamcrest.MatcherAssert.assertThat;
 import static org.junit.Assert.assertEquals;
@@ -426,6 +428,22 @@ public class CommonJSRequireTest {
             try (Context cx = testContext(f)) {
                 Value val = cx.eval(ID, "(typeof " + builtins[i] + ");");
                 Assert.assertEquals(types[i], val.asString());
+            }
+        }
+    }
+
+    @Test
+    public void testShadowRealmCommonJSGlobalsAreConfigurable() {
+        for (boolean configurable : new boolean[]{false, true}) {
+            try (Context cx = testContext(Map.of(COMMONJS_REQUIRE_NAME, "true", SHADOW_REALM_NAME, "true",
+                            COMMONJS_CONFIGURABLE_MODULE_EXPORTS_NAME, Boolean.toString(configurable)))) {
+                Value shadow = cx.eval(ID, "new ShadowRealm()");
+                for (String name : new String[]{"__dirname", "__filename", "module", "exports"}) {
+                    String descriptor = "Object.getOwnPropertyDescriptor(globalThis, '" + name + "').configurable";
+                    Assert.assertTrue(shadow.invokeMember("evaluate", descriptor).asBoolean());
+                    Assert.assertTrue(shadow.invokeMember("evaluate", "delete globalThis." + name).asBoolean());
+                    Assert.assertEquals(configurable && (name.equals("module") || name.equals("exports")), cx.eval(ID, descriptor).asBoolean());
+                }
             }
         }
     }

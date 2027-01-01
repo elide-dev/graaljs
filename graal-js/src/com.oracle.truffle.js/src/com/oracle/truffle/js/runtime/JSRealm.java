@@ -2462,10 +2462,10 @@ public class JSRealm {
     }
 
     @TruffleBoundary
-    private void addCommonJSGlobals() {
+    private void addCommonJSGlobals(boolean shadowRealm) {
         if (getContextOptions().isCommonJSRequire()) {
             validateCommonJSRequireCwd();
-            defineCommonJSGlobals();
+            defineCommonJSGlobals(shadowRealm);
         }
     }
 
@@ -2486,19 +2486,20 @@ public class JSRealm {
     }
 
     @TruffleBoundary
-    private void defineCommonJSGlobals() {
+    private void defineCommonJSGlobals(boolean shadowRealm) {
         // Define `require` and other globals in global scope.
         JSBuiltinsContainer builtins = GlobalCommonJSRequireBuiltins.GLOBAL_COMMONJS_REQUIRE_EXTENSIONS;
         JSDynamicObject requireFunction = lookupFunction(builtins, Strings.REQUIRE_PROPERTY_NAME);
         JSDynamicObject resolveFunction = lookupFunction(builtins, Strings.RESOLVE_PROPERTY_NAME);
         JSObject.set(requireFunction, Strings.RESOLVE_PROPERTY_NAME, resolveFunction);
         putGlobalProperty(Strings.REQUIRE_PROPERTY_NAME, requireFunction);
+        // A ShadowRealm must allow deletion of all host-defined globals.
         JSDynamicObject dirnameGetter = lookupFunction(builtins, GlobalCommonJSRequireBuiltins.GlobalRequire.dirnameGetter.getKey());
-        JSObject.defineOwnProperty(getGlobalObject(), Strings.DIRNAME_VAR_NAME, PropertyDescriptor.createAccessor(dirnameGetter, Undefined.instance, false, false));
+        JSObject.defineOwnProperty(getGlobalObject(), Strings.DIRNAME_VAR_NAME, PropertyDescriptor.createAccessor(dirnameGetter, Undefined.instance, false, shadowRealm));
         JSDynamicObject filenameGetter = lookupFunction(builtins, GlobalCommonJSRequireBuiltins.GlobalRequire.filenameGetter.getKey());
-        JSObject.defineOwnProperty(getGlobalObject(), Strings.FILENAME_VAR_NAME, PropertyDescriptor.createAccessor(filenameGetter, Undefined.instance, false, false));
+        JSObject.defineOwnProperty(getGlobalObject(), Strings.FILENAME_VAR_NAME, PropertyDescriptor.createAccessor(filenameGetter, Undefined.instance, false, shadowRealm));
         // Changing these flags after installing other globals can replay the later shape transitions.
-        boolean configurable = getContextOptions().isCommonJSConfigurableModuleExports();
+        boolean configurable = shadowRealm || getContextOptions().isCommonJSConfigurableModuleExports();
         JSDynamicObject moduleGetter = lookupFunction(builtins, GlobalCommonJSRequireBuiltins.GlobalRequire.globalModuleGetter.getKey());
         JSObject.defineOwnProperty(getGlobalObject(), Strings.MODULE_PROPERTY_NAME, PropertyDescriptor.createAccessor(moduleGetter, Undefined.instance, false, configurable));
         JSDynamicObject exportsGetter = lookupFunction(builtins, GlobalCommonJSRequireBuiltins.GlobalRequire.globalExportsGetter.getKey());
@@ -2553,6 +2554,10 @@ public class JSRealm {
      * Add optional global properties. Used by initializeContext and patchContext.
      */
     public void addOptionalGlobals() {
+        addOptionalGlobals(false);
+    }
+
+    private void addOptionalGlobals(boolean shadowRealm) {
         assert !getEnv().isPreInitialization();
 
         EnumSet<OptionalGlobal> preinitialized = preinitOptionalGlobals;
@@ -2577,7 +2582,7 @@ public class JSRealm {
         if (isJavaInteropEnabled()) {
             setupJavaInterop();
         }
-        addCommonJSGlobals();
+        addCommonJSGlobals(shadowRealm);
     }
 
     private void addTest262Global() {
@@ -2704,7 +2709,7 @@ public class JSRealm {
             case PERFORMANCE -> addPerformanceGlobal();
             case STACK_TRACE_API -> addStackTraceAPI();
             case EXPLICIT_RESOURCE_MANAGEMENT -> addExplicitResourceManagement();
-            case COMMONJS -> defineCommonJSGlobals();
+            case COMMONJS -> defineCommonJSGlobals(false);
         }
     }
 
@@ -3418,6 +3423,10 @@ public class JSRealm {
     }
 
     public void initialize() {
+        initialize(false);
+    }
+
+    private void initialize(boolean shadowRealm) {
         CompilerAsserts.neverPartOfCompilation();
         if (getEnv().isPreInitialization()) {
             preinitializeObjects();
@@ -3426,7 +3435,7 @@ public class JSRealm {
 
         setOutputStreamsFromEnv(getEnv());
 
-        addOptionalGlobals();
+        addOptionalGlobals(shadowRealm);
 
         addArgumentsFromEnv(getEnv());
 
@@ -3476,10 +3485,18 @@ public class JSRealm {
         }
     }
 
-    @TruffleBoundary
     public JSRealm createChildRealm() {
+        return createChildRealm(false);
+    }
+
+    public JSRealm createShadowRealm() {
+        return createChildRealm(true);
+    }
+
+    @TruffleBoundary
+    private JSRealm createChildRealm(boolean shadowRealm) {
         JSRealm childRealm = context.createRealm(getEnv(), this);
-        childRealm.initialize();
+        childRealm.initialize(shadowRealm);
         return childRealm;
     }
 

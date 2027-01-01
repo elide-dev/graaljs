@@ -839,9 +839,13 @@ public final class JSFunction extends JSNonProxy {
      * Creates the %AsyncIteratorPrototype% object (ES2018 11.1.2).
      */
     public static JSObject createAsyncIteratorPrototype(JSRealm realm) {
-        JSContext context = realm.getContext();
         JSObject prototype = JSObjectUtil.createOrdinaryPrototypeObject(realm);
-        JSFunctionData functionData = realm.getContext().getOrCreateBuiltinFunctionData(BuiltinFunctionKey.FunctionAsyncIterator, (c) -> {
+        JSObjectUtil.putDataProperty(prototype, Symbol.SYMBOL_ASYNC_ITERATOR, createAsyncIteratorMethod(realm), JSAttributes.getDefaultNotEnumerable());
+        return prototype;
+    }
+
+    static JSFunctionObject createAsyncIteratorMethod(JSRealm realm) {
+        JSFunctionData functionData = realm.getContext().getOrCreateBuiltinFunctionData(BuiltinFunctionKey.FunctionAsyncIterator, (context) -> {
             return JSFunctionData.createCallOnly(context, new JavaScriptRootNode(context.getLanguage(), null, null) {
                 @Override
                 public Object execute(VirtualFrame frame) {
@@ -849,9 +853,7 @@ public final class JSFunction extends JSNonProxy {
                 }
             }.getCallTarget(), 0, Symbol.SYMBOL_ASYNC_ITERATOR.toFunctionNameString());
         });
-        JSFunctionObject asyncIterator = JSFunction.create(realm, functionData);
-        JSObjectUtil.putDataProperty(prototype, Symbol.SYMBOL_ASYNC_ITERATOR, asyncIterator, JSAttributes.getDefaultNotEnumerable());
-        return prototype;
+        return JSFunction.create(realm, functionData);
     }
 
     /**

@@ -161,6 +161,26 @@ public final class TokenLookup {
         return IDENT;
     }
 
+    private static @Nullable TokenType firstOperator(char first) {
+        if (first <= tableBase || first > tableLimit || ('a' <= first && first <= 'z')) {
+            return null;
+        }
+        return table[first - tableBase];
+    }
+
+    // Only long operators and optional chaining need more than one character of lookahead.
+    static @Nullable TokenType lookupOperator(Scanner scanner, int ecmaScriptVersion) {
+        char first = scanner.ch0;
+        TokenType longest = firstOperator(first);
+        if (longest == null) {
+            return null;
+        }
+        int length = longest.getLength();
+        char third = length >= 3 || first == '?' ? scanner.charAt(scanner.position + 2) : 0;
+        char fourth = length >= 4 ? scanner.charAt(scanner.position + 3) : 0;
+        return lookupOperator(longest, scanner.ch1, third, fourth, ecmaScriptVersion);
+    }
+
     /**
      * Lookup operator.
      *
@@ -172,51 +192,47 @@ public final class TokenLookup {
      * @return the token type for the operator
      */
     public static @Nullable TokenType lookupOperator(final char ch0, final char ch1, final char ch2, final char ch3, final int ecmaScriptVersion) {
-        // Ignore keyword entries.
-        if (tableBase < ch0 && ch0 <= tableLimit && !('a' <= ch0 && ch0 <= 'z')) {
-            // Convert to index.
-            final int index = ch0 - tableBase;
-            // Get first bucket entry.
-            TokenType tokenType = table[index];
+        return lookupOperator(firstOperator(ch0), ch1, ch2, ch3, ecmaScriptVersion);
+    }
 
-            // Search bucket list.
-            while (tokenType != null) {
-                if (tokenType.getECMAScriptVersion() <= ecmaScriptVersion) {
-                    final String name = tokenType.getNameOrType();
+    private static @Nullable TokenType lookupOperator(@Nullable TokenType tokenType, char ch1, char ch2, char ch3, int ecmaScriptVersion) {
+        // Search bucket list.
+        while (tokenType != null) {
+            if (tokenType.getECMAScriptVersion() <= ecmaScriptVersion) {
+                final String name = tokenType.getNameOrType();
 
-                    switch (name.length()) {
-                        case 1:
-                            // One character entry.
+                switch (name.length()) {
+                    case 1:
+                        // One character entry.
+                        return tokenType;
+                    case 2:
+                        // Two character entry.
+                        if (name.charAt(1) == ch1) {
+                            // OptionalChainingPunctuator :: ?.[lookahead not in DecimalDigit]
+                            if (tokenType != TokenType.OPTIONAL_CHAIN || ch2 < '0' || '9' < ch2) {
+                                return tokenType;
+                            }
+                        }
+                        break;
+                    case 3:
+                        // Three character entry.
+                        if (name.charAt(1) == ch1 && name.charAt(2) == ch2) {
                             return tokenType;
-                        case 2:
-                            // Two character entry.
-                            if (name.charAt(1) == ch1) {
-                                // OptionalChainingPunctuator :: ?.[lookahead not in DecimalDigit]
-                                if (tokenType != TokenType.OPTIONAL_CHAIN || ch2 < '0' || '9' < ch2) {
-                                    return tokenType;
-                                }
-                            }
-                            break;
-                        case 3:
-                            // Three character entry.
-                            if (name.charAt(1) == ch1 && name.charAt(2) == ch2) {
-                                return tokenType;
-                            }
-                            break;
-                        case 4:
-                            // Four character entry.
-                            if (name.charAt(1) == ch1 && name.charAt(2) == ch2 && name.charAt(3) == ch3) {
-                                return tokenType;
-                            }
-                            break;
-                        default:
-                            break;
-                    }
+                        }
+                        break;
+                    case 4:
+                        // Four character entry.
+                        if (name.charAt(1) == ch1 && name.charAt(2) == ch2 && name.charAt(3) == ch3) {
+                            return tokenType;
+                        }
+                        break;
+                    default:
+                        break;
                 }
-
-                // Try next token.
-                tokenType = tokenType.getNext();
             }
+
+            // Try next token.
+            tokenType = tokenType.getNext();
         }
 
         // Not found.

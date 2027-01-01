@@ -66,6 +66,17 @@ import com.oracle.truffle.js.test.JSTest;
 public class ParserTest {
 
     @Test
+    public void operatorLookahead() {
+        testHelper("<!-- comment\nlet x = 8; x >>>= 1;\n--> comment\nx === 4 && x !== 0;");
+        ScriptEnvironment env = ScriptEnvironment.builder().ecmaScriptVersion(ScriptEnvironment.ES_2020).build();
+        Source source = Source.sourceFor("", "let a = true?.5:0; let b = a?.value; let c = [...[1, 2]];");
+        assertPresent(new Parser(env, source, new ErrorManager.ThrowErrorManager()).parse());
+        for (String suffix : new String[]{"?", "?.", ">", ">>", ">>>", ">>>=", "=", "==", "===", ".", ".."}) {
+            Assert.assertThrows(suffix, ParserException.class, () -> testHelper("x " + suffix));
+        }
+    }
+
+    @Test
     public void keywordLookup() {
         for (TokenType token : TokenType.values()) {
             String name = token.getName();

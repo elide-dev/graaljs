@@ -535,7 +535,7 @@ public final class Lexer extends Scanner implements StringPool {
 
     private void skipSingleLineHTMLOpenComment() {
         assert !isModule;
-        assert ch0 == '<' && ch1 == '!' && ch2 == '-' && ch3 == '-';
+        assert ch0 == '<' && ch1 == '!' && charAt(position + 2) == '-' && charAt(position + 3) == '-';
 
         final int start = position;
 
@@ -550,7 +550,7 @@ public final class Lexer extends Scanner implements StringPool {
 
     private void skipSingleLineHTMLCloseComment() {
         assert !isModule;
-        assert ch0 == '-' && ch1 == '-' && ch2 == '>';
+        assert ch0 == '-' && ch1 == '-' && charAt(position + 2) == '>';
 
         final int start = position;
 
@@ -1763,7 +1763,7 @@ public final class Lexer extends Scanner implements StringPool {
             final State saved = saveState();
 
             // << or <<<
-            final boolean excludeLastEOL = ch2 != '<';
+            final boolean excludeLastEOL = charAt(position + 2) != '<';
 
             if (excludeLastEOL) {
                 skip(2);
@@ -1916,10 +1916,10 @@ public final class Lexer extends Scanner implements StringPool {
                 continue;
             } else if (!isModule) {
                 // HTML-like comments
-                if (ch0 == '<' && ch1 == '!' && ch2 == '-' && ch3 == '-') {
+                if (ch0 == '<' && ch1 == '!' && charAt(position + 2) == '-' && charAt(position + 3) == '-') {
                     skipSingleLineHTMLOpenComment();
                     continue;
-                } else if (ch0 == '-' && ch1 == '-' && ch2 == '>' && seenEOL() && (annexB || linePosition > 0)) {
+                } else if (ch0 == '-' && ch1 == '-' && charAt(position + 2) == '>' && seenEOL() && (annexB || linePosition > 0)) {
                     skipSingleLineHTMLCloseComment();
                     continue;
                 }
@@ -1932,7 +1932,7 @@ public final class Lexer extends Scanner implements StringPool {
                 // '.' followed by digit.
                 // Scan and add a number.
                 scanNumber();
-            } else if ((type = TokenLookup.lookupOperator(ch0, ch1, ch2, ch3, ecmaScriptVersion)) != null) {
+            } else if ((type = TokenLookup.lookupOperator(this, ecmaScriptVersion)) != null) {
                 // Get the number of characters in the token.
                 final int typeLength = type.getLength();
                 // Skip that many characters.

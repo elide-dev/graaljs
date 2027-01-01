@@ -61,10 +61,6 @@ public class Scanner {
     protected char ch0;
     /** 1 character lookahead */
     protected char ch1;
-    /** 2 character lookahead */
-    protected char ch2;
-    /** 3 character lookahead */
-    protected char ch3;
 
     /**
      * Constructor
@@ -184,8 +180,6 @@ public class Scanner {
     protected final void reset(final int i) {
         ch0 = charAt(i);
         ch1 = charAt(i + 1);
-        ch2 = charAt(i + 2);
-        ch3 = charAt(i + 3);
         position = Math.min(i, limit);
     }
 
@@ -197,9 +191,7 @@ public class Scanner {
     protected final void skip(final int n) {
         if (n == 1 && !atEOF()) {
             ch0 = ch1;
-            ch1 = ch2;
-            ch2 = ch3;
-            ch3 = charAt(position + 4);
+            ch1 = charAt(position + 2);
             position++;
         } else if (n != 0) {
             reset(position + n);

@@ -210,7 +210,7 @@ public final class JSSegmenter extends JSNonProxy implements JSConstructorFactor
 
     @TruffleBoundary
     public static void setLocale(JSContext ctx, InternalState state, String[] locales) {
-        Locale selectedLocale = IntlUtil.selectedLocale(ctx, locales);
+        Locale selectedLocale = IntlUtil.lookupMatcher(ctx, locales, "Segmenter.supportedLocalesOf");
         Locale strippedLocale = selectedLocale.stripExtensions();
         if (strippedLocale.toLanguageTag().equals(IntlUtil.UND)) {
             selectedLocale = ctx.getLocale();

@@ -63,7 +63,7 @@ public abstract class SupportedLocalesOfNode extends JSBuiltinNode {
 
     @Specialization(guards = "isUndefined(opts)")
     protected Object getSupportedLocales(Object locales, @SuppressWarnings("unused") Object opts) {
-        List<Object> supportedLocals = IntlUtil.supportedLocales(getContext(), toCanonicalizedLocaleListNode.executeLanguageTags(locales), IntlUtil.BEST_FIT);
+        List<Object> supportedLocals = IntlUtil.supportedLocales(getContext(), toCanonicalizedLocaleListNode.executeLanguageTags(locales), IntlUtil.BEST_FIT, getBuiltin().getFullName().toJavaStringUncached());
         return JSRuntime.createArrayFromList(getContext(), getRealm(), supportedLocals);
     }
 
@@ -73,7 +73,7 @@ public abstract class SupportedLocalesOfNode extends JSBuiltinNode {
                     @Cached("createMatcherGetter(getContext())") GetStringOptionNode getMatcherNode) {
 
         String matcher = getMatcherNode.executeValue(toObjectNode.execute(opts));
-        List<Object> supportedLocales = IntlUtil.supportedLocales(getContext(), toCanonicalizedLocaleListNode.executeLanguageTags(locales), matcher);
+        List<Object> supportedLocales = IntlUtil.supportedLocales(getContext(), toCanonicalizedLocaleListNode.executeLanguageTags(locales), matcher, getBuiltin().getFullName().toJavaStringUncached());
         return JSRuntime.createArrayFromList(getContext(), getRealm(), supportedLocales);
     }
 

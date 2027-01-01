@@ -60,7 +60,7 @@ public abstract class AbstractInternalState {
 
     @TruffleBoundary
     public void resolveLocaleAndNumberingSystem(JSContext ctx, String[] locales, @Nullable String numberingSystemOpt) {
-        Locale selectedLocale = IntlUtil.selectedLocale(ctx, locales);
+        Locale selectedLocale = IntlUtil.lookupMatcher(ctx, locales, this instanceof JSPluralRules.InternalState ? "PluralRules.supportedLocalesOf" : "");
         Locale strippedLocale = selectedLocale.stripExtensions();
         if (strippedLocale.toLanguageTag().equals(IntlUtil.UND)) {
             selectedLocale = ctx.getLocale();

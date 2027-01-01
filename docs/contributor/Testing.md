@@ -65,17 +65,26 @@ Consider contributing your own unittests when working on GraalJS.
 
 ### Test the Elide embedder clock
 
-From a built `graal-js` suite, run `mx unittest JSClockTest` for the JVM checks.
-To test restoration with the matching Elide GraalVM distribution, run the following commands on Linux or macOS.
-The test requires a preinitialized JavaScript context and fails if the engine creates a fresh one instead.
+Build from the repository root with the matching Elide Graal checkout. Set `GRAAL_SOURCE` to that checkout when testing an unreleased API.
+Set `JUNIT_CP` to the JUnit 4 and Hamcrest jars separated by a colon. The focused test runs against the Bazel outputs.
+The restoration checks require a preinitialized JavaScript context and fail if the engine creates a fresh one.
 
 ```bash
+bazelisk build //graal/graaljs:build
+bin="$(bazelisk info bazel-bin)/external/+graal+graal"
 out=$(mktemp -d)
-cp=$(mx classpath GRAALJS truffle:TRUFFLE_RUNTIME JUNIT)
-javac -cp "$cp" -d "$out" src/com.oracle.truffle.js.test/src/com/oracle/truffle/js/test/interop/JSClockTest.java
-native-image -Ob -Dpolyglot.image-build-time.PreinitializeContexts=js,regex \
-    -Dpolyglot.image-build-time.PreinitializeAllowExperimentalOptions=true \
-    -Dpolyglot.js.temporal=true -cp "$cp:$out" com.oracle.truffle.js.test.interop.JSClockTest "$out/clock-test"
+cp="$out:$JUNIT_CP"
+for jar in sdk/{COLLECTIONS,WORD,NATIVEIMAGE,POLYGLOT} truffle/TRUFFLE_{API,COMPILER,RUNTIME,XZ,ICU4J} regex/TREGEX graal-js/GRAALJS; do
+    cp="$cp:$bin/$jar.jar"
+done
+main=com.oracle.truffle.js.test.interop.JSClockTest
+javac -proc:none -cp "$cp" -d "$out" graal-js/src/com.oracle.truffle.js.test/src/com/oracle/truffle/js/test/interop/JSClockTest.java
+java --enable-native-access=ALL-UNNAMED -cp "$cp" org.junit.runner.JUnitCore "$main"
+flags=(-Dpolyglot.image-build-time.PreinitializeContexts=js,regex
+       -Dpolyglot.image-build-time.PreinitializeAllowExperimentalOptions=true
+       -Dpolyglot.js.temporal=true -Dpolyglot.js.performance=true)
+java --enable-native-access=ALL-UNNAMED "${flags[@]}" -cp "$cp" "$main"
+native-image -Ob -H:+UnlockExperimentalVMOptions -H:MaxRuntimeCompileMethods=17000 -H:-UnlockExperimentalVMOptions "${flags[@]}" -cp "$cp" -o "$out/clock-test" "$main"
 "$out/clock-test"
 ```
 

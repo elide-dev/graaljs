@@ -65,7 +65,7 @@ import java.util.function.LongSupplier;
 import org.graalvm.collections.Pair;
 import org.graalvm.home.HomeFinder;
 import org.graalvm.options.OptionValues;
-import org.graalvm.polyglot.Context;
+import org.graalvm.polyglot.GuestClock;
 import org.graalvm.shadowed.com.ibm.icu.text.DateFormat;
 import org.graalvm.shadowed.com.ibm.icu.text.SimpleDateFormat;
 import org.graalvm.shadowed.com.ibm.icu.text.TimeZoneFormat;
@@ -97,7 +97,6 @@ import com.oracle.truffle.api.object.Shape;
 import com.oracle.truffle.api.profiles.InlinedBranchProfile;
 import com.oracle.truffle.api.source.Source;
 import com.oracle.truffle.api.strings.TruffleString;
-import com.oracle.truffle.js.api.JSClock;
 import com.oracle.truffle.js.builtins.AbstractModuleSourcePrototype;
 import com.oracle.truffle.js.builtins.AsyncIteratorPrototypeBuiltins;
 import com.oracle.truffle.js.builtins.AsyncIteratorHelperPrototypeBuiltins;
@@ -627,13 +626,7 @@ public class JSRealm {
         }
     }
 
-    private record RealmSources(JSClock clock, @Nullable LongSupplier randomSeeds) {
-    }
-
-    // One-shot handoff during build/initialize. Consumed on this thread and restored in finally.
-    @SuppressWarnings("TruffleStaticContextState")
-    private static final ThreadLocal<RealmSources> INITIAL_SOURCES = new ThreadLocal<>();
-    private @Nullable RealmSources sources;
+    private @Nullable GuestClock guestClock;
     private long nanoTimeOrigin;
 
     /**
@@ -3579,7 +3572,7 @@ public class JSRealm {
 
     @TruffleBoundary
     private long getNanoTime() {
-        return sources == null ? System.nanoTime() : sources.clock().monotonicNanos();
+        return guestClock == null ? System.nanoTime() : guestClock.monotonicNanos();
     }
 
     /**
@@ -3592,8 +3585,8 @@ public class JSRealm {
 
     @TruffleBoundary
     private long readEpochNanos() {
-        if (sources != null) {
-            return sources.clock().epochNanos();
+        if (guestClock != null) {
+            return guestClock.epochNanos();
         }
         Instant instant = Instant.now();
         return instant.getEpochSecond() * NANOSECONDS_PER_SECOND + instant.getNano();
@@ -3705,41 +3698,9 @@ public class JSRealm {
         return getEnv().getTimeZone();
     }
 
-    @SuppressWarnings("TruffleHostInterop") // Host-only factory for an embedder-supplied clock.
-    public static Context createContextWithClock(Context.Builder builder, JSClock clock) {
-        return createContextWithClock(builder, clock, null);
-    }
-
-    @SuppressWarnings("TruffleHostInterop") // Host-only factory for an embedder-supplied clock.
-    public static Context createContextWithClock(Context.Builder builder, JSClock clock, @Nullable LongSupplier randomSeeds) {
-        // A restored realm is patched during build(), a fresh one during initialize().
-        RealmSources previous = INITIAL_SOURCES.get();
-        INITIAL_SOURCES.set(new RealmSources(Objects.requireNonNull(clock), randomSeeds));
-        try {
-            Context context = builder.build();
-            try {
-                context.initialize(JavaScriptLanguage.ID);
-                return context;
-            } catch (RuntimeException | Error e) {
-                context.close();
-                throw e;
-            }
-        } finally {
-            if (previous == null) {
-                INITIAL_SOURCES.remove();
-            } else {
-                INITIAL_SOURCES.set(previous);
-            }
-        }
-    }
-
-    /** Workers initialize independent realms with the embedder's clock and seed source. */
+    /** Inner contexts inherit the embedder settings through Truffle. */
     public TruffleContext createAgentContext() {
-        var builder = getEnv().newInnerContextBuilder().inheritAllAccess(true);
-        if (sources != null) {
-            builder.config(RealmSources.class.getName(), sources);
-        }
-        return builder.build();
+        return getEnv().newInnerContextBuilder().inheritAllAccess(true).build();
     }
 
     private void initTimeOffsetAndRandom() {
@@ -3748,19 +3709,8 @@ public class JSRealm {
         if (getContextOptions().isCrypto()) {
             secureRandom = CryptoBuiltins.getSecureRandomInstance();
         }
-        if (parentRealm != null) {
-            sources = parentRealm.sources;
-        } else {
-            // Truffle leaves the config null for an inner context built without config entries.
-            Map<String, Object> config = getEnv().getConfig();
-            if (config != null && config.get(RealmSources.class.getName()) instanceof RealmSources inherited) {
-                sources = inherited;
-            } else {
-                sources = INITIAL_SOURCES.get();
-                INITIAL_SOURCES.remove();
-            }
-        }
-        LongSupplier randomSeeds = sources == null ? null : sources.randomSeeds();
+        guestClock = getEnv().getGuestClock();
+        LongSupplier randomSeeds = getEnv().getRandomSeedSupplier();
         if (randomSeeds == null) {
             splittableRandom = new SplittableRandom();
         } else {

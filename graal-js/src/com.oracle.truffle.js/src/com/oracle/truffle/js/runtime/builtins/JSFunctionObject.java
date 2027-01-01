@@ -280,7 +280,14 @@ public abstract class JSFunctionObject extends JSNonProxyObject {
         return new Wrapped(shape, proto, functionData, realm, boundTargetFunction);
     }
 
-    public static sealed class Unbound extends JSFunctionObject permits PreparedJob {
+    /** The Test262 callable with the Annex B [[IsHTMLDDA]] internal slot. */
+    public static final class HTMLDDA extends Unbound {
+        HTMLDDA(Shape shape, JSDynamicObject proto, JSFunctionData data, JSRealm realm) {
+            super(shape, proto, data, JSFrameUtil.NULL_MATERIALIZED_FRAME, realm, JSFunction.CLASS_PROTOTYPE_PLACEHOLDER);
+        }
+    }
+
+    public static sealed class Unbound extends JSFunctionObject permits PreparedJob, HTMLDDA {
         protected Unbound(Shape shape, JSDynamicObject proto, JSFunctionData functionData, MaterializedFrame enclosingFrame, JSRealm realm, Object classPrototype) {
             super(shape, proto, functionData, enclosingFrame, realm, classPrototype);
             assert !functionData.isBound();

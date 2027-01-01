@@ -178,8 +178,11 @@ import com.oracle.truffle.js.runtime.array.ScriptArray;
 import com.oracle.truffle.js.runtime.array.SparseArray;
 import com.oracle.truffle.js.runtime.array.TypedArray;
 import com.oracle.truffle.js.runtime.array.dyn.ConstantIntArray;
+import com.oracle.truffle.js.runtime.array.dyn.ConstantObjectArray;
 import com.oracle.truffle.js.runtime.array.dyn.ZeroBasedIntArray;
 import com.oracle.truffle.js.runtime.builtins.BuiltinEnum;
+import com.oracle.truffle.js.runtime.builtins.JSArgumentsArray;
+import com.oracle.truffle.js.runtime.builtins.JSArgumentsObject;
 import com.oracle.truffle.js.runtime.builtins.JSArray;
 import com.oracle.truffle.js.runtime.builtins.JSArrayBufferView;
 import com.oracle.truffle.js.runtime.builtins.JSArrayIterator;
@@ -993,6 +996,15 @@ public final class ArrayPrototypeBuiltins extends JSBuiltinsContainer.SwitchEnum
             }
 
             long size = startPos <= endPos ? endPos - startPos : 0;
+            // Check after coercion, which can modify the arguments object. Its length property
+            // may differ from the backing storage. Only copy a range of own data elements.
+            if (thisArrayObj instanceof JSArgumentsObject args && JSArgumentsArray.isJSFastArgumentsObject(args) &&
+                            JSArgumentsArray.arrayGetArrayType(args) == ConstantObjectArray.createConstantObjectArray()) {
+                Object[] elements = (Object[]) JSArgumentsArray.arrayGetArray(args);
+                if (startPos < endPos && endPos <= elements.length) {
+                    return JSArray.createConstantObjectArray(getContext(), getRealm(), Arrays.copyOfRange(elements, (int) startPos, (int) endPos, Object[].class));
+                }
+            }
             Object resultArray = getArraySpeciesConstructorNode().createEmptyContainer(thisArrayObj, size);
             if (sizeIsZero.profile(profileTarget, size > 0)) {
                 forEachIndexCall(thisArrayObj, Undefined.instance, startPos, startPos, endPos, resultArray);

@@ -34,3 +34,23 @@ assertThrows(() => {
     'use strict';
     derivedArray[0] = 42;
 }, TypeError);
+
+for (const TypedArray of [Uint8Array, BigInt64Array]) {
+    const immutable = new TypedArray(new ArrayBuffer(TypedArray.BYTES_PER_ELEMENT).transferToImmutable());
+    const desc = Object.getOwnPropertyDescriptor(immutable, "0");
+    assertFalse(desc.writable);
+    assertFalse(desc.configurable);
+    assertTrue(desc.enumerable);
+
+    // Immutable indexed writes fail before converting their value.
+    const value = {valueOf() { throw new Error("unexpected conversion"); }};
+    assertFalse(Reflect.set(immutable, "0", value));
+    immutable[0] = value;
+    assertThrows(() => {
+        "use strict";
+        immutable[0] = value;
+    }, TypeError);
+
+    immutable.constructor = {[Symbol.species]: function () { return immutable; }};
+    assertThrows(() => immutable.slice(), TypeError);
+}

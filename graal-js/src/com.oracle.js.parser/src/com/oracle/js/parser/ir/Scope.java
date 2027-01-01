@@ -84,8 +84,8 @@ public final class Scope {
     /** Scope is in a class field initializer. 'arguments' is not allowed. */
     private static final int IS_CLASS_FIELD_INITIALIZER = 1 << 19;
 
-    /** Symbol table - keys must be returned in the order they were put in. */
-    protected final EconomicMap<String, Symbol> symbols;
+    /** Created on the first declaration. Keys must retain insertion order. */
+    private @Nullable EconomicMap<String, Symbol> symbols;
     /** Use map. */
     protected @Nullable EconomicMap<String, UseInfo> uses;
 
@@ -99,7 +99,6 @@ public final class Scope {
     private Scope(@Nullable Scope parent, int type, int flags) {
         this.parent = parent;
         this.type = type;
-        this.symbols = EconomicMap.create();
         this.flags = flags;
     }
 
@@ -178,7 +177,7 @@ public final class Scope {
      * @return symbol iterator
      */
     public Iterable<Symbol> getSymbols() {
-        return symbols.getValues();
+        return symbols == null ? List.of() : symbols.getValues();
     }
 
     /**
@@ -189,7 +188,7 @@ public final class Scope {
      *         this block doesn't define a symbol with this name.
      */
     public @Nullable Symbol getExistingSymbol(final String name) {
-        return symbols.get(name);
+        return symbols == null ? null : symbols.get(name);
     }
 
     /** Look up a symbol known to have been declared in this scope. */
@@ -203,14 +202,14 @@ public final class Scope {
      * @param name the name of the symbol
      */
     public boolean hasSymbol(final String name) {
-        return symbols.containsKey(name);
+        return symbols != null && symbols.containsKey(name);
     }
 
     /**
      * Get the number of symbols defined in this block.
      */
     public int getSymbolCount() {
-        return symbols.size();
+        return symbols == null ? 0 : symbols.size();
     }
 
     /**
@@ -218,10 +217,14 @@ public final class Scope {
      */
     public @Nullable Symbol putSymbol(final Symbol symbol) {
         assert !closed : "scope is closed";
-        Symbol existing = symbols.putIfAbsent(symbol.getName(), symbol);
-        if (existing != null) {
-            assert (existing.getFlags() & Symbol.KINDMASK) == (symbol.getFlags() & Symbol.KINDMASK) : symbol;
-            return existing;
+        if (symbols == null) {
+            symbols = EconomicMap.of(symbol.getName(), symbol);
+        } else {
+            Symbol existing = symbols.putIfAbsent(symbol.getName(), symbol);
+            if (existing != null) {
+                assert (existing.getFlags() & Symbol.KINDMASK) == (symbol.getFlags() & Symbol.KINDMASK) : symbol;
+                return existing;
+            }
         }
         if (symbol.isBlockScoped() || symbol.isVarRedeclaredHere()) {
             hasBlockScopedOrRedeclaredSymbols = true;
@@ -241,7 +244,7 @@ public final class Scope {
     }
 
     public boolean hasDeclarations() {
-        return !symbols.isEmpty();
+        return symbols != null;
     }
 
     /**
@@ -410,7 +413,7 @@ public final class Scope {
     public void kill() {
         assert !closed : "scope is closed";
         assert isKillable() : "must not be killed";
-        symbols.clear();
+        symbols = null;
         if (uses != null) {
             if (parent != null && !parent.closed) {
                 MapCursor<String, UseInfo> cursor = uses.getEntries();
@@ -466,7 +469,7 @@ public final class Scope {
     private void addLocalUse(String name) {
         assert !closed : "scope is closed";
         UseInfo foundUse = getUseInfo(name);
-        Symbol foundSymbol = symbols.get(name);
+        Symbol foundSymbol = getExistingSymbol(name);
         if (foundSymbol != null) {
             // declared in this scope, can be resolved immediately.
             if (foundUse == null) {
@@ -507,7 +510,7 @@ public final class Scope {
             return;
         }
 
-        Symbol foundSymbol = symbols.get(name);
+        Symbol foundSymbol = getExistingSymbol(name);
         if (foundSymbol != null && !isKillable()) {
             // declared here, so we can resolve it immediately.
             resolveUse(useInfo, this, foundSymbol);
@@ -545,14 +548,13 @@ public final class Scope {
             return;
         }
 
-        boolean hasDeclarations = hasDeclarations();
         MapCursor<String, UseInfo> cursor = uses.getEntries();
         while (cursor.advance()) {
             String usedName = cursor.getKey();
             UseInfo useInfo = cursor.getValue();
             if (useInfo.isUnresolved()) {
                 Symbol foundSymbol;
-                if (hasDeclarations && (foundSymbol = symbols.get(usedName)) != null) {
+                if ((foundSymbol = getExistingSymbol(usedName)) != null) {
                     // resolved in this scope
                     resolveUse(useInfo, this, foundSymbol);
                 } else {
@@ -705,7 +707,7 @@ public final class Scope {
     @Override
     public String toString() {
         StringJoiner names = new StringJoiner(",", "(", ")");
-        for (Symbol symbol : symbols.getValues()) {
+        for (Symbol symbol : getSymbols()) {
             String name = symbol.getName();
             String mark = "";
             if (symbol.isClosedOver()) {
@@ -726,7 +728,7 @@ public final class Scope {
         if (uses != null) {
             StringJoiner sj = new StringJoiner(",", ">(", ")").setEmptyValue("");
             for (String use : uses.getKeys()) {
-                if (!symbols.containsKey(use)) {
+                if (!hasSymbol(use)) {
                     sj.add(use);
                 }
             }

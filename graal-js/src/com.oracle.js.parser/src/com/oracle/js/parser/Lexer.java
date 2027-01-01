@@ -1033,11 +1033,11 @@ public final class Lexer extends Scanner implements StringPool {
      *
      * var \u0042 = 44;
      */
-    private void scanIdentifierOrKeyword() {
+    private void scanIdentifierOrKeyword(boolean validatedStart) {
         // Record beginning of identifier.
         final int start = position;
         // Scan identifier.
-        final int length = scanIdentifier();
+        final int length = validatedStart ? scanIdentifierParts(start, start + 1) : scanIdentifier();
         // Check to see if it is a keyword.
         final TokenType type = TokenLookup.lookupKeyword(content, start, length);
         if (type == FUNCTION && pauseOnFunctionBody) {
@@ -1552,6 +1552,10 @@ public final class Lexer extends Scanner implements StringPool {
             return 0;
         }
 
+        return scanIdentifierParts(start, end);
+    }
+
+    private int scanIdentifierParts(int start, int end) {
         // Scan runs of ordinary identifier parts before updating the scanner lookahead.
         while (true) {
             while (end < limit && IdentUtils.isIdentifierPart(content.charAt(end))) {
@@ -1932,6 +1936,9 @@ public final class Lexer extends Scanner implements StringPool {
                 // '.' followed by digit.
                 // Scan and add a number.
                 scanNumber();
+            } else if (IdentUtils.isIdentifierStart(ch0)) {
+                // The first code unit is already validated and cannot start an operator.
+                scanIdentifierOrKeyword(true);
             } else if ((type = TokenLookup.lookupOperator(this, ecmaScriptVersion)) != null) {
                 // Get the number of characters in the token.
                 final int typeLength = type.getLength();
@@ -1950,10 +1957,10 @@ public final class Lexer extends Scanner implements StringPool {
                 } else if (type == RBRACE && pauseOnRightBrace) {
                     break;
                 }
-            } else if (IdentUtils.isIdentifierStart((Character.isHighSurrogate(ch0) && Character.isLowSurrogate(ch1)) ? Character.toCodePoint(ch0, ch1) : ch0) ||
+            } else if ((Character.isHighSurrogate(ch0) && Character.isLowSurrogate(ch1) && IdentUtils.isIdentifierStart(Character.toCodePoint(ch0, ch1))) ||
                             (ch0 == '\\' && ch1 == 'u')) {
                 // Scan and add identifier or keyword.
-                scanIdentifierOrKeyword();
+                scanIdentifierOrKeyword(false);
             } else if (isStringDelimiter(ch0)) {
                 // Scan and add a string.
                 scanString(true);

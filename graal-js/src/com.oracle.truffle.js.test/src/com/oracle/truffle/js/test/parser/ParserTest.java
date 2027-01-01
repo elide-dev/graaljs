@@ -106,6 +106,44 @@ public class ParserTest {
     }
 
     @Test
+    public void testIdentifierStartsAndParts() {
+        try (Context context = JSTest.newContextBuilder().build()) {
+            Assert.assertEquals(42, context.eval("js", """
+                            const \\u0061 = 1, a\\u0062 = 2, \uD801\uDC00 = 4, $\uD801\uDC00 = 8, \u03C0 = 27;
+                            a + ab + \\u{10400} + $\\u{10400} + \u03C0
+                            """).asInt());
+        }
+        Assert.assertThrows(ParserException.class, () -> testHelper("var \\u0030bad;"));
+        Assert.assertThrows(ParserException.class, () -> testHelper("var a\\u0020b;"));
+    }
+
+    @Test
+    public void testParameterUses() {
+        FunctionNode program = testHelper("var f = function (unused, read, captured) { read; return () => captured; };");
+        FunctionNode function = (FunctionNode) assertPresent(((VarNode) program.getBody().getStatements().get(0)).getInit());
+        var scope = function.getBody().getScope();
+        Assert.assertFalse(scope.requireExistingSymbol("unused").isUsed());
+        Assert.assertTrue(scope.requireExistingSymbol("read").isUsed());
+        Assert.assertTrue(scope.requireExistingSymbol("captured").isClosedOver());
+    }
+
+    @Test
+    public void testParameterResolutionAcrossEmptyScopes() {
+        try (Context context = JSTest.newContextBuilder().build()) {
+            Assert.assertTrue(context.eval("js", """
+                            (function () {
+                                function f(a, b = () => a, c = b()) {
+                                    { { return (b(), () => a + c); } }
+                                }
+                                function g(a = b, b = 1) { return a; }
+                                try { g(); } catch (e) { return e instanceof ReferenceError && f(21)() === 42; }
+                                return false;
+                            })()
+                            """).asBoolean());
+        }
+    }
+
+    @Test
     public void testIdentifierSpellings() {
         FunctionNode program = testHelper("var itemName = 1; itemName; \\u0069temName; // padding for the identifier cache");
         var body = program.getBody();

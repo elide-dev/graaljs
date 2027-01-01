@@ -34,3 +34,26 @@ for (let i = 0; i < 100; i++) {
 const result = Reflect.construct(proxy, [100], alternate);
 assertSame(alternate, result[0]);
 assertSameContent(Array.from({length: 101}, (_, i) => i), result[1]);
+
+function C() {}
+const instance = new C();
+let chain = C;
+for (let i = 0; i < 2000; i++) {
+    chain = chain.bind(null);
+    if (i % 2 === 0) {
+        Object.defineProperty(chain, Symbol.hasInstance, {value: undefined});
+    }
+}
+assertTrue(instance instanceof chain);
+assertFalse({} instanceof chain);
+
+let lookups = 0;
+const custom = C.bind(null);
+Object.defineProperty(custom, Symbol.hasInstance, {
+    get() {
+        lookups++;
+        return function (value) { return this === custom && value === 42; };
+    }
+});
+assertTrue(42 instanceof custom.bind(null).bind(null));
+assertSame(1, lookups);

@@ -142,6 +142,13 @@ public abstract class InstanceofNode extends JSBinaryNode {
                     @Cached InlinedConditionProfile hasInstanceProfile,
                     @Cached InlinedBranchProfile errorBranch) {
         Object hasInstance = getMethodHasInstanceNode.executeWithTarget(target);
+        // OrdinaryHasInstance delegates back to instanceof for a bound target. Walk that chain
+        // here, observing each @@hasInstance lookup once and stopping at any custom method.
+        while (target instanceof JSFunctionObject.Bound bound && bound.getBoundTargetFunction() instanceof JSObject next &&
+                        (hasInstance == Undefined.instance || hasInstance == JSDynamicObject.getOrNull(realm.getFunctionPrototype(), Symbol.SYMBOL_HAS_INSTANCE))) {
+            target = next;
+            hasInstance = getMethodHasInstanceNode.executeWithTarget(target);
+        }
         if (hasInstanceProfile.profile(node, hasInstance == Undefined.instance)) {
             // Fall back to default instanceof semantics (legacy instanceof).
             if (!isCallableNode.executeBoolean(target)) {

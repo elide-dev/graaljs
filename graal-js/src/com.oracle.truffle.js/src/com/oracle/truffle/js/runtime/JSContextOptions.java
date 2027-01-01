@@ -818,7 +818,7 @@ public final class JSContextOptions {
     }));
 
     public static final String OMIT_UNUSED_CATCH_BINDINGS_NAME = JS_OPTION_PREFIX + "omit-unused-catch-bindings";
-    @Option(name = OMIT_UNUSED_CATCH_BINDINGS_NAME, category = OptionCategory.INTERNAL, help = "Skip unused catch binding writes. Debuggers may see undefined for these bindings.") //
+    @Option(name = OMIT_UNUSED_CATCH_BINDINGS_NAME, category = OptionCategory.INTERNAL, help = "Skip unused catch binding writes with scope optimization (default on for AST, off for bytecode). Debuggers may see undefined for these bindings.") //
     public static final OptionKey<Boolean> OMIT_UNUSED_CATCH_BINDINGS = new OptionKey<>(false);
 
     public static final String SCOPE_OPTIMIZATION_NAME = JS_OPTION_PREFIX + "scope-optimization";
@@ -1475,7 +1475,7 @@ public final class JSContextOptions {
     }
 
     public boolean isOmitUnusedCatchBindings() {
-        return readBooleanOption(OMIT_UNUSED_CATCH_BINDINGS);
+        return OMIT_UNUSED_CATCH_BINDINGS.hasBeenSet(optionValues) ? readBooleanOption(OMIT_UNUSED_CATCH_BINDINGS) : bytecodeConfig == null;
     }
 
     public boolean isScopeOptimization() {

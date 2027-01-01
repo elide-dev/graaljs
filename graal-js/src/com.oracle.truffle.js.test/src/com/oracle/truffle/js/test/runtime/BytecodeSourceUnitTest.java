@@ -288,6 +288,39 @@ public class BytecodeSourceUnitTest extends JSTest {
     }
 
     @Test
+    public void testUnusedCatchBindingOptions() {
+        for (String bci : List.of("false", "true", "default", "with_source", "complete")) {
+            boolean bytecode = !bci.equals("false");
+            checkCatchBindingOptions(bci, null, true, !bytecode, false);
+            checkCatchBindingOptions(bci, "false", true, false, false);
+            checkCatchBindingOptions(bci, "true", true, true, bytecode);
+            checkCatchBindingOptions(bci, "true", false, true, false);
+        }
+    }
+
+    private static void checkCatchBindingOptions(String bci, @Nullable String override, boolean scopeOptimization, boolean expected, boolean warn) {
+        var log = new ByteArrayOutputStream();
+        var builder = newContextBuilder().option(JSContextOptions.USE_BCI_NAME, bci).option(JSContextOptions.SCOPE_OPTIMIZATION_NAME, Boolean.toString(scopeOptimization)).err(log);
+        if (override != null) {
+            builder.option(JSContextOptions.OMIT_UNUSED_CATCH_BINDINGS_NAME, override);
+        }
+        try (TestHelper helper = new TestHelper(builder)) {
+            helper.enterContext();
+            try {
+                assertEquals(bci, expected, helper.getJSContext().getLanguageOptions().omitUnusedCatchBindings());
+                assertEquals(42, helper.run("try { null.x; } catch (unused) { 42; }"));
+                assertEquals(42, helper.run("try { throw 42; } catch (used) { used; }"));
+            } finally {
+                helper.leaveContext();
+            }
+        }
+        String message = log.toString();
+        String option = JSContextOptions.OMIT_UNUSED_CATCH_BINDINGS_NAME;
+        assertEquals(message, warn, message.contains(option));
+        assertEquals(message, message.indexOf(option), message.lastIndexOf(option));
+    }
+
+    @Test
     public void testBytecodeInterpreterOption() {
         for (String configuration : List.of("false", "true", "default", "with_source", "complete")) {
             try (TestHelper helper = new TestHelper(newContextBuilder().option(JSContextOptions.USE_BCI_NAME, configuration))) {

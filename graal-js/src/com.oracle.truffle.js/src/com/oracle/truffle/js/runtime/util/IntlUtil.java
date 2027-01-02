@@ -1,5 +1,5 @@
 /*
- * Copyright (c) 2018, 2026, Oracle and/or its affiliates. All rights reserved.
+ * Copyright (c) 2018, 2027, Oracle and/or its affiliates. All rights reserved.
  * DO NOT ALTER OR REMOVE COPYRIGHT NOTICES OR THIS FILE HEADER.
  *
  * The Universal Permissive License (UPL), Version 1.0
@@ -52,7 +52,6 @@ import java.util.IllformedLocaleException;
 import java.util.List;
 import java.util.Locale;
 import java.util.Map;
-import java.util.MissingResourceException;
 import java.util.Set;
 import java.util.TreeMap;
 import java.util.regex.Matcher;
@@ -77,6 +76,7 @@ import org.graalvm.shadowed.com.ibm.icu.util.JapaneseCalendar;
 import org.graalvm.shadowed.com.ibm.icu.util.PersianCalendar;
 import org.graalvm.shadowed.com.ibm.icu.util.TaiwanCalendar;
 import org.graalvm.shadowed.com.ibm.icu.util.TimeZone;
+import org.graalvm.shadowed.com.ibm.icu.util.LocaleAvailability;
 import org.graalvm.shadowed.com.ibm.icu.util.ULocale;
 import org.jspecify.annotations.Nullable;
 
@@ -451,9 +451,13 @@ public final class IntlUtil {
     }
 
     public static @Nullable Locale bestAvailableLocale(JSContext context, Locale locale) {
+        return bestAvailableLocale(LocaleAvailability.formatting(), locale);
+    }
+
+    private static @Nullable Locale bestAvailableLocale(Set<Locale> available, Locale locale) {
         Locale candidate = locale;
         while (true) {
-            if (isAvailableLocale(context, candidate)) {
+            if (available.contains(candidate)) {
                 return candidate;
             }
             String candidateLanguageTag = candidate.toLanguageTag();
@@ -472,10 +476,15 @@ public final class IntlUtil {
 
     @TruffleBoundary
     public static Locale lookupMatcher(JSContext ctx, String[] requestedLocales) {
+        return lookupMatcher(ctx, requestedLocales, LocaleService.FORMATTING);
+    }
+
+    @TruffleBoundary
+    public static Locale lookupMatcher(JSContext ctx, String[] requestedLocales, LocaleService service) {
         for (String locale : requestedLocales) {
             Locale requestedLocale = Locale.forLanguageTag(locale);
             Locale noExtensionsLocale = requestedLocale.stripExtensions();
-            Locale availableLocale = bestAvailableLocale(ctx, noExtensionsLocale);
+            Locale availableLocale = bestAvailableLocale(inventory(service), noExtensionsLocale);
             if (availableLocale != null) {
                 String unicodeExtension = requestedLocale.getExtension('u');
                 if (unicodeExtension != null) {
@@ -488,11 +497,11 @@ public final class IntlUtil {
     }
 
     @TruffleBoundary
-    public static List<Object> supportedLocales(JSContext ctx, String[] requestedLocales, @SuppressWarnings("unused") String matcher) {
+    public static List<Object> supportedLocales(String[] requestedLocales, @SuppressWarnings("unused") String matcher, LocaleService service) {
         List<Object> result = new ArrayList<>();
         for (String locale : requestedLocales) {
             Locale noExtensionsLocale = Locale.forLanguageTag(locale).stripExtensions();
-            Locale availableLocale = bestAvailableLocale(ctx, noExtensionsLocale);
+            Locale availableLocale = bestAvailableLocale(inventory(service), noExtensionsLocale);
             if (availableLocale != null) {
                 result.add(Strings.fromJavaString(locale));
             }
@@ -500,33 +509,18 @@ public final class IntlUtil {
         return result;
     }
 
-    private static boolean isAvailableLocale(JSContext ctx, Locale locale) {
-        // The default locale is always supported. Avoid enumerating ICU locales to confirm it.
-        return ctx.getLocale().equals(locale) || getAvailableLocales().contains(locale);
+    public enum LocaleService {
+        FORMATTING,
+        PLURAL_RULES,
+        SEGMENTATION
     }
 
-    private static final LazyValue<Set<Locale>> AVAILABLE_LOCALES = new LazyValue<>(IntlUtil::initAvailableLocales);
-
-    private static Set<Locale> getAvailableLocales() {
-        return AVAILABLE_LOCALES.get();
-    }
-
-    private static Set<Locale> initAvailableLocales() {
-        Set<Locale> result = new HashSet<>();
-
-        try {
-            for (ULocale ul : ULocale.getAvailableLocales()) {
-                result.add(ul.toLocale());
-                if (!ul.getScript().isEmpty()) {
-                    // Add also a version without the script subtag
-                    result.add(new Locale.Builder().setLanguage(ul.getLanguage()).setRegion(ul.getCountry()).build());
-                }
-            }
-        } catch (MissingResourceException e) {
-            throw Errors.createICU4JDataError(e);
-        }
-
-        return Set.of(result.toArray(new Locale[result.size()]));
+    private static Set<Locale> inventory(LocaleService service) {
+        return switch (service) {
+            case PLURAL_RULES -> LocaleAvailability.pluralRules();
+            case SEGMENTATION -> LocaleAvailability.segmentation();
+            case FORMATTING -> LocaleAvailability.formatting();
+        };
     }
 
     private static final LazyValue<Set<String>> AVAILABLE_NUMBERING_SYSTEMS = new LazyValue<>(() -> Set.of(NumberingSystem.getAvailableNames()));
@@ -846,7 +840,7 @@ public final class IntlUtil {
 
     @TruffleBoundary
     public static Locale selectedLocaleStripped(JSContext ctx, String[] locales) {
-        return IntlUtil.selectedLocale(ctx, locales).stripExtensions();
+        return (locales.length == 0 ? ctx.getLocale() : Locale.forLanguageTag(locales[0])).stripExtensions();
     }
 
     public static JSObject makePart(JSContext context, JSRealm realm, String type, String value) {

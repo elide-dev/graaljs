@@ -1,5 +1,5 @@
 /*
- * Copyright (c) 2019, 2024, Oracle and/or its affiliates. All rights reserved.
+ * Copyright (c) 2019, 2027, Oracle and/or its affiliates. All rights reserved.
  * DO NOT ALTER OR REMOVE COPYRIGHT NOTICES OR THIS FILE HEADER.
  *
  * The Universal Permissive License (UPL), Version 1.0
@@ -210,7 +210,7 @@ public final class JSSegmenter extends JSNonProxy implements JSConstructorFactor
 
     @TruffleBoundary
     public static void setLocale(JSContext ctx, InternalState state, String[] locales) {
-        Locale selectedLocale = IntlUtil.selectedLocale(ctx, locales);
+        Locale selectedLocale = IntlUtil.lookupMatcher(ctx, locales, IntlUtil.LocaleService.SEGMENTATION);
         Locale strippedLocale = selectedLocale.stripExtensions();
         if (strippedLocale.toLanguageTag().equals(IntlUtil.UND)) {
             selectedLocale = ctx.getLocale();

@@ -1,5 +1,5 @@
 /*
- * Copyright (c) 2019, 2026, Oracle and/or its affiliates. All rights reserved.
+ * Copyright (c) 2019, 2027, Oracle and/or its affiliates. All rights reserved.
  * DO NOT ALTER OR REMOVE COPYRIGHT NOTICES OR THIS FILE HEADER.
  *
  * The Universal Permissive License (UPL), Version 1.0
@@ -54,16 +54,22 @@ import com.oracle.truffle.js.runtime.util.IntlUtil;
 
 public abstract class SupportedLocalesOfNode extends JSBuiltinNode {
 
+    private final IntlUtil.LocaleService service;
     @Child JSToCanonicalizedLocaleListNode toCanonicalizedLocaleListNode;
 
     public SupportedLocalesOfNode(JSContext context, JSBuiltin builtin) {
         super(context, builtin);
+        this.service = switch (builtin.getFullName().toJavaStringUncached()) {
+            case "PluralRules.supportedLocalesOf" -> IntlUtil.LocaleService.PLURAL_RULES;
+            case "Segmenter.supportedLocalesOf" -> IntlUtil.LocaleService.SEGMENTATION;
+            default -> IntlUtil.LocaleService.FORMATTING;
+        };
         this.toCanonicalizedLocaleListNode = JSToCanonicalizedLocaleListNode.create();
     }
 
     @Specialization(guards = "isUndefined(opts)")
     protected Object getSupportedLocales(Object locales, @SuppressWarnings("unused") Object opts) {
-        List<Object> supportedLocals = IntlUtil.supportedLocales(getContext(), toCanonicalizedLocaleListNode.executeLanguageTags(locales), IntlUtil.BEST_FIT);
+        List<Object> supportedLocals = IntlUtil.supportedLocales(toCanonicalizedLocaleListNode.executeLanguageTags(locales), IntlUtil.BEST_FIT, service);
         return JSRuntime.createArrayFromList(getContext(), getRealm(), supportedLocals);
     }
 
@@ -73,7 +79,7 @@ public abstract class SupportedLocalesOfNode extends JSBuiltinNode {
                     @Cached("createMatcherGetter(getContext())") GetStringOptionNode getMatcherNode) {
 
         String matcher = getMatcherNode.executeValue(toObjectNode.execute(opts));
-        List<Object> supportedLocales = IntlUtil.supportedLocales(getContext(), toCanonicalizedLocaleListNode.executeLanguageTags(locales), matcher);
+        List<Object> supportedLocales = IntlUtil.supportedLocales(toCanonicalizedLocaleListNode.executeLanguageTags(locales), matcher, service);
         return JSRuntime.createArrayFromList(getContext(), getRealm(), supportedLocales);
     }
 

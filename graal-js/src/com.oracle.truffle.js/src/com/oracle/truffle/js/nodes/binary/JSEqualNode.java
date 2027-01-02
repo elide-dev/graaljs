@@ -74,6 +74,7 @@ import com.oracle.truffle.js.runtime.JSConfig;
 import com.oracle.truffle.js.runtime.JSRuntime;
 import com.oracle.truffle.js.runtime.Strings;
 import com.oracle.truffle.js.runtime.Symbol;
+import com.oracle.truffle.js.runtime.builtins.JSFunctionObject;
 import com.oracle.truffle.js.runtime.interop.JSInteropUtil;
 import com.oracle.truffle.js.runtime.objects.JSDynamicObject;
 import com.oracle.truffle.js.runtime.objects.JSObject;
@@ -249,13 +250,13 @@ public abstract class JSEqualNode extends JSCompareNode {
     @Specialization(guards = {"isNullOrUndefined(a)"})
     public static boolean doLeftNullOrUndefined(@SuppressWarnings("unused") Object a, Object b,
                     @Shared @CachedLibrary(limit = "InteropLibraryLimit") InteropLibrary bInterop) {
-        return isNullish(b, bInterop);
+        return b instanceof JSFunctionObject.HTMLDDA || isNullish(b, bInterop);
     }
 
     @Specialization(guards = {"isNullOrUndefined(b)"})
     public static boolean doRightNullOrUndefined(Object a, @SuppressWarnings("unused") Object b,
                     @Shared @CachedLibrary(limit = "InteropLibraryLimit") InteropLibrary aInterop) {
-        return isNullish(a, aInterop);
+        return a instanceof JSFunctionObject.HTMLDDA || isNullish(a, aInterop);
     }
 
     @InliningCutoff

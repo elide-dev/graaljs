@@ -233,9 +233,9 @@ public final class JSRuntime {
             JSObject object = (JSObject) value;
             if (JSProxy.isJSProxy(object)) {
                 Object target = JSProxy.getTargetNonProxy(object);
-                return typeof(target);
+                return target instanceof JSFunctionObject.HTMLDDA ? JSFunction.TYPE_NAME : typeof(target);
             } else if (JSFunction.isJSFunction(object)) {
-                return JSFunction.TYPE_NAME;
+                return object instanceof JSFunctionObject.HTMLDDA ? Undefined.TYPE_NAME : JSFunction.TYPE_NAME;
             }
             return JSOrdinary.TYPE_NAME;
         } else if (value instanceof TruffleObject) {
@@ -1326,9 +1326,9 @@ public final class JSRuntime {
         if (a == b) {
             return true;
         } else if (isNullOrUndefined(a)) {
-            return isNullish(b);
+            return b instanceof JSFunctionObject.HTMLDDA || isNullish(b);
         } else if (isNullOrUndefined(b)) {
-            return isNullish(a);
+            return a instanceof JSFunctionObject.HTMLDDA || isNullish(a);
         } else if (a instanceof Boolean && b instanceof Boolean) {
             return a.equals(b);
         } else if (Strings.isTString(a) && Strings.isTString(b)) {

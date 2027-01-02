@@ -78,6 +78,7 @@ import com.oracle.truffle.js.lang.JavaScriptLanguage;
 import com.oracle.truffle.js.nodes.binary.InstanceofNode;
 import com.oracle.truffle.js.nodes.bytecode.JSBytecodeRootNode;
 import com.oracle.truffle.js.nodes.function.FunctionRootNode;
+import com.oracle.truffle.js.runtime.Errors;
 import com.oracle.truffle.js.runtime.JSArguments;
 import com.oracle.truffle.js.runtime.JSContext;
 import com.oracle.truffle.js.runtime.JSContext.BuiltinFunctionKey;
@@ -96,6 +97,7 @@ import com.oracle.truffle.js.runtime.objects.Null;
 import com.oracle.truffle.js.runtime.objects.Nullish;
 import com.oracle.truffle.js.runtime.objects.PropertyDescriptor;
 import com.oracle.truffle.js.runtime.objects.PropertyProxy;
+import com.oracle.truffle.js.runtime.objects.Undefined;
 
 public final class JSFunction extends JSNonProxy {
 
@@ -621,28 +623,56 @@ public final class JSFunction extends JSNonProxy {
 
         @Override
         public Object execute(VirtualFrame frame) {
-            Object[] originalArguments = frame.getArguments();
-            JSFunctionObject.Bound boundFunction = (JSFunctionObject.Bound) JSArguments.getFunctionObject(originalArguments);
-            Object boundTargetFunction = boundFunction.getBoundTargetFunction();
-            Object[] boundArguments = boundFunction.getBoundArguments();
-            Object boundThis = boundFunction.getBoundThis();
-            Object[] argumentValues = JSArguments.extractUserArguments(originalArguments);
-            Object[] arguments = prependBoundArguments(boundArguments, argumentValues);
+            Object[] newArguments = unpackBoundArguments(frame.getArguments(), false, false);
+            Object boundTargetFunction = JSArguments.getFunctionObject(newArguments);
             if (jsFunctionProfile.profile(JSFunction.isJSFunction(boundTargetFunction))) {
-                JSFunctionObject targetFunction = (JSFunctionObject) boundTargetFunction;
-                Object[] newArguments = JSArguments.create(boundThis, targetFunction, arguments);
-                JSFunctionData targetFunctionData = JSFunction.getFunctionData(targetFunction);
+                JSFunctionData targetFunctionData = JSFunction.getFunctionData((JSFunctionObject) boundTargetFunction);
                 CallTarget target = targetFunctionData.getCallTarget(initProfile);
                 return callIndirect(target, callNode, newArguments, targetFunctionData.callTargetNeedsRealmTransition());
             } else {
-                return JSRuntime.call(boundTargetFunction, boundThis, arguments);
+                return JSRuntime.call(boundTargetFunction, JSArguments.getThisObject(newArguments), JSArguments.extractUserArguments(newArguments));
             }
         }
 
-        protected static Object[] prependBoundArguments(Object[] boundArguments, Object[] argumentValues) {
-            Object[] arguments = new Object[boundArguments.length + argumentValues.length];
-            System.arraycopy(boundArguments, 0, arguments, 0, boundArguments.length);
-            System.arraycopy(argumentValues, 0, arguments, boundArguments.length, argumentValues.length);
+        /**
+         * Walk nested bound functions without consuming one host stack frame per binding.
+         * Count prefixes first, then fill them backwards so the innermost binding comes first.
+         */
+        protected static Object[] unpackBoundArguments(Object[] original, boolean construct, boolean hasNewTarget) {
+            Object target = JSArguments.getFunctionObject(original);
+            Object receiver = JSArguments.getThisObject(original);
+            Object newTarget = hasNewTarget ? JSArguments.getNewTarget(original) : Undefined.instance;
+            int length = original.length;
+            while (target instanceof JSFunctionObject.Bound bound) {
+                int count = bound.getBoundArguments().length;
+                if (count > Integer.MAX_VALUE - length) {
+                    throw Errors.createRangeErrorTooManyArguments();
+                }
+                length += count;
+                if (!construct) {
+                    receiver = bound.getBoundThis();
+                }
+                target = bound.getBoundTargetFunction();
+                if (hasNewTarget && newTarget == bound) {
+                    newTarget = target;
+                }
+            }
+            int skip = hasNewTarget ? 1 : 0;
+            int offset = JSArguments.RUNTIME_ARGUMENT_COUNT + skip;
+            Object[] arguments = JSArguments.createInitial(receiver, target, length - JSArguments.RUNTIME_ARGUMENT_COUNT);
+            if (hasNewTarget) {
+                arguments[JSArguments.RUNTIME_ARGUMENT_COUNT] = newTarget;
+            }
+            int start = length - original.length + offset;
+            JSArguments.arraycopy(original, offset, arguments, start, original.length - offset);
+            Object current = JSArguments.getFunctionObject(original);
+            while (start > offset) {
+                JSFunctionObject.Bound bound = (JSFunctionObject.Bound) current;
+                Object[] prefix = bound.getBoundArguments();
+                start -= prefix.length;
+                JSArguments.arraycopy(prefix, 0, arguments, start, prefix.length);
+                current = bound.getBoundTargetFunction();
+            }
             return arguments;
         }
     }
@@ -654,21 +684,14 @@ public final class JSFunction extends JSNonProxy {
 
         @Override
         public Object execute(VirtualFrame frame) {
-            Object[] originalArguments = frame.getArguments();
-            JSFunctionObject.Bound boundFunction = (JSFunctionObject.Bound) JSArguments.getFunctionObject(originalArguments);
-            Object boundTargetFunction = boundFunction.getBoundTargetFunction();
-            Object[] boundArguments = boundFunction.getBoundArguments();
-            Object[] argumentValues = JSArguments.extractUserArguments(originalArguments);
-            Object[] arguments = prependBoundArguments(boundArguments, argumentValues);
-            Object originalThis = JSArguments.getThisObject(originalArguments);
+            Object[] newArguments = unpackBoundArguments(frame.getArguments(), true, false);
+            Object boundTargetFunction = JSArguments.getFunctionObject(newArguments);
             if (jsFunctionProfile.profile(JSFunction.isJSFunction(boundTargetFunction))) {
-                JSFunctionObject targetFunction = (JSFunctionObject) boundTargetFunction;
-                Object[] newArguments = JSArguments.create(originalThis, targetFunction, arguments);
-                JSFunctionData targetFunctionData = JSFunction.getFunctionData(targetFunction);
+                JSFunctionData targetFunctionData = JSFunction.getFunctionData((JSFunctionObject) boundTargetFunction);
                 CallTarget target = targetFunctionData.getConstructTarget(initProfile);
                 return callIndirect(target, callNode, newArguments, targetFunctionData.constructTargetNeedsRealmTransition());
             } else {
-                return JSRuntime.construct(boundTargetFunction, arguments);
+                return JSRuntime.construct(boundTargetFunction, JSArguments.extractUserArguments(newArguments));
             }
         }
     }
@@ -680,25 +703,17 @@ public final class JSFunction extends JSNonProxy {
 
         @Override
         public Object execute(VirtualFrame frame) {
-            Object[] originalArguments = frame.getArguments();
-            JSFunctionObject.Bound boundFunction = (JSFunctionObject.Bound) JSArguments.getFunctionObject(originalArguments);
-            Object boundTargetFunction = boundFunction.getBoundTargetFunction();
-            Object[] boundArguments = boundFunction.getBoundArguments();
-            Object[] argumentValues = JSArguments.extractUserArguments(originalArguments, 1);
-            Object[] arguments = prependBoundArguments(boundArguments, argumentValues);
-            Object originalThis = JSArguments.getThisObject(originalArguments);
+            Object[] newArguments = unpackBoundArguments(frame.getArguments(), true, true);
+            Object boundTargetFunction = JSArguments.getFunctionObject(newArguments);
             if (jsFunctionProfile.profile(JSFunction.isJSFunction(boundTargetFunction))) {
-                JSFunctionObject targetFunction = (JSFunctionObject) boundTargetFunction;
-                Object newTarget = JSArguments.getNewTarget(originalArguments);
-                if (newTarget == boundFunction) {
-                    newTarget = targetFunction;
-                }
-                Object[] newArguments = JSArguments.createWithNewTarget(originalThis, targetFunction, newTarget, arguments);
-                JSFunctionData targetFunctionData = JSFunction.getFunctionData(targetFunction);
+                JSFunctionData targetFunctionData = JSFunction.getFunctionData((JSFunctionObject) boundTargetFunction);
                 CallTarget target = targetFunctionData.getConstructNewTarget(initProfile);
                 return callIndirect(target, callNode, newArguments, targetFunctionData.constructTargetNeedsRealmTransition());
+            } else if (JSProxy.isJSProxy(boundTargetFunction)) {
+                CallTarget target = JSProxy.createProxyCallFunctionData(JSObject.getJSContext((JSDynamicObject) boundTargetFunction)).getConstructNewTarget(initProfile);
+                return callNode.call(target, newArguments);
             } else {
-                return JSRuntime.construct(boundTargetFunction, arguments);
+                return JSRuntime.construct(boundTargetFunction, JSArguments.extractUserArguments(newArguments, 1));
             }
         }
     }

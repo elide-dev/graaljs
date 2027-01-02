@@ -4573,7 +4573,8 @@ public final class BytecodeTranslator extends com.oracle.js.parser.ir.visitor.Tr
 
                         ParseResult.Void writeErrorVar = null;
                         ParseResult.Void destructuring = null;
-                        if (catchParameter != null) {
+                        if (catchParameter != null && (!context.getLanguageOptions().omitUnusedCatchBindings() || !allowScopeOptimization() ||
+                                        catchClause.needsExceptionValue(catchParamBlock.getScope()))) {
                             TruffleString errorVarName = ((IdentNode) catchParameter).getNameTS();
                             VarRef errorVar = currentEnvironment().findLocalVar(errorVarName);
                             writeErrorVar = errorVar.emitWrite(factory.emitLoadExceptionAsErrorObject());

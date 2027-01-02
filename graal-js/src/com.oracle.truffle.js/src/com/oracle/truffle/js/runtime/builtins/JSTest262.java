@@ -40,19 +40,24 @@
  */
 package com.oracle.truffle.js.runtime.builtins;
 
+import com.oracle.truffle.api.frame.VirtualFrame;
 import com.oracle.truffle.api.strings.TruffleString;
 import com.oracle.truffle.js.builtins.testing.Test262Builtins;
 import com.oracle.truffle.js.runtime.JSRealm;
+import com.oracle.truffle.js.runtime.JavaScriptRootNode;
 import com.oracle.truffle.js.runtime.Strings;
 import com.oracle.truffle.js.runtime.objects.JSAttributes;
 import com.oracle.truffle.js.runtime.objects.JSObject;
 import com.oracle.truffle.js.runtime.objects.JSObjectUtil;
+import com.oracle.truffle.js.runtime.objects.Null;
 
 public final class JSTest262 {
 
     public static final TruffleString CLASS_NAME = Strings.constant("Test262");
     public static final TruffleString GLOBAL_PROPERTY_NAME = Strings.constant("$262");
     public static final TruffleString ABSTRACT_MODULE_SOURCE = Strings.constant("AbstractModuleSource");
+
+    private static final TruffleString IS_HTML_DDA = Strings.constant("IsHTMLDDA");
 
     private JSTest262() {
     }
@@ -64,6 +69,14 @@ public final class JSTest262 {
         JSObjectUtil.putDataProperty(obj, Strings.EVAL_SCRIPT, realm.lookupFunction(Test262Builtins.BUILTINS, Strings.EVAL_SCRIPT), JSAttributes.getDefaultNotEnumerable());
         JSObjectUtil.putDataProperty(obj, Strings.GLOBAL, realm.getGlobalObject(), JSAttributes.getDefaultNotEnumerable());
         JSObjectUtil.putDataProperty(obj, Strings.GC, realm.lookupFunction(Test262Builtins.BUILTINS, Strings.GC), JSAttributes.getDefaultNotEnumerable());
+        var context = realm.getContext();
+        var data = JSFunctionData.createCallOnly(context, new JavaScriptRootNode(context.getLanguage(), null, null) {
+            @Override
+            public Object execute(VirtualFrame frame) {
+                return Null.instance;
+            }
+        }.getCallTarget(), 0, IS_HTML_DDA);
+        JSObjectUtil.putDataProperty(obj, IS_HTML_DDA, context.getFunctionFactory(data).createHTMLDDA(realm, data), JSAttributes.getDefaultNotEnumerable());
         JSObject agent = createAgent(realm);
         JSObjectUtil.putDataProperty(obj, Strings.AGENT, agent, JSAttributes.getDefaultNotEnumerable());
         if (realm.getContextOptions().isSourcePhaseImports()) {

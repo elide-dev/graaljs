@@ -32,16 +32,18 @@ See the [Guide to Embedding Languages](https://www.graalvm.org/reference-manual/
 
 ### Control guest time in the Elide fork
 
-Implement `com.oracle.truffle.js.api.JSClock` from `org.graalvm.js:js-language` and use its `createContext` method to build and initialize the context.
+Starting in Elide .23, use `org.graalvm.polyglot.GuestClock` with `Context.Builder.guestClock`.
+The JavaScript-specific clock factory has been removed. If the host needs eager initialization, call `context.initialize("js")` after building the context.
 The following example advances time by two seconds between guest turns.
 
 ```java
 var elapsed = new java.util.concurrent.atomic.AtomicLong();
-var clock = new com.oracle.truffle.js.api.JSClock() {
+var clock = new org.graalvm.polyglot.GuestClock() {
     public long epochNanos() { return 1_700_000_000_000_000_000L + elapsed.get(); }
     public long monotonicNanos() { return elapsed.get(); }
+    public void sleepNanos(long nanos) { elapsed.addAndGet(nanos); }
 };
-try (Context context = clock.createContext(Context.newBuilder("js").option("js.performance", "true"))) {
+try (Context context = Context.newBuilder("js").guestClock(clock).option("js.performance", "true").build()) {
     context.eval("js", "Date.now()"); // 1700000000000
     elapsed.addAndGet(2_000_000_000L);
     context.eval("js", "performance.now()"); // 2000
@@ -53,15 +55,17 @@ The monotonic clock can start at any value and must never move backwards.
 Each realm samples both clocks at initialization or restoration to establish its performance origin.
 The `js.timer-resolution` option still applies.
 Host timeouts, scheduling, and randomness remain independent of guest time.
-Contexts created with the regular builder continue to use system clocks.
+Without a guest clock, JavaScript uses system clocks. Test262 agent sleep delegates to `sleepNanos` when configured.
+An embedder clock must be thread-safe and must never reenter the context.
 
-To reproduce `Math.random()` during debugging, pass a thread-safe `LongSupplier` to `createContext`.
+To reproduce `Math.random()` during debugging, pass a thread-safe `LongSupplier` to `Context.Builder.randomSeedSupplier`.
+The clock and seed settings are independent. A reused builder retains each setting until you replace it or pass `null` to reset it.
 Each realm requests one seed at initialization or restoration, including child realms and workers.
 Each then draws from its own generator without further calls to the supplier.
 
 ```java
 var seeds = new java.util.concurrent.atomic.AtomicLong(42);
-try (Context context = clock.createContext(Context.newBuilder("js"), seeds::getAndIncrement)) {
+try (Context context = Context.newBuilder("js").randomSeedSupplier(seeds::getAndIncrement).build()) {
     context.eval("js", "Math.random()");
 }
 ```

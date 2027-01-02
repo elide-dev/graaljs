@@ -53,14 +53,14 @@ import java.util.concurrent.atomic.AtomicLong;
 
 import org.graalvm.polyglot.Context;
 import org.graalvm.polyglot.Engine;
+import org.graalvm.polyglot.GuestClock;
 import org.graalvm.polyglot.Value;
 import org.junit.Test;
 
-import com.oracle.truffle.js.api.JSClock;
 import com.oracle.truffle.js.runtime.JSRealm;
 
 public class JSClockTest {
-    private static final class Clock implements JSClock {
+    private static final class Clock implements GuestClock {
         private long epoch;
         private long ticks;
 
@@ -77,6 +77,12 @@ public class JSClockTest {
         @Override
         public long monotonicNanos() {
             return ticks;
+        }
+
+        @Override
+        public void sleepNanos(long nanos) {
+            epoch += nanos;
+            ticks += nanos;
         }
     }
 
@@ -108,7 +114,8 @@ public class JSClockTest {
         Context.Builder config = Context.newBuilder("js").allowExperimentalOptions(true).timeZone(ZoneOffset.UTC);
         config.option("js.temporal", "true").option("js.performance", "true").option("engine.RequirePreinitializedContext", "true");
         AtomicLong seeds = new AtomicLong(42);
-        try (Context restored = clock.createContext(config, seeds::getAndIncrement)) {
+        try (Context restored = config.guestClock(clock).randomSeedSupplier(seeds::getAndIncrement).build()) {
+            restored.initialize("js");
             assertEquals(43, seeds.get());
             assertEquals(new SplittableRandom(42).nextDouble(), restored.eval("js", "Math.random()").asDouble(), 0);
             Value sample = probe(restored);
@@ -125,8 +132,8 @@ public class JSClockTest {
         Clock first = new Clock(10000000000L, 7000000000L);
         Clock second = new Clock(20000000000L, -1000000000L);
         try (Engine engine = Engine.newBuilder().allowExperimentalOptions(true).build();
-                        Context a = first.createContext(builder(engine));
-                        Context b = second.createContext(builder(engine));
+                        Context a = builder(engine).guestClock(first).build();
+                        Context b = builder(engine).guestClock(second).build();
                         Context system = builder(engine).build()) {
             Value sampleA = probe(a);
             Value sampleB = probe(b);
@@ -147,7 +154,7 @@ public class JSClockTest {
         Clock clock = new Clock(0, 0);
         AtomicLong seeds = new AtomicLong();
         Context.Builder invalid = Context.newBuilder("js").option("js.unknown-option", "true");
-        org.junit.Assert.assertThrows(IllegalArgumentException.class, () -> clock.createContext(invalid, seeds::getAndIncrement));
+        org.junit.Assert.assertThrows(IllegalArgumentException.class, () -> invalid.guestClock(clock).randomSeedSupplier(seeds::getAndIncrement).build());
         try (Context system = Context.create("js")) {
             assertTrue(system.eval("js", "Date.now()").asLong() > 0);
             assertEquals(0, seeds.get());
@@ -160,9 +167,10 @@ public class JSClockTest {
         AtomicLong seeds = new AtomicLong(42);
         try (Engine engine = Engine.newBuilder().allowExperimentalOptions(true).build()) {
             Context.Builder config = builder(engine).option("js.v8-realm-builtin", "true");
-            try (Context first = clock.createContext(config, seeds::getAndIncrement);
-                            Context replay = clock.createContext(config, () -> 42);
-                            Context unseeded = clock.createContext(config)) {
+            try (Context first = config.guestClock(clock).randomSeedSupplier(seeds::getAndIncrement).build();
+                            Context replay = config.guestClock(clock).randomSeedSupplier(() -> 42).build();
+                            Context unseeded = config.randomSeedSupplier(null).build()) {
+                first.initialize("js");
                 assertEquals(43, seeds.get());
                 first.eval("js", "const child = Realm.create()");
                 assertEquals(44, seeds.get());
@@ -191,7 +199,8 @@ public class JSClockTest {
             for (long seed : new long[]{0, -1, Long.MIN_VALUE, Long.MAX_VALUE}) {
                 SplittableRandom expected = new SplittableRandom(seed);
                 long checkpoint;
-                try (Context context = clock.createContext(builder(engine), () -> seed)) {
+                try (Context context = builder(engine).guestClock(clock).randomSeedSupplier(() -> seed).build()) {
+                    context.initialize("js");
                     context.enter();
                     try {
                         JSRealm realm = JSRealm.get(null);
@@ -205,7 +214,7 @@ public class JSClockTest {
                         context.leave();
                     }
                 }
-                try (Context resumed = clock.createContext(builder(engine), () -> checkpoint)) {
+                try (Context resumed = builder(engine).guestClock(clock).randomSeedSupplier(() -> checkpoint).build()) {
                     assertEquals(expected.nextDouble(), resumed.eval("js", "Math.random()").asDouble(), 0);
                 }
             }
@@ -214,9 +223,9 @@ public class JSClockTest {
 
     @Test
     public void explicitGeneratorSharesTheGuestStream() {
-        Clock clock = new Clock(0, 0);
         SplittableRandom expected = new SplittableRandom(42);
-        try (Context context = clock.createContext(Context.newBuilder("js"), () -> 42)) {
+        try (Context context = Context.newBuilder("js").randomSeedSupplier(() -> 42).build()) {
+            context.initialize("js");
             context.enter();
             try {
                 JSRealm realm = JSRealm.get(null);
@@ -249,7 +258,7 @@ public class JSClockTest {
         Clock clock = new Clock(0, 0);
         AtomicLong seeds = new AtomicLong();
         Context.Builder config = Context.newBuilder("js").allowCreateThread(true).allowExperimentalOptions(true).option("js.worker", "true");
-        try (Context context = clock.createContext(config, seeds::getAndIncrement)) {
+        try (Context context = config.guestClock(clock).randomSeedSupplier(seeds::getAndIncrement).build()) {
             Value result = context.eval("js", "new Worker('postMessage(Math.random())', {type:'string'}).getMessage()");
             assertEquals(new SplittableRandom(1).nextDouble(), result.asDouble(), 0);
             assertEquals(new SplittableRandom(0).nextDouble(), context.eval("js", "Math.random()").asDouble(), 0);
@@ -261,7 +270,7 @@ public class JSClockTest {
     public void workerClock() {
         Clock clock = new Clock(12000000000L, 1000000L);
         Context.Builder config = Context.newBuilder("js").allowCreateThread(true).allowExperimentalOptions(true).option("js.worker", "true").option("js.performance", "true");
-        try (Context context = clock.createContext(config)) {
+        try (Context context = config.guestClock(clock).build()) {
             assertEquals("12000,12000,0", context.eval("js", """
                             new Worker("postMessage([Date.now(), performance.timeOrigin, performance.now()].join(','))",
                                        {type:'string'}).getMessage()
@@ -273,7 +282,7 @@ public class JSClockTest {
     public void skippedLocalDay() {
         for (String zoneRules : new String[]{"false", "true"}) {
             Context.Builder config = Context.newBuilder("js").allowExperimentalOptions(true).option("js.zone-rules-based-time-zones", zoneRules).timeZone(ZoneId.of("Pacific/Apia"));
-            try (Context context = new Clock(0, 0).createContext(config)) {
+            try (Context context = config.guestClock(new Clock(0, 0)).build()) {
                 // The date line moved from UTC-10 to UTC+14, skipping December 30 entirely.
                 assertEquals("2011-12-30T22:00:00.000Z", context.eval("js", "new Date(2011, 11, 30, 12).toISOString()").asString());
                 assertEquals(31, context.eval("js", "new Date('2011-12-30T12:00:00').getDate()").asInt());
@@ -285,7 +294,7 @@ public class JSClockTest {
     public void repeatedLocalHour() {
         for (String zoneRules : new String[]{"false", "true"}) {
             Context.Builder config = Context.newBuilder("js").allowExperimentalOptions(true).option("js.zone-rules-based-time-zones", zoneRules).timeZone(ZoneId.of("Europe/Moscow"));
-            try (Context context = new Clock(0, 0).createContext(config)) {
+            try (Context context = config.guestClock(new Clock(0, 0)).build()) {
                 // Both instants read 01:30 locally. The constructor must choose the earlier one.
                 assertEquals("2014-10-25T21:30:00.000Z", context.eval("js", "new Date(2014, 9, 26, 1, 30).toISOString()").asString());
                 assertEquals(-240, context.eval("js", "new Date('2014-10-25T21:30:00Z').getTimezoneOffset()").asInt());
@@ -295,9 +304,25 @@ public class JSClockTest {
     }
 
     @Test
+    public void independentClockAndSeed() {
+        Clock clock = new Clock(0, 0);
+        AtomicLong seeds = new AtomicLong(42);
+        Context.Builder config = Context.newBuilder("js").allowExperimentalOptions(true).option("js.test262-mode", "true");
+        try (Context timed = config.guestClock(clock).build();
+                        Context seeded = config.guestClock(null).randomSeedSupplier(seeds::getAndIncrement).build()) {
+            assertEquals(0, timed.eval("js", "Date.now()").asLong());
+            assertEquals(17, timed.eval("js", "$262.agent.sleep(17); Date.now()").asLong());
+            assertEquals(42, seeds.get());
+            assertTrue(seeded.eval("js", "Date.now()").asLong() > 0);
+            assertEquals(new SplittableRandom(42).nextDouble(), seeded.eval("js", "Math.random()").asDouble(), 0);
+            assertEquals(43, seeds.get());
+        }
+    }
+
+    @Test
     public void independentResolution() {
         Clock clock = new Clock(-1, 999);
-        try (Context context = clock.createContext(Context.newBuilder("js").option("js.performance", "true").option("js.timer-resolution", "2000000"))) {
+        try (Context context = Context.newBuilder("js").option("js.performance", "true").option("js.timer-resolution", "2000000").guestClock(clock).build()) {
             assertEquals(-2, context.eval("js", "Date.now()").asLong());
             clock.ticks += 3999999;
             assertEquals(2, context.eval("js", "performance.now()").asLong());

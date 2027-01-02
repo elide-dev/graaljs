@@ -45,6 +45,7 @@ import java.util.Set;
 import com.oracle.truffle.api.CompilerDirectives;
 import com.oracle.truffle.api.CompilerDirectives.TruffleBoundary;
 import com.oracle.truffle.api.bytecode.OperationProxy;
+import com.oracle.truffle.api.dsl.Bind;
 import com.oracle.truffle.api.dsl.Cached;
 import com.oracle.truffle.api.dsl.ImportStatic;
 import com.oracle.truffle.api.dsl.NeverDefault;
@@ -53,6 +54,7 @@ import com.oracle.truffle.api.instrumentation.InstrumentableNode;
 import com.oracle.truffle.api.instrumentation.Tag;
 import com.oracle.truffle.api.interop.InteropLibrary;
 import com.oracle.truffle.api.library.CachedLibrary;
+import com.oracle.truffle.api.nodes.Node;
 import com.oracle.truffle.api.strings.TruffleString;
 import com.oracle.truffle.js.nodes.JSGuards;
 import com.oracle.truffle.js.nodes.JavaScriptNode;
@@ -66,6 +68,7 @@ import com.oracle.truffle.js.runtime.JSConfig;
 import com.oracle.truffle.js.runtime.JSRuntime;
 import com.oracle.truffle.js.runtime.SafeInteger;
 import com.oracle.truffle.js.runtime.Symbol;
+import com.oracle.truffle.js.runtime.builtins.JSFunctionObject;
 
 /**
  * This node optimizes the check whether the argument is null or undefined. Used from the
@@ -145,16 +148,16 @@ public abstract class JSIsNullOrUndefinedNode extends JSUnaryNode {
 
     @SuppressWarnings("unused")
     @Specialization(guards = {"cachedClass != null", "isExact(object, cachedClass)"}, limit = "1")
-    public static boolean doJSObjectCached(Object object,
+    public static boolean doJSObjectCached(Object object, @Bind Node node,
                     @Cached(value = "getClassIfJSObject(object)") Class<?> cachedClass) {
         assert !JSGuards.isNullOrUndefined(object);
-        return false;
+        return isHTMLDDAEquality(object, node);
     }
 
     @Specialization(guards = {"isJSObject(object)"}, replaces = {"doJSObjectCached"})
-    public static boolean doJSObject(Object object) {
+    public static boolean doJSObject(Object object, @Bind Node node) {
         assert !JSGuards.isNullOrUndefined(object);
-        return false;
+        return isHTMLDDAEquality(object, node);
     }
 
     @Specialization(guards = {"!isJSDynamicObject(operand)"}, limit = "InteropLibraryLimit")
@@ -162,6 +165,12 @@ public abstract class JSIsNullOrUndefinedNode extends JSUnaryNode {
                     @CachedLibrary("operand") InteropLibrary interop) {
         assert JSRuntime.isJSPrimitive(operand) || JSGuards.isForeignObjectOrNumber(operand) : operand;
         return interop.isNull(operand);
+    }
+
+    private static boolean isHTMLDDAEquality(Object object, Node node) {
+        // Only the AST equality shortcut has an operand. Optional chains and ?? test actual
+        // nullishness. Bytecode uses a separate operation for loose equality.
+        return object instanceof JSFunctionObject.HTMLDDA && node instanceof JSIsNullOrUndefinedNode check && check.getOperand() != null;
     }
 
     public static JSIsNullOrUndefinedNode createFromEquals(JavaScriptNode left, JavaScriptNode right) {

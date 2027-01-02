@@ -84,6 +84,7 @@ import com.oracle.truffle.js.runtime.Symbol;
 import com.oracle.truffle.js.runtime.builtins.JSBigInt;
 import com.oracle.truffle.js.runtime.builtins.JSBoolean;
 import com.oracle.truffle.js.runtime.builtins.JSFunction;
+import com.oracle.truffle.js.runtime.builtins.JSFunctionObject;
 import com.oracle.truffle.js.runtime.builtins.JSNumber;
 import com.oracle.truffle.js.runtime.builtins.JSOrdinary;
 import com.oracle.truffle.js.runtime.builtins.JSProxy;
@@ -311,9 +312,9 @@ public abstract class JSTypeofIdenticalNode extends JSUnaryNode {
     }
 
     @Specialization(guards = {"type == Object || type == Function", "isJSFunction(value)"})
-    protected final boolean doTypeObjectOrFunctionJSFunction(@SuppressWarnings("unused") Object value) {
+    protected final boolean doTypeObjectOrFunctionJSFunction(Object value) {
         assert type == Type.Object || type == Type.Function;
-        return type == Type.Function;
+        return type == Type.Function && !(value instanceof JSFunctionObject.HTMLDDA);
     }
 
     @Specialization(guards = {"type == Object || type == Function"})
@@ -343,7 +344,7 @@ public abstract class JSTypeofIdenticalNode extends JSUnaryNode {
     @Specialization(guards = {"type != Object", "type != Function"})
     protected final boolean doTypePrimitive(JSDynamicObject value) {
         if (type == Type.Undefined) {
-            return value == Undefined.instance;
+            return value == Undefined.instance || value instanceof JSFunctionObject.HTMLDDA;
         } else {
             assert (type == Type.Number || type == Type.BigInt || type == Type.String || type == Type.Boolean || type == Type.Symbol || type == Type.False);
             return false;

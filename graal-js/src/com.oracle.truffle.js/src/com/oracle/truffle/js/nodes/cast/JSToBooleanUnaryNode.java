@@ -66,6 +66,7 @@ import com.oracle.truffle.js.runtime.JSConfig;
 import com.oracle.truffle.js.runtime.JSRuntime;
 import com.oracle.truffle.js.runtime.Strings;
 import com.oracle.truffle.js.runtime.Symbol;
+import com.oracle.truffle.js.runtime.builtins.JSFunctionObject;
 
 /**
  * @see JSToBooleanNode
@@ -151,8 +152,8 @@ public abstract class JSToBooleanUnaryNode extends JSUnaryNode {
     }
 
     @Specialization(guards = "isJSObject(value)")
-    protected static boolean doObject(@SuppressWarnings("unused") Object value) {
-        return true;
+    protected static boolean doObject(Object value) {
+        return !(value instanceof JSFunctionObject.HTMLDDA);
     }
 
     @Specialization

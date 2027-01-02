@@ -4167,7 +4167,8 @@ public class Parser extends AbstractParser {
                     } else {
                         if (isBindingIdentifier() || !(ES6_DESTRUCTURING && isES6())) {
                             pattern = null;
-                            IdentNode catchParameter = bindingIdentifier(yield, await, CONTEXT_CATCH_PARAMETER);
+                            // Only references in the condition or body consume the caught value.
+                            IdentNode catchParameter = identifier(yield, await, CONTEXT_CATCH_PARAMETER, true);
                             exception = catchParameter.setIsCatchParameter();
                         } else {
                             pattern = bindingPattern(yield, await);
@@ -5883,7 +5884,9 @@ public class Parser extends AbstractParser {
         final int paramLine = line;
         IdentNode ident;
         if (isBindingIdentifier() || !(ES6_DESTRUCTURING && isES6())) {
-            ident = bindingIdentifier(yield, await, CONTEXT_FUNCTION_PARAMETER);
+            // Declaring a parameter does not read it. References in default expressions and
+            // the body are recorded independently, including uses of later parameters.
+            ident = identifier(yield, await, CONTEXT_FUNCTION_PARAMETER, true);
 
             if (type == ASSIGN && (ES6_DEFAULT_PARAMETER && isES6())) {
                 next();

@@ -3603,7 +3603,8 @@ final class GraalJSTranslator extends com.oracle.js.parser.ir.visitor.Translator
 
                         JavaScriptNode writeErrorVar = null;
                         JavaScriptNode destructuring = null;
-                        if (catchParameter != null) {
+                        if (catchParameter != null && (!context.getLanguageOptions().omitUnusedCatchBindings() || !allowScopeOptimization() ||
+                                        catchClause.needsExceptionValue(catchParamBlock.getScope()))) {
                             TruffleString errorVarName = ((IdentNode) catchParameter).getNameTS();
                             VarRef errorVar = currentEnvironment().findLocalVar(errorVarName);
                             writeErrorVar = errorVar.createWriteNode(null);

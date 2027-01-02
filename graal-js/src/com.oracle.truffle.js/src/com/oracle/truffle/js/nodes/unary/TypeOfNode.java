@@ -69,6 +69,7 @@ import com.oracle.truffle.js.runtime.Symbol;
 import com.oracle.truffle.js.runtime.builtins.JSBigInt;
 import com.oracle.truffle.js.runtime.builtins.JSBoolean;
 import com.oracle.truffle.js.runtime.builtins.JSFunction;
+import com.oracle.truffle.js.runtime.builtins.JSFunctionObject;
 import com.oracle.truffle.js.runtime.builtins.JSNumber;
 import com.oracle.truffle.js.runtime.builtins.JSOrdinary;
 import com.oracle.truffle.js.runtime.builtins.JSProxy;
@@ -155,7 +156,7 @@ public abstract class TypeOfNode extends JSUnaryNode {
 
     @Specialization(guards = "isJSFunction(operand)")
     public static TruffleString doJSFunction(Object operand) {
-        return JSFunction.TYPE_NAME;
+        return operand instanceof JSFunctionObject.HTMLDDA ? Undefined.TYPE_NAME : JSFunction.TYPE_NAME;
     }
 
     @Specialization(guards = {"isJSDynamicObject(operand)", "!isJSFunction(operand)", "!isUndefined(operand)", "!isJSProxy(operand)"})
@@ -167,7 +168,7 @@ public abstract class TypeOfNode extends JSUnaryNode {
     public static TruffleString doJSProxy(JSProxyObject operand,
                     @Cached TypeOfNode typeofNode) {
         Object target = JSProxy.getTargetNonProxy(operand);
-        return typeofNode.executeString(target);
+        return target instanceof JSFunctionObject.HTMLDDA ? JSFunction.TYPE_NAME : typeofNode.executeString(target);
     }
 
     @Specialization
